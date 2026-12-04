@@ -23,7 +23,7 @@ static RANGE: LazyLock<Regex> = LazyLock::new(|| {
 ).unwrap()
 });
 
-fn number(s: &str) -> Option<u16> {
+pub(crate) fn number(s: &str) -> Option<u16> {
     if s.bytes().all(|b| b.is_ascii_digit()) {
         return s.parse().ok();
     }

@@ -1,8 +1,8 @@
 "use strict";
 
 const familySearch = (() => {
-  const names = {books:"书籍", videos:"影视", music:"音乐", audiobooks:"有声书", nas:"家庭存储"};
-  const types = {book:"电子书", film:"影片", series:"剧集", episode:"单集", album:"专辑", track:"歌曲", audiobook:"整本", chapter:"章节",nasfile:"存储文件"};
+  const names = {books:"书籍", videos:"影视", music:"音乐", audiobooks:"有声书", nas:"家庭存储文件",nasworks:"家庭存储作品"};
+  const types = {book:"电子书", film:"影片", series:"剧集", episode:"单集", album:"专辑", track:"歌曲", audiobook:"整本", chapter:"章节",nasfile:"存储文件",naswork:"作品"};
   let query = "", request = null, lastButton = null, origin = "shelf";
 
   function reset() {
@@ -27,7 +27,7 @@ const familySearch = (() => {
     else $("familyHeading").focus();
   }
   async function open(hit) {
-    if (hit.type === "nasfile") {
+    if (hit.type === "nasfile" || hit.type === "naswork") {
       await nasLibrary.openHit(hit);
     } else if (hit.type === "book") {
       await openBook({id:hit.id,title:hit.title,format:hit.format},{fromSearch:true});
@@ -95,7 +95,7 @@ const familySearch = (() => {
     $("familyHeading").textContent = "“"+term+"”的搜索结果";
     $("familyStatus").textContent = "正在查找…";
     try {
-      const data = await api("/library-search?"+new URLSearchParams({q:term,withNas:"true"}),"GET",undefined,active.signal);
+      const data = await api("/library-search?"+new URLSearchParams({q:term,withNas:"true",withNasWorks:"true"}),"GET",undefined,active.signal);
       if (active.signal.aborted) return;
       const groups = data.groups.filter(g=>g.items.length);
       for (const group of groups) {

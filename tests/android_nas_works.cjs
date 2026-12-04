@@ -1,0 +1,21 @@
+const {run}=require("./webview_session.cjs");
+run(async({evaluate,until})=>{
+  const idle='!document.body.hasAttribute("aria-busy")';
+  await until('!document.getElementById("videos").hidden && '+idle,"video library");
+  await evaluate('document.querySelector("#videos .nasOpen").click()');
+  await until('document.querySelector("#nasChoice option") && '+idle,"storage catalog");
+  await evaluate('document.querySelector("#nasWorks summary").click()');
+  const link='[...document.querySelectorAll("#nasWorkRows button")].find(b=>b.textContent==="江航")';
+  await until(link+' && '+idle,"audiobook group");
+  await evaluate(link+'.click()');
+  await until('document.querySelectorAll("#nasParts button").length===3 && '+idle,"three chapters");
+  await evaluate('document.querySelector("#nasParts button").click()');
+  const audio='document.querySelector("#nasPlayer audio")';
+  await until(audio+'?.readyState>=2 && '+idle,"first chapter loaded");
+  await evaluate(audio+'.currentTime='+audio+'.duration-.35;'+audio+'.play()');
+  await until('document.getElementById("nasTitle").textContent==="第十章.wav" && '+audio+'?.currentTime>0.1',"automatic next chapter");
+  await evaluate('document.getElementById("nasPrevPart").click()');
+  await until('document.getElementById("nasTitle").textContent==="第二章.wav" && '+audio+'?.readyState>=2 && '+idle,"previous chapter");
+  await evaluate(audio+'.pause()');
+  console.log("Android decoded the next NAS chapter and returned to the previous one");
+},{login:true,openVideos:true}).catch(e=>{console.error(e.message);process.exitCode=1;});

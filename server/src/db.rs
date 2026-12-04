@@ -251,6 +251,7 @@ impl Store {
             include_str!("video_picture.sql"),
             include_str!("video_ass.sql"),
             include_str!("openlist.sql"),
+            include_str!("nas_works.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));
@@ -268,6 +269,9 @@ impl Store {
         } else {
             for (index, migration) in MIGRATIONS.iter().enumerate().skip(version as usize) {
                 tx.execute_batch(migration)?;
+                if index + 1 == 54 {
+                    crate::openlist::organize::migrate(&tx)?;
+                }
                 if index + 1 == 36 && version < 35 {
                     tx.execute(
                         "INSERT INTO video_first_recognition SELECT id FROM videos",

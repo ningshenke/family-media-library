@@ -442,6 +442,7 @@ $("credentials").onsubmit = (event) => {
 };
 $("logout").onclick = () =>
   action(async () => {
+    await nasLibrary.finish();
     await leaveVideo();
     await listening.leave().catch(() => {});
     activityMeter.sample(true); await activityMeter.flush(true);

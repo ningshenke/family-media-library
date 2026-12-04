@@ -13,8 +13,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub(crate) mod organize;
 mod remote;
 mod stream;
+mod works;
 pub(crate) use remote::Network;
 #[derive(Clone)]
 struct Config {
@@ -87,9 +89,14 @@ pub fn routes() -> Router<Store> {
             "/openlist.js",
             get(|| async { crate::javascript(include_str!("../../../web/openlist.js")) }),
         )
+        .route(
+            "/nas-works.js",
+            get(|| async { crate::javascript(include_str!("../../../web/nas-works.js")) }),
+        )
         .route("/api/v1/nas", get(list).post(create))
         .route("/api/v1/nas/{id}", put(update))
         .route("/api/v1/nas/{id}/scan", post(scan))
+        .merge(works::routes())
         .route("/api/v1/nas/{id}/files", get(files))
         .route("/api/v1/nas/{id}/files/{file}/play", post(stream::issue))
         .route("/api/v1/nas/{id}/files/{file}/progress", put(stream::save))
@@ -315,6 +322,7 @@ async fn scan(State(s): State<Store>, h: HeaderMap, Path(id): Path<String>) -> R
                 ])?;
             }
         }
+        organize::rebuild(&tx, &id)?;
         tx.execute(
             "UPDATE nas_libraries SET scanned=unixepoch() WHERE id=?",
             [id],

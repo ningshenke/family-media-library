@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing, contextmanager
 import io
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
 import secrets
@@ -47,7 +48,8 @@ def wav():
 @contextmanager
 def storage(network, sample, video):
     password = secrets.token_urlsafe(24)
-    box = docker("run","--rm","-d","--pull=never","--network","container:"+network,
+    mode = "container:"+network if network else "bridge"
+    box = docker("run","--rm","-d","--pull=never","--network",mode,
                  "--tmpfs","/opt/openlist/data:rw,uid=1001,gid=1001,mode=700",
                  "-e","OPENLIST_ADMIN_PASSWORD="+password,OPENLIST).decode().strip()
     base = "http://127.0.0.1:5244"
@@ -72,7 +74,11 @@ def storage(network, sample, video):
         docker("exec",box,"sh","-c",'i=1; while [ "$i" -le 201 ]; do echo x > "/tmp/media/$i.flac"; i=$((i+1)); done')
         post("/api/admin/storage/create", {"mount_path":FOLDER,"driver":"Local",
              "addition":json.dumps({"root_folder_path":"/tmp/media","thumbnail":False})},token)
-        yield base,token,box
+        reachable=base
+        if not network:
+            ip=IPv4Address(docker("inspect","--format","{{.NetworkSettings.Networks.bridge.IPAddress}}",box).decode().strip())
+            reachable=f"http://{ip}:5244"
+        yield reachable,token,box
     finally:
         docker("stop","-t","2",box)
 
@@ -215,7 +221,13 @@ def exercise(root,args):
         check_download_boundaries(admin,box)
         restore_position=admin.call(play+"/play","POST")["positionMs"]
     restored=root/"rollback"
-    rollback(root/"data"/"reader.sqlite3",restored/"data")
+    database=root/"data"/"reader.sqlite3"
+    with closing(sqlite3.connect(database)) as db:
+        schema=db.execute("PRAGMA user_version").fetchone()[0]
+    if schema==54:
+        from rollback_to_0_88 import rollback as to_088
+        database=to_088(database,root/"schema53")
+    rollback(database,restored/"data")
     with instance(restored,args.old_image) as (guest,_):
         assert Client(guest.base,key).call("/me")["admin"]
     with instance(restored,args.image) as (guest,_):

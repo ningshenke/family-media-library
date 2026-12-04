@@ -36,6 +36,7 @@
     <script src="/metadata.js" defer></script>
     <script src="/batch-book-metadata.js" defer></script>
     <script src="/opds.js" defer></script>
+    <script src="/nas-works.js" defer></script>
     <script src="/openlist.js" defer></script>
     <script src="/opds-input.js" defer></script>
     <script src="/password.js" defer></script>
@@ -314,10 +315,25 @@
       <section id="nasLibrary" hidden>
         <h1>家庭网络存储</h1>
         <label>影音目录<select id="nasChoice"></select></label>
+        <details id="nasWorks" class="readerDetail"><summary>作品与收藏</summary>
+          <div id="nasWorkIndex"><form id="nasWorkFilter">
+            <label>作品名称或目录<input type="search" id="nasWorksQuery" maxlength="160"></label>
+            <label><input type="checkbox" id="nasOnlyFavorites">只看我的收藏</label>
+            <label><input type="checkbox" id="nasRecent">最近播放</label><button>查找作品</button>
+          </form><ul id="nasWorkRows" class="readerList"></ul><button id="nasWorksMore" hidden>更多作品</button></div>
+          <div id="nasWorkDetail" hidden><button id="nasWorkBack">返回作品列表</button>
+            <h2 id="nasWorkTitle"></h2><div class="actions"><button id="nasResumeWork"></button><button id="nasFavorite"></button></div>
+            <label id="nasSeasonBox" hidden>选择季<select id="nasSeason"></select></label>
+            <label id="nasKindBox" hidden>音频分类<select id="nasKind"><option value="">按目录自动识别</option><option value="album">音乐专辑</option><option value="audiobook">有声书</option></select></label>
+            <ol id="nasParts" class="readerList"></ol><button id="nasPartsMore" hidden>更多分集或曲目</button></div>
+          <p id="nasWorkStatus" role="status"></p>
+        </details>
         <div class="actions"><button id="nasParent" hidden>上一级</button><span id="nasFolder"></span><button id="nasBackSearch" hidden>返回搜索结果</button></div>
         <form id="nasFilter"><label>文件名或子目录<input id="nasQuery" type="search" maxlength="160"></label><button>查找影音</button></form>
         <p id="nasStatus" role="status"></p><ul id="nasFiles" class="readerList"></ul><button id="nasMore" hidden>更多文件</button>
-        <section id="nasNow" hidden><h2 id="nasTitle"></h2><div id="nasPlayer"></div><p id="nasPlayStatus" role="status"></p></section>
+        <section id="nasNow" hidden><h2 id="nasTitle"></h2><div id="nasPlayer"></div><div id="nasQueue" class="actions" hidden>
+          <button id="nasPrevPart">上一项</button><button id="nasViewWork">作品目录</button><button id="nasNextPart">下一项</button>
+          <label><input type="checkbox" id="nasAutoNext" checked>自动连续播放</label></div><p id="nasPlayStatus" role="status"></p></section>
         <details id="nasAdmin" class="readerDetail" hidden><summary>管理 OpenList 目录</summary>
         <div class="actions"><button id="nasNew">添加目录</button><button id="nasEdit">编辑所选目录</button><button id="nasScan">扫描所选目录</button></div>
         <form id="nasDefinition" hidden>

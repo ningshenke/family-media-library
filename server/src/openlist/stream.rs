@@ -37,6 +37,8 @@ pub(super) async fn issue(
             )
             .optional()?
             .unwrap_or_default();
+        let work = works::playback(&tx, &fid)?;
+        let finished: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM nas_play_events WHERE file=? AND user_id=? AND revision=? AND finished)",params![fid,uid,revision],|r|r.get(0))?;
         let ticket = auth::token();
         tx.execute("DELETE FROM nas_tickets WHERE expires<=unixepoch()", [])?;
         tx.execute(
@@ -46,7 +48,7 @@ pub(super) async fn issue(
         tx.commit()?;
         Ok(Json(
             json!({"url":format!("/api/v1/nas/play/{ticket}"), "mime":f.mime,
-            "positionMs":position, "revision":revision}),
+            "positionMs":position, "revision":revision, "finished":finished, "work":work}),
         ))
     })
     .await
@@ -56,6 +58,8 @@ pub(super) async fn issue(
 pub(super) struct Position {
     position_ms: i64,
     revision: i64,
+    #[serde(default)]
+    finished: bool,
 }
 pub(super) async fn save(
     State(s): State<Store>,
@@ -89,6 +93,12 @@ pub(super) async fn save(
             DO UPDATE SET position_ms=excluded.position_ms,revision=excluded.revision",
             params![fid, uid, p.position_ms, rev + 1],
         )?;
+        if p.finished {
+            tx.execute(
+                "UPDATE nas_play_events SET finished=1 WHERE file=? AND user_id=? AND revision=?",
+                params![fid, uid, rev + 1],
+            )?;
+        }
         tx.commit()?;
         Ok(Json(json!({"revision":rev+1})))
     })

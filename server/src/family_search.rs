@@ -22,6 +22,7 @@ pub enum Kind {
     Music,
     Audiobooks,
     Nas,
+    Nasworks,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +33,8 @@ pub struct Search {
     offset: u32,
     #[serde(default, rename = "withNas")]
     with_nas: bool,
+    #[serde(default, rename = "withNasWorks")]
+    with_nas_works: bool,
 }
 
 // Each arm returns one visible, actionable catalog item. Only the matching groups
@@ -50,6 +53,14 @@ SELECT f.id,f.name AS title,'nasfile' AS type,l.name AS detail,f.mime AS format,
        l.name||' '||substr(f.path,length(rtrim(l.root,'/'))+2) AS keywords,0 AS secondary
 FROM nas_files f JOIN nas_libraries l ON f.library=l.id WHERE f.available AND l.enabled AND
     (l.shared OR EXISTS(SELECT 1 FROM users WHERE id=?1 AND admin)
+     OR EXISTS(SELECT 1 FROM nas_members m WHERE m.library=l.id AND m.user_id=?1))";
+
+const NAS_WORKS: &str = "
+SELECT w.id,w.title,'naswork' AS type,l.name AS detail,coalesce(w.audio_kind,w.kind) AS format,l.id AS parent,
+       l.name||' '||w.title||' '||w.folder AS keywords,0 AS secondary
+FROM nas_works w JOIN nas_libraries l ON l.id=w.library WHERE l.enabled
+AND EXISTS(SELECT 1 FROM nas_work_items i WHERE i.work=w.id)
+AND (l.shared OR EXISTS(SELECT 1 FROM users WHERE id=?1 AND admin)
      OR EXISTS(SELECT 1 FROM nas_members m WHERE m.library=l.id AND m.user_id=?1))";
 
 const MUSIC: &str = "
@@ -110,6 +121,7 @@ impl Kind {
             Self::Music => "music",
             Self::Audiobooks => "audiobooks",
             Self::Nas => "nas",
+            Self::Nasworks => "nasworks",
         }
     }
 
@@ -127,6 +139,7 @@ impl Kind {
             Self::Music => ("", MUSIC),
             Self::Audiobooks => ("", AUDIOBOOKS),
             Self::Nas => ("", NAS),
+            Self::Nasworks => ("", NAS_WORKS),
         };
         let join = if prefix.is_empty() { "WITH" } else { "," };
         let sql=format!("{prefix} {join} items AS ({body})
@@ -174,6 +187,9 @@ pub async fn search(
             let mut kinds = vec![Kind::Books, Kind::Videos, Kind::Music, Kind::Audiobooks];
             if query.with_nas {
                 kinds.push(Kind::Nas);
+            }
+            if query.with_nas_works {
+                kinds.push(Kind::Nasworks);
             }
             let selected = query
                 .kind
