@@ -34,6 +34,7 @@
     <script src="/offline/mark-control.js" defer></script>
     <script src="/covers.js" defer></script>
     <script src="/metadata.js" defer></script>
+    <script src="/batch-book-metadata.js" defer></script>
     <script src="/opds.js" defer></script>
     <script src="/opds-input.js" defer></script>
     <script src="/password.js" defer></script>
@@ -159,6 +160,7 @@
             <button id="showNotes">我的笔记</button>
             <button id="showBookmarks">我的书签</button>
             <button id="folderToggle" hidden>按目录浏览</button>
+            <button id="batchBooksOpen" hidden>批量编辑资料</button>
             <button id="bookUploadEntry" hidden>上传书籍</button>
             <button id="refresh">刷新</button>
           </div>
@@ -233,6 +235,30 @@
           <button type="submit" id="savePassword" class="primary">保存新密码</button>
           <button type="button" id="cancelPassword">取消</button>
         </form>
+      </dialog>
+      <dialog id="batchBooks" aria-labelledby="batchBooksTitle">
+        <div class="titleRow"><h2 id="batchBooksTitle">批量编辑书库资料</h2><button id="batchBooksClose">关闭</button></div>
+        <section id="batchPick" aria-label="选择书籍">
+          <form id="batchSearch"><label>查找共享书籍<input id="batchQuery" type="search" maxlength="256" placeholder="书名、作者、系列、标签或路径"></label><button>查找</button></form>
+          <div class="actions"><button id="batchSelectPage">选中本页</button><button id="batchClear">清空选择</button></div>
+          <ul id="batchMatches" class="batchList"></ul>
+          <div class="actions"><button id="batchPrevious">上一页</button><button id="batchNext">下一页</button></div>
+          <details><summary id="batchCount">已选 0 本</summary><ol id="batchChosen"></ol></details>
+          <button id="batchEdit" class="primary">编辑所选书籍</button>
+        </section>
+        <section id="batchFields" aria-label="设置修改" hidden>
+          <p id="batchScope"></p>
+          <form id="batchChanges">
+            <div class="actions"><label>添加修改字段<select id="batchField"></select></label><button id="batchAddField" type="button">添加字段</button></div>
+            <div id="batchRows"></div>
+            <div class="actions"><button id="batchBackPick" type="button">返回选书</button><button id="batchPreviewSubmit" type="submit" class="primary">预览修改</button></div>
+          </form>
+        </section>
+        <section id="batchPreview" aria-label="预览修改" hidden>
+          <h3 id="batchSummary"></h3><ol id="batchDiff"></ol>
+          <div class="actions"><button id="batchBackEdit">返回编辑</button><button id="batchRecheck" hidden>重新预览</button><button id="batchApply" class="primary">应用修改</button></div>
+        </section>
+        <p id="batchNotice" role="status"></p>
       </dialog>
       <dialog id="metadataDialog" aria-labelledby="metadataHeading">
         <form id="metadataForm">

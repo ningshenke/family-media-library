@@ -156,5 +156,5 @@ const bookMetadata = (() => {
       .filter(Boolean)
       .join("　");
   }
-  return { open, close, init, matches, describe };
+  return { open, close, init, matches, describe, definitions, format, read };
 })();

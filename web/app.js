@@ -88,6 +88,7 @@ async function resetSession() {
   backupPanel.close();
   registration.close();
   opdsInput.reset();
+  batchMetadata.close();
   bookMetadata.close();
   bookCovers.clearCards(true);
   discardPlayer();
@@ -168,6 +169,7 @@ async function loadCollection(view = collection) {
     collection = view;
     reading = null;
     $("owner").textContent = user.name;
+    $("batchBooksOpen").hidden = !user.admin || view !== "library";
     $("collectionTitle").textContent = view === "shelf" ? "我的书架" : "全部书籍";
     drawBooks();
     await libraryFolders.display(view);
@@ -583,6 +585,7 @@ registration.init();
 backupPanel.init();
 opdsInput.init();
 bookMetadata.init();
+batchMetadata.init();
 bookCovers.init();
 initVideos();
 initReadingTools();

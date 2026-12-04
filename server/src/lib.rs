@@ -137,6 +137,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/txt-layout.js",get(||async { javascript(include_str!("../../web/txt-layout.js")) }))
         .route("/covers.js",get(||async { javascript(include_str!("../../web/covers.js")) }))
         .route("/metadata.js",get(||async { javascript(include_str!("../../web/metadata.js")) }))
+        .route("/batch-book-metadata.js",get(||async {javascript(include_str!("../../web/batch-book-metadata.js"))}))
         .route("/shelf.js",get(||async { javascript(include_str!("../../web/shelf.js")) }))
         .route("/family-search.js",get(||async { javascript(include_str!("../../web/family-search.js")) }))
         .route("/api/v1/library-search",get(family_search::search))
@@ -299,6 +300,9 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/books/{id}/pages/{num}", get(library::page))
         .route("/api/v1/books/{id}/opened", post(reading_status::opened))
         .route("/api/v1/books/{id}/cover",get(covers::get).put(covers::replace).delete(covers::restore))
+        .route("/api/v1/admin/books/metadata",get(metadata::batch::candidates))
+        .route("/api/v1/admin/books/metadata/preview",post(metadata::batch::preview).layer(axum::extract::DefaultBodyLimit::max(131072)))
+        .route("/api/v1/admin/books/metadata/apply",post(metadata::batch::apply).layer(axum::extract::DefaultBodyLimit::max(131072)))
         .route("/api/v1/books/{id}/metadata",get(metadata::get).patch(metadata::edit).layer(axum::extract::DefaultBodyLimit::max(65536)))
         .route("/api/v1/books/{id}/reading-status", get(reading_status::get).put(reading_status::set))
         .route("/api/v1/books/{id}/shelf", put(library::shelf))
@@ -424,6 +428,7 @@ async fn instance(
             "libraryBrowseVersion":1,
             "readingStatusVersion":1,
             "bookMetadataVersion":1,
+            "batchBookMetadataVersion":1,
             "bookCoverVersion":1,
             "txtLayoutVersion":1,
             "correctionsVersion":1

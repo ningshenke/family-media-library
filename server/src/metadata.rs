@@ -1,3 +1,5 @@
+pub mod batch;
+
 use crate::{
     auth::{session, user},
     db::{Error, Result, Store},
@@ -134,6 +136,34 @@ fn normalized(key: &str, value: &Value) -> Result<Value> {
     }
 }
 
+fn patched(current: &Record, changes: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let mut overrides = current.overrides.clone();
+    for (field, value) in changes {
+        let value = normalized(field, value)?;
+        if value.is_null() {
+            overrides.remove(field);
+        } else {
+            overrides.insert(field.clone(), value);
+        }
+    }
+    Ok(overrides)
+}
+
+fn write_overrides(
+    db: &Connection,
+    id: &str,
+    owner: Option<i64>,
+    editor: i64,
+    fields: &Map<String, Value>,
+) -> Result<()> {
+    db.execute(
+        "INSERT INTO book_overrides(book,owner,fields,revision,editor) VALUES(?,?,?,1,?)
+         ON CONFLICT(book,scope) DO UPDATE SET fields=excluded.fields,editor=excluded.editor,revision=revision+1",
+        params![id,owner,serde_json::to_string(fields).map_err(Error::internal)?,editor],
+    )?;
+    Ok(())
+}
+
 pub async fn edit(
     State(store): State<Store>,
     Path(id): Path<String>,
@@ -141,47 +171,37 @@ pub async fn edit(
     Json(edit): Json<Edit>,
 ) -> Result<Json<Record>> {
     let key = session(&headers)?;
-    store.work(move |db| {
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let actor = user(&tx, &key)?;
-        available(&tx, actor.id, &id)?;
-        let current = record(&tx, actor.id, &id)?;
-        let owner = if current.format == "network" {
-            Some(actor.id)
-        } else {
-            actor.require_admin()?;
-            None
-        };
-
-        if edit.changes.is_empty() {
-            return Err(Error::bad("请选择要修改的字段"));
-        }
-        let mut overrides = current.overrides.clone();
-        for (field, value) in edit.changes {
-            let value = normalized(&field, &value)?;
-            if value.is_null() {
-                overrides.remove(&field);
+    store
+        .work(move |db| {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let actor = user(&tx, &key)?;
+            available(&tx, actor.id, &id)?;
+            let current = record(&tx, actor.id, &id)?;
+            let owner = if current.format == "network" {
+                Some(actor.id)
             } else {
-                overrides.insert(field, value);
-            }
-        }
-        if edit.revision < 0 || edit.revision > current.revision {
-            return Err(Error::conflict("资料版本无效，请重新载入"));
-        }
-        if overrides == current.overrides {
-            return Ok(Json(current));
-        }
-        if edit.revision != current.revision {
-            return Err(Error::conflict("书籍资料已更新，请核对最新资料后保存"));
-        }
+                actor.require_admin()?;
+                None
+            };
 
-        tx.execute(
-            "INSERT INTO book_overrides(book,owner,fields,revision,editor) VALUES(?,?,?,1,?)
-             ON CONFLICT(book,scope) DO UPDATE SET fields=excluded.fields,editor=excluded.editor,revision=revision+1",
-            params![id, owner, Value::Object(overrides).to_string(), actor.id],
-        )?;
-        let saved = record(&tx, actor.id, &id)?;
-        tx.commit()?;
-        Ok(Json(saved))
-    }).await
+            if edit.changes.is_empty() {
+                return Err(Error::bad("请选择要修改的字段"));
+            }
+            let overrides = patched(&current, &edit.changes)?;
+            if edit.revision < 0 || edit.revision > current.revision {
+                return Err(Error::conflict("资料版本无效，请重新载入"));
+            }
+            if overrides == current.overrides {
+                return Ok(Json(current));
+            }
+            if edit.revision != current.revision {
+                return Err(Error::conflict("书籍资料已更新，请核对最新资料后保存"));
+            }
+
+            write_overrides(&tx, &id, owner, actor.id, &overrides)?;
+            let saved = record(&tx, actor.id, &id)?;
+            tx.commit()?;
+            Ok(Json(saved))
+        })
+        .await
 }

@@ -525,3 +525,23 @@ article.large {
 .versionRow button { margin: .2rem .3rem .2rem 0; }
 #versionEditor { width: min(36rem,92vw); max-height: 88vh; overflow-y: auto; }
 #versionEditor ul { list-style: none; padding: 0; }
+
+#batchBooks { box-sizing:border-box; width:min(43rem,96vw); max-height:90dvh; overflow:auto; }
+#batchBooks .titleRow { align-items:center; gap:.75rem; }
+#batchBooks h2 { margin:.25rem 0; }
+#batchBooks :is(input:not([type=checkbox]),textarea,select) { max-width:100%; }
+#batchBooks form > label, #batchSearch label { min-width:0; flex:1; }
+#batchSearch, #batchBooks .actions { display:flex; align-items:end; gap:.5rem; flex-wrap:wrap; margin:.6rem 0; }
+#batchBooks :is(ol,ul) { overflow-wrap:anywhere; }
+#batchMatches { list-style:none; padding:0; max-height:38dvh; overflow:auto; }
+#batchMatches li, #batchDiff li { border-bottom:1px solid var(--line); padding:.55rem 0; }
+#batchMatches label { display:flex; align-items:center; gap:.65rem; margin:0; min-height:44px; cursor:pointer; }
+#batchMatches input { flex:none; width:1.2rem; height:1.2rem; margin:0; }
+#batchBooks small { display:block; color:var(--muted); overflow-wrap:anywhere; }
+#batchBooks details { margin:.7rem 0; }
+#batchRows fieldset { min-width:0; margin:.65rem 0; padding:.65rem; border:1px solid var(--line); }
+#batchRows :is(input,textarea) { width:100%; margin:.4rem 0; }
+#batchRows textarea { min-height:4rem; }
+#batchDiff { padding-left:1.55rem; }
+.batchChange { margin:.5rem 0; white-space:pre-wrap; }
+#batchNotice:empty { display:none; }
