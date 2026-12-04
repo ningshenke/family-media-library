@@ -266,7 +266,8 @@ pub async fn upload(
             } else {
                 crate::book_upload::Conflict::Rename
             });
-            let Some(name) = crate::book_upload::destination(&tx, &root, &q.name, policy, "")?
+            let Some(name) =
+                crate::book_upload::destination(&tx, &root, &q.name, policy, "", None)?
             else {
                 return Ok(Json(json!({"skipped":true,"name":q.name})));
             };

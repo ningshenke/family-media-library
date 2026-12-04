@@ -12,6 +12,7 @@ function clearBookTransfers() {
   $("bookTasks").replaceChildren();
   $("bookResumeFile").value = "";
   $("bookConflict").value = "rename";
+  uploadDirectories.reset("books");
   $("cancelUpload").hidden = true;
   $("upload").disabled = false;
   $("libraryUploader").hidden = true;
@@ -19,9 +20,9 @@ function clearBookTransfers() {
 function reportBookUpload(message) {
   $("uploadInfo").textContent = message;
 }
-function requestKey(file, hash, policy, index) {
+function requestKey(file, hash, policy, index, directory) {
   const key =
-    receiptPrefix + JSON.stringify([user.id, file.name, hash, policy, index]);
+    receiptPrefix + JSON.stringify([user.id, file.name, hash, policy, index, ...(directory==null?[]:[directory])]);
   let id = sessionStorage.getItem(key);
   if (!id) {
     id = Array.from(crypto.getRandomValues(new Uint8Array(18)), (v) =>
@@ -35,7 +36,7 @@ function outcome(task) {
   if (task.state === "skipped") return task.name + " · 已跳过同名文件";
   return (
     task.name +
-    " · 已入库" +
+    " · 已入库" + uploadDirectories.suffix(task) +
     (task.targetName !== task.name ? "，保存为「" + task.targetName + "」" : "")
   );
 }
@@ -47,7 +48,7 @@ function showBookTasks(tasks, allowed) {
     row.append(
       element(
         "span",
-        task.targetName +
+        task.targetName + uploadDirectories.suffix(task) +
           " · 已确认 " +
           task.received.toLocaleString() +
           " / " +
@@ -120,6 +121,7 @@ async function performBookUpload(files, resume = null) {
   $("upload").disabled = true;
   $("uploads").replaceChildren();
   const policy = $("bookConflict").value;
+  const directory = resume ? resume.directory : uploadDirectories.get("books");
   try {
     const entries = [];
     for (const file of files) {
@@ -145,7 +147,7 @@ async function performBookUpload(files, resume = null) {
         policy,
         entries.filter(
           (e) => e.file.name === file.name && e.input.sha256 === hash,
-        ).length,
+        ).length, directory,
       );
       entries.push({
         file,
@@ -154,7 +156,7 @@ async function performBookUpload(files, resume = null) {
           name: file.name,
           size: file.size,
           sha256: hash,
-          onConflict: policy,
+          onConflict: policy, directory,
           requestId: receipt.id,
         },
       });

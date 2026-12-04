@@ -342,7 +342,8 @@
         <div id="videoAdmin" hidden>
           <details class="readerDetail">
             <summary>上传视频</summary>
-            <p>暂停或断线后，重新选择同一文件即可续传。</p>
+            <button id="videoDirectory" type="button">保存目录 · 默认上传目录</button>
+            <input id="videoResumeFile" type="file" accept=".mp4,.m4v,.webm,.mkv" hidden>
             <label
               >选择一个或多个视频<input
                 id="videoFiles"
@@ -432,7 +433,8 @@
         <div class="panels">
           <div id="manageUploader"><section id="bookUploadPanel">
             <h2>上传书籍</h2><div id="bookUploadInputs">
-            <p>文件保存到书库的「上传」目录。TXT 与 EPUB 每本最多 32 MiB，无 DRM Kindle（MOBI、AZW、AZW3）和 PDF 每本最多 128 MiB，漫画 CBZ/ZIP 每本最多 1 GiB。</p>
+            <button id="bookDirectory" type="button">保存目录 · 默认上传目录</button>
+            <p>TXT 与 EPUB 每本最多 32 MiB，无 DRM Kindle（MOBI、AZW、AZW3）和 PDF 每本最多 128 MiB，漫画 CBZ/ZIP 每本最多 1 GiB。</p>
             <label
               >选择一本或多本书<input
                 type="file"
@@ -621,5 +623,15 @@
       </section>
       <noscript>此书房需要启用 JavaScript。</noscript>
     </main>
+  <dialog id="directoryDialog" aria-labelledby="directoryTitle">
+      <h2 id="directoryTitle">选择保存目录</h2>
+      <p id="directoryLocation"></p>
+      <button id="directoryUp">上一级</button>
+      <ul id="directoryChildren"></ul><button id="directoryMore" hidden>更多目录</button>
+      <div id="directoryCreate"><label>新目录名称<input id="directoryName" maxlength="220"></label><button id="directoryAdd">创建并进入</button></div>
+      <p id="directoryError" role="status"></p>
+      <button id="directoryChoose" class="primary">保存到此目录</button>
+      <button id="directoryDefault">使用默认上传目录</button><button id="directoryClose">取消</button>
+    </dialog>
   </body>
 </html>

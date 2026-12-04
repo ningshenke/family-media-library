@@ -2,6 +2,7 @@ use crate::{
     auth::{self, session, token, user},
     db::{Error, Result, Store},
     format, library,
+    upload_directory::{self, Directory},
     upload_io::{CHUNK, absent, make_dir, ordinary, read_chunk, write_chunk},
 };
 use axum::{
@@ -122,12 +123,22 @@ fn numbered(original: &str, i: usize) -> Result<String> {
     library::portable_name(&name)?;
     Ok(name)
 }
-fn occupied(db: &Connection, root: &Path, name: &str, except: &str) -> Result<bool> {
+fn occupied(
+    db: &Connection,
+    root: &Path,
+    name: &str,
+    except: &str,
+    directory: Option<&str>,
+) -> Result<bool> {
     let parent = folder(name);
-    if !absent(&root.join(name))? || !absent(&root.join("上传").join(&parent))? {
+    let taken = match directory {
+        Some(path) => !Directory::open(root, path)?.free(name)?,
+        None => !absent(&root.join(name))? || !absent(&root.join("上传").join(&parent))?,
+    };
+    if taken {
         return Ok(true);
     }
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM book_uploads WHERE folder=? COLLATE NOCASE AND id<>? AND state IN('open','publishing'))",params![parent,except],|r|r.get(0))?)
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM book_uploads WHERE directory IS ? COLLATE NOCASE AND folder=? COLLATE NOCASE AND id<>? AND state IN('open','publishing'))",params![directory,parent,except],|r|r.get(0))?)
 }
 pub(crate) fn destination(
     db: &Connection,
@@ -135,10 +146,11 @@ pub(crate) fn destination(
     original: &str,
     policy: Conflict,
     except: &str,
+    directory: Option<&str>,
 ) -> Result<Option<String>> {
     for i in 1..=10000 {
         let name = numbered(original, i)?;
-        if !occupied(db, root, &name, except)? {
+        if !occupied(db, root, &name, except, directory)? {
             return Ok(Some(name));
         }
         match policy {
@@ -161,6 +173,7 @@ pub struct Create {
     size: i64,
     sha256: String,
     request_id: String,
+    directory: Option<String>,
     #[serde(default)]
     on_conflict: Conflict,
 }
@@ -170,6 +183,7 @@ pub struct Task {
     id: String,
     name: String,
     target_name: String,
+    directory: Option<String>,
     size: i64,
     sha256: String,
     received: i64,
@@ -189,17 +203,29 @@ impl Task {
             state: r.get(6)?,
             on_conflict: r.get(7)?,
             chunk_size: CHUNK,
+            directory: r.get(8)?,
         })
     }
     fn staged(&self, root: &Path) -> PathBuf {
         root.join(".reader-uploads").join(&self.id)
     }
+    fn pending_path(&self, root: &Path) -> PathBuf {
+        let stage = self.staged(root);
+        if self.directory.is_some() {
+            stage.join(&self.name)
+        } else {
+            stage
+        }
+    }
     fn relative(&self) -> String {
-        format!("上传/{}/{}", folder(&self.target_name), self.target_name)
+        match &self.directory {
+            Some(dir) => upload_directory::relative(dir, &self.target_name),
+            None => format!("上传/{}/{}", folder(&self.target_name), self.target_name),
+        }
     }
 }
 const SELECT: &str =
-    "SELECT id,name,target_name,size,sha256,received,state,policy FROM book_uploads";
+    "SELECT id,name,target_name,size,sha256,received,state,policy,directory FROM book_uploads";
 fn lookup(db: &Connection, uid: i64, id: &str) -> Result<Task> {
     db.query_row(
         &format!("{SELECT} WHERE owner=? AND id=?"),
@@ -217,6 +243,9 @@ fn declare(
     batch_tasks: &HashSet<String>,
 ) -> Result<Task> {
     library::portable_name(&input.name)?;
+    if let Some(dir) = &input.directory {
+        Directory::open(root, dir)?;
+    }
     if format::format(&input.name).is_none() {
         return Err(Error::bad("请选择支持的书籍格式"));
     }
@@ -250,7 +279,7 @@ fn declare(
         )
         .optional()?
     {
-        if task.name != input.name
+        if task.directory != input.directory || task.name != input.name
             || task.sha256 != input.sha256
             || task.size != input.size
         {
@@ -258,9 +287,9 @@ fn declare(
         }
         return Ok(task);
     }
-    let mut pending=db.prepare(&format!("{SELECT} WHERE owner=? AND name=? AND size=? AND sha256=? AND state IN('open','publishing') ORDER BY rowid"))?;
+    let mut pending=db.prepare(&format!("{SELECT} WHERE owner=? AND directory IS ? AND name=? AND size=? AND sha256=? AND state IN('open','publishing') ORDER BY rowid"))?;
     for task in pending.query_map(
-        params![uid, input.name, input.size, input.sha256],
+        params![uid, input.directory, input.name, input.size, input.sha256],
         Task::row,
     )? {
         let task = task?;
@@ -269,12 +298,19 @@ fn declare(
             return Ok(task);
         }
     }
-    let name = destination(db, root, &input.name, input.on_conflict, "")?;
+    let name = destination(
+        db,
+        root,
+        &input.name,
+        input.on_conflict,
+        "",
+        input.directory.as_deref(),
+    )?;
     let state = if name.is_some() { "open" } else { "skipped" };
     let name = name.as_ref().unwrap_or(&input.name);
     let id = token();
-    db.execute("INSERT INTO book_uploads(id,owner,name,target_name,folder,policy,size,sha256,state) VALUES(?,?,?,?,?,?,?,?,?)",
-        params![id,uid,input.name,name,folder(name),input.on_conflict.name(),input.size,input.sha256,state])?;
+    db.execute("INSERT INTO book_uploads(id,owner,name,target_name,folder,policy,size,sha256,state,directory) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        params![id,uid,input.name,name,folder(name),input.on_conflict.name(),input.size,input.sha256,state,input.directory])?;
     bind_request(db, uid, &input.request_id, &id)?;
     lookup(db, uid, &id)
 }
@@ -297,7 +333,12 @@ async fn reserve(s: Store, key: String, files: Vec<Create>) -> Result<Vec<Task>>
         let mut reserved = HashSet::new();
         let mut tasks = Vec::with_capacity(files.len());
         for file in files {
-            if file.on_conflict == Conflict::Fail && !fail_names.insert(file.name.to_lowercase()) {
+            if file.on_conflict == Conflict::Fail
+                && !fail_names.insert((
+                    file.directory.as_ref().map(|s| s.to_lowercase()),
+                    file.name.to_lowercase(),
+                ))
+            {
                 return Err(Error::conflict("批次包含重名文件"));
             }
             let task = declare(&tx, &root, uid, &file, &reserved)?;
@@ -421,15 +462,24 @@ fn finish_file(db: &mut Connection, root: &Path, key: &str, id: &str) -> Result<
     if task.received != task.size {
         return Err(Error::conflict("请先传完剩余分片"));
     }
-    make_dir(&root.join("上传"))?;
+    let directory = task
+        .directory
+        .as_deref()
+        .map(|d| Directory::open(root, d))
+        .transpose()?;
+    if directory.is_none() {
+        make_dir(&root.join("上传"))?;
+    }
     if task.state == "open" {
-        if occupied(&tx, root, &task.target_name, id)? {
+        if occupied(&tx, root, &task.target_name, id, task.directory.as_deref())? {
             let policy = match task.on_conflict.as_str() {
                 "rename" => Conflict::Rename,
                 "skip" => Conflict::Skip,
                 _ => Conflict::Fail,
             };
-            let Some(name) = destination(&tx, root, &task.name, policy, id)? else {
+            let Some(name) =
+                destination(&tx, root, &task.name, policy, id, task.directory.as_deref())?
+            else {
                 discard_staged(&task, root)?;
                 tx.execute("UPDATE book_uploads SET state='skipped' WHERE id=?", [id])?;
                 tx.commit()?;
@@ -447,7 +497,7 @@ fn finish_file(db: &mut Connection, root: &Path, key: &str, id: &str) -> Result<
     let staging = task.staged(root);
     let final_file = root.join(task.relative());
     let target = final_file.parent().expect("managed book folder");
-    let published = absent(&staging)?;
+    let published = absent(&task.pending_path(root))?;
     let source = if published {
         final_file.clone()
     } else {
@@ -463,7 +513,16 @@ fn finish_file(db: &mut Connection, root: &Path, key: &str, id: &str) -> Result<
     let book = verify(db, root, &source, &task)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     uploader(&tx, key)?;
-    if !published {
+    if let Some(dir) = directory {
+        if !published {
+            dir.publish(&source, &task.target_name)?;
+        }
+        if !absent(&staging)? {
+            ordinary(&staging)?;
+            fs::remove_dir(&staging)?;
+        }
+        ordinary(&final_file)?;
+    } else if !published {
         if !absent(target)? || !absent(&root.join(&task.target_name))? {
             return Err(Error::conflict("目标已被其他文件占用，原文件已保留"));
         }
@@ -510,7 +569,7 @@ pub async fn cancel(
         let task = lookup(&tx, user(&tx, &key)?.id, &id)?;
         if task.state == "complete"
             || (task.state == "publishing"
-                && absent(&task.staged(&root))?
+                && absent(&task.pending_path(&root))?
                 && !absent(&root.join(task.relative()))?)
         {
             return Err(Error::conflict("原文件已发布，请继续完成入库"));
@@ -547,11 +606,19 @@ pub fn recover(db: &mut Connection, root: &Path) -> Result<()> {
     for task in tasks {
         let path = root.join(task.relative());
         let result = (|| -> Result<()> {
-            if !absent(&task.staged(root))? || absent(&path)? {
+            let stage = task.staged(root);
+            if let Some(dir) = &task.directory {
+                Directory::open(root, dir)?;
+            }
+            if !absent(&task.pending_path(root))? || absent(&path)? {
                 return Ok(());
             }
             ordinary(&path)?;
             let book = verify(db, root, &path, &task)?;
+            if task.directory.is_some() && !absent(&stage)? {
+                ordinary(&stage)?;
+                fs::remove_dir(&stage)?;
+            }
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             library::index(&tx, &task.sha256, &task.relative(), book)?;
             tx.execute(

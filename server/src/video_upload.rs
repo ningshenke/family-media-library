@@ -2,6 +2,7 @@ use crate::{
     auth::{session, token, user},
     db::{Error, Result, Store},
     library::portable_name,
+    upload_directory::{self, Directory},
     video_scan::{catalog_permit, inspect, mime, modified_ns},
 };
 use axum::{
@@ -17,13 +18,14 @@ use std::{
 };
 
 use crate::upload_io::{CHUNK, absent, make_dir, ordinary, read_chunk, write_chunk};
-const COLUMNS: &str = "id,name,size,sha256,received,state";
+const COLUMNS: &str = "id,name,size,sha256,received,state,directory";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Upload {
     id: String,
     name: String,
+    directory: Option<String>,
     size: i64,
     sha256: String,
     received: i64,
@@ -39,6 +41,7 @@ impl Upload {
             sha256: r.get(3)?,
             received: r.get(4)?,
             state: r.get(5)?,
+            directory: r.get(6)?,
             chunk_size: CHUNK,
         })
     }
@@ -46,7 +49,10 @@ impl Upload {
         root.join(".reader-uploads").join(&self.id)
     }
     fn relative(&self) -> String {
-        format!("上传/{}/{}", self.name, self.name)
+        match &self.directory {
+            Some(dir) => upload_directory::relative(dir, &self.name),
+            None => format!("上传/{}/{}", self.name, self.name),
+        }
     }
 }
 fn admin(db: &Connection, key: &str) -> Result<i64> {
@@ -63,8 +69,12 @@ fn lookup(db: &Connection, uid: i64, id: &str) -> Result<Upload> {
     .optional()?
     .ok_or_else(|| Error(StatusCode::NOT_FOUND, "未找到当前账号的上传任务".into()))
 }
-fn target_free(root: &Path, name: &str) -> Result<()> {
-    if !absent(&root.join(name))? || !absent(&root.join("上传").join(name))? {
+fn target_free(root: &Path, name: &str, directory: Option<&Directory>) -> Result<()> {
+    let taken = match directory {
+        Some(dir) => !dir.free(name)?,
+        None => !absent(&root.join(name))? || !absent(&root.join("上传").join(name))?,
+    };
+    if taken {
         return Err(Error::conflict("同名视频已存在，请改名后上传"));
     }
     Ok(())
@@ -72,6 +82,7 @@ fn target_free(root: &Path, name: &str) -> Result<()> {
 #[derive(Deserialize)]
 pub struct Create {
     name: String,
+    directory: Option<String>,
     size: i64,
     sha256: String,
 }
@@ -87,6 +98,7 @@ pub async fn start(
         let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let uid=admin(&tx,&key)?;
         portable_name(&input.name)?;
+        let directory=input.directory.as_deref().map(|d|Directory::open(&root,d)).transpose()?;
         if mime(Path::new(&input.name)).is_none() { return Err(Error::bad("请选择 MP4、M4V、WebM 或 MKV 视频")); }
         if !(12..=9_007_199_254_740_991).contains(&input.size) || input.sha256.len()!=64 ||
             !input.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
@@ -94,8 +106,8 @@ pub async fn start(
         }
         if let Some(task)=tx.query_row(
             &format!("SELECT {COLUMNS} FROM video_uploads
-              WHERE owner=? AND name=? AND sha256=? AND size=? ORDER BY rowid DESC LIMIT 1"),
-            params![uid,input.name,input.sha256,input.size], Upload::row
+              WHERE owner=? AND directory IS ? AND name=? AND sha256=? AND size=? ORDER BY rowid DESC LIMIT 1"),
+            params![uid,input.directory,input.name,input.sha256,input.size], Upload::row
         ).optional()? {
             if task.state!="complete" {return Ok(Json(task));}
             // A repeated request after a lost completion response can use the last receipt.
@@ -109,13 +121,13 @@ pub async fn start(
                 return Ok(Json(task));
             }
         }
-        target_free(&root,&input.name)?;
-        let reserved:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM video_uploads WHERE name=? COLLATE NOCASE AND state!='complete')",
-            [&input.name], |r|r.get(0))?;
+        target_free(&root,&input.name,directory.as_ref())?;
+        let reserved:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM video_uploads WHERE directory IS ? COLLATE NOCASE AND name=? COLLATE NOCASE AND state!='complete')",
+            params![input.directory,input.name], |r|r.get(0))?;
         if reserved { return Err(Error::conflict("此文件名已有未完成的上传，请选择原文件续传或改名")); }
         let id=token();
-        tx.execute("INSERT INTO video_uploads(id,owner,name,size,sha256) VALUES(?,?,?,?,?)",
-            params![id,uid,input.name,input.size,input.sha256])?;
+        tx.execute("INSERT INTO video_uploads(id,owner,name,size,sha256,directory) VALUES(?,?,?,?,?,?)",
+            params![id,uid,input.name,input.size,input.sha256,input.directory])?;
         let task=lookup(&tx,uid,&id)?;
         tx.commit()?;
         Ok(Json(task))
@@ -211,13 +223,25 @@ fn publish(db: &mut Connection, root: &Path, key: &str, id: &str) -> Result<Uplo
     let relative = task.relative();
     let final_file = root.join(&relative);
     let parent = final_file.parent().expect("managed video path");
-    make_dir(&root.join("上传"))?;
-    let recovering = task.state == "publishing" && absent(&staging)?;
+    let directory = task
+        .directory
+        .as_deref()
+        .map(|d| Directory::open(root, d))
+        .transpose()?;
+    if directory.is_none() {
+        make_dir(&root.join("上传"))?;
+    }
+    let pending = if directory.is_some() {
+        staging.join(&task.name)
+    } else {
+        staging.clone()
+    };
+    let recovering = task.state == "publishing" && absent(&pending)?;
     let source = if recovering {
         ordinary(parent)?;
         final_file.clone()
     } else {
-        target_free(root, &task.name)?;
+        target_free(root, &task.name, directory.as_ref())?;
         ordinary(&staging)?;
         staging.join(&task.name)
     };
@@ -239,8 +263,19 @@ fn publish(db: &mut Connection, root: &Path, key: &str, id: &str) -> Result<Uplo
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     admin(&tx, key)?;
     if !recovering {
-        target_free(root, &task.name)?;
-        fs::rename(&staging, parent)?;
+        target_free(root, &task.name, directory.as_ref())?;
+        if let Some(dir) = &directory {
+            dir.publish(&source, &task.name)?;
+        } else {
+            fs::rename(&staging, parent)?;
+        }
+    }
+    if directory.is_some() {
+        if !absent(&staging)? {
+            ordinary(&staging)?;
+            fs::remove_dir(&staging)?;
+        }
+        ordinary(&final_file)?;
     }
     let known:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM videos WHERE id=?1) AND NOT EXISTS(SELECT 1 FROM video_first_recognition WHERE video=?1)",[&scanned.id],|r|r.get(0))?;
     scanned.index(&tx)?;
@@ -304,6 +339,13 @@ pub async fn cancel(
                 return Err(Error::conflict("该上传已完成"));
             }
             let staging = task.staged(&root);
+            let staged_file = staging.join(&task.name);
+            if task.state == "publishing"
+                && absent(&staged_file)?
+                && !absent(&root.join(task.relative()))?
+            {
+                return Err(Error::conflict("原文件已发布，请继续完成入库"));
+            }
             if !absent(&staging)? {
                 ordinary(&staging)?;
                 let file = staging.join(&task.name);
@@ -312,8 +354,6 @@ pub async fn cancel(
                     fs::remove_file(file)?;
                 }
                 fs::remove_dir(staging)?;
-            } else if task.state == "publishing" && !absent(&root.join(task.relative()))? {
-                return Err(Error::conflict("原文件已发布，请继续完成入库"));
             }
             tx.execute("DELETE FROM video_uploads WHERE id=?", [id])?;
             tx.commit()?;

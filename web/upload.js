@@ -67,3 +67,75 @@ async function transferChunks(endpoint, file, task, signal, report) {
 
   return task;
 }
+
+const uploadDirectories=(()=>{
+  const values={books:null,videos:null};
+  const trigger={books:"bookDirectory",videos:"videoDirectory"};
+  const roots={books:"书库根目录",videos:"影片根目录"};
+  let current=null, folder="", cursor="";
+  function label(kind){return values[kind]===null?"默认上传目录":values[kind] || roots[kind];}
+  function reset(kind){
+    values[kind]=null;$(trigger[kind]).textContent="保存目录 · "+label(kind);
+    if(current===kind){current=null;$("directoryDialog").close();}
+  }
+  function choose(path){
+    if(!current)return;
+    values[current]=path;$(trigger[current]).textContent="保存目录 · "+label(current);
+    $("directoryDialog").close();
+  }
+  async function step(fn){
+    try{$("directoryError").textContent="";await fn();}
+    catch(e){$("directoryError").textContent=e.message;}
+  }
+  async function browse(path,more=false){
+    const kind=current, account=user;
+    const params=new URLSearchParams({folder:path,after:more?cursor:""});
+    const data=await api("/upload-directories/"+kind+"?"+params);
+    if(kind!==current || user!==account)return;
+    folder=path;
+    $("directoryLocation").textContent=[roots[kind],path].filter(Boolean).join(" / ");
+    $("directoryUp").disabled=!path;
+    $("directoryChoose").disabled=false;
+    const list=$("directoryChildren");
+    if(!more)list.replaceChildren();
+    for(const child of data.children){
+      const row=element("li","");
+      row.append(button(child,()=>step(()=>browse([path,child].filter(Boolean).join("/")))));
+      list.append(row);
+    }
+    cursor=data.children.at(-1) || "";
+    $("directoryMore").hidden=!data.more;
+    if(!list.childElementCount)list.append(element("li","此目录没有可选的子目录。","meta"));
+  }
+  function init(){
+    for(const [kind,id] of Object.entries(trigger)){
+      $(id).onclick=()=>action(()=>step(async()=>{
+        current=kind;folder="";cursor="";
+        $("directoryName").value="";$("directoryCreate").hidden=!user.admin;
+        $("directoryTitle").textContent=kind==="books"?"选择书籍保存目录":"选择影片保存目录";
+        $("directoryChildren").replaceChildren();$("directoryLocation").textContent="";
+        $("directoryChoose").disabled=$("directoryUp").disabled=true;
+        $("directoryMore").hidden=true;
+        $("directoryDialog").showModal();
+        try{await browse(values[kind] || "");}
+        catch(e){if(!values[kind])throw e;await browse("");$("directoryError").textContent="上次选择的目录已变化，请重新选择。";}
+      }));
+    }
+    $("directoryUp").onclick=()=>action(()=>step(()=>browse(folder.split("/").slice(0,-1).join("/"))));
+    $("directoryMore").onclick=()=>action(()=>step(()=>browse(folder,true)));
+    $("directoryAdd").onclick=()=>action(()=>step(async()=>{
+      const name=$("directoryName").value.trim();
+      if(!name)throw Error("请填写目录名称");
+      const kind=current;
+      const data=await api("/upload-directories/"+kind,"POST",{folder,name});
+      if(current!==kind)return;
+      $("directoryName").value="";await browse(data.folder);
+    }));
+    $("directoryChoose").onclick=()=>choose(folder);
+    $("directoryDefault").onclick=()=>choose(null);
+    $("directoryClose").onclick=()=>$("directoryDialog").close();
+    $("directoryDialog").onclose=()=>{current=null;};
+  }
+  return {get:kind=>values[kind],reset,init,
+    suffix:task=>task.directory==null?"":" · "+(task.directory || "根目录")};
+})();

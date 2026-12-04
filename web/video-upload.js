@@ -16,7 +16,7 @@ async function refreshVideoTasks() {
     row.append(
       element(
         "span",
-        task.name +
+        task.name + uploadDirectories.suffix(task) +
           " · " +
           Math.floor((100 * task.received) / task.size) +
           "% 已接收 ",
@@ -32,6 +32,12 @@ async function refreshVideoTasks() {
         }),
       );
     }
+    if(task.received<task.size)row.append(button("选择原文件续传",()=>{
+      const input=$("videoResumeFile");
+      input.value="";
+      input.onchange=()=>{if(input.files[0])uploadSelectedVideos([input.files[0]],task).catch(e=>transferMessage(e.message));};
+      input.click();
+    }));
     row.append(
       button("丢弃暂存", async () => {
         if (videoBatch) throw Error("请先暂停当前上传");
@@ -44,10 +50,11 @@ async function refreshVideoTasks() {
   }
 }
 
-async function sendVideo(file, signal) {
+async function sendVideo(file, signal, directory, resume) {
   const sha256 = await checkFile(file, signal, transferMessage);
-  const body = { name: file.name, size: file.size, sha256 };
-  let task = await api("/video-uploads", "POST", body);
+  if(resume && (resume.sha256!==sha256 || resume.size!==file.size))throw Error("所选原文件与上传任务不符");
+  const task=resume ? await api("/video-uploads/"+resume.id) :
+    await api("/video-uploads","POST",{name:file.name,size:file.size,sha256,directory});
   signal.throwIfAborted();
   if (task.state === "complete") return;
   await transferChunks("/video-uploads",file,task,signal,transferMessage);
@@ -55,9 +62,9 @@ async function sendVideo(file, signal) {
   await api("/video-uploads/" + task.id + "/finish", "POST");
 }
 
-async function uploadSelectedVideos() {
+async function uploadSelectedVideos(files=Array.from($("videoFiles").files), resume=null) {
   if (videoBatch || !user?.admin) return;
-  const files = Array.from($("videoFiles").files);
+  const directory=resume ? resume.directory : uploadDirectories.get("videos");
   if (!files.length) {
     transferMessage("请先选择视频文件");
     return;
@@ -72,9 +79,9 @@ async function uploadSelectedVideos() {
     for (const file of files) {
       if (batch.signal.aborted) break;
       try {
-        await sendVideo(file, batch.signal);
+        await sendVideo(file, batch.signal, directory, resume);
         if (user === owner)
-          $("videoResults").append(element("li", file.name + " · 已入库"));
+          $("videoResults").append(element("li", file.name + " · 已入库"+uploadDirectories.suffix({directory})));
       } catch (e) {
         if (!batch.signal.aborted && user === owner)
           $("videoResults").append(
@@ -108,6 +115,8 @@ function initVideoUploads() {
 }
 function clearVideoUploads() {
   videoBatch?.abort();
+  uploadDirectories.reset("videos");
+  $("videoResumeFile").onchange=null;
   $("videoTasks").replaceChildren();
   $("videoResults").replaceChildren();
   $("videoFiles").value = "";

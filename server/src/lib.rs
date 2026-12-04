@@ -45,6 +45,7 @@ mod search;
 mod speech;
 mod subtitle_text;
 mod txt_layout;
+mod upload_directory;
 mod upload_io;
 mod video;
 mod video_audio;
@@ -138,6 +139,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/settings/library-shelf",get(browse::settings).put(browse::configure))
         .route("/api/v1/library/browse",get(browse::directory))
         .route("/api/v1/library/browse/shelf",post(browse::change_shelf).layer(axum::extract::DefaultBodyLimit::max(262144)))
+        .route("/api/v1/upload-directories/{kind}",get(upload_directory::browse).post(upload_directory::create))
         .route("/api/v1/settings/book-uploads",get(book_upload::settings).put(book_upload::configure))
         .route("/api/v1/book-uploads",get(book_upload::list).post(book_upload::start))
         .route("/api/v1/book-uploads/batch",post(book_upload::batch).layer(axum::extract::DefaultBodyLimit::max(32768)))

@@ -557,6 +557,7 @@ $("pdfDefault").onchange = () =>
       await api("/settings/pdf", "PUT", { mode: $("pdfDefault").value });
       notice("已保存 PDF 默认阅读方式。");
     });
+uploadDirectories.init();
 initVideoUploads();
 initBookUploads();
 libraryFolders.init();
