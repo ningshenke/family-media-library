@@ -16,11 +16,6 @@ use tokio::{sync::Mutex, time::Instant};
 
 const API: &str = "https://www.wikidata.org/w/api.php";
 const LANGUAGES: &[&str] = &["zh-hans", "zh-cn", "zh", "zh-hant", "zh-tw", "en", "ja"];
-const AGENT: &str = concat!(
-    "FamilyMediaLibrary/",
-    env!("CARGO_PKG_VERSION"),
-    " (https://github.com/ningshenke/family-media-library)"
-);
 const BYTE_LIMIT: usize = 5 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(900);
 const WORK_TYPES: &str = "haswbstatement:P4947|P4983|P31=Q11424|P31=Q5398426|P31=Q20650540";
@@ -50,18 +45,11 @@ struct CacheEntry {
 #[derive(Default)]
 struct Lookup {
     entries: VecDeque<CacheEntry>,
-    next_request: Option<Instant>,
-    backoff: Option<Instant>,
+    http: outbound::CatalogRequests,
 }
 
 static LOOKUP: OnceLock<Mutex<Lookup>> = OnceLock::new();
 
-fn busy() -> Error {
-    Error(
-        StatusCode::TOO_MANY_REQUESTS,
-        "正在查询或资料服务要求稍后再试。".into(),
-    )
-}
 fn unavailable() -> Error {
     Error(
         StatusCode::BAD_GATEWAY,
@@ -148,47 +136,14 @@ struct Work {
 
 impl Lookup {
     async fn fetch(&mut self, client: &Client, params: &[(&str, &str)]) -> Result<Value> {
-        if self.backoff.is_some_and(|end| end > Instant::now()) {
-            return Err(busy());
-        }
-        if let Some(next) = self.next_request {
-            tokio::time::sleep_until(next).await;
-        }
-        self.next_request = Some(Instant::now() + Duration::from_secs(1));
-        let mut res = client
+        let request = client
             .get(API)
             .query(&[("format", "json"), ("maxlag", "5")])
-            .query(params)
-            .timeout(Duration::from_secs(12))
-            .send()
-            .await
-            .map_err(|_| unavailable())?;
-        if matches!(res.status().as_u16(), 429 | 503) {
-            let delay = res
-                .headers()
-                .get("retry-after")
-                .and_then(|s| s.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(60)
-                .clamp(1, 86400);
-            self.backoff = Some(Instant::now() + Duration::from_secs(delay));
-            return Err(busy());
-        }
-        if !res.status().is_success() || res.content_length().is_some_and(|n| n > BYTE_LIMIT as u64)
-        {
-            return Err(unavailable());
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = res.chunk().await.map_err(|_| unavailable())? {
-            if chunk.len() > BYTE_LIMIT - bytes.len() {
-                return Err(unavailable());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let data: Value = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
+            .query(params);
+        let data = self.http.json(request, BYTE_LIMIT, unavailable).await?;
         if data["error"]["code"] == "maxlag" {
-            self.backoff = Some(Instant::now() + Duration::from_secs(10));
-            return Err(busy());
+            self.http.defer(Duration::from_secs(10));
+            return Err(outbound::catalog_busy());
         }
         if data.get("error").is_some() {
             return Err(unavailable());
@@ -219,7 +174,7 @@ impl Lookup {
         if let Some(hit) = self.entries.iter().find(|e| e.term == term) {
             return Ok(hit.candidates.clone());
         }
-        let client = outbound::catalog_client(AGENT)?;
+        let client = outbound::catalog_client(outbound::CATALOG_AGENT)?;
         let expression = format!("inlabel:\"{term}@*\" {WORK_TYPES}");
         let found = self
             .fetch(
@@ -317,6 +272,6 @@ pub async fn search(
     let mut lookup = LOOKUP
         .get_or_init(|| Mutex::new(Lookup::default()))
         .try_lock()
-        .map_err(|_| busy())?;
+        .map_err(|_| outbound::catalog_busy())?;
     lookup.search(&term).await.map(Json)
 }

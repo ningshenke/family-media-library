@@ -52,3 +52,5 @@ SOFTWARE.
 视频兼容转换通过同一个受限子进程使用 Debian 的 FFmpeg libavcodec 解码，libswscale 缩放并转换像素格式，libx264 编码 H.264。Rust 服务负责选择播放方式、授权、队列和缓存。运行镜像包含相应 Debian 包的版权与许可文件。[FFmpeg 解码和编码接口](https://ffmpeg.org/doxygen/5.1/group__lavc__encdec.html) · [libswscale](https://ffmpeg.org/doxygen/5.1/group__libsws.html)
 
 影片资料使用 Wikidata 提供的 CC0 结构化数据。匹配界面标明资料提供方和对应条目，使用者自行选择采用的字段。[Wikidata 数据使用与接口说明](https://www.wikidata.org/wiki/Wikidata:Data_access)
+
+音乐匹配使用 MusicBrainz 的录音、艺人署名、发行名称、地区、日期与公开标识。匹配页链接到相应录音与发行，家庭实例按需调用查询接口。[MusicBrainz 数据许可](https://musicbrainz.org/doc/About/Data_License) · [接口使用与限流](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)

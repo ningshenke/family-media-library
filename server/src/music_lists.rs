@@ -61,9 +61,8 @@ impl List {
         self.shuffled.as_deref().unwrap_or(&self.tracks)
     }
     pub fn rows(&self, db: &Connection) -> Result<Vec<Value>> {
-        let mut q=db.prepare_cached("SELECT c.id,c.title,c.book,b.title,c.mime,c.available,coalesce(json_extract(t.tags,'$.artist'),'')
-            FROM json_each(?) j JOIN audio_chapters c ON c.id=j.value JOIN audio_books b ON b.id=c.book
-            LEFT JOIN music_tags t ON t.chapter=c.id WHERE c.is_music ORDER BY j.key")?;
+        let mut q=db.prepare_cached("SELECT c.id,c.title,c.book,c.album,c.mime,c.available,c.artist
+            FROM json_each(?) j JOIN audio_display c ON c.id=j.value WHERE c.is_music ORDER BY j.key")?;
         Ok(q.query_map([encoded(self.ordered())?],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,
             "book":r.get::<_,String>(2)?,"album":r.get::<_,String>(3)?,"type":r.get::<_,String>(4)?,"available":r.get::<_,bool>(5)?,"artist":r.get::<_,String>(6)?})))?.collect::<rusqlite::Result<_>>()?)
     }

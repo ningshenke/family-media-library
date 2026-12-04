@@ -144,6 +144,7 @@ const listening = (() => {
     }
     const item = s.chapters[index],
       audio = document.createElement("audio");
+    if(s.kind==="music")$("audioTitle").textContent=item.album || s.title;
     s.index = index;
     s.audio = audio;
     audio.dataset.chapter=item.id;
@@ -306,6 +307,13 @@ const listening = (() => {
       const row=element("li","");
       row.append(button(number+" · "+track.title,()=>open(album,track.id)));
       if (track.artist) row.append(element("span",track.artist,"meta"));
+      const release=[track.releaseTitle!==album.title ? track.releaseTitle : "",track.releaseDate].filter(Boolean).join(" · ");
+      if(release)row.append(element("small",release,"meta"));
+      row.append(button("曲目资料",()=>trackMetadata.open(track,async()=>{
+        await musicLists.refresh();
+        if($("musicQuery").value.trim()){await show(true);return;}
+        list.replaceChildren();await tracksFor(album,list);
+      })));
       musicLists.controls(row,track);
       list.append(row);
     });
@@ -357,6 +365,7 @@ const listening = (() => {
     }
   }
   function reset() {
+    trackMetadata.close();
     musicLists.reset();
     audioUploads.reset();
     ++generation;
@@ -367,6 +376,7 @@ const listening = (() => {
     musicMode=false;
   }
   function init() {
+    trackMetadata.init();
     musicLists.init();
     audioUploads.init();
     document.addEventListener("visibilitychange",()=>{

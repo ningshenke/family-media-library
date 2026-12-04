@@ -151,10 +151,10 @@ fn album_page(db: &Connection, uid: i64, search: Search, configured: bool) -> Re
     let term = search.q.trim();
     let mut query=db.prepare("SELECT b.id,b.title,m.artist,(SELECT count(*) FROM audio_chapters c WHERE c.book=b.id AND c.available) AS tracks,
         last.title,p.position_ms FROM music_albums m JOIN audio_books b ON b.id=m.book
-        LEFT JOIN audio_progress p ON p.book=b.id AND p.user_id=?1 LEFT JOIN audio_chapters last ON last.id=p.chapter
+        LEFT JOIN audio_progress p ON p.book=b.id AND p.user_id=?1 LEFT JOIN audio_display last ON last.id=p.chapter
         WHERE (tracks>0 OR (p.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='music' AND a.item=p.chapter))) AND (?2='' OR instr(lower(b.title||' '||m.artist),lower(?2))>0 OR
-          EXISTS(SELECT 1 FROM audio_chapters c JOIN music_tags t ON t.chapter=c.id WHERE c.book=b.id AND c.available AND
-            instr(lower(c.title||' '||json_extract(t.tags,'$.artist')),lower(?2))>0))
+          EXISTS(SELECT 1 FROM audio_display c WHERE c.book=b.id AND c.available AND
+            instr(lower(c.title||' '||c.artist||' '||c.album||' '||c.date),lower(?2))>0))
         ORDER BY b.title COLLATE NOCASE,m.artist COLLATE NOCASE,b.id LIMIT 49 OFFSET ?3")?;
     let mut rows = query.query(params![uid, term, search.offset])?;
     let mut albums = Vec::new();
@@ -182,13 +182,13 @@ fn album_page(db: &Connection, uid: i64, search: Search, configured: bool) -> Re
 }
 
 fn tracks(db: &Connection, id: &str, term: &str, limit: i64) -> Result<Vec<Value>> {
-    let mut q=db.prepare("SELECT c.id,c.title,json_extract(t.tags,'$.artist'),json_extract(t.tags,'$.disc'),json_extract(t.tags,'$.track')
-        FROM audio_chapters c JOIN music_tags t ON t.chapter=c.id WHERE c.available AND c.book=?1 AND
-        (?2='' OR instr(lower(c.title||' '||json_extract(t.tags,'$.artist')),lower(?2))>0) ORDER BY c.ordinal,c.id LIMIT ?3")?;
+    let mut q=db.prepare("SELECT c.id,c.title,c.artist,c.disc,c.track,c.album,c.date
+        FROM audio_display c WHERE c.available AND c.book=?1 AND
+        (?2='' OR instr(lower(c.title||' '||c.artist||' '||c.album||' '||c.date),lower(?2))>0) ORDER BY c.ordinal,c.id LIMIT ?3")?;
     let rows = q.query_map(params![id, term, limit], |r| {
         Ok(
             json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,
-        "artist":r.get::<_,String>(2)?,"disc":r.get::<_,u32>(3)?,"track":r.get::<_,u32>(4)?}),
+        "artist":r.get::<_,String>(2)?,"disc":r.get::<_,u32>(3)?,"track":r.get::<_,u32>(4)?,"releaseTitle":r.get::<_,String>(5)?,"releaseDate":r.get::<_,String>(6)?}),
         )
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)

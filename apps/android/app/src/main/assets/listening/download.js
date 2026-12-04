@@ -14,7 +14,7 @@ window.addEventListener("message",event=>{
       let ms=expected.chapter===selected.id?expected.positionMs:selected.positionMs||0;
       if(expected.chapter===selected.id && ms>=expected.durationMs)ms=0;
       return {title:selected.collection || selected.title,kind:selected.kind,
-        chapters:plan.tracks.map(m=>({id:m.id,title:m.title,artist:m.detail,size:m.size})),
+        chapters:plan.tracks.map(m=>({id:m.id,title:m.title,artist:m.detail,album:m.collection,size:m.size})),
         playFrom:{chapter:selected.id,positionMs:ms},
         ratePercent:await readerDeviceSession.readPreference("audioRate:"+scope.owner+":"+scope.kind) || 100};
     }

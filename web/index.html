@@ -58,6 +58,7 @@
     <script src="/listening-controls.js" defer></script>
     <script src="/music-lists.js" defer></script>
     <script src="/offline/audio-guide.js" defer></script>
+    <script src="/track-metadata.js" defer></script>
     <script src="/audiobooks.js" defer></script>
     <script src="/statistics.js" defer></script>
     <script src="/app.js" defer></script>
@@ -331,6 +332,25 @@
       </section>
       <section id="audioBooks" hidden>
         <h1 id="audioLibraryTitle">有声书</h1><a id="offlineAudioLink" href="/offline/?media=audiobook">下载到离线影音</a>
+        <dialog id="trackMetadata" aria-labelledby="trackHeading">
+          <div class="titleRow"><h2 id="trackHeading"></h2><button id="trackClose" type="button">关闭</button></div>
+          <details id="trackLookup"><summary>在线匹配音乐资料</summary>
+            <form id="trackLookupForm">
+              <label>曲名或 MusicBrainz 录音链接 / 编号<input id="trackNameQuery" required maxlength="160"></label>
+              <label>艺人（可选）<input id="trackArtistQuery" maxlength="160"></label>
+              <small>按曲名查询会向 MusicBrainz 发送填写的曲名和艺人。已知录音链接或编号时，可直接读取该录音的发行资料。</small>
+              <button id="trackSearchButton">查询 MusicBrainz</button>
+            </form>
+            <p id="trackLookupMessage" role="status"></p><ul class="filmCandidates" id="trackResults"></ul>
+            <fieldset id="trackCompare" hidden><legend id="trackCompareTitle">核对录音</legend><div id="trackCompareFields"></div><button type="button" id="trackCopy">带入勾选字段</button></fieldset>
+          </details>
+          <form id="trackEdit">
+            <p id="trackHelp">留空的字段采用入库值。发行专辑用于显示，曲目仍属于原来的本地专辑。</p>
+            <div id="trackEditFields"></div>
+            <div class="actions" id="trackSources"></div><button type="button" id="trackForget" hidden>移除参考条目</button>
+            <p id="trackStatus" role="status"></p><button id="trackSave" type="submit" class="primary">保存曲目资料</button>
+          </form>
+        </dialog>
         <div id="audioBrowsing">
         <details id="musicLists" class="readerDetail" hidden><summary>收藏、歌单与播放队列</summary>
           <div class="readerTools"><label>查看<select id="musicListChoice"></select></label>

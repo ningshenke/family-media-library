@@ -48,10 +48,10 @@ SELECT b.id,b.title,'album' AS type,a.artist AS detail,'' AS format,NULL AS pare
 FROM music_albums a JOIN audio_books b ON b.id=a.book
 WHERE EXISTS(SELECT 1 FROM audio_chapters c WHERE c.book=b.id AND c.available=1)
 UNION ALL
-SELECT c.id,c.title,'track',trim(coalesce(json_extract(t.tags,'$.artist'),a.artist)||' · '||b.title),'',b.id,
-       c.title||' '||b.title||' '||a.artist||' '||coalesce(json_extract(t.tags,'$.artist'),''),1
-FROM audio_chapters c JOIN music_albums a ON a.book=c.book JOIN audio_books b ON b.id=c.book
-LEFT JOIN music_tags t ON t.chapter=c.id WHERE c.is_music=1 AND c.available=1";
+SELECT c.id,c.title,'track',trim(c.artist||' · '||c.album),'',c.book,
+       c.title||' '||c.album||' '||b.title||' '||a.artist||' '||c.artist||' '||c.date,1
+FROM audio_display c JOIN music_albums a ON a.book=c.book JOIN audio_books b ON b.id=c.book
+WHERE c.is_music=1 AND c.available=1";
 
 const AUDIOBOOKS: &str = "
 SELECT b.id,b.title,'audiobook' AS type,'' AS detail,'' AS format,NULL AS parent,b.title AS keywords,0 AS secondary

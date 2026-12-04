@@ -52,6 +52,8 @@ mod reading_status;
 mod search;
 mod speech;
 mod subtitle_text;
+mod track_metadata;
+mod music_lookup;
 mod txt_layout;
 mod upload_directory;
 mod upload_io;
@@ -175,6 +177,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/video-uploads/{id}", get(video_upload::get).put(video_upload::append).delete(video_upload::cancel))
         .route("/api/v1/video-uploads/{id}/finish", post(video_upload::finish))
         .route("/listening-controls.js",get(|| async {javascript(include_str!("../../web/listening-controls.js"))}))
+        .route("/track-metadata.js",get(||async {javascript(include_str!("../../web/track-metadata.js"))}))
         .route("/audiobooks.js",get(|| async {javascript(include_str!("../../web/audiobooks.js"))}))
         .route("/music-lists.js", get(||async{javascript(include_str!("../../web/music-lists.js"))}))
         .route("/api/v1/music/lists",get(music_lists::catalog).post(music_lists::create))
@@ -187,6 +190,8 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/music/albums",get(music::list))
         .route("/api/v1/music/albums/{id}",get(music::album))
         .route("/api/v1/music/albums/{id}/play",post(audiobooks::play_music))
+        .route("/api/v1/music/tracks/{id}/metadata",get(track_metadata::get).put(track_metadata::save).layer(axum::extract::DefaultBodyLimit::max(16384)))
+        .route("/api/v1/admin/music/lookup",post(music_lookup::search).layer(axum::extract::DefaultBodyLimit::max(4096)))
         .route("/api/v1/music/scan",post(audiobook_scan::scan_music))
         .route("/api/v1/audiobooks",get(audiobooks::list))
         .route("/api/v1/audiobooks/scan",post(audiobook_scan::scan))
@@ -432,6 +437,7 @@ async fn instance(
             "bookMetadataVersion":1,
             "batchBookMetadataVersion":1,
             "filmMetadataLookupVersion":1,
+            "musicMetadataLookupVersion":1,
             "bookCoverVersion":1,
             "txtLayoutVersion":1,
             "correctionsVersion":1

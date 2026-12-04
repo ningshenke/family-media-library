@@ -158,7 +158,7 @@ class ListeningService : MediaSessionService() {
             val id = chapter.getString("id")
             MediaItem.Builder().setMediaId(id).setUri(grant.chapterUri(id))
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(chapter.getString("title"))
-                    .setAlbumTitle(plan.getString("title"))
+                    .setAlbumTitle(chapter.optString("album").ifBlank { plan.getString("title") })
                     .also { meta -> if (plan.optString("kind") == "music") {
                         meta.setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
                         meta.setArtist(chapter.optString("artist").takeIf { it.isNotBlank() })

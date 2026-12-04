@@ -36,12 +36,12 @@ pub async fn catalog(
                 WHERE EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id)
                   AND (?2 IS NULL OR v.id=?2) AND instr(lower(v.title||' '||coalesce(v.group_title,'')||' '||coalesce(v.label,'')||' '||coalesce(v.series,'')),lower(?3))>0
                 ORDER BY coalesce(v.group_title,v.series,v.title),v.season,v.episode,v.position,v.title,v.id LIMIT 41 OFFSET ?4",
-            "music"|"audiobook"=>"SELECT c.id,c.title,b.title,c.book,c.mime,coalesce(json_extract(t.tags,'$.artist'),''),
+            "music"|"audiobook"=>"SELECT c.id,c.title,c.album,c.book,c.mime,c.artist,
                 p.revision,p.position_ms,p.duration_ms,p.chapter,c.ordinal
-                FROM audio_chapters c JOIN audio_books b ON b.id=c.book LEFT JOIN music_tags t ON t.chapter=c.id
+                FROM audio_display c JOIN audio_books b ON b.id=c.book
                 LEFT JOIN audio_progress p ON p.user_id=?1 AND p.book=c.book
                 WHERE c.available AND c.is_music=?5 AND (?2 IS NULL OR c.id=?2)
-                  AND instr(lower(b.title||' '||c.title||' '||coalesce(json_extract(t.tags,'$.artist'),'')),lower(?3))>0
+                  AND instr(lower(b.title||' '||c.title||' '||c.album||' '||c.artist||' '||c.date),lower(?3))>0
                 ORDER BY b.title,b.id,c.ordinal,c.id LIMIT 41 OFFSET ?4",
             _=>return Err(Error::bad("请选择影片、音乐或有声书")),
         };

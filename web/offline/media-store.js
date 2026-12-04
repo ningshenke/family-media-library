@@ -41,6 +41,9 @@ const mediaStore=(()=>{
           row={owner,key:k,id:m.id,kind:m.kind,work:m.work,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal,
             compatible:m.kind==="video" && compatible,bytes:0,size:null,generation:uid()};
           await read(items.add(row));
+        }else if(m.kind==="music" && m.progress && row.work===m.work){
+          Object.assign(row,{title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal});
+          await read(items.put(row));
         }
         if(m.progress){
           const prior=await read(points.get([owner,work(m)]));

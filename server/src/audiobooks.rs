@@ -190,8 +190,8 @@ pub async fn plan(State(store): State<Store>, headers: HeaderMap) -> Result<Json
         let tx=db.transaction()?;
         let (uid,book)=listener(&tx,&key)?;
         let title:String=tx.query_row("SELECT title FROM audio_books WHERE id=?",[&book],|r|r.get(0))?;
-        let mut q=tx.prepare("SELECT c.id,c.title,c.mime,json_extract(t.tags,'$.artist') FROM audio_chapters c LEFT JOIN music_tags t ON t.chapter=c.id WHERE c.book=? AND c.available=1 ORDER BY c.ordinal,c.id")?;
-        let chapters=q.query_map([&book],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,"artist":r.get::<_,Option<String>>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut q=tx.prepare("SELECT id,title,mime,CASE WHEN is_music THEN artist END,album FROM audio_display WHERE book=? AND available ORDER BY ordinal,id")?;
+        let chapters=q.query_map([&book],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,"artist":r.get::<_,Option<String>>(3)?,"album":r.get::<_,String>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
         if chapters.is_empty(){return Err(missing())}
         let music=tx.query_row("SELECT EXISTS(SELECT 1 FROM music_albums WHERE book=?)",[&book],|r|r.get::<_,bool>(0))?;
         let mut saved=progress(&tx,uid,&book)?;
