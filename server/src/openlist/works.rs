@@ -39,6 +39,24 @@ fn work(db: &Connection, id: &str, library: &str, uid: i64) -> Result<Value> {
     ).optional()?.ok_or_else(missing)
 }
 
+/// Only disclose an indexed work while its household directory is visible to this account.
+pub(crate) fn activity_work(
+    db: &Connection,
+    uid: i64,
+    admin: bool,
+    id: &str,
+) -> Result<Option<(String, String)>> {
+    let sql = format!(
+        "SELECT w.title,coalesce(w.audio_kind,w.kind) FROM nas_works w
+        JOIN nas_libraries l ON w.library=l.id WHERE {ACCESS} AND w.id=?3
+        AND EXISTS(SELECT 1 FROM nas_work_items i WHERE i.work=w.id)"
+    );
+    Ok(db
+        .prepare_cached(&sql)?
+        .query_row(params![uid, admin, id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
+}
+
 async fn list(
     State(s): State<Store>,
     h: HeaderMap,

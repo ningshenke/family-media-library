@@ -6,6 +6,7 @@ pub(super) fn routes() -> Router<Store> {
     Router::new()
         .route("/api/v1/nas/{id}/files/{file}/listen", post(start))
         .route("/api/v1/nas/listen", get(plan).put(save))
+        .route("/api/v1/nas/listen/activity", put(activity))
         .route("/api/v1/nas/listen/rate", put(rate))
         .route("/api/v1/nas/listen/guide/{file}", get(guide))
         .route("/api/v1/nas/audio/{token}/{file}", get(play))
@@ -215,7 +216,7 @@ async fn plan(State(s): State<Store>, h: HeaderMap) -> Result<Json<Value>> {
             "positionMs":if finished {0} else {ms}, "durationMs":grant.duration});
         Ok(Json(
             json!({"title":title,"kind":if music {"music"} else {"audiobook"},
-            "autoNext":grant.auto_next,"chapters":chapters,"ratePercent":rate,"progress":progress}),
+            "nasActivityVersion":1,"autoNext":grant.auto_next,"chapters":chapters,"ratePercent":rate,"progress":progress}),
         ))
     })
     .await
@@ -270,6 +271,28 @@ async fn save(State(s): State<Store>, h: HeaderMap, Json(p): Json<Point>) -> Res
 struct Rate {
     percent: i64,
 }
+async fn activity(
+    State(s): State<Store>,
+    h: HeaderMap,
+    Json(batch): Json<crate::activity::AudioBatch>,
+) -> Result<Json<Value>> {
+    let key = session(&h)?;
+    s.work(move |db| {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (g, uid) = controlled(&tx, &key)?;
+        part(&tx, &g, &g.selected)?;
+        let music = tx.query_row(
+            "SELECT coalesce(audio_kind,kind)='album' FROM nas_works WHERE id=?",
+            [&g.work],
+            |r| r.get(0),
+        )?;
+        crate::activity::nas_audio_time(&tx, uid, &g.work, music, batch)?;
+        tx.commit()?;
+        Ok(Json(json!({"saved":true})))
+    })
+    .await
+}
+
 async fn rate(State(s): State<Store>, h: HeaderMap, Json(rate): Json<Rate>) -> Result<Json<Value>> {
     let key = session(&h)?;
     s.work(move |db| {

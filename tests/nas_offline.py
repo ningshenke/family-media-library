@@ -15,15 +15,17 @@ from browser_session import browser_session
 from music_lists import until
 from notebook import Client, HTTP, instance
 from openlist import docker, FOLDER, NAME, storage
+import nas_activity
 
 
-def mobile(args, guest, login, container, nas, position):
+def mobile(args, guest, login, container, nas, position, observer):
     adb = install_emulator_apk(args)
     def web(mode, enter=False):
         run_webview(args, adb, guest.base, login, "android_nas_offline.cjs", enter, (mode,))
     try:
         web("login", True)
         web("download")
+        started=int(time.time()*1000)
         docker("pause", container)
         try:
             docker("pause", nas)
@@ -51,6 +53,9 @@ def mobile(args, guest, login, container, nas, position):
             docker("unpause", container)
         web("sync")
         until(lambda: position(NAME)["positionMs"]>=4500 and position("江畔续章.wav")["positionMs"]>=1000, "background checkpoint synced", 15)
+        if args.statistics:
+            until(lambda:nas_activity.recent(observer,started,"music")>=5500,"downloaded background audio intervals",20)
+            nas_activity.online_audio(args,adb,guest,login,observer)
         print("PASS APK cold offline launch, native lock-screen audio from downloaded chunks, reconnected position", flush=True)
     finally:
         adb("shell","am","force-stop","dev.readerrs.app")
@@ -113,11 +118,13 @@ def exercise(args, root):
         def permit(revision, yes):
             admin.call(path,"PUT",dict(cfg,revision=revision,members=[member["name"]] if yes else []))
         permit(1,True)
+        revoked=nas_activity.accounting(admin,other,song,film,path) if args.statistics else None
         baseline=progress(other,song)
         other.call(route(rows[1] if rows[0]==song else rows[0])+"/progress","PUT",dict(revision=0,positionMs=700))
         other.call(route(song)+"/download-progress","PUT",dict(baseline,positionMs=100),409)
         print("PASS private search, authenticated Range in direct mode, changed validator and cross-track conflict",flush=True)
         if args.browser:
+            started=int(time.time()*1000)
             with browser_session(guest.base,root,member["password"]) as check:
                 def scene(name):
                     return check(Path(__file__).with_name("nas_offline_"+name+".cjs"))
@@ -127,19 +134,55 @@ def exercise(args, root):
                 assert abs(progress(other,film)["positionMs"]-4000)<300
                 assert abs(progress(other,song)["positionMs"]-3000)<300
                 assert abs(progress(other,next(m for m in rows if m!=song))["positionMs"]-2000)<300
+                if args.statistics:
+                    for kind in ("music","video"):
+                        until(lambda:nas_activity.recent(other,started,kind)>300,"offline browser "+kind+" time",16)
+                    held_since=int(time.time()*1000)
+                    assert "pending" in scene("hold")
                 permit(2,False)
+                if revoked: revoked()
                 assert "blocked" in scene("revoked")
+                if args.statistics:
+                    assert nas_activity.recent(other,held_since,"video")==0
+                    cfg["direct"]=False
                 permit(3,True)
                 assert "restored" in scene("restored")
+                if args.statistics:
+                    until(lambda:nas_activity.recent(other,held_since,"video")>=650,"offline intervals after permission restored",15)
+                    ms=nas_activity.recent(other,held_since,"video")
+                    assert ms<3500,ms
+                    online=int(time.time()*1000)
+                    assert "calendar" in scene("activity")
+                    ms=nas_activity.recent(other,online,"video")
+                    assert 1050<=ms<4500,ms
+                    time.sleep(1)
+                    assert nas_activity.recent(other,online,"video")==ms
+                    print("PASS actual online video and offline audio/video in member calendar; pause and seeking add no media time",flush=True)
             print("PASS browser resumed partial audio, played cached audio/video/subtitles offline, resolved conflict and rechecked permissions",flush=True)
         if args.serial:
-            mobile(args, guest, login, container, nas, lambda name: search(admin,name)[0]["progress"])
+            if args.statistics and not args.browser:
+                cfg["direct"]=False
+                permit(2,True)
+            mobile(args, guest, login, container, nas, lambda name: search(admin,name)[0]["progress"],admin)
         write("专辑/"+NAME,sample(1))
         admin.call(path+"/scan","POST")
         old, video=admin.call("/offline/media/positions","POST",targets)
         assert old["unavailable"] and "progress" in video
         assert search(admin,NAME)[0]["id"]!=song["id"]
         print("PASS replaced original did not inherit offline bytes or positions",flush=True)
+        if args.statistics and args.old_image:
+            now=int(time.time()*1000)
+            edges=[now-3*86400000,now+1000]
+            before=nas_activity.summary(other,edges)
+    if args.statistics and args.old_image:
+        for image in [args.old_image,args.image]:
+            with instance(root,image) as (guest,_):
+                other.base=guest.base
+                result=nas_activity.summary(other,edges)
+                assert before["buckets"]==result["buckets"]
+                if image==args.image: assert before["works"]==result["works"]
+                else: assert not other.call("/offline/identity").get("nasActivityVersion")
+        print("PASS previous image retained totals and re-upgrade restored per-work household titles",flush=True)
 
 
 if __name__=="__main__":
@@ -147,6 +190,8 @@ if __name__=="__main__":
     parser.add_argument("--image",required=True)
     parser.add_argument("--ffmpeg",default="ffmpeg")
     parser.add_argument("--browser",action="store_true")
+    parser.add_argument("--old-image")
+    parser.add_argument("--statistics",action="store_true")
     parser.add_argument("--serial")
     parser.add_argument("--adb",default="adb")
     parser.add_argument("--apk",type=Path)

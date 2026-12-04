@@ -44,6 +44,10 @@ const nasLibrary = (() => {
     const media = document.createElement(item.mime.startsWith("audio/")?"audio":"video");
     media.controls = true; media.playsInline = true; media.style.maxWidth = "100%";
     const p = {media,endpoint,work:grant.work,finished:!!grant.finished,revision:grant.revision,saved:grant.positionMs,session:token,ready:false,last:0,conflict:false};
+    if(grant.work){
+      const kind=media.tagName==="VIDEO"?"video":grant.work.kind==="album"?"music":"audiobook";
+      activityMeter.attach(media,kind,"nas/"+grant.work.id);
+    }
     player=p; $("nasTitle").textContent=item.name; $("nasPlayStatus").textContent="";
     $("nasPlayer").replaceChildren(media,mediaTimeControl(media)); $("nasNow").hidden=false;
     if (media.tagName === "AUDIO" && listening.supportsNas()) {
@@ -156,7 +160,7 @@ const nasLibrary = (() => {
     $("nasParent").onclick=()=>action(async()=>{folder=folder.split("/").slice(0,-1).join("/");$("nasQuery").value="";await showFiles();});
     $("nasBackSearch").onclick=()=>familySearch.back();
     $("nasMore").onclick=()=>action(()=>showFiles(true));
-    $("nasFilter").onsubmit=e=>{e.preventDefault();action(()=>showFiles());};
+    $("nasFilter").onsubmit=e=>{e.preventDefault();showFiles().catch(err=>notice(err.message));};
     $("nasNew").onclick=()=>edit(null); $("nasEdit").onclick=()=>edit(selected()); $("nasCancel").onclick=hideForm;
     form().onsubmit=e=>{e.preventDefault();action(configure);};
     $("nasScan").onclick=()=>action(async()=>{

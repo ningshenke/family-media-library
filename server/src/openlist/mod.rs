@@ -21,6 +21,7 @@ mod sidecars;
 mod stream;
 mod works;
 pub(crate) use remote::Network;
+pub(crate) use works::activity_work;
 #[derive(Clone)]
 struct Config {
     id: String,

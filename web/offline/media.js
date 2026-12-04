@@ -66,6 +66,7 @@ const offlineMedia=(()=>{
     if(!live(who) || generation!==ticket || viewName!=="media")return;
     const el=document.createElement(m.kind==="video"?"video":"audio"),url=URL.createObjectURL(data.blob);
     const p={m:data.m,el,url,subtitleUrls:[],last:0,ready:false,finished:false,lastPosition:null};playing=p;
+    activityMeter.attach(el,m.kind,m.library?"nas/"+m.collectionId:m.work);
     el.controls=true;el.preload="auto";el.playsInline=true;
     el.onloadedmetadata=()=>{
       if(playing!==p)return;
@@ -332,7 +333,13 @@ const offlineMedia=(()=>{
     $("mediaMore").onclick=()=>search(true).catch(e=>status(e.message));
     $("mediaDownload").onclick=()=>queue([...chosen.values()],$("mediaCompatible").checked).catch(e=>status(e.message));
     $("mediaPause").onclick=()=>transfer?.controller.abort();
-    $("mediaSync").onclick=()=>sync().catch(e=>status(e.message));
+    $("mediaSync").onclick=async()=>{
+      try{
+        activityMeter.sample(true);
+        await Promise.all([sync(),activityMeter.flush(true)]);
+        if(activityMeter.message())status(activityMeter.message());
+      }catch(e){status(e.message);}
+    };
     document.addEventListener("visibilitychange",()=>{if(document.hidden)storePosition();});
     window.addEventListener("pagehide",()=>storePosition());
   }

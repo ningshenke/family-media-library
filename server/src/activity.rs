@@ -92,7 +92,8 @@ pub async fn record(
     store
         .work(move |db| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let uid = user(&tx, &key)?.id;
+            let actor = user(&tx, &key)?;
+            let uid = actor.id;
             let instance: String = tx.query_row(
                 "SELECT value FROM instance_identity WHERE singleton=1",
                 [],
@@ -103,15 +104,32 @@ pub async fn record(
             }
             let now = now_ms(&tx)?;
             let mut unavailable = 0;
-            for e in &input.entries {
-                if e.work.len() > 200 || !accessible(&tx, uid, e.kind, &e.work)? {
+            let mut deferred_nas = Vec::new();
+            for (index,e) in input.entries.iter().enumerate() {
+                let kind = if e.work.len() > 200 {
+                    None
+                } else if let Some(id) = e.work.strip_prefix("nas/") {
+                    let work = crate::openlist::activity_work(&tx, uid, actor.admin, id)?;
+                    if work.is_none() {deferred_nas.push(index);}
+                    match (work.as_ref().map(|(_, kind)| kind.as_str()), e.kind) {
+                        (Some("film" | "series"), Kind::Video) => Some(Kind::Video),
+                        (Some("album"), Kind::Music | Kind::Audiobook) => Some(Kind::Music),
+                        (Some("audiobook"), Kind::Music | Kind::Audiobook) => Some(Kind::Audiobook),
+                        _ => None,
+                    }
+                } else {
+                    accessible(&tx, uid, e.kind, &e.work)?.then_some(e.kind)
+                };
+                if let Some(kind) = kind {
+                    save(&tx, uid, kind, &e.work, e.span, now)?;
+                } else {
                     unavailable += 1;
-                    continue;
                 }
-                save(&tx, uid, e.kind, &e.work, e.span, now)?;
             }
             tx.commit()?;
-            Ok(Json(json!({"unavailable":unavailable})))
+            Ok(Json(
+                json!({"unavailable":unavailable,"nasActivityVersion":1,"deferredNas":deferred_nas}),
+            ))
         })
         .await
 }
@@ -130,6 +148,21 @@ pub struct AudioBatch {
 }
 pub(crate) fn music_time(db: &Connection, uid: i64, book: &str, input: AudioBatch) -> Result<()> {
     audio_time(db, uid, book, input, Kind::Music)
+}
+pub(crate) fn nas_audio_time(
+    db: &Connection,
+    uid: i64,
+    work: &str,
+    music: bool,
+    input: AudioBatch,
+) -> Result<()> {
+    audio_time(
+        db,
+        uid,
+        &format!("nas/{work}"),
+        input,
+        if music { Kind::Music } else { Kind::Audiobook },
+    )
 }
 pub(crate) fn reading_time(db: &Connection, uid: i64, book: &str, input: AudioBatch) -> Result<()> {
     audio_time(db, uid, book, input, Kind::Reading)
@@ -187,7 +220,20 @@ pub struct Range {
     users: bool,
 }
 
-fn title(db: &Connection, uid: i64, kind: i64, work: &str) -> Result<(String, String)> {
+fn title(
+    db: &Connection,
+    uid: i64,
+    admin: bool,
+    kind: i64,
+    work: &str,
+) -> Result<(String, String)> {
+    if let Some(id) = work.strip_prefix("nas/") {
+        let current = crate::openlist::activity_work(db, uid, admin, id)?;
+        let title = current
+            .map(|(title, _)| title)
+            .unwrap_or_else(|| "已不可访问的家庭存储作品".into());
+        return Ok((work.to_owned(), title));
+    }
     let value=match kind {
         0=>if accessible(db,uid,Kind::Reading,work)? {Some((work.to_owned(),crate::metadata::effective_title(db,uid,work)?))}else{None},
         1=>db.prepare_cached("SELECT coalesce(series_key,id),coalesce(series,title) FROM video_catalog WHERE id=?")?
@@ -220,12 +266,12 @@ pub async fn summary(
             if q.users {
                 actor.require_admin()?;
             }
-            report(&tx, actor.id, &q)
+            report(&tx, actor.id, actor.admin, &q)
         })
         .await
 }
 
-fn report(tx: &Connection, uid: i64, q: &Range) -> Result<Json<Value>> {
+fn report(tx: &Connection, uid: i64, admin: bool, q: &Range) -> Result<Json<Value>> {
     let mask = q.kinds.iter().fold(0_u8, |v, k| v | (1 << (*k as u8)));
     let first = q.edges[0];
     let last = *q.edges.last().unwrap();
@@ -267,7 +313,7 @@ fn report(tx: &Connection, uid: i64, q: &Range) -> Result<Json<Value>> {
             let group = match titles.entry((kind, work)) {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::btree_map::Entry::Vacant(e) => {
-                    let name = title(tx, uid, kind, &e.key().1)?;
+                    let name = title(tx, uid, admin, kind, &e.key().1)?;
                     e.insert((kind, name.0, name.1))
                 }
             };

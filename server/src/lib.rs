@@ -395,6 +395,7 @@ async fn instance(
             "localSeriesVersion": 1,
             "videoDirectoryRulesVersion": 3,
             "activityVersion": 1,
+            "nasActivityVersion": 1,
             "notebookVersion": 1,
             "audiobookVersion": 1,
             "audioRecoveryVersion": 1,

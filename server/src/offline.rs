@@ -25,7 +25,7 @@ pub async fn identity(State(store): State<Store>, headers: HeaderMap) -> Result<
                 |r| r.get(0),
             )?;
             Ok(Json(
-                json!({"version":1,"activityVersion":1,"instance":instance,"account":account.id,"name":account.name}),
+                json!({"version":1,"activityVersion":1,"nasActivityVersion":1,"instance":instance,"account":account.id,"name":account.name}),
             ))
         })
         .await

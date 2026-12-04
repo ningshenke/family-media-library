@@ -40,7 +40,7 @@ window.addEventListener("message",event=>{
       return {};
     }
     if(op==="time"){
-      if(!m.library)await activityMeter.recordDownloaded(scope.owner,m.kind,m.work,input.spans);return {};
+      await activityMeter.recordDownloaded(scope.owner,m.kind,m.library?"nas/"+m.collectionId:m.work,input.spans);return {};
     }
     throw Error("不支持的离线音频操作");
   }

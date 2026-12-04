@@ -18,7 +18,7 @@ internal class DownloadedAudio private constructor(override val server:String,sc
         private set
     var nas=false
         private set
-    override val supportsActivity get()=!nas
+    override val supportsActivity=true
     private var sizes:Map<String,Long> = emptyMap()
     fun open(service:Service)=bridge.open(service)
     fun close()=bridge.close()

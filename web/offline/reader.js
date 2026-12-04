@@ -724,7 +724,7 @@ async function start() {
   const id = await identify(true);
   owner = id.owner;
   $("mediaOpen").disabled=false;
-  if (id.activityVersion>=1) activityMeter.connect(owner,sessionToken);
+  if (id.activityVersion>=1) activityMeter.connect(owner,sessionToken,id.nasActivityVersion);
   $("account").textContent = id.name;
   $("signOut").hidden = false;
   $("sync").disabled = $("catalog").disabled = false;

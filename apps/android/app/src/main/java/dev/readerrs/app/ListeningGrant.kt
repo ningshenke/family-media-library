@@ -64,7 +64,7 @@ internal class ListeningGrant private constructor(override val server: String, v
     }
 
     override fun load(): JSONObject = request().also { plan ->
-        supportsActivity = plan.optInt("activityVersion") >= 1
+        supportsActivity = plan.optInt(if (nas) "nasActivityVersion" else "activityVersion") >= 1
         autoNext = plan.optBoolean("autoNext", true)
         supportsRate = plan.has("ratePercent")
         ratePercent = plan.optInt("ratePercent",100).takeIf { it in rates } ?: 100
@@ -80,7 +80,7 @@ internal class ListeningGrant private constructor(override val server: String, v
     override fun reportActivity(spans: org.json.JSONArray, chapter:String?) {
         val body=JSONObject().put("spans",spans)
         if(queue)body.put("chapter",chapter)
-        request(body,if(queue) "/music/player/activity" else "/listen/activity")
+        request(body,"$endpoint/activity")
     }
 
     override fun saveRate(percent: Int) {

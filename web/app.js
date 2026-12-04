@@ -609,7 +609,7 @@ async function connectActivity() {
     const identity=await api("/offline/identity", "GET", undefined, AbortSignal.timeout(10000));
     if (key!==token) return;
     bindSpeechAccount(identity);
-    if (identity.activityVersion>=1) activityMeter.connect(identity.instance+"/"+identity.account,key);
+    if (identity.activityVersion>=1) activityMeter.connect(identity.instance+"/"+identity.account,key,identity.nasActivityVersion);
   } catch (error) {
     if (key===token && (!error.status || error.status>=500)) {
       activityRetry=setTimeout(connectActivity,15000);

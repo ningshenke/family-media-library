@@ -1,7 +1,9 @@
 async page=>{
   const el=id=>page.locator("#"+id);
   await el("name").fill("家人");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
+  await page.waitForFunction(()=>document.querySelector("#collection") && !document.querySelector("#collection").hidden && !document.body.hasAttribute("aria-busy"));
   await page.locator('button[data-view="videos"]').click();
+  await page.waitForFunction(()=>!document.querySelector("#videos").hidden && !document.body.hasAttribute("aria-busy"));
   await page.locator("#videos .nasOpen").click();await el("nasLibrary").getByRole("link",{name:"下载到离线影音"}).click();
   async function select(q){
     await el("mediaQuery").fill(q);await el("mediaSearch").getByRole("button").click();
@@ -35,7 +37,7 @@ async page=>{
     await player.evaluate(async(v,sec)=>{
       if(!v.currentSrc.startsWith("blob:"))throw Error("Expected cached source");
       await v.play();await new Promise(r=>v.addEventListener("timeupdate",r,{once:true}));
-      v.pause();v.currentTime=sec;await new Promise(r=>v.addEventListener("seeked",r,{once:true}));
+      await new Promise(r=>setTimeout(r,530));v.pause();v.currentTime=sec;await new Promise(r=>v.addEventListener("seeked",r,{once:true}));
     },time);
     await el("mediaNow").getByRole("button",{name:"关闭播放"}).click();
     await el("mediaNow").getByRole("button",{name:"关闭播放"}).waitFor({state:"hidden"});

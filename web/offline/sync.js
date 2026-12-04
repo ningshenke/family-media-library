@@ -83,7 +83,7 @@ async function identify(offlineAllowed = false) {
     const value = {
       owner: identity.instance + "/" + identity.account,
       name: identity.name,
-      tag, activityVersion:identity.activityVersion || 0,
+      tag, activityVersion:identity.activityVersion || 0,nasActivityVersion:identity.nasActivityVersion || 0,
     };
     if (owner && owner !== value.owner) {
       lockShelf();
