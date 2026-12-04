@@ -26,11 +26,12 @@ const originalManager=(()=>{
     const li=element("li","");
     li.append(element("strong",f.title),element("p",f.path,"meta"));
     if(f.reason){li.append(element("span",f.reason,"meta"));return li;}
-    if(kind()==="books")li.append(button("更换版本",()=>bookReplacements.open(f)));
-    li.append(button("移动到…",()=>uploadDirectories.open(kind(),parent(f.path),dir=>
+    if(f.group)li.append(element("p","目录漫画 · "+f.memberCount+" 份图页或分卷压缩包。其他文件保留在原目录。","meta"));
+    if(kind()==="books" && !f.group)li.append(button("更换版本",()=>bookReplacements.open(f)));
+    li.append(button(f.group?"整组移动到…":"移动到…",()=>uploadDirectories.open(kind(),parent(f.path),dir=>
       perform(base(),{operation:"move",path:f.path,id:f.id,directory:dir},"原件已移动。"))));
-    li.append(button("移入回收站",async()=>{
-      if(confirm("将「"+f.path+"」移入回收站？这份原件会从库中移除，可在回收站恢复。"))
+    li.append(button(f.group?"整组移入回收站":"移入回收站",async()=>{
+      if(confirm(f.group?"将「"+f.path+"」的图页和分卷整组移入回收站？其他文件留在原处。":"将「"+f.path+"」移入回收站？这份原件会从库中移除，可在回收站恢复。"))
         await perform(base(),{operation:"trash",path:f.path,id:f.id},"原件已移入回收站。");
     }));
     return li;

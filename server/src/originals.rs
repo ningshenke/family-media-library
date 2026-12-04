@@ -1,3 +1,6 @@
+mod group;
+pub(crate) use group::scan_roots;
+
 use crate::{
     auth::{session, token, user},
     db::{Error, Result, Store},
@@ -128,13 +131,15 @@ pub async fn catalog(
         for row in q.query_map(params![filter.after, filter.q],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?{
             let (path,id,title)=row?;
             let (parent,name)=split(&path);
-            let reason=if id.starts_with("dir-"){"图片目录含多份原件，需按目录整理"}
+            let grouped=kind==Kind::Books && id.starts_with("dir-");
+            let reason=if kind==Kind::Books && !grouped && group::member_of(db,&path)?{"此原件属于目录漫画，请从整组入口整理"}
             else if portable_name(name).is_err(){"当前名称不支持跨平台移动"}
             else if let Ok(dir)=directory(root,kind,parent){
-                if !fs::symlink_metadata(dir.child(name)).is_ok_and(|m|m.is_file()){"原件已变化，请重新扫描"}
+                if !fs::symlink_metadata(dir.child(name)).is_ok_and(|m|if grouped {m.is_dir()}else{m.is_file()}){"原件已变化，请重新扫描"}
                 else if !writable(&dir){"目录只读"}else{""}
             }else{"目录不可用"};
-            rows.push(json!({"path":path,"id":id,"title":title,"reason":reason}));
+            let members=if grouped {Some(db.query_row("SELECT pages FROM books WHERE id=?",[&id],|r|r.get::<_,u32>(0))?)}else{None};
+            rows.push(json!({"path":path,"id":id,"title":title,"reason":reason,"group":grouped,"memberCount":members}));
         }
         let more=rows.len()>50;rows.truncate(50);
         Ok(Json(json!({"files":rows,"more":more})))
@@ -165,7 +170,11 @@ struct Job {
     state: String,
 }
 const COLS: &str = "id,kind,item,digest,original,source,target,operation,state";
+const ALL_JOBS: &str = "(SELECT * FROM original_jobs UNION ALL SELECT id,'books',book,book,original,source,target,operation,state FROM comic_group_jobs)";
 impl Job {
+    fn group(&self) -> bool {
+        self.kind == Kind::Books && self.item.starts_with("dir-")
+    }
     fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
         let kind = match r.get_ref(1)?.as_str()? {
             "books" => Kind::Books,
@@ -188,7 +197,7 @@ impl Job {
     }
     fn get(db: &Connection, id: &str) -> Result<Self> {
         db.query_row(
-            &format!("SELECT {COLS} FROM original_jobs WHERE id=?"),
+            &format!("SELECT {COLS} FROM {ALL_JOBS} WHERE id=?"),
             [id],
             Self::row,
         )
@@ -225,7 +234,7 @@ pub async fn jobs(
     let key = session(&h)?;
     s.work(move|db|{
         user(db,&key)?.require_admin()?;
-        let sql=format!("SELECT {COLS} FROM original_jobs WHERE kind=? AND id>? AND (instr(lower(original),lower(?)) OR ?='') ORDER BY id LIMIT 51");
+        let sql=format!("SELECT {COLS} FROM {ALL_JOBS} WHERE kind=? AND id>? AND (instr(lower(original),lower(?)) OR ?='') ORDER BY id LIMIT 51");
         let mut q=db.prepare(&sql)?;
         let mut list=q.query_map(params![kind.key(),filter.after,filter.q,filter.q],Job::row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         let more=list.len()>50;
@@ -310,7 +319,14 @@ fn start_locked(
         .query_row(&sql, params![input.path, input.id], |r| r.get(0))
         .optional()?
         .ok_or_else(unavailable)?;
-    if digest.len() != 64 {
+    let grouped = kind == Kind::Books && input.id.starts_with("dir-") && receipt.is_none();
+    if kind == Kind::Books {
+        group::check_pending(db, &input.path)?;
+        if !grouped && group::member_of(db, &input.path)? {
+            return Err(Error::conflict("请从所属目录漫画的整组入口整理"));
+        }
+    }
+    if !grouped && digest.len() != 64 {
         return Err(Error::bad("请选择单个书籍或影音原件"));
     }
     let id = token();
@@ -339,6 +355,12 @@ fn start_locked(
         operation: input.operation,
         state: "pending".into(),
     };
+    if kind == Kind::Books {
+        group::check_pending(db, &job.target)?;
+    }
+    if grouped {
+        return group::start(db, root, key, &job);
+    }
     if !fs::symlink_metadata(dir.child(name_for(&job.source))).is_ok_and(|m| m.is_file()) {
         return Err(unavailable());
     }
@@ -407,6 +429,9 @@ fn handle_job(
     let _guard = kind.lock(paths)?;
     let mut job = Job::get(db, &id)?;
     let root = kind.root(paths)?;
+    if job.group() {
+        return group::act(db, root, key, job, cmd);
+    }
     if job.state == "trashed" && matches!(cmd.operation.as_str(), "restore" | "purge") {
         let target = if cmd.operation == "purge" {
             String::new()
@@ -416,6 +441,9 @@ fn handle_job(
             job.original.clone()
         };
         if !target.is_empty() {
+            if kind == Kind::Books {
+                group::check_pending(db, &target)?;
+            }
             let (dir, name) = job.file(root, &target, false)?;
             if !writable(&dir) || !dir.free(&name)? {
                 return Err(Error::conflict("恢复目录只读或已有同名文件，请另选位置"));
@@ -455,7 +483,7 @@ fn handle_job(
     }
     execute(db, root, Some(key), &job)
 }
-fn checked_file(path: &Path, digest: &str) -> Result<fs::Metadata> {
+fn read_hash(path: &Path) -> Result<(fs::Metadata, String)> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(target_os = "linux")]
@@ -470,7 +498,14 @@ fn checked_file(path: &Path, digest: &str) -> Result<fs::Metadata> {
     }
     let mut hash = Sha256::new();
     io::copy(&mut file, &mut hash)?;
-    if hex::encode(hash.finalize()) != digest || !same(&meta, &fs::symlink_metadata(path)?)? {
+    if !same(&meta, &fs::symlink_metadata(path)?)? {
+        return Err(unavailable());
+    }
+    Ok((meta, hex::encode(hash.finalize())))
+}
+fn checked_file(path: &Path, digest: &str) -> Result<fs::Metadata> {
+    let (meta, actual) = read_hash(path)?;
+    if actual != digest {
         return Err(unavailable());
     }
     Ok(meta)
@@ -558,6 +593,9 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
     file.persist_noclobber(to).map_err(|e| e.error.into())
 }
 fn execute(db: &mut Connection, root: &Path, key: Option<&str>, j: &Job) -> Result<Json<Value>> {
+    if j.group() {
+        return group::execute(db, root, key, j);
+    }
     let (parent, name) = j.file(root, &j.source, false)?;
     let src = parent.child(&name);
     let target = if j.operation == "purge" {
@@ -668,7 +706,7 @@ fn update_location(db: &Connection, j: &Job, meta: &fs::Metadata) -> Result<()> 
 pub fn recover(db: &mut Connection, s: &Store) -> Result<()> {
     let jobs = {
         let mut q = db.prepare(&format!(
-            "SELECT {COLS} FROM original_jobs WHERE state='pending'"
+            "SELECT {COLS} FROM {ALL_JOBS} WHERE state='pending'"
         ))?;
         q.query_map([], Job::row)?
             .collect::<rusqlite::Result<Vec<_>>>()?

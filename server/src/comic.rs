@@ -243,13 +243,20 @@ fn contents(path: &FsPath) -> Result<Contents> {
     Ok(found)
 }
 type DirectoryBook = (String, Book, Vec<PathBuf>);
-pub fn directory(root: &FsPath, path: &FsPath) -> Result<Option<DirectoryBook>> {
+pub fn directory(
+    root: &FsPath,
+    path: &FsPath,
+    separate: &std::collections::HashSet<PathBuf>,
+) -> Result<Option<DirectoryBook>> {
     let local = contents(path)?;
     if local.other_book {
         return Ok(None);
     }
     let mut volumes = vec![];
     for child in local.dirs {
+        if separate.contains(&path.join(&child)) {
+            continue;
+        }
         let sub = contents(&path.join(&child))?;
         if !sub.other_book && !sub.pages.is_empty() && sub.dirs.is_empty() {
             volumes.push((child, sub.pages));

@@ -327,11 +327,14 @@ pub async fn scan(State(store): State<Store>, h: HeaderMap) -> Result<Json<Value
             let mut failures = Vec::new();
             let mut failed = 0;
             let mut claimed = std::collections::HashSet::new();
+            let (separate,pending)=crate::originals::scan_roots(db,&root)?;
+            db.execute("INSERT OR IGNORE INTO seen SELECT l.path FROM locations l JOIN comic_group_jobs j ON j.state='pending'
+                AND (l.path=j.source OR substr(l.path,1,length(j.source)+1)=j.source||'/' OR l.path=j.target OR substr(l.path,1,length(j.target)+1)=j.target||'/')",[])?;
             for item in WalkDir::new(&root)
                 .follow_links(false)
                 .into_iter()
                 .filter_entry(|e| {
-                    e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.')
+                    e.depth()==0 || (!e.file_name().to_string_lossy().starts_with('.') && !pending.contains(e.path()))
                 })
             {
                 let item = item.map_err(Error::internal)?;
@@ -353,7 +356,7 @@ pub async fn scan(State(store): State<Store>, h: HeaderMap) -> Result<Json<Value
                 let result = (|| -> Result<bool> {
                     let (id, book) = if directory {
                         let Some((id, book, children)) =
-                            crate::comic::directory(&root, item.path())?
+                            crate::comic::directory(&root, item.path(),&separate)?
                         else {
                             return Ok(false);
                         };
