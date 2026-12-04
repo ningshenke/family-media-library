@@ -26,6 +26,7 @@ const originalManager=(()=>{
     const li=element("li","");
     li.append(element("strong",f.title),element("p",f.path,"meta"));
     if(f.reason){li.append(element("span",f.reason,"meta"));return li;}
+    if(kind()==="books")li.append(button("更换版本",()=>bookReplacements.open(f)));
     li.append(button("移动到…",()=>uploadDirectories.open(kind(),parent(f.path),dir=>
       perform(base(),{operation:"move",path:f.path,id:f.id,directory:dir},"原件已移动。"))));
     li.append(button("移入回收站",async()=>{
@@ -94,5 +95,5 @@ const originalManager=(()=>{
     });
     $("originalMore").onclick=()=>action(()=>load(true));
   }
-  return {reset,init};
+  return {reset,init,load};
 })();

@@ -26,6 +26,7 @@
     <script src="/txt-layout.js" defer></script>
     <script src="/reading-tools.js" defer></script>
     <script src="/upload.js" defer></script>
+    <script src="/book-replacements.js" defer></script>
     <script src="/originals.js" defer></script>
     <script src="/book-upload.js" defer></script>
     <script src="/audio-upload.js" defer></script>
@@ -631,6 +632,27 @@
       </section>
       <noscript>此书房需要启用 JavaScript。</noscript>
     </main>
+  <dialog id="bookReplacement" aria-labelledby="replaceTitle">
+    <h2 id="replaceTitle">更换电子书版本</h2>
+    <p>旧版原件 · <strong id="replaceOld"></strong></p>
+    <fieldset id="replaceChoose">
+      <legend>选择新版</legend>
+      <label>上传到旧版所在目录 <input type="file" id="replaceFile" accept=".txt,.epub,.mobi,.azw,.azw3,.pdf,.cbz,.zip"></label>
+      <p class="meta">同名文件会另存。也可以从已入库的书籍中选择。</p>
+      <form id="replaceFind"><label>搜索书名或路径 <input type="search" id="replaceQuery"></label>
+        <button type="submit">查找新版</button></form>
+      <label>已入库原件 <select id="replaceTarget"></select></label>
+      <button id="replaceMore" hidden>更多原件</button>
+    </fieldset>
+    <p id="replaceSelected"></p>
+    <button id="replacePreview" disabled>预览记录迁移</button>
+    <div id="replaceCounts"></div>
+    <p id="replaceMessage" role="status" aria-live="polite"></p>
+    <button id="replaceApply" hidden>确认迁移记录</button>
+    <button id="replaceArchive" hidden>将旧原件移入回收站</button>
+    <button id="replaceRestore" hidden>恢复旧原件</button>
+    <button id="replaceClose">关闭</button>
+  </dialog>
   <dialog id="directoryDialog" aria-labelledby="directoryTitle">
       <h2 id="directoryTitle">选择保存目录</h2>
       <p id="directoryLocation"></p>

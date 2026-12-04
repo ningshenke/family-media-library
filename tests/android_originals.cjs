@@ -7,7 +7,7 @@ run(async({evaluate,until,credentials})=>{
   await until('!document.querySelector("#manage").hidden && '+idle,"administration");
   await evaluate('document.querySelector("#originalManager summary").click()');
   await until(file(credentials.source),"indexed book original");
-  await evaluate(file(credentials.source)+'.querySelector("button").click()');
+  await evaluate('[...'+file(credentials.source)+'.querySelectorAll("button")].find(b=>b.textContent==="移动到…").click()');
   await until('document.querySelector("#directoryDialog").open && !document.querySelector("#directoryUp").disabled && '+idle,"move destination");
   await evaluate('document.querySelector("#directoryUp").click()');
   const destination='[...document.querySelectorAll("#directoryChildren button")].find(b=>b.textContent==='+JSON.stringify(credentials.target)+')';

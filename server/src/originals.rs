@@ -261,6 +261,40 @@ fn start_file(
 ) -> Result<Json<Value>> {
     user(db, key)?.require_admin()?;
     let _guard = kind.lock(paths)?;
+    start_locked(db, paths, key, kind, input, None)
+}
+
+pub(crate) fn archive_book(
+    db: &mut Connection,
+    paths: &Store,
+    key: &str,
+    path: String,
+    id: String,
+    receipt: &str,
+) -> Result<Json<Value>> {
+    start_locked(
+        db,
+        paths,
+        key,
+        Kind::Books,
+        Start {
+            path,
+            id,
+            operation: "trash".into(),
+            directory: None,
+        },
+        Some(receipt),
+    )
+}
+
+fn start_locked(
+    db: &mut Connection,
+    paths: &Store,
+    key: &str,
+    kind: Kind,
+    input: Start,
+    receipt: Option<&str>,
+) -> Result<Json<Value>> {
     let root = kind.root(paths)?;
     let (folder, name) = split(&input.path);
     portable_name(name)?;
@@ -335,6 +369,9 @@ fn start_file(
             job.state
         ],
     )?;
+    if let Some(receipt) = receipt {
+        crate::book_replacements::bind_archive(&tx, receipt, &job.item, &job.id)?;
+    }
     tx.commit()?;
     execute(db, root, Some(key), &job)
 }

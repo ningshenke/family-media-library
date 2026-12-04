@@ -8,6 +8,7 @@ mod audiobook_scan;
 mod audiobooks;
 mod auth;
 pub mod backup;
+mod book_replacements;
 mod book_upload;
 mod bookmarks;
 mod browse;
@@ -18,6 +19,7 @@ pub mod db;
 mod edition;
 mod edition_css;
 mod edition_html;
+mod edition_positions;
 mod episode_names;
 mod epub;
 mod epub_fonts;
@@ -141,6 +143,10 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/settings/library-shelf",get(browse::settings).put(browse::configure))
         .route("/api/v1/library/browse",get(browse::directory))
         .route("/api/v1/library/browse/shelf",post(browse::change_shelf).layer(axum::extract::DefaultBodyLimit::max(262144)))
+        .route("/book-replacements.js",get(||async { javascript(include_str!("../../web/book-replacements.js")) }))
+        .route("/api/v1/book-replacements/preview",post(book_replacements::preview))
+        .route("/api/v1/book-replacements/apply",post(book_replacements::apply))
+        .route("/api/v1/book-replacements/archive",post(book_replacements::archive))
         .route("/api/v1/originals/{kind}",get(originals::catalog).post(originals::start))
         .route("/api/v1/originals/{kind}/jobs",get(originals::jobs))
         .route("/api/v1/original-jobs/{id}",post(originals::act))
