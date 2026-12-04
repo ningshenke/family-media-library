@@ -32,7 +32,7 @@ const videoVersions = (() => {
     detail.append(element("summary","选择版本"));
     for(const [i,v] of items.entries()){
       const row=element("div","","versionRow");
-      row.append(element("strong",label(v)),element("p",[i===0?"默认版本":"",v.title,v.mime.split("/")[1].toUpperCase(),
+      row.append(element("strong",label(v)),element("p",[v.versionGroup.position===0?"默认版本":"",v.title,v.mime.split("/")[1].toUpperCase(),
         (v.size/1048576).toFixed(1)+" MiB",v.progress.revision?"已看到 "+clockTime(v.progress.positionMs):"",v.available?"":"文件暂缺"].filter(Boolean).join(" · "),"meta"));
       if(v.available)row.append(button("播放此版本",()=>openVideo(v)));
       row.append(favoriteControl("此版本",v.favorite,"video",v.id),button(user.admin?"编辑影片资料":"影片资料",()=>videoMetadata.open(v)));
@@ -113,11 +113,14 @@ const videoVersions = (() => {
     if(!matches.length)list.append(element("li","没有其他匹配的原片。","meta"));
     $("moreVersions").hidden=matches.length<=editor.limit;
   }
-  function edit(video) {
+  async function edit(video) {
     close();
     const g=video.versionGroup;
     const id=g?.id || Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
-    const members=g ? ordered(videoCatalog.filter(v=>v.versionGroup?.id===id)) : [video];
+    const members=g ? ordered(await api("/videos?group="+encodeURIComponent(id))) : [video];
+    if(g && (!members.length || members.some(v=>v.versionGroup.revision!==g.revision))){
+      await listVideos();throw Error("分组已变更，请重新打开整理窗口。");
+    }
     editor={id,group:g,catalog:[...videoCatalog],limit:20,selected:members.map(v=>({video:v,label:v.versionGroup?.label || v.edition || ""}))};
     $("versionTitle").value=g?.title || video.title;
     $("splitVersions").hidden=!g;

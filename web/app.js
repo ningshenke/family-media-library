@@ -78,6 +78,7 @@ async function resetSession() {
   $("filmQuery").value = "";
   clearBookTransfers();
   bookReplacements.reset();
+  missingMedia.reset();
   originalManager.reset();
   libraryFolders.reset();
   personalShelf.reset();
@@ -568,6 +569,7 @@ $("pdfDefault").onchange = () =>
 uploadDirectories.init();
 familySearch.init();
 bookReplacements.init();
+missingMedia.init();
 originalManager.init();
 initVideoUploads();
 initBookUploads();

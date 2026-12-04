@@ -152,7 +152,7 @@ fn album_page(db: &Connection, uid: i64, search: Search, configured: bool) -> Re
     let mut query=db.prepare("SELECT b.id,b.title,m.artist,(SELECT count(*) FROM audio_chapters c WHERE c.book=b.id AND c.available) AS tracks,
         last.title,p.position_ms FROM music_albums m JOIN audio_books b ON b.id=m.book
         LEFT JOIN audio_progress p ON p.book=b.id AND p.user_id=?1 LEFT JOIN audio_chapters last ON last.id=p.chapter
-        WHERE (tracks>0 OR p.user_id IS NOT NULL) AND (?2='' OR instr(lower(b.title||' '||m.artist),lower(?2))>0 OR
+        WHERE (tracks>0 OR (p.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='music' AND a.item=p.chapter))) AND (?2='' OR instr(lower(b.title||' '||m.artist),lower(?2))>0 OR
           EXISTS(SELECT 1 FROM audio_chapters c JOIN music_tags t ON t.chapter=c.id WHERE c.book=b.id AND c.available AND
             instr(lower(c.title||' '||json_extract(t.tags,'$.artist')),lower(?2))>0))
         ORDER BY b.title COLLATE NOCASE,m.artist COLLATE NOCASE,b.id LIMIT 49 OFFSET ?3")?;

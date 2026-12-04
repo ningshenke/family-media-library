@@ -35,7 +35,7 @@ pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json
         let uid=user(db,&key)?.id;
         let mut q=db.prepare("SELECT b.id,b.title,(SELECT count(*) FROM audio_chapters c WHERE c.book=b.id AND c.available=1) AS chapters,
               c.title,p.position_ms,p.updated_at FROM audio_books b LEFT JOIN audio_progress p ON p.book=b.id AND p.user_id=?
-              LEFT JOIN audio_chapters c ON c.id=p.chapter WHERE (chapters>0 OR p.user_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM music_albums m WHERE m.book=b.id) ORDER BY p.updated_at DESC,b.title,b.id")?;
+              LEFT JOIN audio_chapters c ON c.id=p.chapter WHERE (chapters>0 OR (p.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='audiobooks' AND a.item=p.chapter))) AND NOT EXISTS(SELECT 1 FROM music_albums m WHERE m.book=b.id) ORDER BY p.updated_at DESC,b.title,b.id")?;
         let rows=q.query_map([uid],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"chapters":r.get::<_,i64>(2)?,
             "lastChapter":r.get::<_,Option<String>>(3)?,"positionMs":r.get::<_,Option<i64>>(4)?,"updatedAt":r.get::<_,Option<i64>>(5)?})))?;
         Ok(Json(json!({"configured":configured,"books":rows.collect::<rusqlite::Result<Vec<_>>>()?})))

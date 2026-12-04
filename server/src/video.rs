@@ -128,6 +128,7 @@ pub async fn list(
              LEFT JOIN video_favorites fav ON fav.video=v.id AND fav.user_id=?1
              LEFT JOIN video_series_favorites sf ON sf.series=v.series_key AND sf.user_id=?1
              WHERE (EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id) OR p.user_id IS NOT NULL OR fav.video IS NOT NULL OR v.group_id IS NOT NULL OR sf.series IS NOT NULL)
+             AND (?4 IS NOT NULL OR NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='videos' AND a.item=v.id))
              AND (?2 IS NULL OR v.id=?2) AND (?3 IS NULL OR (v.series_key=?3 AND v.group_id IS NULL)) AND (?4 IS NULL OR v.group_id=?4)
              ORDER BY v.sort_order IS NULL,v.sort_order,v.title,v.id"
         )?;

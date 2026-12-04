@@ -32,6 +32,7 @@ mod locator;
 mod matroska_tracks;
 mod media_settings;
 mod metadata;
+mod missing_media;
 mod music;
 mod music_lists;
 mod narration;
@@ -138,6 +139,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/library-search",get(family_search::search))
         .route("/browse.js",get(||async { javascript(include_str!("../../web/browse.js")) }))
         .route("/book-upload.js",get(||async { javascript(include_str!("../../web/book-upload.js")) }))
+        .route("/missing-media.js",get(||async { javascript(include_str!("../../web/missing-media.js")) }))
         .route("/originals.js",get(||async { javascript(include_str!("../../web/originals.js")) }))
         .route("/upload.js",get(||async { javascript(include_str!("../../web/upload.js")) }))
         .route("/video-upload.js",get(|| async { javascript(include_str!("../../web/video-upload.js")) }))
@@ -189,6 +191,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/listen",get(audiobooks::plan).put(audiobooks::save))
         .route("/api/v1/play/audio/{ticket}/{chapter}",get(audiobooks::stream))
         .route("/video-versions.js",get(||async { javascript(include_str!("../../web/video-versions.js")) }))
+        .route("/api/v1/missing-media",get(missing_media::list).put(missing_media::change))
         .route("/api/v1/video-favorites",put(video_versions::favorite))
         .route("/api/v1/video-versions/{id}",put(video_versions::edit).layer(axum::extract::DefaultBodyLimit::max(65536)))
         .route("/api/v1/videos",get(video::list))
@@ -391,6 +394,7 @@ async fn instance(
             "localSubtitlesVersion": 1,
             "videoVersionGroups": true,
             "videoFavorites": true,
+            "missingMedia": true,
             "familySearchVersion": 1,
             "localVideoTranscodeVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
             "localMkvRemuxVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),

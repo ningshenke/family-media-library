@@ -27,6 +27,7 @@
     <script src="/reading-tools.js" defer></script>
     <script src="/upload.js" defer></script>
     <script src="/book-replacements.js" defer></script>
+    <script src="/missing-media.js" defer></script>
     <script src="/originals.js" defer></script>
     <script src="/book-upload.js" defer></script>
     <script src="/audio-upload.js" defer></script>
@@ -464,6 +465,19 @@
       <section id="manage" hidden>
         <h1>书库管理</h1>
         <div class="panels">
+          <details class="readerDetail" id="missingMedia">
+            <summary>失效影音整理</summary>
+            <p>显示最近一次扫描或原件整理后找不到的影片、音乐和有声书章节。原件已放回时，请先在对应媒体库重新扫描。</p>
+            <form id="missingSearch">
+              <label>媒体库<select id="missingKind"><option value="">全部影音</option><option value="videos">影片</option><option value="music">音乐</option><option value="audiobooks">有声书</option></select></label>
+              <label>查看<select id="missingState"><option value="pending">待整理</option><option value="archived">已归档</option></select></label>
+              <label>标题、专辑或路径<input id="missingQuery" type="search" maxlength="160"></label>
+              <button>查询或刷新</button>
+            </form>
+            <p id="missingMessage" role="status"></p>
+            <ul id="missingList"></ul><button id="missingMore" hidden>加载更多</button>
+            <button id="missingApply" disabled>归档所选记录</button>
+          </details>
           <details class="readerDetail" id="originalManager">
             <summary>原文件与回收站</summary>
             <label>媒体库<select id="originalKind"><option value="books">书籍</option><option value="videos">影片</option><option value="music">音乐</option><option value="audiobooks">有声书</option></select></label>
