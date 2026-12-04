@@ -63,6 +63,7 @@ mod video_scan;
 mod video_stream;
 mod video_subtitle;
 mod video_upload;
+mod video_versions;
 mod watch_history;
 pub use auth::setup_code;
 use axum::{
@@ -187,6 +188,9 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/listen/recover",post(audiobooks::recover))
         .route("/api/v1/listen",get(audiobooks::plan).put(audiobooks::save))
         .route("/api/v1/play/audio/{ticket}/{chapter}",get(audiobooks::stream))
+        .route("/video-versions.js",get(||async { javascript(include_str!("../../web/video-versions.js")) }))
+        .route("/api/v1/video-favorites",put(video_versions::favorite))
+        .route("/api/v1/video-versions/{id}",put(video_versions::edit).layer(axum::extract::DefaultBodyLimit::max(65536)))
         .route("/api/v1/videos",get(video::list))
         .route("/api/v1/video-rules",get(video_rules::browse).put(video_rules::save).layer(axum::extract::DefaultBodyLimit::max(16384)))
         .route("/api/v1/video-rules/preview",post(video_preview::preview).layer(axum::extract::DefaultBodyLimit::max(16384)))
@@ -385,6 +389,8 @@ async fn instance(
             "localAudioTrackVersion": u8::from(matroska_tracks::supported()),
             "embeddedSubtitlesVersion": u8::from(matroska_tracks::supported()),
             "localSubtitlesVersion": 1,
+            "videoVersionGroups": true,
+            "videoFavorites": true,
             "familySearchVersion": 1,
             "localVideoTranscodeVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
             "localMkvRemuxVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),

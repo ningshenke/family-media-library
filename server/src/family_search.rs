@@ -64,27 +64,33 @@ FROM audio_chapters c JOIN audio_books b ON b.id=c.book WHERE c.is_music=0 AND c
 // More specific queries list individual matching episodes with their season and episode number.
 const VIDEO_CTE: &str = "WITH live AS (
  SELECT v.*,p.updated_at,
-        CASE WHEN v.series_key IS NOT NULL AND NOT EXISTS(
-          SELECT 1 FROM json_each(?2) term WHERE instr(lower(v.series),lower(term.value))=0
-        ) THEN 1 ELSE 0 END AS group_series
- FROM video_catalog v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?1
+        CASE WHEN v.group_id IS NOT NULL THEN 'film/'||v.group_id ELSE 'series/'||v.series_key END AS family,
+        coalesce(v.group_title,v.series) AS family_title
+ FROM video_editions v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?1
  WHERE EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id)
+), matches AS (
+ SELECT live.*, family IS NOT NULL AND NOT EXISTS(
+     SELECT 1 FROM json_each(?2) term WHERE instr(lower(family_title),lower(term.value))=0
+ ) AS family_match FROM live
 ), grouped AS (
- SELECT live.*, row_number() OVER(PARTITION BY series_key ORDER BY updated_at DESC,season,season_name,episode,sort_order,id) AS pick,
-        count(*) OVER(PARTITION BY series_key) AS episodes FROM live WHERE group_series=1
+ SELECT matches.*, row_number() OVER(PARTITION BY family ORDER BY updated_at DESC,position,season,season_name,episode,sort_order,id) AS pick,
+        count(*) OVER(PARTITION BY family) AS copies FROM matches WHERE family_match
 )";
 const VIDEOS: &str = "
-SELECT v.id, v.series AS title,'series' AS type, printf('%d 部影片',v.episodes) AS detail,
-       '' AS format,NULL AS parent,v.series AS keywords,0 AS secondary
+SELECT v.id,v.family_title AS title,CASE WHEN v.group_id IS NULL THEN 'series' ELSE 'film' END AS type,
+       CASE WHEN v.group_id IS NULL THEN printf('%d 部影片',v.copies) ELSE printf('%d 个可播放版本',v.copies) END AS detail,
+       '' AS format,NULL AS parent,v.family_title AS keywords,0 AS secondary
 FROM grouped v WHERE v.pick=1
 UNION ALL
-SELECT v.id,v.title,CASE WHEN v.series_key IS NULL THEN 'film' ELSE 'episode' END,
-       CASE WHEN v.series_key IS NULL THEN trim(coalesce(cast(v.year AS text),'')||' '||coalesce(v.edition,'')||' '||v.genre)
+SELECT v.id,v.title,CASE WHEN v.series_key IS NULL OR v.group_id IS NOT NULL THEN 'film' ELSE 'episode' END,
+       CASE WHEN v.group_id IS NOT NULL THEN v.group_title||' · '||coalesce(nullif(v.label,''),v.edition,v.title)
+         WHEN v.series_key IS NULL THEN trim(coalesce(cast(v.year AS text),'')||' '||coalesce(v.edition,'')||' '||v.genre)
          ELSE v.series||' · '||coalesce(v.season_name,'第'||v.season||'季')||' 第'||v.episode||'集' END,
        '',NULL,v.title||' '||v.file_title||' '||v.genre||' '||coalesce(v.year,'')||' '||coalesce(v.edition,'')||
+       ' '||coalesce(v.group_title,'')||' '||coalesce(v.label,'')||
        ' '||coalesce(v.series||' '||coalesce(v.season_name,'第'||v.season||'季')||' 第'||v.episode||'集 '||printf('S%02dE%02d',v.season,v.episode),''),
        0
-FROM live v WHERE v.group_series=0";
+FROM matches v WHERE NOT v.family_match";
 
 impl Kind {
     fn key(self) -> &'static str {

@@ -69,19 +69,35 @@ function videoCard(video, variant = false) {
         "primary",
       ),
     );
+  card.append(videoVersions.favoriteControl(video.series ? "本集" : video.versionGroup ? "此版本" : "影片",video.favorite,"video",video.id));
+  if (user.admin && !video.versionGroup)
+    card.append(button("整理版本",()=>videoVersions.edit(video)));
   card.append(button(user.admin ? "编辑影片资料" : "影片资料", () => videoMetadata.open(video)));
   return card;
 }
 
 function drawVideos() {
   const query = $("filmQuery").value.trim().toLocaleLowerCase();
-  const videos = videoCatalog.filter(video => [video.title,video.year,video.genre,video.series?.title,
+  const favoritesOnly = $("favoriteVideosOnly").checked;
+  const favoriteGroups = new Set(videoCatalog.filter(v=>v.favorite && v.versionGroup).map(v=>v.versionGroup.id));
+  const videos = videoCatalog.filter(video => (!favoritesOnly || video.favorite || video.series?.favorite || favoriteGroups.has(video.versionGroup?.id)) &&
+    [video.title,video.year,video.genre,video.series?.title,video.versionGroup?.title,video.versionGroup?.label,
     video.edition,video.series?.seasonName,video.series?.fileTitle].some(value => String(value ?? "").toLocaleLowerCase().includes(query)));
   const list = $("videoList");
   const expanded = new Set([...list.querySelectorAll("details[open]")].map(node => node.dataset.key));
   list.replaceChildren();
   const shows = new Map();
+  const editions = new Map();
+  for (const v of videoCatalog) if(v.versionGroup){
+    if(!editions.has(v.versionGroup.id)) editions.set(v.versionGroup.id,[]);
+    editions.get(v.versionGroup.id).push(v);
+  }
   for (const video of videos) {
+    if(video.versionGroup){
+      const group = editions.get(video.versionGroup.id);
+      if(group){list.append(videoVersions.card(group,expanded));editions.delete(video.versionGroup.id);}
+      continue;
+    }
     if (!video.series) { list.append(videoCard(video)); continue; }
     if (!shows.has(video.series.id)) shows.set(video.series.id, []);
     shows.get(video.series.id).push(video);
@@ -100,7 +116,7 @@ function drawVideos() {
     const summary = element("summary");
     summary.append(element("span", series.title + " · " + seasons.size + " 季"));
     if (titleCounts.get(series.title) > 1) summary.append(element("small", " · " + (series.folder || "视频根目录"), "meta"));
-    group.append(summary);
+    group.append(summary,videoVersions.favoriteControl("剧集",series.favorite,"series",id));
     for (const [season, episodes] of seasons) {
       const section = element("details", "", "seriesSeason");
       section.dataset.key = id + "/" + season;
@@ -114,7 +130,7 @@ function drawVideos() {
     }
     list.append(group);
   }
-  if (!videos.length) list.append(element("p",query ? "没有找到匹配的本地影片。" : "视频库暂无影片。管理员可上传视频，也可扫描视频目录。","empty"));
+  if (!videos.length) list.append(element("p",query ? "没有找到匹配的本地影片。" : favoritesOnly ? "暂无影视收藏。可在影片或剧集上点收藏。" : "视频库暂无影片。管理员可上传视频，也可扫描视频目录。","empty"));
 }
 
 function episodePicker(video, catalog) {
@@ -315,11 +331,17 @@ async function compatibleVideo(s) {
   }
 }
 async function openVideo(video, autoplay = false, replay = false, fromSearch = watching?.fromSearch || false) {
+  if (video.favorite === undefined) {
+    const [current] = await api("/videos?"+new URLSearchParams({id:video.id}));
+    if (!current?.available) throw Error("影片已移出当前库，请刷新。");
+    video = current;
+  }
   const fromShelf = watching?.fromShelf || !$("collection").hidden;
   const catalog = video.series && (fromSearch || fromShelf || !videoCatalog.some(v => v.id === video.id))
     ? await api("/videos?"+new URLSearchParams({series:video.series.id})) : videoCatalog;
   await leaveVideo();
   const player = document.createElement("video");
+  const editions = video.versionGroup ? await api("/videos?"+new URLSearchParams({group:video.versionGroup.id})) : [];
   const mkv = video.mime === "video/x-matroska";
   const cancel = $("cancelVideoPrepare");
   const opener = document.activeElement;
@@ -368,7 +390,8 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
   watching = s;
   activityMeter.attach(player,"video",video.id);
   $("backVideo").textContent = fromSearch ? "← 返回搜索结果" : fromShelf ? "← 返回书架" : "← 返回视频库";
-  $("watchTitle").textContent = [video.title,video.edition].filter(Boolean).join(" · ");
+  $("watchTitle").textContent = [video.versionGroup?.title || video.title,video.versionGroup ? videoVersions.label(video) : video.edition].filter(Boolean).join(" · ");
+  videoVersions.player(video,editions);
   episodePicker(video, catalog);
   $("watchProgress").textContent = p.revision
     ? "上次观看到 " + clockTime(p.positionMs)
@@ -485,6 +508,7 @@ function attachAudioChoices(s, audio) {
 
 function initVideos() {
   videoMetadata.init();
+  videoVersions.init();
   directoryRules.init();
   $("filmQuery").oninput = drawVideos;
   $("backVideo").onclick = () =>

@@ -49,6 +49,7 @@
     <script src="/video-subtitles.js" defer></script>
     <script src="/video-rules.js" defer></script>
     <script src="/video-metadata.js" defer></script>
+    <script src="/video-versions.js" defer></script>
     <script src="/video.js" defer></script>
     <script src="/watch-history.js" defer></script>
     <script src="/listening-controls.js" defer></script>
@@ -413,7 +414,19 @@
           <button type="button" id="watchMore" hidden>更早的观看记录</button>
         </section>
         <label>查找本地影片<input id="filmQuery" type="search" placeholder="片名、剧名、版本、年份或类型"></label>
+        <label class="check"><input id="favoriteVideosOnly" type="checkbox">只看我的影视收藏</label>
         <div id="videoList" class="books"></div>
+        <dialog id="versionEditor" aria-labelledby="versionHeading">
+          <h2 id="versionHeading">整理影片版本</h2>
+          <label>合并后的片名<input id="versionTitle" maxlength="160"></label>
+          <p class="meta">同一影片的版本共用一个入口，每个版本分别保留原件、字幕和观看进度。</p>
+          <h3>所选版本</h3><ul id="versionMembers"></ul>
+          <label>查找其他原片<input type="search" id="versionQuery" maxlength="160" placeholder="片名、版本或已有分组"></label>
+          <ul id="versionCandidates"></ul><button id="moreVersions" hidden>更多原片</button>
+          <p id="versionStatus" role="status"></p>
+          <div class="readerTools"><button id="saveVersions" class="primary">保存版本组</button>
+            <button id="splitVersions" hidden>拆开整组</button><button id="closeVersions">关闭</button></div>
+        </dialog>
         <dialog id="videoMetadata" aria-labelledby="filmHeading">
           <h2 id="filmHeading"></h2>
           <p id="filmOriginal" class="meta"></p>
@@ -433,6 +446,8 @@
       <section id="watch" hidden>
         <button id="backVideo" class="quiet">← 返回视频库</button>
         <h1 id="watchTitle"></h1>
+        <button type="button" id="watchFavorite">收藏影片</button>
+        <label id="watchVersionField" hidden>播放版本<select id="watchVersion"></select></label>
         <label id="watchEpisodeField" hidden>选集<select id="watchEpisode" aria-label="选集"></select></label>
         <div id="screen"></div>
         <div id="videoAudio" hidden>

@@ -520,3 +520,8 @@ article.large {
 #familyGroups li { display: grid; justify-items: start; gap: .15rem; padding: .35rem 0; }
 #familyGroups li button { text-align: start; overflow-wrap: anywhere; max-width: 100%; }
 #familyGroups .meta { overflow-wrap: anywhere; }
+
+.versionRow { border-top: 1px solid var(--line); padding: .65rem 0; overflow-wrap: anywhere; }
+.versionRow button { margin: .2rem .3rem .2rem 0; }
+#versionEditor { width: min(36rem,92vw); max-height: 88vh; overflow-y: auto; }
+#versionEditor ul { list-style: none; padding: 0; }

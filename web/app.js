@@ -72,6 +72,7 @@ async function resetSession() {
   resetSpeechSession();
   listening.reset();
   clearWatchHistory();
+  videoVersions.reset();
   clearVideoUploads();
   videoCatalog = [];
   $("filmQuery").value = "";
@@ -113,7 +114,7 @@ function panel(name) {
   if (name !== "manage") {backupPanel.close(); registration.close();}
   if (name !== "collection" || collection !== "shelf") externalReaders.close();
   leaveHistoryPanels(name);
-  if (name !== "videos") {videoMetadata.close(); directoryRules.close();}
+  if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close();}
   if (name !== "sources") opdsInput.close();
   if (name !== "reader") {bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
   document.title = name === "reader" ? "阅读 · Reader RS" : "家庭影视音乐小说库";

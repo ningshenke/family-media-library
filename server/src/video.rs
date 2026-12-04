@@ -73,11 +73,26 @@ pub struct Video {
     genre: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     series: Option<SeriesEpisode>,
+    favorite: bool,
+    #[serde(rename = "originalPath", skip_serializing_if = "Option::is_none")]
+    original_path: Option<String>,
+    #[serde(rename = "versionGroup", skip_serializing_if = "Option::is_none")]
+    version_group: Option<VersionGroup>,
     progress: Progress,
 }
 
 #[derive(Serialize)]
+struct VersionGroup {
+    id: String,
+    title: String,
+    revision: i64,
+    label: String,
+    position: i64,
+}
+
+#[derive(Serialize)]
 struct SeriesEpisode {
+    favorite: bool,
     id: String,
     title: String,
     season: u16,
@@ -93,6 +108,7 @@ struct SeriesEpisode {
 pub struct Filter {
     id: Option<String>,
     series: Option<String>,
+    group: Option<String>,
 }
 pub async fn list(
     State(store): State<Store>,
@@ -101,22 +117,29 @@ pub async fn list(
 ) -> Result<Json<Vec<Video>>> {
     let key = session(&headers)?;
     store.work(move |db| {
-        let uid = user(db, &key)?.id;
+        let actor = user(db, &key)?;
         let mut query = db.prepare(
             "SELECT v.id,v.title,v.mime,v.size,EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id),
-                    p.position_ms,p.duration_ms,p.revision,p.updated_at,v.year,v.genre,v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition,v.sort_order
-             FROM video_catalog v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?
-             WHERE (EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id) OR p.user_id IS NOT NULL)
-             AND (?2 IS NULL OR v.id=?2) AND (?3 IS NULL OR v.series_key=?3)
+                    p.position_ms,p.duration_ms,p.revision,p.updated_at,v.year,v.genre,v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition,v.sort_order,
+                    v.group_id,v.group_title,v.group_revision,v.label,v.position,
+                    fav.video IS NOT NULL,sf.series IS NOT NULL,
+                    CASE WHEN ?5 THEN (SELECT min(path) FROM video_files WHERE video=v.id) END
+             FROM video_editions v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?1
+             LEFT JOIN video_favorites fav ON fav.video=v.id AND fav.user_id=?1
+             LEFT JOIN video_series_favorites sf ON sf.series=v.series_key AND sf.user_id=?1
+             WHERE (EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id) OR p.user_id IS NOT NULL OR fav.video IS NOT NULL OR v.group_id IS NOT NULL OR sf.series IS NOT NULL)
+             AND (?2 IS NULL OR v.id=?2) AND (?3 IS NULL OR (v.series_key=?3 AND v.group_id IS NULL)) AND (?4 IS NULL OR v.group_id=?4)
              ORDER BY v.sort_order IS NULL,v.sort_order,v.title,v.id"
         )?;
-        let rows = query.query_map(params![uid,filter.id,filter.series], |row| {
-            let series=match row.get::<_,Option<String>>(11)? {
-                Some(id)=>Some(SeriesEpisode{id,title:row.get(12)?,season:row.get(13)?,episode:row.get(14)?,file_title:row.get(15)?,folder:row.get(16)?,season_name:row.get(17)?}),
+        let rows = query.query_map(params![actor.id,filter.id,filter.series,filter.group,actor.admin], |row| {
+            let group_id:Option<String>=row.get(20)?;
+            let version_group=group_id.map(|id|Ok::<_,rusqlite::Error>(VersionGroup{id,title:row.get(21)?,revision:row.get(22)?,label:row.get(23)?,position:row.get(24)?})).transpose()?;
+            let series=match row.get::<_,Option<String>>(11)?.filter(|_|version_group.is_none()) {
+                Some(id)=>Some(SeriesEpisode{favorite:row.get(26)?,id,title:row.get(12)?,season:row.get(13)?,episode:row.get(14)?,file_title:row.get(15)?,folder:row.get(16)?,season_name:row.get(17)?}),
                 None=>None,
             };
             Ok(Video {
-                series, edition: row.get(18)?, order: row.get(19)?,
+                series, version_group, favorite:row.get(25)?, original_path:row.get(27)?, edition: row.get(18)?, order: row.get(19)?,
                 id: row.get(0)?, title: row.get(1)?, mime: row.get(2)?, size: row.get(3)?,
                 available: row.get(4)?, year: row.get(9)?, genre: row.get(10)?, progress: Progress::row(row, 5)?,
             })
