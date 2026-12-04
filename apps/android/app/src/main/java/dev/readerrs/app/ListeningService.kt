@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -23,7 +24,7 @@ class ListeningService : MediaSessionService() {
     private val network = Executors.newSingleThreadExecutor()
     private val statisticsNetwork = Executors.newSingleThreadExecutor()
     private var meter: ListeningMeter? = null
-    private var active: ListeningGrant? = null
+    private var active: ListeningSource? = null
     private var queueRevision=-1L
     private var mode="order"
     private var refreshing=false
@@ -34,12 +35,25 @@ class ListeningService : MediaSessionService() {
     private var sleepDeadline = 0L
     private var afterPart = false
     private val timedPause = Runnable { checkDeadline() }
+    private var checking: DownloadedAudio? = null
     private var writing = false
     private var pending: ListeningPoint? = null
     private val tick = object : Runnable {
         override fun run() {
             meter?.sample(player.isPlaying)
             if (player.isPlaying) checkpoint()
+            val local=active as? DownloadedAudio
+            val id=player.currentMediaItem?.mediaId
+            if(ready && local!=null && id!=null && checking==null){
+                checking=local
+                network.execute{
+                    val error=runCatching{local.check(id)}.exceptionOrNull()
+                    main.post{
+                        if(checking===local)checking=null
+                        if(active===local && error!=null)fail(error)
+                    }
+                }
+            }
             updateQueue()
             main.postDelayed(this, 5000)
         }
@@ -78,7 +92,8 @@ class ListeningService : MediaSessionService() {
                         Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) checkpoint()
             }
             override fun onPlayerError(error: PlaybackException) {
-                status = "音频无法播放，请检查网络、文件和收听授权"
+                if(active is DownloadedAudio)fail(java.io.IOException("设备上的音频无法播放，请重新打开离线影音"))
+                else status = "音频无法播放，请检查网络、文件和收听授权"
             }
         })
         main.post(tick)
@@ -92,9 +107,13 @@ class ListeningService : MediaSessionService() {
         if (!isStaged(intent.getStringExtra("request"))) return START_NOT_STICKY
         val grant = staged?.second ?: return START_NOT_STICKY
         staged = null
-        if (active?.control == grant.control) return START_NOT_STICKY
+        if (grant is ListeningGrant && (active as? ListeningGrant)?.control == grant.control) return START_NOT_STICKY
         finishGrant(true)
         active = grant
+        if(grant is DownloadedAudio){
+            ListeningRecovery.clear(this,grant.server)
+            try{grant.open(this)}catch(e:Exception){fail(e);return START_NOT_STICKY}
+        }
         status = "正在载入音频…"
         network.execute {
             val result = runCatching {
@@ -114,22 +133,25 @@ class ListeningService : MediaSessionService() {
                     player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(content).build(), true)
                     player.setPlaybackSpeed(grant.ratePercent / 100f)
                     queueRevision=revision;applyMode(initialMode)
-                    player.setMediaItems(items, at, ms)
-                    writeEnabled = grant.expectedRevision == null
+                    if(grant is DownloadedAudio){
+                        val factory=ProgressiveMediaSource.Factory { grant.Source() }
+                        player.setMediaSources(items.map(factory::createMediaSource),at,ms)
+                    }else player.setMediaItems(items, at, ms)
+                    writeEnabled = (grant as? ListeningGrant)?.expectedRevision == null
                     ready = true
-                    grant.recovery?.let {
+                    (grant as? ListeningGrant)?.recovery?.let {
                         if (!ListeningRecovery.write(this, grant.server, it)) status = "本机暂时无法保存收听恢复信息"
                     }
                     measureTrack()
                     player.prepare()
-                    if (grant.expectedRevision == null) player.play()
+                    if ((grant as? ListeningGrant)?.expectedRevision == null) player.play()
                 }.onFailure { fail(it) }
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun items(grant: ListeningGrant,plan:org.json.JSONObject):List<MediaItem>{
+    private fun items(grant: ListeningSource,plan:org.json.JSONObject):List<MediaItem>{
         val chapters = plan.getJSONArray("chapters")
         return (0 until chapters.length()).map { index ->
             val chapter = chapters.getJSONObject(index)
@@ -147,10 +169,10 @@ class ListeningService : MediaSessionService() {
         val grant=active ?: return
         if(!grant.supportsActivity)return
         val track=player.currentMediaItem?.mediaId ?: return
-        if(meter!=null && (!grant.queue || measuredTrack==track))return
+        if(meter!=null && ((grant is ListeningGrant && !grant.queue) || measuredTrack==track))return
         meter?.sample(false)
         measuredTrack=track
-        meter=ListeningMeter({spans->grant.reportActivity(spans,track)},statisticsNetwork)
+        meter=ListeningMeter({spans->grant.reportActivity(spans,track)},if(grant is DownloadedAudio)network else statisticsNetwork)
         meter?.sample(player.isPlaying)
     }
     private fun applyMode(value:String){
@@ -158,7 +180,7 @@ class ListeningService : MediaSessionService() {
         player.repeatMode=when(value){"one"->Player.REPEAT_MODE_ONE;"all"->Player.REPEAT_MODE_ALL;else->Player.REPEAT_MODE_OFF}
     }
     private fun updateQueue(selectedMode:String?=null){
-        val grant=active ?: return
+        val grant=active as? ListeningGrant ?: return
         if(!ready || !grant.queue)return
         if(refreshing){
             if(selectedMode!=null)requestedMode=selectedMode
@@ -217,7 +239,7 @@ class ListeningService : MediaSessionService() {
         submit(grant)
     }
 
-    private fun submit(grant: ListeningGrant) {
+    private fun submit(grant: ListeningSource) {
         val value = pending ?: return
         pending = null
         writing = true
@@ -227,7 +249,7 @@ class ListeningService : MediaSessionService() {
                 if (active !== grant) return@post
                 writing = false
                 val error = result.exceptionOrNull()
-                if (error is ListeningError && error.status in listOf(400,401,403,404,409)) {
+                if (error!=null && (grant is DownloadedAudio || error is ListeningError && error.status in listOf(400,401,403,404,409))) {
                     fail(error)
                 } else if (error != null) {
                     status = "进度尚未同步，正在等待网络"
@@ -280,7 +302,10 @@ class ListeningService : MediaSessionService() {
         pending = null
         writing = false
         setTimer(0,false)
-        if (save && grant != null && last != null) network.execute { runCatching { grant.save(last) } }
+        if(grant!=null)network.execute{
+            if(save && last!=null)runCatching{grant.save(last)}
+            if(grant is DownloadedAudio)main.post{grant.close()}
+        }
         player.pause()
         player.stop()
         player.clearMediaItems()
@@ -290,7 +315,7 @@ class ListeningService : MediaSessionService() {
         if (error is ListeningError && error.status in listOf(401,403,404,409))
             active?.let { ListeningRecovery.clear(this, it.server) }
         finishGrant(false)
-        status = (error as? ListeningError)?.message ?: "载入听书目录失败，请重新打开"
+        status = (error as? java.io.IOException)?.message ?: "载入听书目录失败，请重新打开"
         stopSelf()
     }
 
@@ -310,14 +335,14 @@ class ListeningService : MediaSessionService() {
         var status: String = ""
             private set
         private var instance: ListeningService? = null
-        private var staged: Pair<String, ListeningGrant>? = null
-        internal fun stage(grant: ListeningGrant): String {
+        private var staged: Pair<String, ListeningSource>? = null
+        internal fun stage(grant: ListeningSource): String {
             val request = java.util.UUID.randomUUID().toString()
             staged = request to grant
             return request
         }
         fun isStaged(request: String?) = request != null && staged?.first == request
-        fun currentMode():String?=instance?.takeIf { it.active?.queue==true && it.ready }?.mode
+        fun currentMode():String?=instance?.takeIf { (it.active as? ListeningGrant)?.queue==true && it.ready }?.mode
         fun mode(value:String){instance?.updateQueue(value)}
         fun refreshQueue(origin:String){instance?.takeIf { it.active?.server==origin }?.updateQueue()}
         fun hasQueue() = staged != null || instance?.active != null
@@ -331,6 +356,12 @@ class ListeningService : MediaSessionService() {
             if (service.sleepDeadline == 0L) return "关闭"
             val minutes = (service.sleepDeadline - SystemClock.elapsedRealtime() + 59999) / 60000
             return "剩余 " + minutes.coerceAtLeast(1) + " 分钟"
+        }
+        fun stopDownload(server:String){
+            if(staged?.second is DownloadedAudio && staged?.second?.server==server)staged=null
+            instance?.takeIf{it.active is DownloadedAudio && it.active?.server==server}?.apply{
+                finishGrant(true);stopSelf()
+            }
         }
         fun stopListening() {
             staged = null

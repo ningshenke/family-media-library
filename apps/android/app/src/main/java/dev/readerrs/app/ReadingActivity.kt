@@ -56,6 +56,32 @@ class ReadingActivity : Activity() {
         })
         view.postWebMessage(android.webkit.WebMessage("reader-rs-audiobooks-v1", arrayOf(ports[1])), origin)
     }
+    private fun attachDownloadedAudio(view:WebView,origin:Uri){
+        val generation=intent.getLongExtra("loginGeneration",0L)
+        if(generation<=0)return
+        val channels=view.createWebMessageChannel()
+        audioPort=channels[0]
+        channels[0].setWebMessageCallback(object:android.webkit.WebMessagePort.WebMessageCallback(){
+            override fun onMessage(port:android.webkit.WebMessagePort,message:android.webkit.WebMessage){
+                val uri=Uri.parse(view.url ?: return)
+                if(port!==audioPort || uri.scheme!=origin.scheme || uri.encodedAuthority!=origin.encodedAuthority || uri.encodedPath!="/offline/")return
+                val raw=message.data ?: return
+                if(raw.length>1024)return
+                val command=runCatching{org.json.JSONObject(raw)}.getOrNull() ?: return
+                when(command.optString("type")){
+                    "ready"->port.postMessage(android.webkit.WebMessage("""{"type":"available"}"""))
+                    "logout"->ListeningService.logout(origin.toString())
+                    "stop"->ListeningService.stopDownload(origin.toString())
+                    "open"->if(hasWindowFocus()){
+                        val grant=DownloadedAudio.from(origin,command,generation) ?: return
+                        val request=ListeningService.stage(grant)
+                        startActivity(Intent(this@ReadingActivity,ListeningActivity::class.java).putExtra("request",request))
+                    }
+                }
+            }
+        })
+        view.postWebMessage(android.webkit.WebMessage("family-downloaded-audio-v1",arrayOf(channels[1])),origin)
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && !ListeningService.hasQueue()) audioPort?.postMessage(android.webkit.WebMessage("""{"type":"foreground"}"""))
@@ -124,6 +150,7 @@ class ReadingActivity : Activity() {
                 val current = Uri.parse(url ?: return)
                 if (url == view.url && current.scheme == origin.scheme && current.encodedAuthority == origin.encodedAuthority) {
                     speech.attach(view, origin)
+                    if(current.encodedPath=="/offline/")attachDownloadedAudio(view,origin)
                     if (current.encodedPath == "/") {
                         attachAudio(view, origin)
                         val generation = intent.getLongExtra("loginGeneration", 0L)

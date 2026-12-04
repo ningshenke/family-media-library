@@ -1,6 +1,7 @@
 "use strict";
 
 const offlineMedia=(()=>{
+  let nativePort=null,nativeAudio=false;
   const kindName={video:"影片",music:"音乐",audiobook:"有声书"};
   const mb=value=>(value/1048576).toFixed(1)+" MiB";
   const stamp=ms=>{const n=Math.floor((ms||0)/1000);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
@@ -22,10 +23,12 @@ const offlineMedia=(()=>{
     $("mediaNow").replaceChildren();
   }
   function reset(){
+    nativePort?.postMessage('{"type":"logout"}');
     generation++;searchRequest++;
     if(transfer)transfer.controller.abort();
     transfer=null;pending=[];chosen.clear();next=null;playerStop(false);
     for(const id of ["mediaMatches","mediaSaved","mediaConflicts","mediaStatus","mediaNow"])$(id).replaceChildren();
+    $("mediaResumeListening").hidden=true;$("mediaResumeListening").textContent="";$("mediaResumeListening").onclick=null;
     $("mediaQuery").value="";$("mediaCompatible").checked=false;
     $("mediaMore").hidden=$("mediaPause").hidden=true;updateSelection();
   }
@@ -40,7 +43,15 @@ const offlineMedia=(()=>{
     lastSave=lastSave.catch(()=>{}).then(()=>mediaStore.checkpoint(p.m,pos,duration)).catch(e=>{p.lastPosition=null;status(e.message);});
     return lastSave;
   }
+  async function background(m){
+    if(!nativeAudio || !live(m.owner))return;
+    playerStop();await lastSave;
+    if(!live(m.owner))return;
+    nativePort.postMessage(JSON.stringify({type:"open",scope:{id:m.id,gen:m.generation,owner:m.owner,tag:sha256(sessionToken),kind:m.kind}}));
+  }
   async function play(m){
+    if(nativeAudio && m.kind!=="video")return background(m);
+    nativePort?.postMessage('{"type":"stop"}');
     const who=owner;playerStop();await lastSave;
     const ticket=++generation;
     const data=await mediaStore.playback(who,m.key);
@@ -205,7 +216,7 @@ const offlineMedia=(()=>{
     for(const m of rows.sort((a,b)=>a.title.localeCompare(b.title,"zh-CN",{numeric:true}))){
       bytes+=m.bytes;
       const li=node("li");li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
-      if(m.bytes===m.size)li.append(control("离线播放",()=>play(m)));
+      if(m.bytes===m.size)li.append(control(nativeAudio && m.kind!=="video"?"后台收听":"离线播放",()=>play(m)));
       else li.append(control("继续下载",()=>queue([m],m.compatible)));
       li.append(control("移除下载",async()=>{
         if(!confirm("从这台设备移除「"+m.title+"」的下载？待同步进度会保留。"))return;
@@ -214,6 +225,11 @@ const offlineMedia=(()=>{
         await lastSave;await mediaStore.remove(m);await render();
       }));list.append(li);
     }
+    const last=nativeAudio?await readerDeviceSession.readPreference("lastAudio:"+who):null;
+    if(!live(who) || viewName!=="media")return;
+    const recent=last && rows.find(m=>m.key===last.key && m.generation===last.generation);
+    const resumeListening=$("mediaResumeListening");resumeListening.hidden=!recent;
+    if(recent){resumeListening.textContent="继续上次后台收听 · "+recent.title;resumeListening.onclick=()=>background(recent).catch(e=>status(e.message));}
     const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>m.size!==m.bytes);
     resume.hidden=!unfinished.length;resume.disabled=Boolean(transfer);resume.onclick=()=>queue(unfinished,false).catch(e=>status(e.message));
     const dirty=points.filter(p=>p.dirty);
@@ -234,6 +250,17 @@ const offlineMedia=(()=>{
     if(refresh && navigator.onLine)sync().catch(e=>status(e.message));
   }
   function init(){
+    window.addEventListener("message",e=>{
+      if(e.source || e.data!=="family-downloaded-audio-v1" || !e.ports[0])return;
+      nativePort?.close();nativePort=e.ports[0];
+      nativePort.onmessage=event=>{
+        const reply=JSON.parse(event.data);
+        if(reply.type==="available")nativeAudio=true;
+        if(owner)render().catch(err=>status(err.message));
+      };
+      nativePort.postMessage('{"type":"ready"}');
+    });
+    document.addEventListener("visibilitychange",()=>{if(nativeAudio && !document.hidden && owner)render().catch(e=>status(e.message));});
     $("mediaOpen").onclick=()=>run(open);
     $("mediaBack").onclick=()=>run(async()=>{playerStop();await lastSave;await shelf();});
     $("mediaSearch").onsubmit=e=>{e.preventDefault();search().catch(e=>status(e.message));};

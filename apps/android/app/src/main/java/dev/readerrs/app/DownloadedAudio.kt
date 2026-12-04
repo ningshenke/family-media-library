@@ -1,0 +1,95 @@
+package dev.readerrs.app
+
+import android.app.Service
+import android.net.Uri
+import android.util.Base64
+import androidx.media3.common.C
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSpec
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.EOFException
+import java.io.IOException
+
+internal class DownloadedAudio private constructor(override val server:String,scope:JSONObject,generation:Long):ListeningSource{
+    private val bridge=InstalledDownloadBridge(server,generation,scope,listOf("offline/sha256.js","offline/device-session.js",
+        "offline/store.js","offline/media-store.js","offline/activity-meter.js","listening/download.js"))
+    override var ratePercent=100
+        private set
+    override val supportsActivity=true
+    private var sizes:Map<String,Long> = emptyMap()
+    fun open(service:Service)=bridge.open(service)
+    fun close()=bridge.close()
+    override fun load():JSONObject=bridge.request("plan",JSONObject()).also{ plan->
+        ratePercent=plan.optInt("ratePercent",100).takeIf{it in ListeningGrant.rates} ?: 100
+        val chapters=plan.getJSONArray("chapters")
+        sizes=(0 until chapters.length()).associate{ n->
+            val entry=chapters.getJSONObject(n)
+            entry.getString("id") to entry.getLong("size")
+        }
+    }
+    override fun chapterUri(id:String):Uri {
+        require(id in sizes)
+        return Uri.parse("family-download://audio/$id")
+    }
+    override fun save(point:ListeningPoint){
+        bridge.request("save",JSONObject().put("chapter",point.chapter).put("positionMs",point.position).put("durationMs",point.duration))
+    }
+    fun check(chapter:String){bridge.request("check",JSONObject().put("chapter",chapter))}
+    override fun saveRate(percent:Int){bridge.request("rate",JSONObject().put("percent",percent))}
+    override fun reportActivity(spans:JSONArray,chapter:String?){
+        if(chapter!=null)bridge.request("time",JSONObject().put("spans",spans).put("chapter",chapter))
+    }
+
+    // Byte offsets come from Media3's extractor and seeks. Keep one bounded IPC block per source.
+    inner class Source:BaseDataSource(false){
+        private var location:Uri?=null
+        private var chapter=""
+        private var offset=0L
+        private var remaining=0L
+        private var buffer=ByteArray(0)
+        private var cursor=0
+        override fun getUri():Uri?=location
+        override fun open(dataSpec:DataSpec):Long{
+            transferInitializing(dataSpec)
+            val id=dataSpec.uri.lastPathSegment ?: throw IOException("缺少章节编号")
+            val size=sizes[id] ?: throw IOException("章节不在本机播放列表中")
+            if(dataSpec.uri!=chapterUri(id) || dataSpec.position>size)throw EOFException("下载音频范围无效")
+            offset=dataSpec.position
+            remaining=size-offset
+            if(dataSpec.length!=C.LENGTH_UNSET.toLong())remaining=minOf(remaining,dataSpec.length)
+            chapter=id;location=dataSpec.uri
+            transferStarted(dataSpec)
+            return remaining
+        }
+        override fun read(target:ByteArray,start:Int,length:Int):Int{
+            if(length==0)return 0
+            if(remaining==0L)return C.RESULT_END_OF_INPUT
+            if(cursor>=buffer.size){
+                val count=minOf(remaining,128L*1024).toInt()
+                val result=bridge.request("read",JSONObject().put("chapter",chapter).put("offset",offset).put("count",count))
+                buffer=Base64.decode(result.getString("bytes"),Base64.NO_WRAP)
+                if(buffer.isEmpty() || buffer.size>count)throw EOFException("设备上的音频分片不完整")
+                cursor=0
+            }
+            val count=minOf(length,buffer.size-cursor)
+            buffer.copyInto(target,start,cursor,cursor+count);cursor+=count;offset+=count;remaining-=count
+            bytesTransferred(count)
+            return count
+        }
+        override fun close(){
+            if(location!=null){location=null;transferEnded()}
+            buffer=ByteArray(0);cursor=0;remaining=0
+        }
+    }
+    companion object{
+        fun from(origin:Uri,msg:JSONObject,generation:Long):DownloadedAudio? {
+            val scope=msg.optJSONObject("scope") ?: return null
+            if(generation<=0 || scope.optString("kind") !in setOf("music","audiobook") ||
+                !ListeningGrant.token.matches(scope.optString("id")) || !ListeningGrant.token.matches(scope.optString("tag")) ||
+                !Regex("[a-f0-9]{32}").matches(scope.optString("gen")) ||
+                !Regex("[a-f0-9]{32}/[0-9]+").matches(scope.optString("owner")))return null
+            return DownloadedAudio(origin.toString(),scope,generation)
+        }
+    }
+}

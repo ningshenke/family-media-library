@@ -9,16 +9,16 @@ import java.net.URL
 internal class ListeningError(val status: Int, message: String) : IOException(message)
 internal data class ListeningPoint(val chapter: String, val position: Long, val duration: Long)
 
-internal class ListeningGrant private constructor(val server: String, val control: String, private val stream: String,
-    val recovery: String?, val expectedRevision: Long?, val queue:Boolean) {
+internal class ListeningGrant private constructor(override val server: String, val control: String, private val stream: String,
+    val recovery: String?, val expectedRevision: Long?, val queue:Boolean):ListeningSource {
     // Accessed only on the serial network executor, including the last unacknowledged write.
     private var revision = 0L
     private var acknowledged: ListeningPoint? = null
     private var retry: ListeningPoint? = null
 
-    var ratePercent = 100
+    override var ratePercent = 100
         private set
-    var supportsActivity = false
+    override var supportsActivity = false
         private set
     var supportsRate = false
         private set
@@ -59,7 +59,7 @@ internal class ListeningGrant private constructor(val server: String, val contro
         } finally { connection.disconnect() }
     }
 
-    fun load(): JSONObject = request().also { plan ->
+    override fun load(): JSONObject = request().also { plan ->
         supportsActivity = plan.optInt("activityVersion") >= 1
         supportsRate = plan.has("ratePercent")
         ratePercent = plan.optInt("ratePercent",100).takeIf { it in rates } ?: 100
@@ -72,17 +72,17 @@ internal class ListeningGrant private constructor(val server: String, val contro
 
     fun updates(revision:Long):JSONObject=request(path="/music/player?since=$revision")
     fun changeMode(mode:String,revision:Long){request(JSONObject().put("mode",mode).put("revision",revision),"/music/player/mode")}
-    fun reportActivity(spans: org.json.JSONArray, chapter:String?=null) {
+    override fun reportActivity(spans: org.json.JSONArray, chapter:String?) {
         val body=JSONObject().put("spans",spans)
         if(queue)body.put("chapter",chapter)
         request(body,if(queue) "/music/player/activity" else "/listen/activity")
     }
 
-    fun saveRate(percent: Int) {
+    override fun saveRate(percent: Int) {
         if (supportsRate) request(JSONObject().put("percent", percent), if(queue) "/music/player/rate" else "/listen/rate")
     }
 
-    fun save(point: ListeningPoint) {
+    override fun save(point: ListeningPoint) {
         fun send(value: ListeningPoint) {
             if (value == acknowledged) return
             retry = value
@@ -96,7 +96,7 @@ internal class ListeningGrant private constructor(val server: String, val contro
         send(point)
     }
 
-    fun chapterUri(id: String): Uri {
+    override fun chapterUri(id: String): Uri {
         require(token.matches(id))
         return Uri.parse("$server/api/v1/play/audio/$stream/$id")
     }

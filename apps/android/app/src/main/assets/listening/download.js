@@ -1,0 +1,50 @@
+"use strict";
+
+// Loaded only into the service's APK-owned, network-disabled WebView.
+window.addEventListener("message",event=>{
+  if(event.source || event.data!=="storage" || !event.ports[0])return;
+  const port=event.ports[0];
+  let plan,expected,byId;
+  async function handle({op,scope,input}){
+    if(!await readerDeviceSession.permitsDownload(scope.owner,scope.tag))throw Error("书房登录已更改");
+    if(op==="plan"){
+      plan=await mediaStore.audioPlan(scope);
+      expected=plan.point;byId=new Map(plan.tracks.map(m=>[m.id,m]));
+      const selected=plan.first;
+      let ms=expected.chapter===selected.id?expected.positionMs:selected.positionMs||0;
+      if(expected.chapter===selected.id && ms>=expected.durationMs)ms=0;
+      return {title:selected.collection || selected.title,kind:selected.kind,
+        chapters:plan.tracks.map(m=>({id:m.id,title:m.title,artist:m.detail,size:m.size})),
+        playFrom:{chapter:selected.id,positionMs:ms},
+        ratePercent:await readerDeviceSession.readPreference("audioRate:"+scope.owner+":"+scope.kind) || 100};
+    }
+    const m=byId?.get(input.chapter);
+    if(op==="rate"){
+      await readerDeviceSession.writePreference("audioRate:"+scope.owner+":"+scope.kind,input.percent);return {};
+    }
+    if(!m)throw Error("此章不在已下载的播放列表中");
+    if(op==="read" || op==="check"){
+      const bytes=await mediaStore.audioSlice(m,input.offset || 0,op==="read"?input.count:0);
+      if(!bytes)return {};
+      let binary="";
+      for(let at=0;at<bytes.length;at+=8192)binary+=String.fromCharCode(...bytes.subarray(at,at+8192));
+      return {bytes:btoa(binary)};
+    }
+    if(op==="save"){
+      await mediaStore.checkpoint(m,input.positionMs,input.durationMs,expected);
+      expected={chapter:m.id,positionMs:input.positionMs,durationMs:input.durationMs};
+      await readerDeviceSession.writePreference("lastAudio:"+scope.owner,{key:m.key,generation:m.generation});
+      return {};
+    }
+    if(op==="time"){
+      await activityMeter.recordDownloaded(scope.owner,m.kind,m.work,input.spans);return {};
+    }
+    throw Error("不支持的离线音频操作");
+  }
+  port.onmessage=async e=>{
+    let id;
+    try{const packet=JSON.parse(e.data);id=packet.id;port.postMessage(JSON.stringify({id,result:await handle(packet)}));}
+    catch(error){port.postMessage(JSON.stringify({id,error:error.message}));}
+  };
+  port.postMessage('{"ready":true}');
+});

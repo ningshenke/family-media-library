@@ -26,9 +26,9 @@ const activityMeter = (() => {
     writes = writes.then(() => pending("readwrite",s=>s.add({owner,kind,work,start,end})))
       .catch(()=>{localError="设备未能保存部分时长，请检查浏览器存储空间。";});
   }
-  async function recordNarration(owner,work,spans) {
+  async function recordDownloaded(owner,kind,work,spans) {
     await pending("readwrite", store=>{
-      for (const {start,end} of spans) store.add({owner,work,kind:"reading",start,end});
+      for (const {start,end} of spans) store.add({owner,work,kind,start,end});
     });
   }
   function target(now) {
@@ -105,5 +105,5 @@ const activityMeter = (() => {
   window.addEventListener("online",flush);
   for (const event of ["pointerdown","keydown","scroll","wheel"]) document.addEventListener(event,touch,{capture:true,passive:true});
   setInterval(()=>{sample();flush();},5000);
-  return {recordNarration,connect,reset,setBook,attach,touch,sample,flush,speaking(fn){speaker=fn;},message:()=>localError||syncError};
+  return {recordDownloaded,recordNarration:(owner,work,spans)=>recordDownloaded(owner,"reading",work,spans),connect,reset,setBook,attach,touch,sample,flush,speaking(fn){speaker=fn;},message:()=>localError||syncError};
 })();

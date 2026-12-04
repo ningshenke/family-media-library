@@ -84,11 +84,16 @@ const mediaStore=(()=>{
       return {m,blob,ms:p?.chapter===m.id?p.positionMs:(m.positionMs || 0)};
     });
   }
-  async function checkpoint(m,positionMs,durationMs){
+  async function checkpoint(m,positionMs,durationMs,expected){
     return tx(["items","points"],true,async(items,points)=>{
       const latest=await read(items.get([m.owner,m.key]));
-      if(latest?.generation!==m.generation)return;
+      if(latest?.generation!==m.generation){
+        if(expected)throw Error("这份下载已被移除或更换");
+        return;
+      }
       const p=await read(points.get([m.owner,work(m)]));
+      if(expected && (p.conflict || p.chapter!==expected.chapter || p.positionMs!==expected.positionMs || p.durationMs!==expected.durationMs))
+        throw Error("收听位置已经变更，请返回离线影音核对");
       if(p.chapter===m.id && p.positionMs===positionMs && p.durationMs===durationMs)return;
       latest.positionMs=positionMs;
       await read(items.put(latest));
@@ -124,5 +129,31 @@ const mediaStore=(()=>{
       await read(points.put(p));
     });
   }
-  return {rows,schedule,begin,append,playback,remove,checkpoint,acknowledge,key};
+  async function audioPlan(scope){
+    return tx(["items","points"],false,async(items,points)=>{
+      const first=await read(items.get([scope.owner,scope.kind+"/"+scope.id]));
+      if(!first || first.generation!==scope.gen || first.bytes!==first.size || first.size<=0)
+        throw Error("选中的音频尚未下载或已更换");
+      const tracks=(await read(items.getAll(prefix(scope.owner)))).filter(m=>
+        m.kind===first.kind && m.work===first.work && m.size>0 && m.bytes===m.size)
+        .sort((a,b)=>a.ordinal-b.ordinal || a.title.localeCompare(b.title,"zh-CN",{numeric:true}) || a.id.localeCompare(b.id));
+      const point=await read(points.get([scope.owner,work(first)]));
+      if(!point || point.conflict)throw Error("请先核对离线收听进度");
+      return {first,tracks,point};
+    });
+  }
+  async function audioSlice(m,offset,count){
+    const part=await tx(["items","parts"],false,async(items,parts)=>{
+      const current=await read(items.get([m.owner,m.key]));
+      if(current?.generation!==m.generation || current.bytes!==current.size)throw Error("音频下载已更改");
+      if(!count)return null;
+      const range=IDBKeyRange.bound([m.owner,m.key,0],[m.owner,m.key,offset]);
+      return (await read(parts.openCursor(range,"prev")))?.value;
+    });
+    if(!count)return null;
+    const start=offset-(part?.offset??0);
+    if(!part || start<0 || start>=part.blob.size)throw Error("设备上的音频分片不完整");
+    return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
+  }
+  return {audioPlan,audioSlice,rows,schedule,begin,append,playback,remove,checkpoint,acknowledge,key};
 })();
