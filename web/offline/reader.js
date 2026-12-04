@@ -65,12 +65,14 @@ function panel(name) {
     offlineHit = null;
     comicReader.close();
   }
-  for (const id of ["shelf", "choose", "reader", "resolve"])
+  for (const id of ["shelf", "choose", "reader", "resolve","media"])
     $(id).hidden = id !== name;
   document.title =
     name === "reader" ? "阅读 · Reader RS" : "离线书房 · Reader RS";
 }
 function lockShelf() {
+  offlineMedia.reset();
+  $("media").hidden=true;$("mediaOpen").disabled=true;
   if(typeof downloadSpeech!=="undefined")downloadSpeech.logout();
   activityMeter.reset();
   clearShelfCovers();
@@ -696,6 +698,7 @@ async function showConflicts(book) {
 async function synchronize() {
   activityMeter.sample(true);await activityMeter.flush(true);
   await syncAll();
+  await offlineMedia.sync();
   await renderShelf();
   const [positions, notes] = await Promise.all([
     list("positions", owner),
@@ -717,6 +720,7 @@ async function start() {
   }
   const id = await identify(true);
   owner = id.owner;
+  $("mediaOpen").disabled=false;
   if (id.activityVersion>=1) activityMeter.connect(owner,sessionToken);
   $("account").textContent = id.name;
   $("signOut").hidden = false;
@@ -755,13 +759,19 @@ async function start() {
     try { await preparePdfRuntime(); } catch(e) { boot = e.message; }
   }
   const wanted = new URLSearchParams(location.search).get("book");
-  if (id.online && wanted) await choose(wanted);
+  const mediaKind=new URLSearchParams(location.search).get("media");
+  if(mediaKind!==null){
+    if(["video","music","audiobook"].includes(mediaKind))$("mediaKind").value=mediaKind;
+    await offlineMedia.open(id.online);
+  }
+  else if (id.online && wanted) await choose(wanted);
   else if (id.online) await synchronize();
   $("entryHint").hidden = !boot;
   $("entryHint").textContent = boot;
   if (boot) tell(boot);
   else if (!id.online) tell("已离线，可阅读已下载的内容。");
 }
+offlineMedia.init();
 $("signOut").onclick = () =>
   run(async () => {
     const old = sessionToken;

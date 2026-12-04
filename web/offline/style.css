@@ -186,3 +186,11 @@ blockquote {
 #matches .resultButton { display: grid; text-align: start; gap: .3rem; width: 100%; margin: .3rem 0; overflow-wrap: anywhere; }
 #matches .meta { font-size: .85em; }
 #findStatus:empty { display: none; }
+
+#mediaNow video, #mediaNow audio { width: 100%; max-width: 48rem; }
+#mediaNow video { max-height: 62vh; background: #111; }
+#media ul { list-style: none; padding: 0; }
+#media li { padding: .5rem 0; }
+#media li > p { margin: .25rem 0; }
+#media label { display: block; margin: .5rem 0; }
+#media input[type="checkbox"] { width: auto; }

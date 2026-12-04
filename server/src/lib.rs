@@ -38,6 +38,7 @@ mod music_lists;
 mod narration;
 mod notebook;
 mod offline;
+mod offline_media;
 mod opds;
 mod opds_input;
 mod originals;
@@ -253,6 +254,10 @@ pub fn router(store: db::Store) -> Router {
         .route("/offline/", get(offline::shell))
         .route("/offline/{name}", get(offline::asset))
         .route("/reader-offline-worker.js", get(offline::worker))
+        .route("/api/v1/offline/media/positions",post(offline_media::positions))
+        .route("/api/v1/offline/media/audio-progress",put(audiobooks::save_download))
+        .route("/api/v1/offline/media/audio/{id}",get(audiobooks::download))
+        .route("/api/v1/offline/media",get(offline_media::catalog))
         .route("/api/v1/offline/identity", get(offline::identity))
         .route("/api/v1/books/{id}/offline/pages", post(offline::pages))
         .route("/api/v1/me/bookmarks", get(bookmarks::list))
@@ -395,6 +400,7 @@ async fn instance(
             "videoVersionGroups": true,
             "videoFavorites": true,
             "missingMedia": true,
+            "offlineMedia": true,
             "familySearchVersion": 1,
             "localVideoTranscodeVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
             "localMkvRemuxVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),

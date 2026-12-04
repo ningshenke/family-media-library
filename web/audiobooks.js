@@ -245,6 +245,7 @@ const listening = (() => {
     active.fromSearch = true;
     $("audioBooks").dataset.view = musicMode ? "music" : "audioBooks";
     $("audioLibraryTitle").textContent = musicMode ? "音乐" : "有声书";
+    $("offlineAudioLink").href="/offline/?media="+(musicMode ? "music" : "audiobook");
     $("audioBrowsing").hidden = true;
     $("audioClose").textContent = "返回搜索结果";
     panel("audioBooks");
@@ -313,6 +314,7 @@ const listening = (() => {
     const catalog = await api(music ? "/music/albums?"+new URLSearchParams({q:query,offset}) : "/audiobooks");
     $("audioBooks").dataset.view=music ? "music" : "audioBooks";
     $("audioLibraryTitle").textContent=music ? "音乐" : "有声书";
+    $("offlineAudioLink").href="/offline/?media="+(music ? "music" : "audiobook");
     $("musicSearch").hidden=!music;
     $("musicLists").hidden=!music;
     if(music)await musicLists.refresh();

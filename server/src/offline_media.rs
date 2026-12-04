@@ -1,0 +1,103 @@
+use crate::{
+    auth::{session, user},
+    db::{Error, Result, Store},
+};
+use axum::{
+    Json,
+    extract::{Query, State},
+    http::HeaderMap,
+};
+use rusqlite::params;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+#[derive(Deserialize)]
+pub struct Filter {
+    kind: String,
+    id: Option<String>,
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    offset: u32,
+}
+
+pub async fn catalog(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Query(filter): Query<Filter>,
+) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    store.work(move|db|{
+        let uid=user(db,&key)?.id;
+        let query=match filter.kind.as_str(){
+            "video"=>"SELECT v.id,v.title,coalesce(v.group_title,v.series,''),v.id,v.mime,
+                coalesce(v.label,''),p.revision,p.position_ms,p.duration_ms,v.id,0
+                FROM video_editions v LEFT JOIN video_progress p ON p.user_id=?1 AND p.video=v.id
+                WHERE EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id)
+                  AND (?2 IS NULL OR v.id=?2) AND instr(lower(v.title||' '||coalesce(v.group_title,'')||' '||coalesce(v.label,'')||' '||coalesce(v.series,'')),lower(?3))>0
+                ORDER BY coalesce(v.group_title,v.series,v.title),v.season,v.episode,v.position,v.title,v.id LIMIT 41 OFFSET ?4",
+            "music"|"audiobook"=>"SELECT c.id,c.title,b.title,c.book,c.mime,coalesce(json_extract(t.tags,'$.artist'),''),
+                p.revision,p.position_ms,p.duration_ms,p.chapter,c.ordinal
+                FROM audio_chapters c JOIN audio_books b ON b.id=c.book LEFT JOIN music_tags t ON t.chapter=c.id
+                LEFT JOIN audio_progress p ON p.user_id=?1 AND p.book=c.book
+                WHERE c.available AND c.is_music=?5 AND (?2 IS NULL OR c.id=?2)
+                  AND instr(lower(b.title||' '||c.title||' '||coalesce(json_extract(t.tags,'$.artist'),'')),lower(?3))>0
+                ORDER BY b.title,b.id,c.ordinal,c.id LIMIT 41 OFFSET ?4",
+            _=>return Err(Error::bad("请选择影片、音乐或有声书")),
+        };
+        if filter.q.chars().count()>160 {return Err(Error::bad("请输入较短的搜索词"))}
+        let mut stmt=db.prepare(query)?;
+        let common=params![uid,filter.id,filter.q.trim(),filter.offset];
+        let audio=params![uid,filter.id,filter.q.trim(),filter.offset,filter.kind=="music"];
+        let mut rows=stmt.query(if filter.kind=="video"{common}else{audio})?;
+        let mut items=Vec::new();
+        while let Some(r)=rows.next()?{
+            items.push(json!({"id":r.get::<_,String>(0)?,"kind":filter.kind,"title":r.get::<_,String>(1)?,
+                "collection":r.get::<_,String>(2)?,"work":r.get::<_,String>(3)?,"mime":r.get::<_,String>(4)?,"detail":r.get::<_,String>(5)?,
+                "ordinal":r.get::<_,i64>(10)?,"progress":{"revision":r.get::<_,Option<i64>>(6)?.unwrap_or(0),"positionMs":r.get::<_,Option<i64>>(7)?.unwrap_or(0),
+                "durationMs":r.get::<_,Option<i64>>(8)?.unwrap_or(0),"chapter":r.get::<_,Option<String>>(9)?}}));
+        }
+        let more=items.len()>40;
+        items.truncate(40);
+        Ok(Json(json!({"items":items,"next":more.then(||filter.offset.saturating_add(40))})))
+    }).await
+}
+
+#[derive(Deserialize)]
+pub struct Target {
+    kind: String,
+    work: String,
+}
+
+pub async fn positions(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Json(works): Json<Vec<Target>>,
+) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            if works.len() > 100 {
+                return Err(Error::bad("每次最多查询 100 个作品"));
+            }
+            let mut rows = Vec::new();
+            for w in works {
+                let progress = match w.kind.as_str() {
+                    "video" => {
+                        let mut point =
+                            serde_json::to_value(crate::video::progress(&tx, uid, &w.work)?)
+                                .map_err(Error::internal)?;
+                        point["chapter"] = json!(w.work);
+                        point
+                    }
+                    "music" | "audiobook" => crate::audiobooks::progress(&tx, uid, &w.work)?,
+                    _ => return Err(Error::bad("媒体种类无效")),
+                };
+                rows.push(json!({"key":format!("{}/{}",w.kind,w.work),"progress":progress}));
+            }
+            Ok(Json(json!(rows)))
+        })
+        .await
+}

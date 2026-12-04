@@ -97,7 +97,7 @@ class ReadingActivity : Activity() {
                     "/offline/" -> "index.html" to "text/html"
                     "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/style.css" -> "style.css" to "text/css"
-                    "/offline/narration.js", "/offline/navigator.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
+                    "/offline/media.js", "/offline/media-store.js", "/offline/narration.js", "/offline/navigator.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {
                         if (!pdfRuntimePath.matches(path)) return null
@@ -112,7 +112,7 @@ class ReadingActivity : Activity() {
                 val body = try { assets.open("offline/" + asset.first) } catch (_: java.io.FileNotFoundException) { return null }
                 return WebResourceResponse(asset.second, if (asset.second.startsWith("text/")) "utf-8" else null, 200, "OK", mapOf(
                     "Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff",
-                    "Content-Security-Policy" to "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; frame-src blob:; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                    "Content-Security-Policy" to "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; frame-src blob:; media-src blob:; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
                 ), body)
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
@@ -229,7 +229,7 @@ class ReadingActivity : Activity() {
 
     @Deprecated("Activity back navigation")
     override fun onBackPressed() {
-        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]'); if (dialog) { dialog.close(); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','chooseBack','resolveBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
+        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]'); if (dialog) { dialog.close(); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
             if (it != "true" && !isFinishing) finish()
         }
     }

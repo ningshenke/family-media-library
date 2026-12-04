@@ -1,0 +1,249 @@
+"use strict";
+
+const offlineMedia=(()=>{
+  const kindName={video:"影片",music:"音乐",audiobook:"有声书"};
+  const mb=value=>(value/1048576).toFixed(1)+" MiB";
+  const stamp=ms=>{const n=Math.floor((ms||0)/1000);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
+  let generation=0,searchRequest=0,next=null,playing=null,transfer=null,syncingMedia=null;
+  let pending=[],lastSave=Promise.resolve(),chosen=new Map(),syncAgain=false;
+  const live=who=>who && who===owner && sameLogin();
+  const status=text=>{$("mediaStatus").textContent=text;};
+  function control(label,fn){
+    const b=node("button",label);
+    b.onclick=()=>Promise.resolve().then(fn).catch(e=>status(e.message));
+    return b;
+  }
+  function playerStop(save=true){
+    const player=playing;
+    if(!player)return;
+    if(save)storePosition();
+    playing=null;
+    player.el.pause();player.el.removeAttribute("src");player.el.load();URL.revokeObjectURL(player.url);
+    $("mediaNow").replaceChildren();
+  }
+  function reset(){
+    generation++;searchRequest++;
+    if(transfer)transfer.controller.abort();
+    transfer=null;pending=[];chosen.clear();next=null;playerStop(false);
+    for(const id of ["mediaMatches","mediaSaved","mediaConflicts","mediaStatus","mediaNow"])$(id).replaceChildren();
+    $("mediaQuery").value="";$("mediaCompatible").checked=false;
+    $("mediaMore").hidden=$("mediaPause").hidden=true;updateSelection();
+  }
+  function storePosition(force=true){
+    const p=playing;
+    if(!p?.ready || !live(p.m.owner) || !Number.isFinite(p.el.duration) || p.el.duration<=0 || p.el.seeking)return lastSave;
+    if(!force && (p.el.paused || Date.now()-p.last<4000))return lastSave;
+    p.last=Date.now();
+    const duration=Math.round(p.el.duration*1000),pos=Math.min(duration,Math.max(0,Math.round(p.el.currentTime*1000)));
+    if(p.lastPosition===pos)return lastSave;
+    p.lastPosition=pos;
+    lastSave=lastSave.catch(()=>{}).then(()=>mediaStore.checkpoint(p.m,pos,duration)).catch(e=>{p.lastPosition=null;status(e.message);});
+    return lastSave;
+  }
+  async function play(m){
+    const who=owner;playerStop();await lastSave;
+    const ticket=++generation;
+    const data=await mediaStore.playback(who,m.key);
+    const album=m.kind==="video"?[]:(await mediaStore.rows("items",who)).filter(v=>v.kind===m.kind && v.work===m.work && v.size===v.bytes)
+      .sort((a,b)=>a.ordinal-b.ordinal || a.title.localeCompare(b.title,"zh-CN",{numeric:true}) || a.id.localeCompare(b.id));
+    const at=album.findIndex(v=>v.id===m.id);
+    if(!live(who) || generation!==ticket || viewName!=="media")return;
+    const el=document.createElement(m.kind==="video"?"video":"audio"),url=URL.createObjectURL(data.blob);
+    const p={m:data.m,el,url,last:0,ready:false,lastPosition:null};playing=p;
+    el.controls=true;el.preload="auto";el.playsInline=true;
+    el.onloadedmetadata=()=>{
+      if(playing!==p)return;
+      const t=data.ms/1000;
+      p.lastPosition=Math.round((t>0 && t<el.duration?t:0)*1000);
+      if(t>0 && t<el.duration)el.currentTime=t;
+      p.ready=true;
+      el.play().catch(()=>{});
+    };
+    el.ontimeupdate=()=>{if(playing===p)storePosition(false)};
+    el.onpause=el.onseeked=()=>{if(playing===p)storePosition()};
+    el.onended=async()=>{
+      if(playing!==p)return;
+      await storePosition();
+      if(playing===p && album[at+1])play(album[at+1]).catch(e=>status(e.message));
+    };
+    el.onerror=()=>{if(playing===p)status(m.kind==="video"?"设备无法解码此下载。可移除后勾选「下载兼容影片」重新下载。":"设备无法解码此音频。");};
+    $("mediaNow").replaceChildren(node("h2",m.title),el,control("关闭播放",async()=>{playerStop();await lastSave;await render();}));
+    if(at>0)$("mediaNow").append(control("上一首或章",()=>play(album[at-1])));
+    if(at>=0 && album[at+1])$("mediaNow").append(control("下一首或章",()=>play(album[at+1])));
+    el.src=url;
+  }
+  function updateSelection(){
+    $("mediaDownload").disabled=!chosen.size || Boolean(transfer);
+    $("mediaDownload").textContent="下载所选"+(chosen.size?"（"+chosen.size+"）":"");
+  }
+  async function search(more=false){
+    const who=owner,request=++searchRequest;
+    if(!live(who) || (more && next===null))return;
+    const kind=$("mediaKind").value,q=$("mediaQuery").value.trim();
+    if(!more){next=null;$("mediaMatches").replaceChildren();$("mediaMore").hidden=true;}
+    const result=await call("/offline/media?"+new URLSearchParams({kind,q,offset:String(more?next:0)}));
+    if(!live(who)||request!==searchRequest || viewName!=="media")return;
+    for(const m of result.items){
+      const key=mediaStore.key(m),li=node("li"),label=node("label"),input=document.createElement("input");
+      input.type="checkbox";input.checked=chosen.has(key);
+      input.onchange=()=>{if(input.checked)chosen.set(key,m);else chosen.delete(key);updateSelection();};
+      label.append(input,document.createTextNode(" "+[m.title,m.collection,m.detail].filter(Boolean).join(" · ")));
+      li.append(label);$("mediaMatches").append(li);
+    }
+    if(!more && !result.items.length)$("mediaMatches").append(node("li","没有匹配的可下载内容。"));
+    next=result.next;$("mediaMore").hidden=next===null;
+  }
+  async function stream(m,compatible,signal){
+    if(m.kind!=="video")return "/api/v1/offline/media/audio/"+m.id;
+    const grant=await call("/videos/"+m.id+"/play"+(compatible?"?compatible=true":""),"POST",undefined,signal);
+    if(!/^\/api\/v1\/play\/video\/[a-f0-9]{64}$/.test(grant.src))throw Error("服务端返回的影片地址无效。");
+    return grant.src;
+  }
+  async function download(m,task){
+    const {who,controller}=task,signal=controller.signal;
+    const check=()=>{if(signal.aborted || !live(who))throw new DOMException("下载已暂停","AbortError");};
+    status("正在准备「"+m.title+"」…");
+    const url=await stream(m,m.compatible,signal);
+    const headers=m.kind==="video"?{}:{Authorization:"Bearer "+sessionToken};
+    const fetchFile=async(method,extra={})=>{
+      check();
+      const r=await fetch(url,{method,headers:{...headers,...extra},signal,cache:"no-store",redirect:"error"});
+      check();
+      if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error?.message || "读取媒体失败（HTTP "+r.status+"）");}
+      return r;
+    };
+    const head=await fetchFile("HEAD"),etag=head.headers.get("etag"),size=Number(head.headers.get("content-length")),type=head.headers.get("content-type");
+    if(!etag || !Number.isSafeInteger(size) || size<=0 || !/^(audio|video)\//.test(type))throw Error("媒体大小或格式无效。");
+    let row=await mediaStore.begin(m,{etag,size,type});
+    while(row.bytes<size){
+      const end=Math.min(row.bytes+2*1024*1024,size)-1;
+      const r=await fetchFile("GET",{Range:"bytes="+row.bytes+"-"+end,"If-Range":etag});
+      if(r.status!==206 || r.headers.get("etag")!==etag || r.headers.get("content-range")!=="bytes "+row.bytes+"-"+end+"/"+size){
+        await r.body?.cancel();throw Error("服务端媒体或分片范围发生变化，已暂停下载。");
+      }
+      const data=await r.blob();check();
+      if(data.size!==end-row.bytes+1)throw Error("分片未接收完整，可以续传。");
+      row=await mediaStore.append(row,data);
+      if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
+    }
+  }
+  async function queue(items,compatible){
+    if(transfer || !items.length || !live(owner))return;
+    const task={who:owner,controller:new AbortController()};transfer=task;pending=[];
+    chosen.clear();for(const cb of $("mediaMatches").querySelectorAll("input"))cb.checked=false;
+    $("mediaPause").hidden=false;updateSelection();
+    let failed=0,reason="";
+    try{
+      pending=await mediaStore.schedule(task.who,items,compatible);
+      await render();
+      while(pending.length && !task.controller.signal.aborted && live(task.who)){
+        const m=pending.shift();
+        try{await download(m,task);}
+        catch(e){if(e.name!=="AbortError"){failed++;reason=m.title+" · "+e.message;}}
+        if(live(task.who))await render();
+      }
+    }catch(e){failed++;reason=e.message;}finally{
+      if(transfer===task){transfer=null;pending=[];$("mediaPause").hidden=true;updateSelection();
+        if(live(task.who)){status(task.controller.signal.aborted?"已暂停。本机已保存收到的完整分片。":failed?failed+" 项未完成："+reason:"所选影音已下载，可断网播放。");await render();}
+      }
+    }
+  }
+  async function currentRemote(p){
+    const result=await call("/offline/media?"+new URLSearchParams({kind:p.kind,id:p.chapter}));
+    if(!result.items.length)throw Error("对应原件暂不可用，收看位置保存在本机。");
+    return result.items[0].progress;
+  }
+  function samePoint(p,r){return p.chapter===r.chapter && p.positionMs===r.positionMs && p.durationMs===r.durationMs;}
+  async function sync(){
+    if(syncingMedia){syncAgain=true;return syncingMedia;}
+    const who=owner;
+    if(!live(who))return;
+    async function pass(){
+      await lastSave;
+      const points=await mediaStore.rows("points",who);
+      let issue="";
+      const remotePoints=new Map();
+      for(let offset=0;offset<points.length;offset+=100){
+        if(!live(who))return;
+        const group=points.slice(offset,offset+100).map(({kind,work})=>({kind,work}));
+        const response=await call("/offline/media/positions","POST",group);
+        for(const entry of response)remotePoints.set(entry.key,entry.progress);
+      }
+      for(const p of points){
+        if(!live(who))break;
+        const remote=remotePoints.get(p.key);
+        if(!remote || p.conflict)continue;
+        if(!p.dirty){
+          if(remote.revision!==p.revision)await mediaStore.acknowledge(p,remote,"pull");
+          continue;
+        }
+        try{
+          if(!live(who))return;
+          if(samePoint(p,remote)){await mediaStore.acknowledge(p,remote,"saved");continue;}
+          if(remote.revision!==p.revision){await mediaStore.acknowledge(p,remote,"conflict");continue;}
+          const path=p.kind==="video"?"/videos/"+p.chapter+"/progress":"/offline/media/audio-progress";
+          const saved=await call(path,"PUT",{chapter:p.chapter,positionMs:p.positionMs,durationMs:p.durationMs,revision:p.revision});
+          await mediaStore.acknowledge(p,{...saved,chapter:saved.chapter ?? p.chapter},"saved");
+        }catch(e){
+          if(!live(who))return;
+          if(e.status===409){const remote=await currentRemote(p);await mediaStore.acknowledge(p,remote,samePoint(p,remote)?"saved":"conflict");}
+          else issue=e.message;
+        }
+      }
+      if(live(who)){await render();if(issue)status("部分进度等待同步："+issue);}
+    }
+    syncingMedia=(async()=>{do{syncAgain=false;await pass();}while(syncAgain && live(who));})().finally(()=>{syncingMedia=null;});
+    return syncingMedia;
+  }
+  async function render(){
+    const who=owner;
+    if(!live(who) || viewName!=="media")return;
+    const [rows,points]=await Promise.all(["items","points"].map(n=>mediaStore.rows(n,who)));
+    if(!live(who) || viewName!=="media")return;
+    const list=$("mediaSaved");list.replaceChildren();
+    let bytes=0;
+    for(const m of rows.sort((a,b)=>a.title.localeCompare(b.title,"zh-CN",{numeric:true}))){
+      bytes+=m.bytes;
+      const li=node("li");li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
+      if(m.bytes===m.size)li.append(control("离线播放",()=>play(m)));
+      else li.append(control("继续下载",()=>queue([m],m.compatible)));
+      li.append(control("移除下载",async()=>{
+        if(!confirm("从这台设备移除「"+m.title+"」的下载？待同步进度会保留。"))return;
+        if(transfer)throw Error("请先暂停当前下载。");
+        if(playing?.m.key===m.key)playerStop();
+        await lastSave;await mediaStore.remove(m);await render();
+      }));list.append(li);
+    }
+    const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>m.size!==m.bytes);
+    resume.hidden=!unfinished.length;resume.disabled=Boolean(transfer);resume.onclick=()=>queue(unfinished,false).catch(e=>status(e.message));
+    const dirty=points.filter(p=>p.dirty);
+    $("mediaSpace").textContent=rows.length+" 项下载 · "+mb(bytes)+(dirty.length?" · "+dirty.length+" 项进度待同步":"");
+    const conflicts=$("mediaConflicts");conflicts.replaceChildren();
+    for(const p of dirty.filter(r=>r.conflict)){
+      const box=node("div"),r=p.conflict;
+      const remoteItem=rows.find(m=>m.kind===p.kind && m.id===r.chapter);
+      const where=remoteItem?.title || (r.chapter===p.chapter?p.title:"另一章节或曲目");
+      box.append(node("p","进度冲突 · 本机「"+p.title+"」"+stamp(p.positionMs)+"，服务器「"+where+"」"+stamp(r.positionMs)),
+        control("采用服务器位置",async()=>{await mediaStore.acknowledge(p,r,"saved");await render();}),
+        control("保留本机位置",async()=>{await mediaStore.acknowledge(p,r,"device");await sync();}));
+      conflicts.append(box);
+    }
+  }
+  async function open(refresh=false){
+    panel("media");await render();
+    if(refresh && navigator.onLine)sync().catch(e=>status(e.message));
+  }
+  function init(){
+    $("mediaOpen").onclick=()=>run(open);
+    $("mediaBack").onclick=()=>run(async()=>{playerStop();await lastSave;await shelf();});
+    $("mediaSearch").onsubmit=e=>{e.preventDefault();search().catch(e=>status(e.message));};
+    $("mediaKind").onchange=()=>search().catch(e=>status(e.message));
+    $("mediaMore").onclick=()=>search(true).catch(e=>status(e.message));
+    $("mediaDownload").onclick=()=>queue([...chosen.values()],$("mediaCompatible").checked).catch(e=>status(e.message));
+    $("mediaPause").onclick=()=>transfer?.controller.abort();
+    $("mediaSync").onclick=()=>sync().catch(e=>status(e.message));
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)storePosition();});
+    window.addEventListener("pagehide",()=>storePosition());
+  }
+  return {init,open,reset,sync};
+})();

@@ -152,7 +152,7 @@
         <div class="titleRow">
           <h1 id="collectionTitle"></h1>
           <div>
-            <a href="/offline/">离线书房</a>
+            <a href="/offline/">离线书房</a> <a href="/offline/?media=1">离线影音</a>
             <button id="resumeNarration" hidden>回到上次朗读</button>
             <button id="showNotes">我的笔记</button>
             <button id="showBookmarks">我的书签</button>
@@ -302,7 +302,7 @@
         </details>
       </section>
       <section id="audioBooks" hidden>
-        <h1 id="audioLibraryTitle">有声书</h1>
+        <h1 id="audioLibraryTitle">有声书</h1><a id="offlineAudioLink" href="/offline/?media=audiobook">下载到离线影音</a>
         <div id="audioBrowsing">
         <details id="musicLists" class="readerDetail" hidden><summary>收藏、歌单与播放队列</summary>
           <div class="readerTools"><label>查看<select id="musicListChoice"></select></label>
@@ -354,7 +354,7 @@
       </section>
       <section id="videos" hidden>
         <div class="titleRow">
-          <h1>视频库</h1>
+          <h1>视频库</h1><a href="/offline/?media=video">下载到离线影音</a>
           <button id="refreshVideos">刷新</button>
         </div>
         <div id="videoAdmin" hidden>

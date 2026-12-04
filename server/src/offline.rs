@@ -93,7 +93,7 @@ pub async fn pages(
 }
 
 pub async fn shell() -> Response {
-    ([(header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; frame-src blob:; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")], Html(include_str!("../../web/offline/index.html"))).into_response()
+    ([(header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; frame-src blob:; media-src blob:; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")], Html(include_str!("../../web/offline/index.html"))).into_response()
 }
 pub async fn worker() -> Response {
     crate::javascript(include_str!("../../web/offline/worker.js")).into_response()
@@ -181,6 +181,10 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "narration.js" => {
             crate::javascript(include_str!("../../web/offline/narration.js")).into_response()
         }
+        "media-store.js" => {
+            crate::javascript(include_str!("../../web/offline/media-store.js")).into_response()
+        }
+        "media.js" => crate::javascript(include_str!("../../web/offline/media.js")).into_response(),
         "reader.js" => {
             crate::javascript(include_str!("../../web/offline/reader.js")).into_response()
         }
