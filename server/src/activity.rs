@@ -128,13 +128,19 @@ fn now_ms(db: &Connection) -> Result<i64> {
 pub struct AudioBatch {
     spans: Vec<Span>,
 }
+pub(crate) fn music_time(db: &Connection, uid: i64, book: &str, input: AudioBatch) -> Result<()> {
+    audio_time(db, uid, book, input, Kind::Music)
+}
 pub(crate) fn reading_time(db: &Connection, uid: i64, book: &str, input: AudioBatch) -> Result<()> {
+    audio_time(db, uid, book, input, Kind::Reading)
+}
+fn audio_time(db: &Connection, uid: i64, book: &str, input: AudioBatch, kind: Kind) -> Result<()> {
     if input.spans.is_empty() || input.spans.len() > 64 {
         return Err(Error::bad("无效的朗读时段"));
     }
     let now = now_ms(db)?;
     for span in input.spans {
-        save(db, uid, Kind::Reading, book, span, now)?;
+        save(db, uid, kind, book, span, now)?;
     }
     Ok(())
 }

@@ -199,6 +199,13 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
     tx.execute("UPDATE audio_uploads SET state='complete' WHERE music=?1 AND state='published'
         AND EXISTS(SELECT 1 FROM audio_chapters c WHERE c.is_music=?1 AND c.available=1 AND c.digest=audio_uploads.sha256
         AND c.path='.family-inbox/'||audio_uploads.folder||'/'||audio_uploads.name)",[music])?;
+    if music {
+        // A rescan can change the playable subset or its metadata without editing the list.
+        tx.execute(
+            "UPDATE music_lists SET revision=revision+1 WHERE id='queue'",
+            [],
+        )?;
+    }
     tx.commit()?;
     Ok(total)
 }

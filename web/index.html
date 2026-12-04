@@ -49,6 +49,7 @@
     <script src="/video.js" defer></script>
     <script src="/watch-history.js" defer></script>
     <script src="/listening-controls.js" defer></script>
+    <script src="/music-lists.js" defer></script>
     <script src="/audiobooks.js" defer></script>
     <script src="/statistics.js" defer></script>
     <script src="/app.js" defer></script>
@@ -286,6 +287,17 @@
       </section>
       <section id="audioBooks" hidden>
         <h1 id="audioLibraryTitle">有声书</h1>
+        <details id="musicLists" class="readerDetail" hidden><summary>收藏、歌单与播放队列</summary>
+          <div class="readerTools"><label>查看<select id="musicListChoice"></select></label>
+          <button id="listPlay">播放</button><button id="listRefresh">刷新</button>
+          <label id="listModeLabel">队列模式<select id="listMode"></select></label></div>
+          <ol id="musicListTracks"></ol>
+          <div class="readerTools"><label>新歌单名<input id="musicListName" maxlength="80"></label>
+          <button id="listCreate">创建歌单</button><button id="listRename">重命名</button><button id="listDelete">删除歌单</button></div>
+        </details>
+        <dialog id="songDialog"><h2 id="addSongName"></h2>
+          <label>已有歌单<select id="addSongList"></select></label><label>或新建歌单<input id="newSongList" maxlength="80"></label>
+          <button id="saveSongList">保存到歌单</button><button id="cancelSongList">取消</button></dialog>
         <form id="musicSearch" class="titleRow" hidden><label>歌曲、艺人或专辑<input id="musicQuery" type="search" maxlength="150"></label><button>搜索音乐</button></form>
         <details id="audioUpload" class="readerDetail" hidden><summary id="audioUploadTitle">上传音频</summary>
           <label><span id="audioFolderLabel"></span><input id="audioFolder" maxlength="120"></label>
@@ -299,6 +311,7 @@
         <div id="audioList" class="books"></div>
         <section id="audioPlayer" hidden>
           <h2 id="audioTitle"></h2>
+          <label id="playerModeLabel" hidden>播放模式<select id="playerMode"></select></label>
           <label><span id="audioSelectLabel">选择章节</span><select id="audioChapter"></select></label>
           <div id="audioSurface"></div>
           <div class="readerTools">

@@ -237,6 +237,7 @@ impl Store {
             include_str!("activity.sql"),
             include_str!("notebook.sql"),
             include_str!("audio_upload.sql"),
+            include_str!("music_lists.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));

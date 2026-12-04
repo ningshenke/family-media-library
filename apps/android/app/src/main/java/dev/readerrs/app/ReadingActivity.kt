@@ -33,6 +33,7 @@ class ReadingActivity : Activity() {
                         ListeningRecovery.clear(this@ReadingActivity, origin.toString())
                         ListeningService.logout(origin.toString())
                     }
+                    "queueChanged" -> ListeningService.refreshQueue(origin.toString())
                     "ready" -> if (!ListeningService.hasQueue()) {
                         ListeningRecovery.read(this@ReadingActivity, origin.toString())?.let { id ->
                             port.postMessage(android.webkit.WebMessage(org.json.JSONObject()
@@ -76,7 +77,7 @@ class ReadingActivity : Activity() {
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
-            userAgentString += " ReaderRSOfflinePDF/1"
+            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1"
             val generation = intent.getLongExtra("loginGeneration", 0L)
             if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
             javaScriptEnabled = true

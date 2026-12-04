@@ -24,6 +24,11 @@ class ListeningService : MediaSessionService() {
     private val statisticsNetwork = Executors.newSingleThreadExecutor()
     private var meter: ListeningMeter? = null
     private var active: ListeningGrant? = null
+    private var queueRevision=-1L
+    private var mode="order"
+    private var refreshing=false
+    private var requestedMode:String?=null
+    private var measuredTrack:String?=null
     private var writeEnabled = false
     private var ready = false
     private var sleepDeadline = 0L
@@ -35,6 +40,7 @@ class ListeningService : MediaSessionService() {
         override fun run() {
             meter?.sample(player.isPlaying)
             if (player.isPlaying) checkpoint()
+            updateQueue()
             main.postDelayed(this, 5000)
         }
     }
@@ -49,6 +55,9 @@ class ListeningService : MediaSessionService() {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason:Int) {
+                if(ready)measureTrack()
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) { meter?.sample(isPlaying) }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && afterPart) {
@@ -75,6 +84,7 @@ class ListeningService : MediaSessionService() {
         main.post(tick)
     }
 
+    private data class Loaded(val items:List<MediaItem>,val at:Int,val ms:Long,val revision:Long,val mode:String)
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -89,38 +99,28 @@ class ListeningService : MediaSessionService() {
         network.execute {
             val result = runCatching {
                 val plan = grant.load()
-                val chapters = plan.getJSONArray("chapters")
-                val items = (0 until chapters.length()).map { index ->
-                    val chapter = chapters.getJSONObject(index)
-                    val id = chapter.getString("id")
-                    MediaItem.Builder().setMediaId(id).setUri(grant.chapterUri(id))
-                        .setMediaMetadata(MediaMetadata.Builder().setTitle(chapter.getString("title"))
-                            .setAlbumTitle(plan.getString("title"))
-                            .also { meta -> if (plan.optString("kind") == "music") {
-                                meta.setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-                                meta.setArtist(chapter.optString("artist").takeIf { it.isNotBlank() })
-                            } }.build()).build()
-                }
+                val items=items(grant,plan)
                 require(items.isNotEmpty())
                 val progress = plan.optJSONObject("playFrom") ?: plan.getJSONObject("progress")
                 val index = items.indexOfFirst { it.mediaId == progress.optString("chapter") }
-                Triple(items, index.coerceAtLeast(0), if (index < 0) 0L else progress.getLong("positionMs"))
+                Loaded(items,index.coerceAtLeast(0),if(index<0)0L else progress.getLong("positionMs"),plan.optLong("listRevision",-1),plan.optString("mode","order"))
             }
             main.post {
                 if (active !== grant) return@post
-                result.onSuccess { (items, at, ms) ->
+                result.onSuccess { (items, at, ms, revision, initialMode) ->
                     status = ""
                     val content = if (items[at].mediaMetadata.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC)
                         C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_SPEECH
                     player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(content).build(), true)
                     player.setPlaybackSpeed(grant.ratePercent / 100f)
+                    queueRevision=revision;applyMode(initialMode)
                     player.setMediaItems(items, at, ms)
                     writeEnabled = grant.expectedRevision == null
                     ready = true
                     grant.recovery?.let {
                         if (!ListeningRecovery.write(this, grant.server, it)) status = "本机暂时无法保存收听恢复信息"
                     }
-                    if (grant.supportsActivity) meter = ListeningMeter(grant::reportActivity,statisticsNetwork)
+                    measureTrack()
                     player.prepare()
                     if (grant.expectedRevision == null) player.play()
                 }.onFailure { fail(it) }
@@ -129,6 +129,81 @@ class ListeningService : MediaSessionService() {
         return START_NOT_STICKY
     }
 
+    private fun items(grant: ListeningGrant,plan:org.json.JSONObject):List<MediaItem>{
+        val chapters = plan.getJSONArray("chapters")
+        return (0 until chapters.length()).map { index ->
+            val chapter = chapters.getJSONObject(index)
+            val id = chapter.getString("id")
+            MediaItem.Builder().setMediaId(id).setUri(grant.chapterUri(id))
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(chapter.getString("title"))
+                    .setAlbumTitle(plan.getString("title"))
+                    .also { meta -> if (plan.optString("kind") == "music") {
+                        meta.setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                        meta.setArtist(chapter.optString("artist").takeIf { it.isNotBlank() })
+                    } }.build()).build()
+        }
+    }
+    private fun measureTrack(){
+        val grant=active ?: return
+        if(!grant.supportsActivity)return
+        val track=player.currentMediaItem?.mediaId ?: return
+        if(meter!=null && (!grant.queue || measuredTrack==track))return
+        meter?.sample(false)
+        measuredTrack=track
+        meter=ListeningMeter({spans->grant.reportActivity(spans,track)},statisticsNetwork)
+        meter?.sample(player.isPlaying)
+    }
+    private fun applyMode(value:String){
+        mode=value
+        player.repeatMode=when(value){"one"->Player.REPEAT_MODE_ONE;"all"->Player.REPEAT_MODE_ALL;else->Player.REPEAT_MODE_OFF}
+    }
+    private fun updateQueue(selectedMode:String?=null){
+        val grant=active ?: return
+        if(!ready || !grant.queue)return
+        if(refreshing){
+            if(selectedMode!=null)requestedMode=selectedMode
+            return
+        }
+        val previous=queueRevision
+        refreshing=true
+        network.execute {
+            val result=runCatching{
+                if(selectedMode!=null)grant.changeMode(selectedMode,previous)
+                grant.updates(previous)
+            }
+            main.post{
+                if(active!==grant)return@post
+                refreshing=false
+                result.onSuccess { plan->
+                    if(plan.optBoolean("unchanged"))return@onSuccess
+                    val fresh=items(grant,plan)
+                    if(fresh.isEmpty()){
+                        finishGrant(false);status="播放队列已清空";stopSelf();return@onSuccess
+                    }
+                    val current=player.currentMediaItem?.mediaId
+                    val index=fresh.indexOfFirst { it.mediaId==current }
+                    val order=(0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+                    if(order!=fresh.map { it.mediaId }){
+                        // Move retained items in the live timeline so the current audio keeps playing.
+                        if(index>=0){
+                            fresh.forEachIndexed { at,item->
+                                val found=(at until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId==item.mediaId }
+                                if(found==null)player.addMediaItem(at,item) else if(found!=at)player.moveMediaItem(found,at)
+                            }
+                            if(player.mediaItemCount>fresh.size)player.removeMediaItems(fresh.size,player.mediaItemCount)
+                        }else{
+                            player.setMediaItems(fresh,player.currentMediaItemIndex.coerceIn(0,fresh.lastIndex),0);player.prepare()
+                        }
+                    }
+                    queueRevision=plan.getLong("listRevision");applyMode(plan.getString("mode"))
+                }.onFailure { e->
+                    if(e is ListeningError && e.status in listOf(401,403))fail(e)
+                    else if(selectedMode!=null)status="队列模式未更新，请重新选择"
+                }
+                requestedMode?.let { next->requestedMode=null;updateQueue(next) }
+            }
+        }
+    }
     private fun point(): ListeningPoint? {
         if (!ready || !writeEnabled || player.duration <= 0) return null
         val id = player.currentMediaItem?.mediaId ?: return null
@@ -199,7 +274,7 @@ class ListeningService : MediaSessionService() {
         val grant = active
         val last = point()
         meter?.sample(false)
-        meter = null
+        meter = null;measuredTrack=null;refreshing=false;requestedMode=null;queueRevision=-1
         active = null
         ready = false
         pending = null
@@ -242,6 +317,9 @@ class ListeningService : MediaSessionService() {
             return request
         }
         fun isStaged(request: String?) = request != null && staged?.first == request
+        fun currentMode():String?=instance?.takeIf { it.active?.queue==true && it.ready }?.mode
+        fun mode(value:String){instance?.updateQueue(value)}
+        fun refreshQueue(origin:String){instance?.takeIf { it.active?.server==origin }?.updateQueue()}
         fun hasQueue() = staged != null || instance?.active != null
         fun speed(percent: Int) { instance?.changeRate(percent) }
         fun sleep(minutes: Int, afterPart: Boolean = false) {

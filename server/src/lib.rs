@@ -30,6 +30,7 @@ mod matroska_tracks;
 mod media_settings;
 mod metadata;
 mod music;
+mod music_lists;
 mod narration;
 mod notebook;
 mod offline;
@@ -38,6 +39,7 @@ mod opds_input;
 mod outbound;
 mod pdf;
 mod progress;
+mod queue_player;
 mod reading_status;
 mod search;
 mod speech;
@@ -150,6 +152,14 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/video-uploads/{id}/finish", post(video_upload::finish))
         .route("/listening-controls.js",get(|| async {javascript(include_str!("../../web/listening-controls.js"))}))
         .route("/audiobooks.js",get(|| async {javascript(include_str!("../../web/audiobooks.js"))}))
+        .route("/music-lists.js", get(||async{javascript(include_str!("../../web/music-lists.js"))}))
+        .route("/api/v1/music/lists",get(music_lists::catalog).post(music_lists::create))
+        .route("/api/v1/music/lists/{id}",get(music_lists::detail).put(music_lists::edit))
+        .route("/api/v1/music/queue/play",post(queue_player::open))
+        .route("/api/v1/music/player",get(queue_player::plan).put(queue_player::save))
+        .route("/api/v1/music/player/mode",put(queue_player::mode))
+        .route("/api/v1/music/player/rate",put(queue_player::rate))
+        .route("/api/v1/music/player/activity",put(queue_player::activity))
         .route("/api/v1/music/albums",get(music::list))
         .route("/api/v1/music/albums/{id}",get(music::album))
         .route("/api/v1/music/albums/{id}/play",post(audiobooks::play_music))

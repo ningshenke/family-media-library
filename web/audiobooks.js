@@ -45,6 +45,7 @@ const listening = (() => {
     return result;
   }
 
+  function playerPath(s){return s.queue?"/music/player":"/listen";}
   function record(s) {
     const audio = s?.audio;
     if (
@@ -61,7 +62,7 @@ const listening = (() => {
       durationMs,
       Math.max(0, Math.round(audio.currentTime * 1000)),
     );
-    s.pending = { chapter: s.chapters[s.index].id, positionMs, durationMs };
+    s.pending = { chapter: s.audio.dataset.chapter, positionMs, durationMs };
     if (!s.writer) {
       s.writer = (async () => {
         while (s.retry || s.pending) {
@@ -78,7 +79,7 @@ const listening = (() => {
             s.progress = await request(s.control, "PUT", {
               ...value,
               revision: s.progress.revision,
-            });
+            },playerPath(s));
             s.retry = null;
           } catch (error) {
             if (
@@ -108,7 +109,7 @@ const listening = (() => {
   function detach() {
     const s = active;
     active = null;
-    if (s) { s.controls.close(); clearTimeout(s.retryTimer); }
+    if (s) { s.controls.close(); clearTimeout(s.retryTimer);clearInterval(s.refreshTimer); }
     if (s?.audio) {
       s.audio.pause();
       s.audio.removeAttribute("src");
@@ -145,11 +146,12 @@ const listening = (() => {
       audio = document.createElement("audio");
     s.index = index;
     s.audio = audio;
-    activityMeter.attach(audio,s.kind,s.id);
+    audio.dataset.chapter=item.id;
+    activityMeter.attach(audio,s.kind,item.book || s.id);
     s.ready = false;
     $("audioChapter").selectedIndex = index;
-    $("audioPrev").disabled = index === 0;
-    $("audioNext").disabled = index + 1 === s.chapters.length;
+    $("audioPrev").disabled = index === 0 && s.mode!=="all";
+    $("audioNext").disabled = index + 1 === s.chapters.length && s.mode!=="all";
     audio.defaultPlaybackRate = s.ratePercent / 100;
     audio.controls = true;
     audio.preload = "auto";
@@ -177,7 +179,7 @@ const listening = (() => {
       });
     };
     audio.onpause = audio.onseeked = save;
-    audio.onplay = () => { if (current()) s.controls.onPlay(); };
+    audio.onplay = () => { if (current()) { s.controls.onPlay(); if(s.queue)save(); } };
     audio.ontimeupdate = () => {
       if (!current()) return;
       s.controls.checkDeadline();
@@ -191,7 +193,7 @@ const listening = (() => {
       const before = s.controls.stops;
       try {
         await record(s);
-        if (current() && before === s.controls.stops && !s.controls.atEnd()) await chapter(s, index + 1);
+        if (current() && before === s.controls.stops && !s.controls.atEnd()) await advance(s,1,true);
       } catch (error) {
         if (current()) $("audioMessage").textContent = error.message;
       }
@@ -204,28 +206,70 @@ const listening = (() => {
     $("audioSurface").replaceChildren(audio,mediaTimeControl(audio));
     audio.src = "/api/v1/play/audio/" + s.stream + "/" + item.id;
   }
+  function advance(s,delta,automatic=false){
+    if(!s?.chapters.length)return;
+    let index=automatic && s.mode==="one"?s.index:s.index+delta;
+    if(s.mode==="all")index=(index+s.chapters.length)%s.chapters.length;
+    return chapter(s,index);
+  }
+  async function refreshQueue(){
+    const s=active;
+    if(!s?.queue){
+      port?.postMessage(JSON.stringify({type:"queueChanged"}));return;
+    }
+    if(s.refreshing)return;
+    s.refreshing=true;
+    try{
+      const plan=await request(s.control,"GET",undefined,"/music/player?since="+s.listRevision);
+      if(active!==s || plan.unchanged)return;
+      const id=s.audio?.dataset.chapter;
+      s.listRevision=plan.listRevision;s.mode=plan.mode;s.chapters=plan.chapters;
+      $("playerMode").value=s.mode;
+      $("audioChapter").replaceChildren(...s.chapters.map((c,i)=>new Option(c.title,String(i))));
+      const idx=s.chapters.findIndex(c=>c.id===id);
+      if(!s.chapters.length){detach();notice("播放队列已清空");return;}
+      if(idx<0){await chapter(s,Math.min(s.index,s.chapters.length-1));return;}
+      s.index=idx;$("audioChapter").selectedIndex=idx;
+      $("audioPrev").disabled=idx===0 && s.mode!=="all";$("audioNext").disabled=idx===s.chapters.length-1 && s.mode!=="all";
+    }finally{s.refreshing=false;}
+  }
   async function open(book,track) {
+    if(musicMode && (!port || navigator.userAgent.includes("FamilyMusicQueue/1")))return openQueue({album:book.id,track});
+    return begin(book,track);
+  }
+  function openQueue(selection){return begin(null,null,selection);}
+  async function begin(book,track,selection) {
     ++generation;
     await leave();
-    const grant = await api((musicMode ? "/music/albums/" : "/audiobooks/") + book.id + "/play", "POST",track ? {track} : undefined);
-    if (port) {
+    const grant = selection ? await api("/music/queue/play","POST",selection) : await api((musicMode ? "/music/albums/" : "/audiobooks/") + book.id + "/play", "POST",track ? {track} : undefined);
+    if(grant.queue)await musicLists.refresh();
+    if (port && (!grant.queue || navigator.userAgent.includes("FamilyMusicQueue/1"))) {
       port.postMessage(JSON.stringify({ type: "open", ...grant }));
       return;
     }
-    const plan = await request(grant.control);
+    const plan = await request(grant.control,"GET",undefined,playerPath(grant));
     const s = { ...grant, ...plan, lastSave: Date.now() };
     active = s;
-    s.controls = mountListeningControls(s,percent => request(s.control,"PUT",{percent},"/listen/rate"),() => {
+    s.controls = mountListeningControls(s,percent => request(s.control,"PUT",{percent},playerPath(s)+"/rate"),() => {
       s.audio?.pause();
       $("audioMessage").textContent = "睡眠定时已结束。";
       record(s).catch(() => {});
     });
+    $("playerModeLabel").hidden=!s.queue;
+    if(s.queue){
+      $("playerMode").value=s.mode;
+      $("playerMode").onchange=()=>action(async()=>{
+        await request(s.control,"PUT",{mode:$("playerMode").value,revision:s.listRevision},"/music/player/mode");
+        await refreshQueue();await musicLists.refresh();
+      });
+      s.refreshTimer=setInterval(()=>refreshQueue().catch(e=>{if(active===s)$("audioMessage").textContent=e.message;}),3000);
+    }
     $("audioTitle").textContent = plan.title;
     $("audioPrev").textContent=musicMode ? "上一首" : "上一章";
     $("audioNext").textContent=musicMode ? "下一首" : "下一章";
     $("audioSelectLabel").textContent=musicMode ? "选择歌曲" : "选择章节";
     $("audioClose").textContent=musicMode ? "返回音乐库" : "返回书目";
-    $("audioList").hidden = true;
+    $("audioList").hidden = !s.queue;
     $("audioPlayer").hidden = false;
     $("audioChapter").replaceChildren(
       ...plan.chapters.map((c, i) => new Option(musicMode && c.artist ? c.title+" · "+c.artist : c.title, String(i))),
@@ -246,6 +290,7 @@ const listening = (() => {
       const row=element("li","");
       row.append(button(number+" · "+track.title,()=>open(album,track.id)));
       if (track.artist) row.append(element("span",track.artist,"meta"));
+      musicLists.controls(row,track);
       list.append(row);
     });
     list.hidden=false;
@@ -256,6 +301,8 @@ const listening = (() => {
     $("audioBooks").dataset.view=music ? "music" : "audioBooks";
     $("audioLibraryTitle").textContent=music ? "音乐" : "有声书";
     $("musicSearch").hidden=!music;
+    $("musicLists").hidden=!music;
+    if(music)await musicLists.refresh();
     $("scanAudio").textContent=music ? "扫描音乐目录" : "扫描有声书目录";
     panel("audioBooks");
     $("scanAudio").hidden=!user.admin || !catalog.configured;
@@ -292,6 +339,7 @@ const listening = (() => {
     }
   }
   function reset() {
+    musicLists.reset();
     audioUploads.reset();
     ++generation;
     port?.postMessage(JSON.stringify({ type: "stop" }));
@@ -301,7 +349,11 @@ const listening = (() => {
     musicMode=false;
   }
   function init() {
+    musicLists.init();
     audioUploads.init();
+    document.addEventListener("visibilitychange",()=>{
+      if(!document.hidden && user && musicMode && !$("audioBooks").hidden)musicLists.refresh().catch(e=>notice(e.message));
+    });
     window.addEventListener("message", (event) => {
       if (
         event.data === "reader-rs-audiobooks-v1" &&
@@ -330,9 +382,9 @@ const listening = (() => {
     $("audioChapter").onchange = () =>
       action(() => chapter(active, $("audioChapter").selectedIndex));
     $("audioPrev").onclick = () =>
-      action(() => chapter(active, active.index - 1));
+      action(() => advance(active,-1));
     $("audioNext").onclick = () =>
-      action(() => chapter(active, active.index + 1));
+      action(() => advance(active,1));
     $("audioClose").onclick = () =>
       action(async () => {
         await leave();
@@ -342,5 +394,5 @@ const listening = (() => {
       if (active) record(active).catch(() => {});
     });
   }
-  return { init, reset, leave, show, signedIn };
+  return { init, reset, leave, show, signedIn, openQueue, refreshQueue };
 })();

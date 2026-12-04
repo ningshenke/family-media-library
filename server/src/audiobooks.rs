@@ -137,6 +137,7 @@ pub async fn recover(
         let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let uid=user(&tx,&key)?.id;
         if input.id.len()!=64 {return Err(missing())}
+        if let Some(grant)=crate::queue_player::recover(&tx,&key,uid,&input.id)?{tx.commit()?;return Ok(Json(grant))}
         let (book,revision,expires):(String,Option<i64>,i64)=tx.query_row(
             "SELECT book,revision,expires FROM audio_recovery WHERE id=? AND session_digest=? AND expires>unixepoch()",
             params![input.id,key],|r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.ok_or_else(missing)?;
@@ -267,6 +268,9 @@ pub async fn save(
         tx.execute("INSERT INTO audio_progress VALUES(?,?,?,?,?,1,unixepoch()) ON CONFLICT(user_id,book) DO UPDATE SET chapter=excluded.chapter,position_ms=excluded.position_ms,
               duration_ms=excluded.duration_ms,revision=revision+1,updated_at=excluded.updated_at",params![uid,book,input.chapter,input.position_ms,input.duration_ms])?;
         let saved=progress(&tx,uid,&book)?;
+        // A legacy album client can also advance the album currently playing from a queue.
+        tx.execute("UPDATE queue_positions SET revision=revision+1 WHERE owner=? AND EXISTS(
+            SELECT 1 FROM audio_chapters c WHERE c.id=queue_positions.chapter AND c.is_music AND c.book=?)",params![uid,book])?;
         tx.execute("UPDATE audio_recovery SET revision=NULL WHERE control<>? AND revision IS NOT NULL AND session_digest IN (SELECT digest FROM sessions WHERE user_id=?)",params![key,uid])?;
         tx.execute("UPDATE audio_recovery SET revision=?,expires=unixepoch()+604800 WHERE control=?",params![saved["revision"].as_i64(),key])?;
         tx.commit()?;
@@ -286,8 +290,10 @@ pub async fn stream(
         return Err(expired());
     }
     let (file,id,mime,size)=store.work(move|db|{
-        let book:String=db.query_row("SELECT g.book FROM audio_grants g JOIN sessions s ON s.digest=g.session_digest WHERE g.stream=? AND g.expires>unixepoch() AND s.expires>unixepoch()",
-            [digest(ticket.as_bytes())],|r|r.get(0)).optional()?.ok_or_else(expired)?;
+        let stream_key=digest(ticket.as_bytes());
+        let album:Option<String>=db.query_row("SELECT g.book FROM audio_grants g JOIN sessions s ON s.digest=g.session_digest WHERE g.stream=? AND g.expires>unixepoch() AND s.expires>unixepoch()",
+            [&stream_key],|r|r.get(0)).optional()?;
+        let book=match album{Some(book)=>book,None=>crate::queue_player::stream_album(db,&stream_key,&chapter)?.ok_or_else(expired)?};
         let (path,id,mime,size,stamp,music):(String,String,String,i64,i64,bool)=db.query_row("SELECT path,digest,mime,size,mtime_ns,is_music FROM audio_chapters WHERE id=? AND book=? AND available=1",
             params![chapter,book],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional()?.ok_or_else(missing)?;
         let root=if music {music_root} else {audio_root}.ok_or_else(missing)?;

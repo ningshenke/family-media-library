@@ -28,6 +28,8 @@ class ListeningActivity : Activity() {
     private lateinit var jump: Button
     private lateinit var toggle: Button
     private lateinit var rate: Button
+    private lateinit var modeButton: Button
+    private val modes=linkedMapOf("order" to "顺序播放","shuffle" to "随机播放","one" to "单曲循环","all" to "列表循环")
     private lateinit var sleep: Button
     private lateinit var prev: Button
     private lateinit var next: Button
@@ -78,6 +80,14 @@ class ListeningActivity : Activity() {
         val settings = row()
         rate = button("播放速度",settings) { chooseRate() }
         sleep = button("睡眠定时",settings) { chooseSleep() }
+        modeButton=button("播放模式") {
+            val entries=modes.entries.toList()
+            AlertDialog.Builder(this).setTitle("播放模式").setSingleChoiceItems(entries.map { it.value }.toTypedArray(),
+                entries.indexOfFirst { it.key==ListeningService.currentMode() }){dialog,at->
+                ListeningService.mode(entries[at].key);dialog.dismiss()
+            }.show()
+        }
+        modeButton.visibility=View.GONE
         val navigation = row()
         prev = button("上一章",navigation) { controller?.seekToPreviousMediaItem() }
         next = button("下一章",navigation) { controller?.seekToNextMediaItem() }
@@ -129,23 +139,30 @@ class ListeningActivity : Activity() {
             else "%d:%02d".format(seconds / 60, seconds % 60)
     }
 
+    private fun TextView.display(value:CharSequence) {
+        if (!android.text.TextUtils.equals(text, value)) text=value
+    }
+
     private fun refresh() {
         val p = controller ?: return
-        titleView.text = p.mediaMetadata.albumTitle ?: "有声书"
+        titleView.display(p.mediaMetadata.albumTitle ?: "有声书")
         val music = p.mediaMetadata.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC
-        prev.text = if (music) "上一首" else "上一章"
-        next.text = if (music) "下一首" else "下一章"
+        prev.display(if (music) "上一首" else "上一章")
+        next.display(if (music) "下一首" else "下一章")
+        val mode=ListeningService.currentMode()
+        modeButton.visibility=if(mode==null)View.GONE else View.VISIBLE
+        modeButton.display("播放模式 · "+(modes[mode] ?: ""))
         val percent = Math.round(p.playbackParameters.speed * 100)
-        rate.text = "播放速度 · " + rateLabel(percent)
-        sleep.text = "睡眠定时 · " + ListeningService.sleepLabel(music)
+        rate.display("播放速度 · " + rateLabel(percent))
+        sleep.display("睡眠定时 · " + ListeningService.sleepLabel(music))
         rate.isEnabled = p.mediaItemCount > 0
         sleep.isEnabled = rate.isEnabled
-        catalog.text = if (music) "选曲" else "选章"
-        closePlayer.text = if (music) "返回音乐库" else "返回书目"
-        chapter.text = if (music) listOfNotNull(p.mediaMetadata.title, p.mediaMetadata.artist).joinToString(" · ") else p.mediaMetadata.title ?: ""
-        message.text = ListeningService.status
+        catalog.display(if (music) "选曲" else "选章")
+        closePlayer.display(if (music) "返回音乐库" else "返回书目")
+        chapter.display(if (music) listOfNotNull(p.mediaMetadata.title, p.mediaMetadata.artist).joinToString(" · ") else p.mediaMetadata.title ?: "")
+        message.display(ListeningService.status)
         message.visibility = if (message.text.isEmpty()) View.GONE else View.VISIBLE
-        toggle.text = if (p.isPlaying) "暂停" else "播放"
+        toggle.display(if (p.isPlaying) "暂停" else "播放")
         toggle.isEnabled = p.mediaItemCount > 0
         catalog.isEnabled = toggle.isEnabled
         prev.isEnabled = p.hasPreviousMediaItem()
@@ -154,7 +171,7 @@ class ListeningActivity : Activity() {
         seek.isEnabled = p.duration > 0
         if (!dragging) {
             seek.progress = if (p.duration > 0) (10000L * p.currentPosition / p.duration).toInt() else 0
-            time.text = clock(p.currentPosition) + " / " + clock(p.duration)
+            time.display(clock(p.currentPosition) + " / " + clock(p.duration))
         }
     }
     private fun rateLabel(percent: Int) = java.math.BigDecimal.valueOf(percent.toLong(),2).stripTrailingZeros().toPlainString() + "×"
