@@ -43,6 +43,7 @@ mod offline;
 mod offline_media;
 mod opds;
 mod opds_input;
+mod openlist;
 mod originals;
 mod outbound;
 mod pdf;
@@ -282,6 +283,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/opds/shelf/{id}",put(opds::visibility))
         .merge(opds::routes())
         .merge(opds_input::routes())
+        .merge(openlist::routes())
         .merge(backup::routes())
         .route("/password.js",get(||async {javascript(include_str!("../../web/password.js"))}))
         .route("/registration.js",get(||async {javascript(include_str!("../../web/registration.js"))}))

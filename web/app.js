@@ -88,6 +88,7 @@ async function resetSession() {
   backupPanel.close();
   registration.close();
   opdsInput.reset();
+  nasLibrary.reset();
   batchMetadata.close();
   bookMetadata.close();
   bookCovers.clearCards(true);
@@ -119,6 +120,7 @@ function panel(name) {
   if (name !== "collection" || collection !== "shelf") externalReaders.close();
   leaveHistoryPanels(name);
   if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close();}
+  if (name !== "nasLibrary") nasLibrary.leave();
   if (name !== "sources") opdsInput.close();
   if (name !== "reader") {readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
   document.title = name === "reader" ? "阅读 · Reader RS" : "家庭影视音乐小说库";
@@ -132,6 +134,7 @@ function panel(name) {
     "manage",
     "reader",
     "sources",
+    "nasLibrary",
     "videos",
     "audioBooks",
     "watch",
@@ -584,6 +587,7 @@ passwords.init();
 registration.init();
 backupPanel.init();
 opdsInput.init();
+nasLibrary.init();
 bookMetadata.init();
 batchMetadata.init();
 bookCovers.init();

@@ -1,0 +1,146 @@
+"use strict";
+const nasLibrary = (() => {
+  const base = "/nas", form = () => $("nasDefinition");
+  let folder = "", libraries = [], editId = null, offset = 0, serial = 0;
+  let player = null, pending = Promise.resolve(), listing = null;
+  function selected() { return libraries.find(x => x.id === $("nasChoice").value); }
+  function notice(text) { $("nasStatus").textContent = text; }
+  function hideForm() { form().reset(); form().hidden = true; editId = null; }
+  function persist(p) {
+    if (!p.ready || p.conflict || token !== p.session || !Number.isFinite(p.media.currentTime)) return;
+    const position = Math.round(p.media.currentTime * 1000);
+    pending = pending.then(async () => {
+      if (p.conflict || token !== p.session || position === p.saved) return;
+      try {
+        const saved = await api(p.endpoint + "/progress","PUT",{positionMs:position,revision:p.revision});
+        p.revision = saved.revision; p.saved = position;
+      } catch (error) {
+        if (error.status === 409 || error.message.includes("另一客户端")) p.conflict = true;
+        if (p === player) $("nasPlayStatus").textContent = error.message;
+      }
+    });
+  }
+  function stop(save=true) {
+    const p = player;
+    if (!p) return;
+    if (save) persist(p);
+    player = null; p.media.pause(); p.media.removeAttribute("src"); p.media.load();
+    $("nasPlayer").replaceChildren(); $("nasNow").hidden = true;
+  }
+  function leave() {
+    ++serial; listing?.abort(); stop(); hideForm(); folder=""; $("nasBackSearch").hidden=true; $("nasAdmin").open = false;
+  }
+  function reset() {
+    stop(false); leave(); libraries=[]; $("nasChoice").replaceChildren(); $("nasFiles").replaceChildren();
+    $("nasQuery").value=""; notice(""); $("nasPlayStatus").textContent="";
+  }
+  async function play(item) {
+    const lib = selected(), turn=++serial;
+    stop(); await pending;
+    const endpoint = base+"/"+lib.id+"/files/"+item.id;
+    const grant = await api(endpoint+"/play","POST");
+    if (turn !== serial || $("nasLibrary").hidden || lib !== selected()) return;
+    const media = document.createElement(item.mime.startsWith("audio/")?"audio":"video");
+    media.controls = true; media.playsInline = true; media.style.maxWidth = "100%";
+    const p = {media,endpoint,revision:grant.revision,saved:grant.positionMs,session:token,ready:false,last:0,conflict:false};
+    player=p; $("nasTitle").textContent=item.name; $("nasPlayStatus").textContent="";
+    $("nasPlayer").replaceChildren(media); $("nasNow").hidden=false;
+    media.addEventListener("loadedmetadata",() => {
+      if (p !== player) return;
+      if (grant.positionMs > 0 && Number.isFinite(media.duration)) media.currentTime=Math.min(grant.positionMs/1000,media.duration);
+      p.ready=true;
+    },{once:true});
+    for (const ev of ["pause","seeked","ended"]) media.addEventListener(ev,() => { if (p===player) persist(p); });
+    media.ontimeupdate=() => { if (p===player && Date.now()-p.last>7000) { p.last=Date.now(); persist(p); } };
+    media.onerror=() => { if (p===player) $("nasPlayStatus").textContent="设备未能播放此文件。请核对网络、目录授权和设备支持的编码。"; };
+    media.src = grant.url; media.play().catch(() => {});
+    $("nasNow").scrollIntoView({block:"nearest"});
+  }
+  async function showFiles(more=false) {
+    const lib = selected();
+    listing?.abort(); const req = new AbortController(); listing=req;
+    if (!more) { offset=0; $("nasFiles").replaceChildren(); }
+    $("nasMore").hidden=true; $("nasEdit").disabled = !lib; $("nasScan").disabled=!lib || lib.settings?.enabled===false;
+    if (!lib || lib.settings?.enabled===false) {notice(lib?"此目录已停用。":"还没有可访问的家庭影音目录。");return;}
+    const params=new URLSearchParams({query:$("nasQuery").value.trim(),folder,offset});
+    $("nasParent").hidden=!folder; $("nasFolder").textContent=folder || "";
+    try {
+      const page=await api(base+"/"+lib.id+"/files?"+params,"GET",undefined,req.signal);
+      if (req.signal.aborted) return;
+      for (const item of page.items) {
+        const row=element("li",""); row.append(button(item.name,async()=>{
+          if (!item.directory) return play(item);
+          folder=item.path; $("nasQuery").value=""; await showFiles();
+        }));
+        if (item.directory) row.append(element("span","子目录","meta"));
+        const relative=item.path.slice(0,-item.name.length);
+        if (relative) row.append(element("span",relative,"meta"));
+        $("nasFiles").append(row);
+      }
+      offset+=page.items.length; $("nasMore").hidden=!page.more;
+      notice(!lib.scanned?"此目录尚未扫描。":offset?"已列出 "+offset+" 个文件。":"没有匹配的影音文件。");
+    } catch(e) {if (!req.signal.aborted) throw e;}
+  }
+  async function load(preferred) {
+    const turn=serial, rows=await api(base);
+    if (turn!==serial || $("nasLibrary").hidden) return;
+    libraries=rows; const choice=$("nasChoice"); choice.replaceChildren();
+    for (const lib of rows) choice.add(new Option(lib.name+(lib.settings?.enabled===false?"（停用）":""),lib.id));
+    if (rows.some(x=>x.id===preferred)) choice.value=preferred;
+    $("nasAdmin").hidden=!user?.admin;
+    await showFiles();
+  }
+  function edit(lib) {
+    hideForm(); editId=lib?.id||null; const d=lib?.settings||{}, fields=form().elements;
+    fields.name.value=lib?.name||""; fields.base.value=d.base||""; fields.root.value=d.root||"/";
+    fields.base.readOnly=fields.root.readOnly=!!lib; fields.enabled.checked=d.enabled!==false;
+    fields.shared.checked=!!d.shared; fields.direct.checked=!!d.direct;
+    for (const k of ["origins","members"]) fields[k].value=(d[k]||[]).join("\n");
+    fields.token.placeholder=d.hasToken?"已保存，留空沿用":"";
+    fields.password.placeholder=d.hasPassword?"已保存，留空沿用":"";
+    form().hidden=false; fields.name.focus();
+  }
+  async function configure() {
+    const f=form().elements, old=libraries.find(x=>x.id===editId);
+    const value=k=>f[k].value.trim(), lines=k=>value(k).split("\n").map(s=>s.trim()).filter(Boolean);
+    const d={name:value("name"),base:value("base"),root:value("root"),shared:f.shared.checked,direct:f.direct.checked,enabled:f.enabled.checked,
+      origins:lines("origins"),members:lines("members"),revision:old?.settings.revision};
+    for (const [key,clear] of [["token","clearToken"],["password","clearPassword"]]) {
+      if (f[clear].checked) d[key]=""; else if (f[key].value) d[key]=f[key].value;
+    }
+    const turn=serial;
+    const saved=await api(editId?base+"/"+editId:base,editId?"PUT":"POST",d);
+    if (turn!==serial) return;
+    stop(); hideForm(); await load(saved.id);
+  }
+  async function open() {
+    await leaveVideo(); await listening.leave(); panel("nasLibrary"); await load();
+  }
+  function init() {
+    for (const b of document.querySelectorAll(".nasOpen")) b.onclick=()=>action(open);
+    $("nasChoice").onchange=()=>action(async()=>{++serial;stop();hideForm();folder="";$("nasQuery").value="";await showFiles();});
+    $("nasParent").onclick=()=>action(async()=>{folder=folder.split("/").slice(0,-1).join("/");$("nasQuery").value="";await showFiles();});
+    $("nasBackSearch").onclick=()=>familySearch.back();
+    $("nasMore").onclick=()=>action(()=>showFiles(true));
+    $("nasFilter").onsubmit=e=>{e.preventDefault();action(()=>showFiles());};
+    $("nasNew").onclick=()=>edit(null); $("nasEdit").onclick=()=>edit(selected()); $("nasCancel").onclick=hideForm;
+    form().onsubmit=e=>{e.preventDefault();action(configure);};
+    $("nasScan").onclick=()=>action(async()=>{
+      const lib=selected(),turn=serial;
+      $("nasScan").disabled=true; notice("正在扫描家庭存储…");
+      try {
+        const r=await api(base+"/"+lib.id+"/scan","POST");
+        if (turn===serial) {await load(lib.id); notice("已扫描 "+r.count+" 个影音文件。");}
+      } catch(e) {if(turn===serial) notice(e.message);throw e;}
+      finally {if (turn===serial) $("nasScan").disabled=false;}
+    });
+    document.addEventListener("visibilitychange",()=>{if (document.hidden && player) persist(player);});
+  }
+  async function openHit(hit) {
+    panel("nasLibrary"); await load(hit.parent);
+    if (selected()?.id !== hit.parent) throw Error("此目录已停用或访问权限已变更。");
+    $("nasBackSearch").hidden=false;
+    await play({id:hit.id,name:hit.title,mime:hit.format});
+  }
+  return {init,reset,leave,openHit};
+})();

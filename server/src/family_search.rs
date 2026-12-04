@@ -21,6 +21,7 @@ pub enum Kind {
     Videos,
     Music,
     Audiobooks,
+    Nas,
 }
 
 #[derive(Deserialize)]
@@ -29,6 +30,8 @@ pub struct Search {
     kind: Option<Kind>,
     #[serde(default)]
     offset: u32,
+    #[serde(default, rename = "withNas")]
+    with_nas: bool,
 }
 
 // Each arm returns one visible, actionable catalog item. Only the matching groups
@@ -41,6 +44,13 @@ SELECT b.id,b.title,'book' AS type,coalesce(json_extract(b.fields,'$.author'),''
        coalesce((SELECT group_concat(value,' ') FROM json_each(b.fields,'$.tags')),'') AS keywords,
        0 AS secondary
 FROM catalog b WHERE b.id IN (SELECT book FROM book_access WHERE owner IN(0,?1))";
+
+const NAS: &str = "
+SELECT f.id,f.name AS title,'nasfile' AS type,l.name AS detail,f.mime AS format,l.id AS parent,
+       l.name||' '||substr(f.path,length(rtrim(l.root,'/'))+2) AS keywords,0 AS secondary
+FROM nas_files f JOIN nas_libraries l ON f.library=l.id WHERE f.available AND l.enabled AND
+    (l.shared OR EXISTS(SELECT 1 FROM users WHERE id=?1 AND admin)
+     OR EXISTS(SELECT 1 FROM nas_members m WHERE m.library=l.id AND m.user_id=?1))";
 
 const MUSIC: &str = "
 SELECT b.id,b.title,'album' AS type,a.artist AS detail,'' AS format,NULL AS parent,
@@ -99,6 +109,7 @@ impl Kind {
             Self::Videos => "videos",
             Self::Music => "music",
             Self::Audiobooks => "audiobooks",
+            Self::Nas => "nas",
         }
     }
 
@@ -115,6 +126,7 @@ impl Kind {
             Self::Videos => (VIDEO_CTE, VIDEOS),
             Self::Music => ("", MUSIC),
             Self::Audiobooks => ("", AUDIOBOOKS),
+            Self::Nas => ("", NAS),
         };
         let join = if prefix.is_empty() { "WITH" } else { "," };
         let sql=format!("{prefix} {join} items AS ({body})
@@ -159,7 +171,10 @@ pub async fn search(
         .work(move |db| {
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
-            let kinds = [Kind::Books, Kind::Videos, Kind::Music, Kind::Audiobooks];
+            let mut kinds = vec![Kind::Books, Kind::Videos, Kind::Music, Kind::Audiobooks];
+            if query.with_nas {
+                kinds.push(Kind::Nas);
+            }
             let selected = query
                 .kind
                 .as_ref()

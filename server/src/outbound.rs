@@ -24,18 +24,29 @@ pub(crate) fn opds_client() -> Result<Client> {
 }
 
 pub(crate) fn catalog_client(agent: &'static str) -> Result<Client> {
+    catalog_builder(agent, "SOURCE_PROXY")?
+        .build()
+        .map_err(Error::internal)
+}
+
+pub(crate) fn catalog_builder(
+    agent: &'static str,
+    proxy_env: &'static str,
+) -> Result<reqwest::ClientBuilder> {
     let mut builder = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(6))
         .user_agent(agent);
-    if let Ok(p) = env::var("SOURCE_PROXY")
+    if let Ok(p) = env::var(proxy_env)
         && !p.trim().is_empty()
     {
-        builder = builder
-            .proxy(reqwest::Proxy::all(p.trim()).map_err(|_| Error::bad("SOURCE_PROXY 配置无效"))?);
+        builder = builder.proxy(
+            reqwest::Proxy::all(p.trim())
+                .map_err(|_| Error::bad(format!("{proxy_env} 配置无效")))?,
+        );
     }
-    builder.build().map_err(Error::internal)
+    Ok(builder)
 }
 
 pub const CATALOG_AGENT: &str = concat!(

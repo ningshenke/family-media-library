@@ -78,6 +78,7 @@ pub struct Store {
     pub(crate) narration: Arc<crate::narration::Grants>,
     pub speech: Option<Arc<crate::speech::Speech>>,
     pub cover_work: Arc<Semaphore>,
+    pub(crate) nas: Arc<crate::openlist::Network>,
     pub(crate) opds_transfers: Arc<Semaphore>,
     pub(crate) opds_input: Arc<crate::opds_input::Input>,
     pub(crate) opds_public_url: Option<String>,
@@ -182,6 +183,7 @@ impl Store {
             pdf: Default::default(),
             cover_work: Arc::new(Semaphore::new(2)),
             opds_transfers: Arc::new(Semaphore::new(2)),
+            nas: Arc::new(crate::openlist::Network::new()?),
             opds_input: Arc::new(crate::opds_input::Input::new()?),
             opds_public_url: crate::opds::public_url(env::var("OPDS_PUBLIC_URL").ok())?,
             comic_reads: Arc::new(Semaphore::new(4)),
@@ -248,6 +250,7 @@ impl Store {
             include_str!("comic_groups.sql"),
             include_str!("video_picture.sql"),
             include_str!("video_ass.sql"),
+            include_str!("openlist.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));

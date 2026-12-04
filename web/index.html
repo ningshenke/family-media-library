@@ -36,6 +36,7 @@
     <script src="/metadata.js" defer></script>
     <script src="/batch-book-metadata.js" defer></script>
     <script src="/opds.js" defer></script>
+    <script src="/openlist.js" defer></script>
     <script src="/opds-input.js" defer></script>
     <script src="/password.js" defer></script>
     <script src="/registration.js" defer></script>
@@ -310,6 +311,31 @@
         <h1>我的书签</h1>
         <div id="personalMarks" class="readerList" aria-live="polite"></div>
       </section>
+      <section id="nasLibrary" hidden>
+        <h1>家庭网络存储</h1>
+        <label>影音目录<select id="nasChoice"></select></label>
+        <div class="actions"><button id="nasParent" hidden>上一级</button><span id="nasFolder"></span><button id="nasBackSearch" hidden>返回搜索结果</button></div>
+        <form id="nasFilter"><label>文件名或子目录<input id="nasQuery" type="search" maxlength="160"></label><button>查找影音</button></form>
+        <p id="nasStatus" role="status"></p><ul id="nasFiles" class="readerList"></ul><button id="nasMore" hidden>更多文件</button>
+        <section id="nasNow" hidden><h2 id="nasTitle"></h2><div id="nasPlayer"></div><p id="nasPlayStatus" role="status"></p></section>
+        <details id="nasAdmin" class="readerDetail" hidden><summary>管理 OpenList 目录</summary>
+        <div class="actions"><button id="nasNew">添加目录</button><button id="nasEdit">编辑所选目录</button><button id="nasScan">扫描所选目录</button></div>
+        <form id="nasDefinition" hidden>
+          <label>目录名称<input name="name" required maxlength="80"></label>
+          <label>OpenList 服务地址<input type="url" name="base" required placeholder="https://nas.example/openlist"></label>
+          <label>OpenList 根目录<input name="root" required placeholder="/影音"></label>
+          <label>API 令牌<input name="token" type="password" autocomplete="new-password"></label>
+          <label>目录密码<input name="password" type="password" autocomplete="new-password"></label>
+          <label><input type="checkbox" name="clearToken">清除已保存的令牌</label>
+          <label><input type="checkbox" name="clearPassword">清除已保存的目录密码</label>
+          <label>允许其他下载站点（每行一个）<textarea name="origins" rows="2"></textarea></label>
+          <label>可访问成员（每行一个账号，管理员始终可访问）<textarea name="members" rows="2"></textarea></label>
+          <label><input type="checkbox" name="shared">所有家庭成员可访问</label>
+          <label><input type="checkbox" name="direct">让设备直连下载地址</label>
+          <label><input type="checkbox" name="enabled">启用目录</label>
+          <button class="primary">保存目录</button><button id="nasCancel" type="button">取消</button>
+        </form></details>
+      </section>
       <section id="sources" hidden>
         <h1>外部书库</h1>
         <details id="remoteCatalogs" class="readerDetail"><summary>外部书库（OPDS）</summary>
@@ -331,6 +357,7 @@
         </details>
       </section>
       <section id="audioBooks" hidden>
+        <button type="button" class="quiet nasOpen">家庭网络存储</button>
         <h1 id="audioLibraryTitle">有声书</h1><a id="offlineAudioLink" href="/offline/?media=audiobook">下载到离线影音</a>
         <dialog id="trackMetadata" aria-labelledby="trackHeading">
           <div class="titleRow"><h2 id="trackHeading"></h2><button id="trackClose" type="button">关闭</button></div>
@@ -401,6 +428,7 @@
         </section>
       </section>
       <section id="videos" hidden>
+        <button type="button" class="quiet nasOpen">家庭网络存储</button>
         <div class="titleRow">
           <h1>视频库</h1><a href="/offline/?media=video">下载到离线影音</a>
           <button id="refreshVideos">刷新</button>

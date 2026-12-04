@@ -1,7 +1,7 @@
 name: family-media-library
 services:
   server:
-    image: family-media-library:0.87.0
+    image: family-media-library:0.88.0
     build:
       context: .
     ports:
@@ -11,6 +11,7 @@ services:
       PORT: "5890"
       DATA_DIR: /data
       BACKUP_DIR: /backups
+      NAS_PROXY: ${READER_RS_NAS_PROXY:-}
       WEBDAV_PROXY: ${READER_RS_WEBDAV_PROXY:-}
       OPDS_TEMP_DIR: /cache/opds
       OPDS_PUBLIC_URL: ${READER_RS_OPDS_PUBLIC_URL:-}
