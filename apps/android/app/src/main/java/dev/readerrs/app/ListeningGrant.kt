@@ -96,6 +96,10 @@ internal class ListeningGrant private constructor(override val server: String, v
         send(point)
     }
 
+    override fun guide(id:String):JSONObject {
+        require(token.matches(id))
+        return request(path="/play/audio/$stream/$id/guide")
+    }
     override fun chapterUri(id: String): Uri {
         require(token.matches(id))
         return Uri.parse("$server/api/v1/play/audio/$stream/$id")

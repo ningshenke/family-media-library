@@ -342,6 +342,8 @@ class ListeningService : MediaSessionService() {
             return request
         }
         fun isStaged(request: String?) = request != null && staged?.first == request
+        internal fun sourceFor(id:String?):ListeningSource? =
+            instance?.takeIf { id!=null && it.ready && it.player.currentMediaItem?.mediaId==id }?.active
         fun currentMode():String?=instance?.takeIf { (it.active as? ListeningGrant)?.queue==true && it.ready }?.mode
         fun mode(value:String){instance?.updateQueue(value)}
         fun refreshQueue(origin:String){instance?.takeIf { it.active?.server==origin }?.updateQueue()}

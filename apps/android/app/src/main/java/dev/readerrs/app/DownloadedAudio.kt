@@ -28,6 +28,7 @@ internal class DownloadedAudio private constructor(override val server:String,sc
             entry.getString("id") to entry.getLong("size")
         }
     }
+    override fun guide(id:String):JSONObject = bridge.request("guide",JSONObject().put("chapter",id))
     override fun chapterUri(id:String):Uri {
         require(id in sizes)
         return Uri.parse("family-download://audio/$id")

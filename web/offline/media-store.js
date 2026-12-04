@@ -73,6 +73,18 @@ const mediaStore=(()=>{
       return current;
     });
   }
+  // Keep the optional guide beside the first chunk. Older clients can read and delete this download.
+  async function guide(m,update){
+    return tx(["items","parts"],Boolean(update),async(items,parts)=>{
+      const row=await read(items.get([m.owner,m.key]));
+      if(row?.generation!==m.generation || row.bytes!==row.size || (update && update.etag!==row.etag))
+        throw Error("下载版本已变化，请核对原件。");
+      const chunk=await read(parts.get([m.owner,m.key,0]));
+      if(!chunk)throw Error("本机下载不完整。");
+      if(update){chunk.guide=update;await read(parts.put(chunk));}
+      return chunk.guide;
+    });
+  }
   async function playback(owner,k){
     return tx(["items","parts","points"],false,async(items,parts,points)=>{
       const m=await read(items.get([owner,k]));
@@ -155,5 +167,5 @@ const mediaStore=(()=>{
     if(!part || start<0 || start>=part.blob.size)throw Error("设备上的音频分片不完整");
     return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
   }
-  return {audioPlan,audioSlice,rows,schedule,begin,append,playback,remove,checkpoint,acknowledge,key};
+  return {guide,audioPlan,audioSlice,rows,schedule,begin,append,playback,remove,checkpoint,acknowledge,key};
 })();

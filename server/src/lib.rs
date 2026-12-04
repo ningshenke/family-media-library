@@ -5,6 +5,7 @@ mod annotations;
 
 mod audio_upload;
 mod audiobook_scan;
+mod audio_guide;
 mod audiobooks;
 mod auth;
 pub mod backup;
@@ -191,6 +192,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/listen/recover",post(audiobooks::recover))
         .route("/api/v1/listen",get(audiobooks::plan).put(audiobooks::save))
         .route("/api/v1/play/audio/{ticket}/{chapter}",get(audiobooks::stream))
+        .route("/api/v1/play/audio/{ticket}/{chapter}/guide",get(audiobooks::stream_guide))
         .route("/video-versions.js",get(||async { javascript(include_str!("../../web/video-versions.js")) }))
         .route("/api/v1/missing-media",get(missing_media::list).put(missing_media::change))
         .route("/api/v1/video-favorites",put(video_versions::favorite))
@@ -257,6 +259,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/offline/media/positions",post(offline_media::positions))
         .route("/api/v1/offline/media/audio-progress",put(audiobooks::save_download))
         .route("/api/v1/offline/media/audio/{id}",get(audiobooks::download))
+        .route("/api/v1/offline/media/audio/{id}/guide",get(audiobooks::download_guide))
         .route("/api/v1/offline/media",get(offline_media::catalog))
         .route("/api/v1/offline/identity", get(offline::identity))
         .route("/api/v1/books/{id}/offline/pages", post(offline::pages))

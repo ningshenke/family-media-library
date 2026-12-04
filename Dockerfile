@@ -38,6 +38,9 @@ COPY components/common/reader_limits.h components/media/matroska_input.h compone
 RUN cc -std=c11 -O2 -Wall -Wextra -Werror remux.c audio_convert.c video_convert.c -lswscale -lswresample -lavformat -lavcodec -lavutil -lseccomp -o reader-video-remux
 RUN cc -std=c11 -O2 -Wall -Wextra -Werror captions.c -lavformat -lavcodec -lavutil -lseccomp -o reader-video-captions
 
+COPY components/media/audio_guide.c ./
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror audio_guide.c -lavformat -lavutil -lseccomp -o reader-audio-guide
+
 FROM pdf-runtime
 ARG AV_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends libmobi0=0.11+dfsg-1 libseccomp2 libavformat59=${AV_VERSION} && rm -rf /var/lib/apt/lists/*
@@ -47,6 +50,7 @@ COPY --from=media-build /build/reader-video-remux /usr/local/bin/reader-video-re
 COPY --from=kindle-build /build/reader-kindle-extract /usr/local/bin/reader-kindle-extract
 ENV READER_RS_PDF_DIR=/opt/reader/pdf
 RUN groupadd --gid 10001 reader && useradd --uid 10001 --gid 10001 --no-create-home reader
+COPY --from=media-build /build/reader-audio-guide /usr/local/bin/reader-audio-guide
 COPY --from=build /build/reader-rs-server /build/reader-music-inspect /usr/local/bin/
 COPY THIRD_PARTY_NOTICES.md /usr/share/doc/reader-rs/THIRD_PARTY_NOTICES.md
 USER 10001:10001

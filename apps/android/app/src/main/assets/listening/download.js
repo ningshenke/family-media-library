@@ -23,6 +23,7 @@ window.addEventListener("message",event=>{
       await readerDeviceSession.writePreference("audioRate:"+scope.owner+":"+scope.kind,input.percent);return {};
     }
     if(!m)throw Error("此章不在已下载的播放列表中");
+    if(op==="guide")return await mediaStore.guide(m) || {};
     if(op==="read" || op==="check"){
       const bytes=await mediaStore.audioSlice(m,input.offset || 0,op==="read"?input.count:0);
       if(!bytes)return {};

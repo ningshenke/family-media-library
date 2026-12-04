@@ -205,6 +205,9 @@ const listening = (() => {
     };
     $("audioSurface").replaceChildren(audio,mediaTimeControl(audio));
     audio.src = "/api/v1/play/audio/" + s.stream + "/" + item.id;
+    fetch(audio.src+"/guide",{cache:"no-store",redirect:"error"}).then(r=>r.ok?r.json():null).then(data=>{
+      if(current() && data)$("audioSurface").append(audioGuide(audio,data));
+    }).catch(()=>{});
   }
   function advance(s,delta,automatic=false){
     if(!s?.chapters.length)return;

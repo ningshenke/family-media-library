@@ -34,6 +34,13 @@ class ListeningActivity : Activity() {
     private lateinit var prev: Button
     private lateinit var next: Button
     private lateinit var catalog: Button
+    private val guideWorker=java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var guideTask:java.util.concurrent.Future<*>?=null
+    private var source:ListeningSource?=null
+    private var guideId:String?=null
+    private var guide=org.json.JSONObject()
+    private lateinit var lyricButton:Button
+    private lateinit var sectionButton:Button
     private var dragging = false
     private val main = Handler(Looper.getMainLooper())
     private val render = object : Runnable {
@@ -97,6 +104,14 @@ class ListeningActivity : Activity() {
                 p.seekToDefaultPosition(at); p.play(); d.dismiss()
             }.show()
         } }
+        sectionButton=button("文件内章节") { chooseCue("chapters","文件内章节") }
+        lyricButton=button("歌词") { chooseCue("lines","歌词") }
+        for(control in listOf(sectionButton,lyricButton)){
+            control.maxLines=2
+            control.ellipsize=android.text.TextUtils.TruncateAt.END
+        }
+        sectionButton.visibility=View.GONE
+        lyricButton.visibility=View.GONE
         message = label(16f)
         closePlayer = button("返回书目") { finish() }
         button("停止并关闭") {
@@ -160,6 +175,7 @@ class ListeningActivity : Activity() {
         catalog.display(if (music) "选曲" else "选章")
         closePlayer.display(if (music) "返回音乐库" else "返回书目")
         chapter.display(if (music) listOfNotNull(p.mediaMetadata.title, p.mediaMetadata.artist).joinToString(" · ") else p.mediaMetadata.title ?: "")
+        updateGuide(p)
         message.display(ListeningService.status)
         message.visibility = if (message.text.isEmpty()) View.GONE else View.VISIBLE
         toggle.display(if (p.isPlaying) "暂停" else "播放")
@@ -173,6 +189,61 @@ class ListeningActivity : Activity() {
             seek.progress = if (p.duration > 0) (10000L * p.currentPosition / p.duration).toInt() else 0
             time.display(clock(p.currentPosition) + " / " + clock(p.duration))
         }
+    }
+    private fun cueAt(cues:org.json.JSONArray?,ms:Long):Int {
+        var low=0
+        var high=cues?.length() ?: 0
+        while(low<high){
+            val mid=(low+high)/2
+            if(cues!!.getJSONObject(mid).getLong("ms")<=ms)low=mid+1 else high=mid
+        }
+        return low-1
+    }
+
+    private fun updateGuide(p:Player){
+        val id=p.currentMediaItem?.mediaId
+        val active=ListeningService.sourceFor(id)
+        if(guideId!=id || source!==active){
+            guideTask?.cancel(false)
+            guideId=id;source=active;guide=org.json.JSONObject()
+            if(active!=null && id!=null){
+                guideTask=guideWorker.submit {
+                    val result=runCatching { active.guide(id) }.getOrNull()
+                    main.post {
+                        if(!isDestroyed && guideId==id && source===active && result!=null)guide=result
+                    }
+                }
+            }
+        }
+        fun show(button:Button,key:String,title:String,plain:Boolean=false){
+            val cues=guide.optJSONArray(key)
+            button.visibility=if((cues?.length() ?: 0)>0 || plain)View.VISIBLE else View.GONE
+            val at=cueAt(cues,p.currentPosition)
+            val current=cues?.optJSONObject(at)?.optString("text").orEmpty()
+            button.display(if(current.isBlank())title else "$title · $current")
+        }
+        show(sectionButton,"chapters","文件内章节")
+        show(lyricButton,"lines","歌词",guide.optString("text").isNotBlank())
+    }
+
+    private fun chooseCue(key:String,title:String){
+        val p=controller ?: return
+        val id=guideId
+        val original=source
+        val cues=guide.optJSONArray(key)
+        if(cues==null || cues.length()==0){
+            AlertDialog.Builder(this).setTitle(title).setMessage(guide.optString("text")).setPositiveButton("关闭",null).show()
+            return
+        }
+        val labels=Array(cues.length()){i->
+            val cue=cues.getJSONObject(i)
+            clock(cue.getLong("ms"))+"　"+cue.getString("text")
+        }
+        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels,cueAt(cues,p.currentPosition)){dialog,at->
+            if(p.currentMediaItem?.mediaId==id && ListeningService.sourceFor(id)===original && p.isCurrentMediaItemSeekable)
+                p.seekTo(cues.getJSONObject(at).getLong("ms").coerceAtMost(p.duration.coerceAtLeast(0L)))
+            dialog.dismiss()
+        }.show()
     }
     private fun rateLabel(percent: Int) = java.math.BigDecimal.valueOf(percent.toLong(),2).stripTrailingZeros().toPlainString() + "×"
 
@@ -250,6 +321,7 @@ class ListeningActivity : Activity() {
     override fun onStart() { super.onStart(); main.post(render) }
     override fun onStop() { main.removeCallbacks(render); super.onStop() }
     override fun onDestroy() {
+        guideWorker.shutdownNow()
         MediaController.releaseFuture(future)
         super.onDestroy()
     }

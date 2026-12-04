@@ -49,6 +49,18 @@ pub struct Directory {
 impl Directory {
     pub fn open(root: &Path, relative: &str) -> Result<Self> {
         validate(relative)?;
+        Self::existing(root, relative)
+    }
+    pub fn existing(root: &Path, relative: &str) -> Result<Self> {
+        if !relative.is_empty()
+            && relative.split('/').any(|part| {
+                let mut components = Path::new(part).components();
+                !matches!(components.next(), Some(std::path::Component::Normal(_)))
+                    || components.next().is_some()
+            })
+        {
+            return Err(Error::bad("无效的库内路径"));
+        }
         let unavailable =
             |_: std::io::Error| Error::conflict("目标目录已经变化或无法访问，请重新选择");
         #[cfg(target_os = "linux")]

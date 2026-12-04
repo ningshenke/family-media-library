@@ -5,6 +5,8 @@ Android 目录中的 `gradlew`、`gradlew.bat` 与 `gradle/wrapper/gradle-wrappe
 Wrapper JAR 的官方 SHA-256 为 `2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046`，下载后已实际核对。分发包的官方校验值写入 `gradle-wrapper.properties`，由 Wrapper 下载时执行校验。
 
 
+本地音频的内嵌歌词和章节时间由独立进程 `reader-audio-guide` 读取。它动态链接下述 Debian FFmpeg 库和 libseccomp，以已打开的音频文件为输入。
+
 本地 MKV 使用独立进程 `reader-video-remux` 和 `reader-video-captions`。两者动态链接 Debian Bookworm 提供的 FFmpeg libavformat、libavcodec、libavutil 和 libseccomp。镜像保留各 Debian 包的 `/usr/share/doc/*/copyright`，FFmpeg 发行构建包含 GPL 组件。Rust 服务通过已打开的文件描述符传入原片和输出文件，转封装处理器复制相容的音视频编码流。AC3、E-AC3 可由 libavcodec 解码并编码为 AAC，动态链接的 libswresample 负责采样格式转换和多声道混音。字幕处理器使用 libavcodec 解码 SubRip、ASS/SSA 或 WebVTT，将文本台词编码为 WebVTT。[FFmpeg 许可](https://ffmpeg.org/legal.html) · [Debian FFmpeg 源码与版权声明](https://sources.debian.org/src/ffmpeg/)
 
 Rust 依赖由 Cargo.lock 固定，Android 插件由 Gradle 配置固定。未来分发 APK、镜像或其他产物时，按实际依赖和许可证补齐相应声明。本项目目前在本地开发，尚未选择公开分发许可证。

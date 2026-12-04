@@ -9,6 +9,7 @@ internal interface ListeningSource {
     val ratePercent:Int
     val supportsActivity:Boolean
     fun load():JSONObject
+    fun guide(id:String):JSONObject
     fun chapterUri(id:String):Uri
     fun save(point:ListeningPoint)
     fun saveRate(percent:Int)

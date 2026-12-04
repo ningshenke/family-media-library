@@ -81,6 +81,11 @@ const offlineMedia=(()=>{
     $("mediaNow").replaceChildren(node("h2",m.title),el,control("关闭播放",async()=>{playerStop();await lastSave;await render();}));
     if(at>0)$("mediaNow").append(control("上一首或章",()=>play(album[at-1])));
     if(at>=0 && album[at+1])$("mediaNow").append(control("下一首或章",()=>play(album[at+1])));
+    if(m.kind!=="video"){
+      const guide=await mediaStore.guide(m).catch(()=>null);
+      if(playing!==p)return;
+      if(guide)$("mediaNow").append(audioGuide(el,guide));
+    }
     el.src=url;
   }
   function updateSelection(){
@@ -137,6 +142,11 @@ const offlineMedia=(()=>{
       row=await mediaStore.append(row,data);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
     }
+    if(row.kind!=="video")await refreshGuide(row,signal).catch(()=>{});
+  }
+  async function refreshGuide(row,signal){
+    const result=await call("/offline/media/audio/"+row.id+"/guide","GET",undefined,signal);
+    if(live(row.owner))await mediaStore.guide(row,result);
   }
   async function queue(items,compatible){
     if(transfer || !items.length || !live(owner))return;
@@ -218,6 +228,8 @@ const offlineMedia=(()=>{
       const li=node("li");li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
       if(m.bytes===m.size)li.append(control(nativeAudio && m.kind!=="video"?"后台收听":"离线播放",()=>play(m)));
       else li.append(control("继续下载",()=>queue([m],m.compatible)));
+      if(m.bytes===m.size && m.kind!=="video" && navigator.onLine)
+        li.append(control("更新歌词与章节",async()=>{await refreshGuide(m);status("已更新「"+m.title+"」的本机播放资料。");}));
       li.append(control("移除下载",async()=>{
         if(!confirm("从这台设备移除「"+m.title+"」的下载？待同步进度会保留。"))return;
         if(transfer)throw Error("请先暂停当前下载。");

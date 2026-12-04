@@ -343,9 +343,44 @@ async fn stream_chapter(
     headers: HeaderMap,
     access: Access,
 ) -> Result<Response> {
+    let source = open_audio(&store, chapter, access).await?;
+    video_stream::serve_file(
+        source.file,
+        &source.id,
+        &source.mime,
+        source.size,
+        None,
+        method,
+        &headers,
+    )
+    .await
+}
+pub async fn stream_guide(
+    State(store): State<Store>,
+    Path((ticket, chapter)): Path<(String, String)>,
+) -> Result<Json<Value>> {
+    if ticket.len() != 64 {
+        return Err(expired());
+    }
+    let source = open_audio(&store, chapter, Access::Stream(digest(ticket.as_bytes()))).await?;
+    crate::audio_guide::read(source).await
+}
+pub async fn download_guide(
+    State(store): State<Store>,
+    Path(chapter): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let source = open_audio(&store, chapter, Access::Account(session(&headers)?)).await?;
+    crate::audio_guide::read(source).await
+}
+async fn open_audio(
+    store: &Store,
+    chapter: String,
+    access: Access,
+) -> Result<crate::audio_guide::Source> {
     let audio_root = store.audiobooks.clone();
     let music_root = store.music.clone();
-    let (file,id,mime,size)=store.work(move|db|{
+    store.work(move|db|{
         let book:String=match access {
             Access::Account(key)=>{
                 user(db,&key)?;
@@ -362,10 +397,9 @@ async fn stream_chapter(
         let root=if music {music_root} else {audio_root}.ok_or_else(missing)?;
         let real=root.join(path).canonicalize().map_err(|_|missing())?;
         if !real.starts_with(&root){return Err(missing())}
-        let file=File::open(real)?;
+        let file=File::open(&real)?;
         let meta=file.metadata()?;
         if !meta.is_file() || meta.len()!=size as u64 || modified_ns(&meta)?!=stamp {return Err(Error::conflict("原音频已变化，请重新扫描对应目录"))}
-        Ok((file,id,mime,size as u64))
-    }).await?;
-    video_stream::serve_file(file, &id, &mime, size, None, method, &headers).await
+        Ok(crate::audio_guide::Source{file,id,mime,size:size as u64,stamp,root,path:real})
+    }).await
 }
