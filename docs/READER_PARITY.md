@@ -19,4 +19,6 @@
 | 书库协议和外部存储 | 可从 OPDS 目录获取书籍，个人书架可对外提供 OPDS。OpenList 自有影音目录待接入。 | OpenList 应由管理员验证授权目录，再分页扫描；需要按库控制访问、处理外置资料和临时播放地址，保留原库在断网前的记录。[上游 OpenList 行为](https://github.com/hectorqin/reader/blob/v1.0.0/docs/media-openlist.md) |
 | 运维和客户端交付 | Rust/Docker、Web、可安装 Android APK、管理开关、WebDAV 备份、SQLite 快照、迁移和回退工具。 | 在新主机恢复数据库和原始文件；复核不同 Docker 挂载、代理、局域网、防火墙、Android 独立升级和真实设备。 |
 
+在独立的 OpenList 4.2.10 实例中，用 Local 驱动和合成文件验证了管理员登录、分页列目录，以及中文子目录。对解析出的临时地址请求第 2 至 4 字节，未附带管理令牌，服务返回 HTTP 206、正确的范围和三个预期字节。接入本产品时还需实现库权限、扫描中断保留旧记录、地址刷新，以及客户端播放与续播。[OpenList 4.2.10 文件接口](https://github.com/OpenListTeam/OpenList/blob/v4.2.10/server/handles/fsread.go)
+
 日常优先级中的交付记录按版本保存在 [开发状态](STATUS.md)。补足新流程时，应把观察到的数据效果与仍待覆盖的边界同时记入对应记录。
