@@ -45,8 +45,6 @@ pub struct Package {
     pub spreads: Vec<SpreadRule>,
     pub assets: HashMap<String, &'static str>,
     pub sections: Vec<Section>,
-    pub nav: Option<String>,
-    pub ncx: Option<String>,
     pub rtl: bool,
     pub image_only: bool,
 }
@@ -200,6 +198,11 @@ pub fn index(zip: &mut Archive, book: &mut Book) -> Result<Package> {
             && n.text().is_some_and(|s| s.trim() == "pre-paginated")
     });
     let spine = find(doc.root(), "spine").ok_or_else(|| Error::bad("EPUB 缺少阅读顺序"))?;
+    let paths = spine
+        .children()
+        .filter_map(|n| items.get(n.attribute("idref")?).map(String::as_str))
+        .collect();
+    let mut navigation = crate::publication_nav::Navigation::read(zip, nav, ncx, &paths, &assets);
     let mut sections = Vec::new();
     let default_spread = find(doc.root(), "metadata")
         .and_then(|metadata| {
@@ -257,8 +260,7 @@ pub fn index(zip: &mut Archive, book: &mut Book) -> Result<Package> {
                 let body =
                     find(root, "body").ok_or_else(|| Error::bad("EPUB 章节缺少 XHTML 正文"))?;
                 let mut text = String::new();
-                format::body_text(body, &mut text);
-                book.section(&title, &text)?;
+                navigation.index_section(body, &mut text, path, &title, book)?;
                 any_graphic |= has_graphic(body, path, &assets);
                 assets
                     .entry(path.clone())
@@ -336,13 +338,12 @@ pub fn index(zip: &mut Archive, book: &mut Book) -> Result<Package> {
             .flat_map(|s| s.first_page..s.first_page + s.starts.len())
             .collect();
     }
+    book.publication_nav = navigation.finish(book.pages.len());
     Ok(Package {
         fonts: crate::epub_fonts::declared(zip, doc.root_element(), &assets),
         spreads,
         assets,
         sections,
-        nav,
-        ncx,
         image_only,
         rtl: spine.attribute("page-progression-direction") == Some("rtl"),
     })

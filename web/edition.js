@@ -258,6 +258,7 @@ function trackEdition(view) {
   view.doc.addEventListener("selectionchange",()=>{if(current()) rememberEditionSelection(view);});
   win.addEventListener("scroll", () => {
     if (!current()) return;
+    view.navChoice=-1;
     globalThis.document.dispatchEvent(new Event("reader-edition-activity"));
     clearTimeout(view.timer);
     view.timer = setTimeout(() => {
@@ -317,6 +318,7 @@ async function displayEdition(view, destination) {
     $("editionDialog").classList.remove("editionOptionsOpen");
     $("editionOptions").setAttribute("aria-expanded","false");
   }
+  view.navChoice=destination.navIndex ?? (destination.fragment ? view.toc?.findIndex(e=>e.path===destination.path && e.fragment===destination.fragment) : -1);
   view.path=destination.path;view.section=section;
   mountEditionSheets(view,sheets,index);
   $("editionProgressLabel").hidden=true;
@@ -351,8 +353,12 @@ async function displayEdition(view, destination) {
   const fragment = destination.fragment && doc.getElementById(destination.fragment);
   if (fragment) {
     fragment.scrollIntoView({block:"start"});
-    await recordEdition(view,compactPoint(view,fragment,0));
-  } else if (destination.fragment) {
+    if(destination.at){
+      const {page,offset}=destination.at;
+      await view.adapter.save(page,offset);view.at={page,offset};
+      editionProgress(page,offset,await indexedText(view,page));
+    }else await recordEdition(view,compactPoint(view,fragment,0));
+  } else if (destination.fragment && !destination.at) {
     $("editionStatus").textContent="此引用的书内锚点未找到。";
   } else if (destination.at && view.section?.starts.length) {
     const {page,offset}=destination.at;
@@ -484,7 +490,7 @@ function initEdition(open = openEdition) {
     <button id="exitEditionFocus" class="focusExit" type="button">退出专注</button>
     <div id="editionStage"></div>
     <label id="editionProgressLabel" hidden>全书进度 <output id="editionPercent"></output><input id="editionProgress" aria-label="出版排版全书进度" type="range" min="0" max="100" step="0.1"></label>
-    <div class="editionBar editionFooter"><button id="enterEditionFocus" type="button">专注阅读</button><button id="editionOptions" aria-controls="editionTools" aria-expanded="false">目录与排版</button><button id="editionPrev">上一节</button><button id="editionSummary" hidden>总结文字目录章节</button><button id="editionAi" hidden disabled>询问选区</button><button id="editionNote" disabled>为选区写批注</button><button id="editionCorrect" disabled>纠正选区</button><button id="editionUndo" disabled>撤销纠错</button><span id="editionUnmatched"></span><span role="status" id="editionStatus"></span><button id="editionNext">下一节</button></div>
+    <div class="editionBar editionFooter"><button id="enterEditionFocus" type="button">专注阅读</button><button id="editionOptions" aria-controls="editionTools" aria-expanded="false">目录与排版</button><button id="editionPrev">上一节</button><button id="editionSummary" hidden>总结当前章节</button><button id="editionAi" hidden disabled>询问选区</button><button id="editionNote" disabled>为选区写批注</button><button id="editionCorrect" disabled>纠正选区</button><button id="editionUndo" disabled>撤销纠错</button><span id="editionUnmatched"></span><span role="status" id="editionStatus"></span><button id="editionNext">下一节</button></div>
     </dialog>
     <dialog id="editionEditDialog" aria-label="个人正文纠错">
     <p>选区原文</p><blockquote id="editionOriginal"></blockquote>
@@ -523,7 +529,19 @@ function initEdition(open = openEdition) {
   $("editionSave").onclick=()=>action(()=>changeEditionText(false));
   $("editionUndo").onclick=()=>action(()=>changeEditionText(true));
   $("editionCancel").onclick=()=>$("editionEditDialog").close();
-  $("editionSummary").onclick=()=>{const view=editionView;if(view?.adapter.assist && view.section?.starts.length)view.adapter.assist.chapter({page:view.section.firstPage,offset:0});};
+  $("editionSummary").onclick=()=>action(async()=>{
+    const view=editionView;if(!view?.adapter.assist || !view.section?.starts.length)return;
+    await flushEdition(view);
+    if(editionView!==view)return;
+    if(!view.toc?.length)return view.adapter.assist.chapter(view.at);
+    const explicit=view.navChoice>=0 ? view.navChoice : null;
+    const current=explicit===null ? currentChapter(view.state,view.at.page,view.at.offset) : null;
+    const index=explicit??current?.publicationEntry;
+    if(current && index===view.toc.length)return view.adapter.assist.chapter(view.at,current);
+    const entry=view.toc[index];
+    if(!entry?.at || !entry.end){$("editionStatus").textContent="此处的出版目录边界无法核实，可选择原文使用选区辅助。";return;}
+    return view.adapter.assist.chapter(entry.at,{...entry.at,title:entry.title,publicationEntry:index});
+  });
   $("editionAi").onclick=()=>action(async()=>{const view=editionView;if(view?.adapter.assist)await view.adapter.assist.open(await selectedEditionAnchor(view));});
   $("editionNote").onclick=()=>action(annotateEdition);
   $("editionClose").onclick=()=>action(closeEdition);
@@ -541,7 +559,7 @@ function initEdition(open = openEdition) {
     await flushEdition(view);
     view.history.push(editionLocation(view));
     if(view.history.length>64) view.history.shift();
-    await displayEdition(view,entry);
+    await displayEdition(view,{...entry,navIndex:view.toc.indexOf(entry)});
   });
   $("editionToc").onchange=()=>action(async()=>{
     const view=editionView, section=view.sections[$("editionToc").selectedIndex];

@@ -60,6 +60,17 @@ fn common(
     path: &str,
     links: Option<&OfflineLinks<'_>>,
 ) -> Result<()> {
+    if node.attribute("id").is_none()
+        && let Some(id) = node
+            .attribute(("http://www.w3.org/XML/1998/namespace", "id"))
+            .or_else(|| {
+                node.has_tag_name("a")
+                    .then(|| node.attribute("name"))
+                    .flatten()
+            })
+    {
+        attr(out, "id", id);
+    }
     for name in [
         "class",
         "id",

@@ -30,6 +30,7 @@ pub struct Page {
 #[derive(Default)]
 pub struct Book {
     pub publication_order: Vec<usize>,
+    pub publication_nav: Vec<crate::publication_nav::TocEntry>,
     pub kindle: Option<Vec<u8>>,
     pub metadata: serde_json::Map<String, serde_json::Value>,
     pub comic: Vec<crate::comic::Image>,
@@ -99,6 +100,7 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Book> {
     }
     let mut book = Book {
         publication_order: vec![],
+        publication_nav: vec![],
         kindle: None,
         metadata: Default::default(),
         pdf: None,
@@ -240,7 +242,7 @@ pub(crate) fn resolve(base: &str, href: &str) -> Result<String> {
     }
     Ok(parts.join("/"))
 }
-pub(crate) fn body_text(node: Node, out: &mut String) {
+pub(crate) fn body_text(node: Node, out: &mut String, mut enter: impl FnMut(Node, usize)) {
     let mut work = vec![(node, false)];
     while let Some((n, closing)) = work.pop() {
         if n.is_text() {
@@ -253,6 +255,9 @@ pub(crate) fn body_text(node: Node, out: &mut String) {
             "script" | "style" | "noscript" | "svg" | "audio" | "video"
         ) {
             continue;
+        }
+        if !closing && n.is_element() {
+            enter(n, out.len());
         }
         let block = matches!(tag, "p" | "div" | "li" | "h1" | "h2" | "h3" | "section");
         if block || tag == "br" {

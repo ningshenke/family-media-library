@@ -1,6 +1,8 @@
 """Summarize generated chapters across pages, personal headings, devices, restarts and downgrade."""
 import argparse
 import io
+import sqlite3
+from contextlib import closing
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -18,6 +20,7 @@ from reading_ai import model
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ops"))
 from rollback_to_0_94 import rollback
+from rollback_to_0_95 import rollback as to_095
 
 FIRST = "段名·启航"
 LAST = "灯塔亮起，小船抵达月湾。"
@@ -179,7 +182,11 @@ def exercise(root, args):
         admin.base=guest.base
         if args.browser: assert LAST in preview(admin,first)["saved"]
     old=root/"downgrade"
-    rollback(root/"data"/"reader.sqlite3",old/"data")
+    source=root/"data"/"reader.sqlite3"
+    with closing(sqlite3.connect(source.as_uri()+"?mode=ro",uri=True)) as db:
+        version=db.execute("PRAGMA user_version").fetchone()[0]
+    if version==59: source=to_095(source,root/"intermediate")
+    rollback(source,old/"data")
     with instance(old,args.old_image) as (guest,_):
         admin.base=guest.base
         assert admin.call(setting)["enabled"] and admin.call(setting)["hasKey"]

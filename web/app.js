@@ -259,7 +259,7 @@ async function openBook(book, target = null) {
     book,
     ...detail,
     defaultToc: detail.toc,
-    toc: detail.txtLayout?.chapters ?? detail.toc,
+    toc: readingToc(detail),
     returnToSearch: Boolean(target?.fromSearch),
     returnToBookmarks: Boolean(target?.fromLibrary),
     returnToNotes: Boolean(target?.fromNotes),

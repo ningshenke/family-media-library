@@ -32,13 +32,14 @@ const chapterSummary=(()=>{
   function finish(ctx,answer){
     ctx.answer=answer;$("summaryAnswer").textContent=answer;buttons(ctx);
   }
-  async function open(at){
+  async function open(at,published){
     const state=reading;
     if(!state)return;
-    const current=currentChapter(state,at?.page??state.page,at?.offset??state.offset);
+    const current=published ?? currentChapter(state,at?.page??state.page,at?.offset??state.offset);
     if(!current){notice("当前位置没有可总结的文字章节。",true);return;}
     close();
     const ctx={state,account:token,head:{page:current.page,offset:current.offset||0,layout:state.txtLayout?.revision||0},done:0};
+    if(Number.isInteger(current.publicationEntry))ctx.head.publicationEntry=current.publicationEntry;
     active=ctx;
     try{
       const data=await api(query(ctx,0));
@@ -47,7 +48,7 @@ const chapterSummary=(()=>{
       $("summaryHeading").textContent="总结 · "+ctx.plan.title;
       $("summaryTarget").textContent="发送至 "+ctx.service.origin+" · 模型 "+ctx.service.model;
       const p=ctx.plan;
-      $("summaryScope").textContent="文字目录《"+p.title+"》，第 "+(p.start.page+1)+" 至 "+(p.end.page+1)+" 页，共 "+p.characters+" 字。"+
+      $("summaryScope").textContent=(ctx.head.publicationEntry===undefined?"文字目录":"出版目录")+"《"+p.title+"》，第 "+(p.start.page+1)+" 至 "+(p.end.page+1)+" 页，共 "+p.characters+" 字。"+
         (p.parts===1?"本章原文会一次发送。":"原文分 "+p.parts+" 段发送，再把各段摘要交给同一模型合并。最多 "+p.calls+" 次模型请求，已有回答可复用。");
       ctx.steps=[];
       for(let level=0;level<p.layers.length;level++){

@@ -327,6 +327,15 @@ async function syncBook(book) {
         await read(books.put({...live,toc:downloadedToc(detail,live.plan),layoutRevision:detail.txtLayout.revision}));
     });
   }
+  if(detail.publicationToc?.length && !book.imagePublication){
+    const toc=downloadedToc(detail,book.plan);
+    if(JSON.stringify(toc)!==JSON.stringify(book.toc)){
+      await transaction(["books"],"readwrite",async({books})=>{
+        const live=await read(books.get([book.owner,book.id]));
+        if(live?.gen===book.gen)await read(books.put({...live,toc}));
+      });
+    }
+  }
   await syncChapterExtensions(book,detail.chapterExtensions);
   await syncPosition(book.owner, book.id, detail);
   const drafts = (await list("notes", book.owner, book.id)).filter(

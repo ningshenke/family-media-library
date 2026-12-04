@@ -141,5 +141,5 @@ const readingAssist=(()=>{
     $("assistSettingsBox").ontoggle=loadSettings;
     $("assistSettings").onsubmit=e=>{e.preventDefault();action(saveSettings);};
   }
-  return {init,refresh,buttons,open,close,reset,appendNote,chapter:at=>chapterSummary.open(at)};
+  return {init,refresh,buttons,open,close,reset,appendNote,chapter:(at,entry)=>chapterSummary.open(at,entry)};
 })();

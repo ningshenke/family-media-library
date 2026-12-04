@@ -50,6 +50,7 @@ mod pdf;
 mod progress;
 mod queue_player;
 mod reading_status;
+mod publication_nav;
 mod reading_ai;
 mod search;
 mod speech;
@@ -398,7 +399,7 @@ async fn instance(
             "videoDirectoryRulesVersion": 3,
             "activityVersion": 1,
             "nasActivityVersion": 1,
-            "readingAssistVersion": 2,
+            "readingAssistVersion": 3,
             "notebookVersion": 1,
             "audiobookVersion": 1,
             "audioRecoveryVersion": 1,

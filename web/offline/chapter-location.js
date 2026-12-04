@@ -28,8 +28,11 @@ function chapterAt(toc, network, page, offset = 0, illustrated = false) {
   }
   return toc[left - 1];
 }
+function readingToc(detail) {
+  return detail.txtLayout?.chapters ?? (detail.publicationToc?.length ? detail.publicationToc : detail.toc ?? []);
+}
 function downloadedToc(detail, plan) {
-  const entries = detail.txtLayout?.chapters ?? detail.toc;
+  const entries = readingToc(detail);
   if(detail.imagePublication) return entries;
   return entries.filter((ch, i) => {
     const next = entries[i + 1];

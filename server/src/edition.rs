@@ -14,7 +14,7 @@ use axum::{
     response::Response,
 };
 use rusqlite::{Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, VecDeque},
@@ -34,91 +34,6 @@ fn gone() -> Error {
         StatusCode::NOT_FOUND,
         "出版资源不可用，请重新打开出版排版".into(),
     )
-}
-
-#[derive(Serialize)]
-struct TocEntry {
-    title: String,
-    depth: usize,
-    path: String,
-    fragment: Option<String>,
-}
-
-fn publication_toc(
-    raw: &str,
-    document: &str,
-    ncx: bool,
-    spine: &[Section],
-    assets: &HashMap<String, &'static str>,
-) -> Option<Vec<TocEntry>> {
-    let doc = format::xml(raw).ok()?;
-    let root = if ncx {
-        format::find(doc.root(), "navMap")?
-    } else {
-        doc.descendants().find(|n| {
-            n.has_tag_name("nav")
-                && n.attribute(("http://www.idpf.org/2007/ops", "type"))
-                    .unwrap_or("")
-                    .split_ascii_whitespace()
-                    .any(|t| t == "toc")
-        })?
-    };
-    let mut entries = Vec::new();
-    for node in root
-        .descendants()
-        .filter(|n| n.has_tag_name(if ncx { "navPoint" } else { "a" }))
-    {
-        let (label, href, container) = if ncx {
-            let Some(label) = node.children().find(|n| n.has_tag_name("navLabel")) else {
-                continue;
-            };
-            (
-                label,
-                node.children()
-                    .find(|n| n.has_tag_name("content"))
-                    .and_then(|n| n.attribute("src")),
-                "navPoint",
-            )
-        } else {
-            (node, node.attribute("href"), "ol")
-        };
-        let Some((path, fragment)) =
-            href.and_then(|href| edition_html::target(document, href, assets))
-        else {
-            continue;
-        };
-        if !assets
-            .get(&path)
-            .is_some_and(|m| m.starts_with("text/html"))
-            && !spine.iter().any(|s| s.path == path)
-        {
-            continue;
-        }
-        let title: String = label
-            .descendants()
-            .filter(|n| n.is_text())
-            .filter_map(|n| n.text())
-            .collect();
-        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !title.is_empty() {
-            let depth = node
-                .ancestors()
-                .take_while(|n| *n != root)
-                .filter(|n| n.has_tag_name(container))
-                .count()
-                .saturating_sub(1);
-            entries.push(TocEntry {
-                title: title.chars().take(240).collect(),
-                depth,
-                path,
-                fragment,
-            });
-        }
-        if entries.len() >= 8192 {
-            break;
-        }
-    }
-    Some(entries)
 }
 
 #[derive(Deserialize, Default)]
@@ -148,7 +63,7 @@ struct Publication {
     spreads: Vec<epub::SpreadRule>,
     image_only: bool,
     rtl: bool,
-    toc: Vec<TocEntry>,
+    toc: Vec<crate::publication_nav::TocEntry>,
 }
 
 impl Publication {
@@ -161,26 +76,13 @@ impl Publication {
             assets,
             sections: spine,
             spreads,
-            nav,
-            ncx,
             rtl,
             image_only,
         } = epub::index(&mut zip, &mut book)?;
         if book.pages.len() != indexed_pages {
             return Err(Error::conflict("出版物与已有分页不一致，请核对原书和索引"));
         }
-        let mut budget = BUDGET;
-        let mut toc = Vec::new();
-        for (path, old_format) in [(nav, false), (ncx, true)] {
-            if let Some(path) = path
-                && let Ok(xml) = format::entry(&mut zip, &path, &mut budget)
-                && let Some(entries) = publication_toc(&xml, &path, old_format, &spine, &assets)
-                && !entries.is_empty()
-            {
-                toc = entries;
-                break;
-            }
-        }
+        let toc = book.publication_nav;
         let mut paths: Vec<_> = assets.keys().cloned().collect();
         paths.sort_unstable();
         let legacy_paths = paths
@@ -382,8 +284,14 @@ pub async fn open(
             available(db,user(db,&key)?.id,&id)?;
             crate::library::upgrade_epub(db,&root,&id)?;
             let book = editions.publication(db, &root, &id)?;
+            let mut toc=crate::publication_nav::entries(db,&id)?;
             let ticket = editions.grant(key, id)?;
-            let mut layout=json!({"root":format!("/api/v1/edition/{ticket}/"),"sections":book.spine,"toc":book.toc});
+            if toc.is_empty() && !book.toc.is_empty(){
+                // Keep publisher links when an older index cannot vouch for their text coordinates.
+                toc=book.toc.clone();
+                for entry in &mut toc {entry.at=None;entry.end=None;}
+            }
+            let mut layout=json!({"root":format!("/api/v1/edition/{ticket}/"),"sections":book.spine,"toc":toc});
             if options.version()==Some(1) {
                 if book.spine.iter().any(|s|s.visual) {return Err(Error::bad("请更新离线书房或 Android 应用后下载图册"));}
                 layout["sections"]=json!(book.spine.iter().map(|s|json!({"path":s.path,"title":s.title,"firstPage":s.first_page,"starts":s.starts})).collect::<Vec<_>>());

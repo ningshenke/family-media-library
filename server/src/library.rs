@@ -99,6 +99,7 @@ pub(crate) fn index(tx: &Transaction, id: &str, path: &str, book: Option<Book>) 
         }
         if matches!(indexed_format, Some("epub" | "kindle")) {
             crate::epub::store_layout(tx, id, &book.pages, &book.publication_order)?;
+            crate::publication_nav::store(tx, id, book.publication_nav, &book.pages, n > 0)?;
         }
     }
     tx.execute(
@@ -115,7 +116,7 @@ fn parsed(db: &Connection, id: &str, name: &str, data: &[u8]) -> Result<Option<B
         Some(known) if format::format(name) == Some(known.as_str()) => {
             let needs_metadata = matches!(known.as_str(),"epub"|"kindle")
                 && !db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM epub_layouts l JOIN book_embedded e USING(book) WHERE l.book=?)",
+                    "SELECT EXISTS(SELECT 1 FROM epub_layouts l JOIN book_embedded e USING(book) JOIN publication_navigation n USING(book) WHERE l.book=?)",
                     [id],
                     |r| r.get::<_, bool>(0),
                 )?;
@@ -131,17 +132,22 @@ fn parsed(db: &Connection, id: &str, name: &str, data: &[u8]) -> Result<Option<B
 }
 pub(crate) fn upgrade_epub(db: &mut Connection, root: &FsPath, id: &str) -> Result<()> {
     let paths: Vec<String> = db.prepare("SELECT l.path FROM locations l JOIN books b ON b.id=l.book
-        WHERE b.id=? AND b.format='epub' AND NOT EXISTS(SELECT 1 FROM epub_layouts WHERE book=b.id)")?
+        WHERE b.id=? AND b.format IN('epub','kindle') AND (NOT EXISTS(SELECT 1 FROM epub_layouts WHERE book=b.id) OR NOT EXISTS(SELECT 1 FROM publication_navigation WHERE book=b.id))")?
         .query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for path in paths {
-        if let Ok(bytes) = read_book(root, &root.join(&path))
+        if let Ok(bytes) = read_limited_book(root, &root.join(&path), format::file_limit(&path))
             && digest(&bytes) == id
-            && let Ok(book) = format::parse(&path, &bytes)
+            && let Ok(book) = if format::format(&path) == Some("kindle") {
+                crate::kindle::publication(db, id, &bytes)
+                    .and_then(|data| format::parse("rendition.epub", &data))
+            } else {
+                format::parse(&path, &bytes)
+            }
         {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let still_current: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM locations WHERE path=? AND book=?
-                AND NOT EXISTS(SELECT 1 FROM epub_layouts WHERE book=?))",
+                AND (NOT EXISTS(SELECT 1 FROM epub_layouts WHERE book=?3) OR NOT EXISTS(SELECT 1 FROM publication_navigation WHERE book=?3)))",
                 params![path, id, id],
                 |r| r.get(0),
             )?;
@@ -475,6 +481,7 @@ pub async fn detail(
                 Ok(json!({"page":number, "title":title}))
             })?;
             let toc = chapters.collect::<rusqlite::Result<Vec<_>>>()?;
+            let publication_toc=if artwork{Vec::new()}else{crate::publication_nav::text_toc(db,&id)?};
             let page_order:Vec<u32>=if artwork {
                 let raw:String=db.query_row("SELECT page_order FROM epub_layouts WHERE book=?",[&id],|r|r.get(0))?;
                 serde_json::from_str(&raw).map_err(Error::internal)?
@@ -490,7 +497,7 @@ pub async fn detail(
                     .collect::<rusqlite::Result<_>>()?;
             }
             Ok(Json(
-                json!({"networkEdition":Value::Null,"pageUnits":page_units,"chapterExtensions":extensions, "imagePublication":artwork, "pageOrder":page_order, "pages":db.query_row("SELECT pages FROM books WHERE id=?",[&id],|r|r.get::<_,u32>(0))?, "correctionRevision":crate::corrections::revision(db,uid,&id)?, "txtLayout":crate::txt_layout::for_book(db,uid,&id)?, "cover":crate::covers::state(db,uid,&id)?, "title":crate::metadata::effective_title(db,uid,&id)?, "page":page, "offset":offset, "revision":revision, "toc":toc, "pdf":crate::pdf::settings(db,uid,&id)?, "shelf":crate::reading_status::snapshot(db,uid,&id)?}),
+                json!({"networkEdition":Value::Null,"pageUnits":page_units,"chapterExtensions":extensions, "imagePublication":artwork, "pageOrder":page_order, "pages":db.query_row("SELECT pages FROM books WHERE id=?",[&id],|r|r.get::<_,u32>(0))?, "correctionRevision":crate::corrections::revision(db,uid,&id)?, "txtLayout":crate::txt_layout::for_book(db,uid,&id)?, "cover":crate::covers::state(db,uid,&id)?, "title":crate::metadata::effective_title(db,uid,&id)?, "page":page, "offset":offset, "revision":revision, "toc":toc,"publicationToc":publication_toc, "pdf":crate::pdf::settings(db,uid,&id)?, "shelf":crate::reading_status::snapshot(db,uid,&id)?}),
             ))
         })
         .await

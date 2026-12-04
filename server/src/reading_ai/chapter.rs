@@ -31,6 +31,12 @@ struct Heading {
     page: u32,
     offset: u32,
     layout: i64,
+    #[serde(
+        default,
+        rename = "publicationEntry",
+        skip_serializing_if = "Option::is_none"
+    )]
+    publication_entry: Option<usize>,
 }
 #[derive(Serialize)]
 struct Piece {
@@ -63,6 +69,37 @@ fn bounds(
     head: Heading,
     prefix: &str,
 ) -> Result<(String, Option<Point>)> {
+    if let Some(i) = head.publication_entry {
+        let entries = crate::publication_nav::entries(db, book)?;
+        if i == entries.len()
+            && head.page == 0
+            && head.offset == 0
+            && let Some(end) = crate::publication_nav::preface(&entries)
+        {
+            return Ok((
+                "目录前正文".into(),
+                Some(Point {
+                    page: end.page,
+                    offset: end.offset,
+                }),
+            ));
+        }
+        let entry = entries.get(i).ok_or_else(stale)?;
+        let from = entry.at.ok_or_else(stale)?;
+        let end = entry.end.ok_or_else(|| {
+            Error::conflict("出版目录边界无法核实，不能发送这一章。可选择一段原文使用选区辅助。")
+        })?;
+        if from.page != head.page || from.offset != head.offset {
+            return Err(stale());
+        }
+        return Ok((
+            entry.title.clone(),
+            Some(Point {
+                page: end.page,
+                offset: end.offset,
+            }),
+        ));
+    }
     let sql = if prefix.is_empty() {
         "SELECT number,0,heading FROM pages WHERE book=?1 AND ?2='' AND heading IS NOT NULL AND number>=?3 ORDER BY number LIMIT 2"
     } else {
@@ -291,6 +328,7 @@ impl Plans {
                         && p.book == book
                         && p.heading.page == head.page
                         && p.heading.offset == head.offset
+                        && p.heading.publication_entry == head.publication_entry
                         && p.heading.layout == head.layout
                 })
                 .cloned();
@@ -317,6 +355,8 @@ struct Preview {
     page: u32,
     offset: u32,
     layout: i64,
+    #[serde(rename = "publicationEntry")]
+    publication_entry: Option<usize>,
     id: Option<String>,
     part: Option<usize>,
 }
@@ -333,7 +373,7 @@ async fn preview(
         let tx=db.transaction()?;
         let uid=user(&tx,&key)?.id;available(&tx,uid,&book)?;
         let config=Config::load(&tx)?;config.check(config.revision)?;config.check_chapters()?;
-        let plan=plans.resolve(&tx,uid,&book,Heading{page:q.page,offset:q.offset,layout:q.layout},q.id.as_deref())?;
+        let plan=plans.resolve(&tx,uid,&book,Heading{page:q.page,offset:q.offset,layout:q.layout,publication_entry:q.publication_entry},q.id.as_deref())?;
         let index=q.part.unwrap_or(0);
         let root=plan.key(config.revision,plan.layers.len()-1,0)?;
         let saved:Option<String>=tx.query_row("SELECT answer FROM reading_ai_calls WHERE user_id=? AND fingerprint=? AND answer IS NOT NULL AND created_at>=unixepoch()-2592000 ORDER BY id DESC LIMIT 1",params![uid,root],|r|r.get(0)).optional()?;

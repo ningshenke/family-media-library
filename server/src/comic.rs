@@ -142,6 +142,7 @@ fn zipped_page(zip: &mut ZipArchive<File>, name: &str, mime: &str) -> Result<Vec
 fn new_book(title: String) -> Book {
     Book {
         publication_order: vec![],
+        publication_nav: vec![],
         kindle: None,
         metadata: Default::default(),
         title,

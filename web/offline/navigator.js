@@ -16,7 +16,7 @@ async function restoreReadingTheme(key,apply) {
 }
 
 function bookNavigation(format, detail) {
-  const toc = detail.txtLayout?.chapters ?? detail.toc ?? [];
+  const toc = readingToc(detail);
   const network = format === "network";
   return {count:network ? toc.length : detail.pages, order:network ? toc.map(c => c.page) : null,
     chapters:toc.map(c => [c.page, c.offset || 0]), units:detail.pageUnits || [], network};
