@@ -239,6 +239,7 @@ impl Store {
             include_str!("audio_upload.sql"),
             include_str!("music_lists.sql"),
             include_str!("upload_directory.sql"),
+            include_str!("originals.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));
@@ -268,6 +269,7 @@ impl Store {
             }
             tx.commit()?;
         }
+        crate::originals::recover(&mut db, &state)?;
         crate::book_upload::recover(&mut db, &state.books)?;
         Ok(state)
     }

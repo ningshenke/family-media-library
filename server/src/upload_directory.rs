@@ -3,12 +3,13 @@ use crate::{
     book_upload::uploader,
     db::{Error, Result, Store},
     library::portable_name,
+    originals::{Kind, directory},
     upload_io::{absent, ordinary},
 };
 use axum::{
     Json,
     extract::{Path as ApiPath, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
 };
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -80,6 +81,9 @@ impl Directory {
             Ok(Self { path })
         }
     }
+    pub fn child(&self, name: &str) -> PathBuf {
+        self.path.join(name)
+    }
     pub fn free(&self, name: &str) -> Result<bool> {
         absent(&self.path.join(name))
     }
@@ -96,18 +100,13 @@ impl Directory {
         })
     }
 }
-fn root<'a>(db: &Connection, store: &'a Store, key: &str, kind: &str) -> Result<&'a Path> {
-    match kind {
-        "books" => {
-            uploader(db, key)?;
-            Ok(&store.books)
-        }
-        "videos" => {
-            user(db, key)?.require_admin()?;
-            Ok(&store.videos)
-        }
-        _ => Err(Error(StatusCode::NOT_FOUND, "没有这个媒体库".into())),
+fn root<'a>(db: &Connection, store: &'a Store, key: &str, kind: Kind) -> Result<&'a Path> {
+    if kind == Kind::Books {
+        uploader(db, key)?;
+    } else {
+        user(db, key)?.require_admin()?;
     }
+    kind.root(store)
 }
 
 #[derive(Deserialize, Default)]
@@ -119,7 +118,7 @@ pub struct Browse {
 }
 pub async fn browse(
     State(store): State<Store>,
-    ApiPath(kind): ApiPath<String>,
+    ApiPath(kind): ApiPath<Kind>,
     h: HeaderMap,
     Query(query): Query<Browse>,
 ) -> Result<Json<Value>> {
@@ -127,14 +126,18 @@ pub async fn browse(
     let paths = store.clone();
     store
         .work(move |db| {
-            let dir = Directory::open(root(db, &paths, &key, &kind)?, &query.folder)?;
+            let dir = directory(root(db, &paths, &key, kind)?, kind, &query.folder)?;
             let mut names = BTreeSet::new();
             for entry in fs::read_dir(&dir.path)? {
                 let entry = entry?;
                 let Ok(name) = entry.file_name().into_string() else {
                     continue;
                 };
-                if name > query.after && portable_name(&name).is_ok() && entry.file_type()?.is_dir()
+                let inbox =
+                    kind.audio() && query.folder.is_empty() && name == crate::audio_upload::INBOX;
+                if name > query.after
+                    && (inbox || portable_name(&name).is_ok())
+                    && entry.file_type()?.is_dir()
                 {
                     names.insert(name);
                     if names.len() > 101 {
@@ -158,7 +161,7 @@ pub struct Create {
 }
 pub async fn create(
     State(store): State<Store>,
-    ApiPath(kind): ApiPath<String>,
+    ApiPath(kind): ApiPath<Kind>,
     h: HeaderMap,
     Json(req): Json<Create>,
 ) -> Result<Json<Value>> {
@@ -167,10 +170,14 @@ pub async fn create(
     store
         .work(move |db| {
             user(db, &key)?.require_admin()?;
-            let dir = Directory::open(root(db, &paths, &key, &kind)?, &req.folder)?;
+            let dir = directory(root(db, &paths, &key, kind)?, kind, &req.folder)?;
             portable_name(&req.name)?;
             let path = relative(&req.folder, &req.name);
-            validate(&path)?;
+            if kind.audio() && path.starts_with(".family-inbox/") {
+                validate(&path[".family-inbox/".len()..])?;
+            } else {
+                validate(&path)?;
+            }
             fs::create_dir(dir.path.join(&req.name)).map_err(|e| {
                 if e.kind() == std::io::ErrorKind::AlreadyExists {
                     Error::conflict("已存在同名文件或目录")

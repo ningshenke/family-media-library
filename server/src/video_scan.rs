@@ -388,6 +388,7 @@ fn scan_directory(db: &mut Connection, root: &Path, scanner: &Scanner) -> Result
     for track in tracks {
         track.index(&tx)?;
     }
+    crate::video_subtitle::retained_files(&tx, root)?;
     tx.commit()?;
     Ok(())
 }

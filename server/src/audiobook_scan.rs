@@ -30,7 +30,34 @@ struct Previous {
     path: String,
 }
 type History = HashMap<String, Vec<Previous>>;
+struct Placement {
+    digest: String,
+    fingerprint: Option<String>,
+    original_path: String,
+}
+
+fn placements(db: &Connection, music: bool) -> Result<HashMap<String, Vec<Placement>>> {
+    let mut result = HashMap::<String, Vec<Placement>>::new();
+    let mut q=db.prepare("SELECT c.path,c.digest,json_extract(t.tags,'$.fingerprint'),p.logical FROM audio_managed_paths p JOIN audio_chapters c ON c.id=p.chapter LEFT JOIN music_tags t ON t.chapter=c.id WHERE c.is_music=? ORDER BY c.available DESC,c.id")?;
+    let rows = q.query_map([music], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            Placement {
+                digest: r.get(1)?,
+                fingerprint: r.get(2)?,
+                original_path: r.get(3)?,
+            },
+        ))
+    })?;
+    for row in rows {
+        let (path, placement) = row?;
+        result.entry(path).or_default().push(placement);
+    }
+    Ok(result)
+}
+
 struct Entry {
+    logical: String,
     file: Scanned,
     music: Option<crate::music::Tags>,
 }
@@ -125,8 +152,8 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
     for (folder, mut tracks) in catalog {
         let book = books.remove(&folder).unwrap_or_else(token);
         let title = if let Some(tags) = &tracks[0].music {
-            tags.album_title(&tracks[0].file.path).to_owned()
-        } else if folder == tracks[0].file.path {
+            tags.album_title(&tracks[0].logical).to_owned()
+        } else if folder == tracks[0].logical {
             tracks[0].file.title.clone()
         } else {
             folder.clone()
@@ -149,7 +176,7 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
         tracks.sort_by(|a, b| {
             a.order()
                 .cmp(&b.order())
-                .then_with(|| crate::comic::natural(&a.file.path, &b.file.path))
+                .then_with(|| crate::comic::natural(&a.logical, &b.logical))
         });
         let mut exact = HashMap::new();
         let mut repeats = HashMap::new();
@@ -236,6 +263,7 @@ async fn scan_library(store: Store, key: String, music: bool) -> Result<Json<Val
                     "请配置 AUDIOBOOKS_DIR 挂载目录"
                 })
             })?;
+            let placements = placements(db, music)?;
             let mut catalog = Catalog::new();
             let mut errors = Vec::new();
             let mut failed = 0;
@@ -262,8 +290,7 @@ async fn scan_library(store: Store, key: String, music: bool) -> Result<Json<Val
                     .to_str()
                     .ok_or_else(|| Error::bad("有声书路径需要 UTF-8 编码"))?
                     .replace(std::path::MAIN_SEPARATOR, "/");
-                let logical = relative.strip_prefix(".family-inbox/").unwrap_or(&relative);
-                let folder = logical.split('/').next().unwrap_or(logical).to_owned();
+
                 let result =
                     inspect(&root, entry.path(), &relative, mime, |_| Ok(())).and_then(|file| {
                         let tags = if music {
@@ -271,11 +298,34 @@ async fn scan_library(store: Store, key: String, music: bool) -> Result<Json<Val
                         } else {
                             None
                         };
-                        Ok(Entry { file, music: tags })
+                        let logical = placements
+                            .get(&relative)
+                            .and_then(|list| {
+                                list.iter().find(|p| {
+                                    p.digest == file.id
+                                        || tags.as_ref().is_some_and(|t| {
+                                            p.fingerprint.as_ref() == Some(&t.fingerprint)
+                                        })
+                                })
+                            })
+                            .map(|p| p.original_path.clone())
+                            .unwrap_or_else(|| relative.clone());
+                        Ok(Entry {
+                            file,
+                            music: tags,
+                            logical,
+                        })
                     });
                 match result {
                     Ok(track) => {
-                        let group = track.music.as_ref().map_or(folder, |t| t.group(logical));
+                        let logical = track
+                            .logical
+                            .strip_prefix(".family-inbox/")
+                            .unwrap_or(&track.logical);
+                        let group = track.music.as_ref().map_or_else(
+                            || logical.split('/').next().unwrap_or(logical).to_owned(),
+                            |t| t.group(logical),
+                        );
                         catalog.entry(group).or_default().push(track);
                     }
                     Err(e) if e.0 == axum::http::StatusCode::BAD_REQUEST => {

@@ -114,6 +114,27 @@ impl<'a> MovieNames<'a> {
     }
 }
 
+pub(crate) fn retained_files(db: &Connection, root: &Path) -> Result<()> {
+    let mut query=db.prepare("SELECT video,path,track,label FROM original_sidecars s WHERE EXISTS(SELECT 1 FROM video_files f WHERE f.video=s.video) AND NOT EXISTS(SELECT 1 FROM video_subtitle_files f WHERE f.video=s.video AND f.path=s.path)")?;
+    let rows = query.query_map([], |r| {
+        Ok(Sidecar {
+            video: r.get(0)?,
+            path: r.get(1)?,
+            track: r.get(2)?,
+            label: r.get(3)?,
+        })
+    })?;
+    for row in rows {
+        let sidecar = row?;
+        if read_sidecar(root, Path::new(&sidecar.path))
+            .is_ok_and(|bytes| digest(&bytes) == sidecar.track)
+        {
+            sidecar.index(db)?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub(crate) struct Track {
     pub id: String,

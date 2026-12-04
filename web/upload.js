@@ -71,15 +71,16 @@ async function transferChunks(endpoint, file, task, signal, report) {
 const uploadDirectories=(()=>{
   const values={books:null,videos:null};
   const trigger={books:"bookDirectory",videos:"videoDirectory"};
-  const roots={books:"书库根目录",videos:"影片根目录"};
-  let current=null, folder="", cursor="";
+  const roots={books:"书库根目录",videos:"影片根目录",music:"音乐根目录",audiobooks:"有声书根目录"};
+  let current=null, folder="", cursor="", selected=null;
   function label(kind){return values[kind]===null?"默认上传目录":values[kind] || roots[kind];}
   function reset(kind){
     values[kind]=null;$(trigger[kind]).textContent="保存目录 · "+label(kind);
     if(current===kind){current=null;$("directoryDialog").close();}
   }
-  function choose(path){
+  async function choose(path){
     if(!current)return;
+    if(selected){const done=selected;$("directoryDialog").close();await done(path);return;}
     values[current]=path;$(trigger[current]).textContent="保存目录 · "+label(current);
     $("directoryDialog").close();
   }
@@ -100,26 +101,32 @@ const uploadDirectories=(()=>{
     if(!more)list.replaceChildren();
     for(const child of data.children){
       const row=element("li","");
-      row.append(button(child,()=>step(()=>browse([path,child].filter(Boolean).join("/")))));
+      row.append(button(child===".family-inbox"?"上传收件箱":child,()=>step(()=>browse([path,child].filter(Boolean).join("/")))));
       list.append(row);
     }
     cursor=data.children.at(-1) || "";
     $("directoryMore").hidden=!data.more;
     if(!list.childElementCount)list.append(element("li","此目录没有可选的子目录。","meta"));
   }
+  async function open(kind,start,callback=null){
+    selected=callback;current=kind;folder="";cursor="";
+    $("directoryName").value="";
+    $("directoryCreate").hidden=!user.admin;
+    $("directoryDefault").hidden=!!callback;
+    $("directoryTitle").textContent=callback?"选择原件目标目录":kind==="books"?"选择书籍保存目录":"选择影片保存目录";
+    $("directoryChoose").textContent=callback?"选用此目录":"保存到此目录";
+    $("directoryChildren").replaceChildren();$("directoryLocation").textContent="";
+    $("directoryChoose").disabled=$("directoryUp").disabled=true;
+    $("directoryMore").hidden=true;$("directoryError").textContent="";
+    $("directoryDialog").showModal();
+    await step(async()=>{
+      try{await browse(start || "");}
+      catch(e){if(!start)throw e;await browse("");$("directoryError").textContent="原目录已变化，请重新选择。";}
+    });
+  }
   function init(){
     for(const [kind,id] of Object.entries(trigger)){
-      $(id).onclick=()=>action(()=>step(async()=>{
-        current=kind;folder="";cursor="";
-        $("directoryName").value="";$("directoryCreate").hidden=!user.admin;
-        $("directoryTitle").textContent=kind==="books"?"选择书籍保存目录":"选择影片保存目录";
-        $("directoryChildren").replaceChildren();$("directoryLocation").textContent="";
-        $("directoryChoose").disabled=$("directoryUp").disabled=true;
-        $("directoryMore").hidden=true;
-        $("directoryDialog").showModal();
-        try{await browse(values[kind] || "");}
-        catch(e){if(!values[kind])throw e;await browse("");$("directoryError").textContent="上次选择的目录已变化，请重新选择。";}
-      }));
+      $(id).onclick=()=>action(()=>open(kind,values[kind]));
     }
     $("directoryUp").onclick=()=>action(()=>step(()=>browse(folder.split("/").slice(0,-1).join("/"))));
     $("directoryMore").onclick=()=>action(()=>step(()=>browse(folder,true)));
@@ -131,11 +138,16 @@ const uploadDirectories=(()=>{
       if(current!==kind)return;
       $("directoryName").value="";await browse(data.folder);
     }));
-    $("directoryChoose").onclick=()=>choose(folder);
+    $("directoryChoose").onclick=()=>action(()=>choose(folder));
     $("directoryDefault").onclick=()=>choose(null);
     $("directoryClose").onclick=()=>$("directoryDialog").close();
-    $("directoryDialog").onclose=()=>{current=null;};
+    $("directoryDialog").onclose=()=>{current=null;selected=null;};
   }
-  return {get:kind=>values[kind],reset,init,
+  function close(){
+    current=null;selected=null;
+    $("directoryDialog").close();$("directoryChildren").replaceChildren();
+    $("directoryName").value="";$("directoryLocation").textContent=$("directoryError").textContent="";
+  }
+  return {get:kind=>values[kind],reset,init,open,close,
     suffix:task=>task.directory==null?"":" · "+(task.directory || "根目录")};
 })();

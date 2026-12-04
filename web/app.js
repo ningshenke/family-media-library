@@ -75,6 +75,7 @@ async function resetSession() {
   videoCatalog = [];
   $("filmQuery").value = "";
   clearBookTransfers();
+  originalManager.reset();
   libraryFolders.reset();
   personalShelf.reset();
   externalReaders.reset();
@@ -558,6 +559,7 @@ $("pdfDefault").onchange = () =>
       notice("已保存 PDF 默认阅读方式。");
     });
 uploadDirectories.init();
+originalManager.init();
 initVideoUploads();
 initBookUploads();
 libraryFolders.init();

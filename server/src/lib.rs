@@ -36,6 +36,7 @@ mod notebook;
 mod offline;
 mod opds;
 mod opds_input;
+mod originals;
 mod outbound;
 mod pdf;
 mod progress;
@@ -131,6 +132,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/shelf.js",get(||async { javascript(include_str!("../../web/shelf.js")) }))
         .route("/browse.js",get(||async { javascript(include_str!("../../web/browse.js")) }))
         .route("/book-upload.js",get(||async { javascript(include_str!("../../web/book-upload.js")) }))
+        .route("/originals.js",get(||async { javascript(include_str!("../../web/originals.js")) }))
         .route("/upload.js",get(||async { javascript(include_str!("../../web/upload.js")) }))
         .route("/video-upload.js",get(|| async { javascript(include_str!("../../web/video-upload.js")) }))
         .route("/video-hash.js",get(|| async { javascript(include_str!("../../web/video-hash.js")) }))
@@ -139,6 +141,9 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/settings/library-shelf",get(browse::settings).put(browse::configure))
         .route("/api/v1/library/browse",get(browse::directory))
         .route("/api/v1/library/browse/shelf",post(browse::change_shelf).layer(axum::extract::DefaultBodyLimit::max(262144)))
+        .route("/api/v1/originals/{kind}",get(originals::catalog).post(originals::start))
+        .route("/api/v1/originals/{kind}/jobs",get(originals::jobs))
+        .route("/api/v1/original-jobs/{id}",post(originals::act))
         .route("/api/v1/upload-directories/{kind}",get(upload_directory::browse).post(upload_directory::create))
         .route("/api/v1/settings/book-uploads",get(book_upload::settings).put(book_upload::configure))
         .route("/api/v1/book-uploads",get(book_upload::list).post(book_upload::start))
