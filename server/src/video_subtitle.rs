@@ -90,7 +90,7 @@ impl<'a> MovieNames<'a> {
                     return Ok(None);
                 };
                 let format = subtitle_text::format(path)
-                    .ok_or_else(|| Error::bad("请选择 SRT 或 VTT 字幕"))?;
+                    .ok_or_else(|| Error::bad("请选择 SRT、VTT、ASS 或 SSA 字幕"))?;
                 let bytes = read_sidecar(root, path)?;
                 subtitle_text::normalize(&bytes, format)?;
                 let variant = stem[prefix.len()..].trim_start_matches('.');
@@ -141,6 +141,7 @@ pub(crate) struct Track {
     pub label: String,
     pub uploaded: bool,
     pub picture: bool,
+    pub styled: bool,
 }
 
 #[derive(Serialize)]
@@ -154,9 +155,9 @@ pub struct Catalog {
 
 fn list(db: &Connection, uid: i64, video: &str) -> Result<Catalog> {
     let mut q = db.prepare(
-        "SELECT track, MIN(label), MAX(uploaded) FROM (
-        SELECT track, label, 1 AS uploaded FROM video_subtitle_uploads WHERE video=?1
-        UNION ALL SELECT track,label,0 FROM video_subtitle_files WHERE video=?1
+        "SELECT track, MIN(label), MAX(uploaded), MAX(styled) FROM (
+        SELECT track, label, 1 AS uploaded, lower(substr(label,-4)) IN ('.ass','.ssa') AS styled FROM video_subtitle_uploads WHERE video=?1
+        UNION ALL SELECT track,label,0,lower(substr(path,-4)) IN ('.ass','.ssa') FROM video_subtitle_files WHERE video=?1
     ) GROUP BY track ORDER BY MIN(label),track",
     )?;
     let tracks = q
@@ -166,6 +167,7 @@ fn list(db: &Connection, uid: i64, video: &str) -> Result<Catalog> {
                 label: r.get(1)?,
                 uploaded: r.get(2)?,
                 picture: false,
+                styled: r.get(3)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -218,6 +220,8 @@ async fn mkv_source(
 pub struct Formats {
     #[serde(default)]
     picture: bool,
+    #[serde(default)]
+    styled: bool,
 }
 
 pub async fn catalog(
@@ -246,6 +250,18 @@ pub async fn catalog(
                 crate::video_stream::original(&tx, &root, &video)?;
             }
             let mut result = list(&tx, uid, &video)?;
+            result.tracks.retain(|t| formats.styled || !t.styled);
+            if formats.styled {
+                for track in &mut embedded {
+                    if track.styled {
+                        track.label = track.label.replace("ASS 文本", "ASS 原排版");
+                    }
+                }
+            } else {
+                for track in &mut embedded {
+                    track.styled = false;
+                }
+            }
             if crate::media_settings::enabled(&tx)? {
                 result.tracks.extend(
                     embedded
@@ -290,7 +306,7 @@ pub async fn upload(
                 return Err(Error::bad("字幕文件名无效"));
             }
             let format = subtitle_text::format(Path::new(&file.name))
-                .ok_or_else(|| Error::bad("请选择 SRT 或 VTT 字幕"))?;
+                .ok_or_else(|| Error::bad("请选择 SRT、VTT、ASS 或 SSA 字幕"))?;
             subtitle_text::normalize(&body, format)?;
             let id = digest(&body);
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -382,6 +398,64 @@ pub async fn choose(
         .await
 }
 
+fn file_content(
+    db: &Connection,
+    root: &Path,
+    video: &str,
+    track: &str,
+) -> Result<(&'static str, Vec<u8>)> {
+    if let Some((bytes, label)) = db
+        .query_row(
+            "SELECT content,label FROM video_subtitle_uploads WHERE video=? AND track=?",
+            params![video, track],
+            |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?
+    {
+        let format = subtitle_text::format(Path::new(&label))
+            .ok_or_else(|| Error::bad("无法识别字幕格式"))?;
+        return Ok((format, bytes));
+    }
+    let mut q = db
+        .prepare("SELECT path FROM video_subtitle_files WHERE video=? AND track=? ORDER BY path")?;
+    let mut matched = false;
+    for row in q.query_map(params![video, track], |r| r.get::<_, String>(0))? {
+        let path = row?;
+        matched = true;
+        let path = Path::new(&path);
+        if let Ok(bytes) = read_sidecar(root, path)
+            && digest(&bytes) == track
+            && let Some(format) = subtitle_text::format(path)
+        {
+            return Ok((format, bytes));
+        }
+    }
+    if matched {
+        return Err(Error::conflict("字幕文件已变化，请管理员重新扫描"));
+    }
+    Err(Error(StatusCode::NOT_FOUND, "未找到这部影片的字幕".into()))
+}
+
+pub(crate) fn file_script(
+    db: &Connection,
+    root: &Path,
+    video: &str,
+    track: &str,
+) -> Result<String> {
+    let (format, bytes) = file_content(db, root, video, track)?;
+    if format != "ASS" || digest(&bytes) != track {
+        return Err(Error::conflict("ASS 原件已变化，请重新扫描或选择字幕"));
+    }
+    subtitle_text::normalize(&bytes, format)
+}
+
+pub(crate) fn styled_file(db: &Connection, video: &str, track: &str) -> Result<Option<String>> {
+    Ok(db.query_row("SELECT label FROM (
+        SELECT label FROM video_subtitle_uploads WHERE video=?1 AND track=?2 AND lower(substr(label,-4)) IN ('.ass','.ssa')
+        UNION ALL SELECT label FROM video_subtitle_files WHERE video=?1 AND track=?2 AND lower(substr(path,-4)) IN ('.ass','.ssa')
+    ) LIMIT 1",params![video,track],|r|r.get(0)).optional()?)
+}
+
 pub async fn stream(
     State(store): State<Store>,
     ApiPath((ticket, track)): ApiPath<(String, String)>,
@@ -396,37 +470,11 @@ pub async fn stream(
                 .work(move |db| {
                     let video = crate::video_stream::authorized_video(db, &key)?;
                     crate::video_stream::original(db, &root, &video)?;
-                    if let Some((bytes, label)) = db
-                .query_row(
-                    "SELECT content,label FROM video_subtitle_uploads WHERE video=? AND track=?",
-                    params![video, track],
-                    |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
-                )
-                .optional()?
-            {
-                let format = subtitle_text::format(Path::new(&label))
-                    .ok_or_else(|| Error::bad("无法识别字幕格式"))?;
-                return subtitle_text::normalize(&bytes, format);
-            }
-                    let mut q = db.prepare(
-                "SELECT path FROM video_subtitle_files WHERE video=? AND track=? ORDER BY path",
-            )?;
-                    let mut matched = false;
-                    for row in q.query_map(params![video, track], |r| r.get::<_, String>(0))? {
-                        let path = row?;
-                        matched = true;
-                        let path = Path::new(&path);
-                        if let Ok(bytes) = read_sidecar(&root, path)
-                            && digest(&bytes) == track
-                            && let Some(format) = subtitle_text::format(path)
-                        {
-                            return subtitle_text::normalize(&bytes, format);
-                        }
+                    let (format, bytes) = file_content(db, &root, &video, &track)?;
+                    if format == "ASS" {
+                        return Err(Error::bad("这条字幕需要原排版播放"));
                     }
-                    if matched {
-                        return Err(Error::conflict("字幕文件已变化，请管理员重新扫描"));
-                    }
-                    Err(Error(StatusCode::NOT_FOUND, "未找到这部影片的字幕".into()))
+                    subtitle_text::normalize(&bytes, format)
                 })
                 .await?,
         )
@@ -484,6 +532,7 @@ pub async fn remove(
                 "DELETE FROM video_subtitle_uploads WHERE video=? AND track=?",
                 params![video, track],
             )?;
+            tx.execute("DELETE FROM video_tickets WHERE video=?1 AND digest IN (SELECT ticket FROM video_ass_tickets WHERE track=?2)",params![video,track])?;
             if removed == 0 {
                 return Err(Error(StatusCode::NOT_FOUND, "找不到这条上传字幕".into()));
             }

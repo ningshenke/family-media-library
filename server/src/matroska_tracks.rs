@@ -290,6 +290,7 @@ impl Cache {
                 label: names.join(" · "),
                 uploaded: false,
                 picture: codec.starts_with("picture/"),
+                styled: codec == "ASS",
             });
         }
         Ok(tracks)

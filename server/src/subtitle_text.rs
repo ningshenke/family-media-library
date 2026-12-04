@@ -7,6 +7,8 @@ pub fn format(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?;
     if ext.eq_ignore_ascii_case("srt") {
         Some("SRT")
+    } else if ext.eq_ignore_ascii_case("ass") || ext.eq_ignore_ascii_case("ssa") {
+        Some("ASS")
     } else if ext.eq_ignore_ascii_case("vtt") {
         Some("WebVTT")
     } else {
@@ -57,6 +59,23 @@ pub fn normalize(bytes: &[u8], format: &str) -> Result<String> {
     }
     let text = crate::format::decode_txt(bytes).map_err(|_| Error::bad("无法解码字幕文本"))?;
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    if format == "ASS" {
+        if text.len() > MAX_BYTES
+            || text.contains('\0')
+            || !text
+                .lines()
+                .any(|s| s.trim().eq_ignore_ascii_case("[Script Info]"))
+            || !text
+                .lines()
+                .any(|s| s.trim().eq_ignore_ascii_case("[Events]"))
+            || !text
+                .lines()
+                .any(|s| s.trim_start().to_ascii_lowercase().starts_with("dialogue:"))
+        {
+            return Err(Error::bad("ASS 字幕需要脚本信息、事件区及有效的对白"));
+        }
+        return Ok(text);
+    }
     let srt = format == "SRT";
     let mut lines = text.lines().peekable();
     if !srt {

@@ -20,6 +20,8 @@ pub struct Playback {
     #[serde(default)]
     copy: String,
     picture: Option<String>,
+    #[serde(default)]
+    styled: bool,
 }
 impl Playback {
     fn profile(&self, codec: Option<&str>) -> video_remux::Profile {
@@ -110,7 +112,8 @@ pub(crate) async fn grant(
     let lookup_key = key.clone();
     let requested = playback.compatible || update.is_some();
     let requested_picture = playback.picture.clone();
-    let (source, previous, picture) = store
+    let styled = playback.styled;
+    let (source, previous, picture, external) = store
         .work(move |db| {
             let uid = user(db, &lookup_key)?.id;
             video::available(db, &lookup)?;
@@ -119,14 +122,9 @@ pub(crate) async fn grant(
                     r.get(0)
                 })?;
             let previous = choice(db, uid, &lookup)?;
-            let source = if mime == video_remux::MIME || requested || previous.0.is_some() {
-                Some(video_stream::original(db, &root, &lookup)?)
-            } else {
-                None
-            };
             let picture = match requested_picture.as_deref() {
                 None | Some("off") => None,
-                Some("selected") if crate::media_settings::enabled(db)? => db
+                Some("selected") => db
                     .query_row(
                         "SELECT track FROM video_subtitle_choices WHERE user_id=? AND video=?",
                         params![uid, lookup],
@@ -134,16 +132,48 @@ pub(crate) async fn grant(
                     )
                     .optional()?
                     .flatten(),
-                Some("selected") => None,
                 Some(id) => {
-                    crate::media_settings::require_subtitles(db)?;
-                    if crate::matroska_tracks::index(&lookup, id).is_none() {
-                        return Err(Error::bad("图形字幕不属于这部影片"));
+                    if id.starts_with("mkv-") {
+                        crate::media_settings::require_subtitles(db)?;
+                        if crate::matroska_tracks::index(&lookup, id).is_none() {
+                            return Err(Error::bad("字幕不属于这部影片"));
+                        }
+                    } else if !styled || id.len() != 64 {
+                        return Err(Error::bad("无效的字幕标识"));
                     }
                     Some(id.to_owned())
                 }
             };
-            Ok((source, previous, picture))
+            let picture = if picture.as_deref().is_some_and(|id| id.starts_with("mkv-"))
+                && !crate::media_settings::enabled(db)?
+            {
+                None
+            } else {
+                picture
+            };
+            let external = match picture.as_deref() {
+                Some(track) if styled && !track.starts_with("mkv-") => {
+                    if let Some(label) = crate::video_subtitle::styled_file(db, &lookup, track)? {
+                        Some((
+                            label,
+                            crate::video_subtitle::file_script(db, &root, &lookup, track)?,
+                        ))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            let source = if mime == video_remux::MIME
+                || requested
+                || previous.0.is_some()
+                || external.is_some()
+            {
+                Some(video_stream::original(db, &root, &lookup)?)
+            } else {
+                None
+            };
+            Ok((source, previous, picture, external))
         })
         .await?;
     if let Some(change) = &update {
@@ -163,7 +193,10 @@ pub(crate) async fn grant(
         playback.picture.as_deref(),
         None | Some("off") | Some("selected")
     );
-    if explicit_picture && source.as_ref().is_none_or(|s| s.mime != video_remux::MIME) {
+    if explicit_picture
+        && external.is_none()
+        && source.as_ref().is_none_or(|s| s.mime != video_remux::MIME)
+    {
         return Err(Error::bad("这部影片没有可绘制的图形字幕"));
     }
     if let Some(original) = &source {
@@ -173,17 +206,28 @@ pub(crate) async fn grant(
         } else {
             video_remux::Profile::H264
         };
-        if let Some(track) = picture.as_ref().and_then(|id| {
+        if let (Some((label, _)), Some(track)) = (&external, &picture) {
+            profile = video_remux::Profile::ass(&id, track)?;
+            picture_label = Some(label.clone());
+        } else if let Some(track) = picture.as_ref().and_then(|id| {
             directory
                 .subtitles
                 .iter()
-                .find(|t| t.id == *id && t.picture)
+                .find(|t| t.id == *id && (t.picture || (styled && t.styled)))
         }) {
-            picture_label = Some(track.label.clone());
-            profile = video_remux::Profile::Picture(
-                crate::matroska_tracks::index(&id, &track.id)
-                    .ok_or_else(|| Error::bad("图形字幕编号无效"))?,
-            );
+            picture_label = Some(if track.styled {
+                track.label.replace("ASS 文本", "ASS 原排版")
+            } else {
+                track.label.clone()
+            });
+            profile = if track.styled {
+                video_remux::Profile::ass(&id, &track.id)?
+            } else {
+                video_remux::Profile::Picture(
+                    crate::matroska_tracks::index(&id, &track.id)
+                        .ok_or_else(|| Error::bad("图形字幕编号无效"))?,
+                )
+            };
         }
         if explicit_picture && picture_label.is_none() {
             return Err(Error::bad("未找到可绘制的图形字幕"));
@@ -199,7 +243,13 @@ pub(crate) async fn grant(
         }
         store
             .video_remux
-            .prepare(&id, original, variant, profile)
+            .prepare(
+                &id,
+                original,
+                variant,
+                profile,
+                external.as_ref().map(|(_, text)| text.as_str()),
+            )
             .await?;
     }
     let converted = tracks
@@ -258,6 +308,12 @@ pub(crate) async fn grant(
                     params![digest(secret.as_bytes()), slot],
                 )?;
             }
+            if matches!(profile,video_remux::Profile::Ass(_) | video_remux::Profile::AssFile(_)) {
+                let track=picture.as_deref().ok_or_else(||Error::bad("缺少 ASS 字幕"))?;
+                if matches!(profile,video_remux::Profile::Ass(_)) {crate::media_settings::require_subtitles(&tx)?;}
+                else {crate::video_subtitle::file_script(&tx,&root,&id,track)?;}
+                tx.execute("INSERT INTO video_ass_tickets(ticket,track) VALUES(?,?)",params![digest(secret.as_bytes()),track])?;
+            }
             if let Some(slot) = variant {
                 tx.execute(
                     "INSERT INTO video_audio_tickets(ticket,stream) VALUES(?,?)",
@@ -270,6 +326,7 @@ pub(crate) async fn grant(
                 "mode": mode,
                 "picture": picture.filter(|_|picture_label.is_some()),
                 "pictureLabel": picture_label,
+                "styled": matches!(profile, video_remux::Profile::Ass(_) | video_remux::Profile::AssFile(_)),
                 "progress": progress,
                 "audio": {"selected": selected, "revision": revision, "tracks": tracks}
             })))

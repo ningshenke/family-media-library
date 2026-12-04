@@ -104,6 +104,10 @@ int video_convert_packet(VideoConvert *v, const AVPacket *packet) {
                 ret = picture_subtitle_draw(v->subtitles, out, ms, frame->width, frame->height, v->encoder->colorspace);
                 if (ret < 0) return ret;
             }
+            if (v->styled) {
+                int64_t ms = av_rescale_q(frame->best_effort_timestamp, v->input->time_base, (AVRational){1,1000});
+                if ((ret=styled_draw(v->styled,out,frame,ms))<0) return ret;
+            }
             out->pts = pts;
             if ((ret = write_encoded(v, out)) < 0) return ret;
             v->last_pts = pts;

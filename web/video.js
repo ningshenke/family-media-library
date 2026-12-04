@@ -279,7 +279,7 @@ async function leaveVideo() {
   discardPlayer();
 }
 function playbackOptions(player, compatible = false, picture = "selected") {
-  const query = new URLSearchParams({picture});
+  const query = new URLSearchParams({picture,styled:"true"});
   if (compatible) query.set("compatible","true");
   const codecs = {hevc:"hvc1.1.6.L93.B0", vp9:"vp09.00.30.08", av1:"av01.0.04M.08"};
   const copy = Object.entries(codecs).filter(([, codec]) =>
@@ -292,7 +292,7 @@ function showPlaybackMode(s, data) {
   s.compatible = data.mode === "video-transcode";
   $("videoMode").textContent = {direct:"原片播放", remux:"转封装播放",
     "audio-transcode":"音轨已转换", "video-transcode":"兼容播放 · H.264"}[data.mode] || "";
-  if (s.picture) $("videoMode").textContent = "图形字幕播放 · H.264";
+  if (s.picture) $("videoMode").textContent = (data.styled ? "ASS 原排版" : "图形字幕播放")+" · H.264";
   $("videoCompatible").hidden = s.compatible;
 }
 async function compatibleVideo(s) {

@@ -138,20 +138,35 @@ fn authorized_rendition(
     db: &rusqlite::Connection,
     key: &str,
 ) -> Result<(String, Option<u8>, Profile)> {
-    let (video, audio, profile, picture) = db
+    let (video, audio, profile, picture, styled) = db
         .query_row(
-            "SELECT t.video,a.stream,p.profile,b.stream FROM video_tickets t
+            "SELECT t.video,a.stream,p.profile,b.stream,ass.track FROM video_tickets t
+        LEFT JOIN video_ass_tickets ass ON ass.ticket=t.digest
         LEFT JOIN video_picture_tickets b ON b.ticket=t.digest
         LEFT JOIN video_playback_profiles p ON p.ticket=t.digest
         LEFT JOIN video_audio_tickets a ON t.digest=a.ticket
         JOIN sessions s ON s.digest=t.session_digest JOIN videos v ON v.id=t.video
         WHERE t.digest=? AND t.expires>unixepoch() AND s.expires>unixepoch()",
             [key],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, Option<u8>>(3)?)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get::<_, Option<u8>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            },
         )
         .optional()?
         .ok_or_else(denied)?;
-    let profile = if let Some(slot) = picture {
+    let profile = if let Some(track) = styled {
+        let profile = Profile::ass(&video, &track)?;
+        if matches!(profile, Profile::Ass(_)) {
+            crate::media_settings::require_subtitles(db)?;
+        }
+        profile
+    } else if let Some(slot) = picture {
         crate::media_settings::require_subtitles(db)?;
         Profile::Picture(slot)
     } else {
@@ -191,10 +206,31 @@ pub async fn stream(
         )
         .await;
     }
-    let prepared = store
-        .video_remux
-        .prepare(&id, &source, audio, profile)
-        .await?;
+    let prepared = if let Some(cached) = store.video_remux.lookup(&id, audio, profile).await? {
+        cached
+    } else {
+        let script = if let Profile::AssFile(hash) = profile {
+            let root = store.videos.clone();
+            let auth = key.clone();
+            let expected = id.clone();
+            Some(
+                store
+                    .work(move |db| {
+                        if authorized_video(db, &auth)? != expected {
+                            return Err(denied());
+                        }
+                        crate::video_subtitle::file_script(db, &root, &expected, &hex::encode(hash))
+                    })
+                    .await?,
+            )
+        } else {
+            None
+        };
+        store
+            .video_remux
+            .prepare(&id, &source, audio, profile, script.as_deref())
+            .await?
+    };
     let file = prepared.file;
     // Preparing a cold or evicted rendition can take time. Recheck the session and
     // the current source path before sending even a cached byte.

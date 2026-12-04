@@ -4,7 +4,7 @@ async function attachVideoSubtitles(s) {
   const viewerToken = token;
   const path = "/videos/" + encodeURIComponent(s.id);
   const host = $("videoSubtitles");
-  const catalog = await api(path + "/subtitles?picture=true");
+  const catalog = await api(path + "/subtitles?picture=true&styled=true");
   if (watching !== s || (!user.admin && !catalog.tracks.length && !catalog.warning)) return;
   const select = document.createElement("select");
   select.setAttribute("aria-label", "字幕");
@@ -48,7 +48,7 @@ async function attachVideoSubtitles(s) {
     activeNode = null;
     pick(id);
     const item = tracksById.get(id);
-    if (!item || item.picture) return;
+    if (!item || item.picture || item.styled) return;
     // Present only the chosen language to the native player. Some WebViews
     // otherwise auto-select the first track after metadata loads and overwrite
     // the account's explicit choice when the restored track is later in the list.
@@ -78,7 +78,8 @@ async function attachVideoSubtitles(s) {
   if (!catalog.warning && selected && !tracksById.has(selected)) feedback.textContent = "上次使用的字幕已不在目录中。";
   select.onchange = () => choose(select.value || null);
   async function choose(id) {
-    const picture = tracksById.get(id)?.picture ? id : null;
+    const item = tracksById.get(id);
+    const picture = item?.picture || item?.styled ? id : null;
     feedback.textContent = "";
     if (picture !== s.picture) {
       if (s.videoRequest || s.audioRequest || s.closing) { pick(selected); return; }
@@ -86,7 +87,7 @@ async function attachVideoSubtitles(s) {
       const cancel = button("取消准备",()=>request.abort());
       host.append(cancel);
       select.disabled = true;
-      feedback.textContent = picture ? "正在准备带图形字幕的影片…" : "正在切换播放副本…";
+      feedback.textContent = picture ? "正在准备带所选字幕的影片…" : "正在切换播放副本…";
       try {
         const options = playbackOptions(s.player, s.compatible && !s.picture, picture || "off");
         const data = await api(path+"/play"+options,"POST",undefined,request.signal);
@@ -126,7 +127,7 @@ async function attachVideoSubtitles(s) {
   if (!user.admin) return;
   const upload = document.createElement("input");
   upload.type = "file";
-  upload.accept = ".srt,.vtt";
+  upload.accept = ".srt,.vtt,.ass,.ssa";
   const attach = element("label", "添加字幕 ");
   attach.append(upload);
   host.append(attach, remove);
@@ -136,12 +137,12 @@ async function attachVideoSubtitles(s) {
     remove.disabled = true;
     try {
       await api(path + "/subtitles/" + encodeURIComponent(id), "DELETE");
-      const updated = await api(path + "/subtitles?picture=true");
+      const updated = await api(path + "/subtitles?picture=true&styled=true");
       if (watching !== s) return;
       const remaining = updated.tracks.some(track => track.id === id) ? id : null;
       render(updated.tracks, remaining);
-      save(remaining);
-      feedback.textContent = "上传字幕已移除";
+      await choose(remaining);
+      if (!feedback.textContent) feedback.textContent = "上传字幕已移除";
     } catch (e) {
       if (watching === s) feedback.textContent = e.message;
     } finally {
@@ -159,7 +160,7 @@ async function attachVideoSubtitles(s) {
       });
       const body = await result.json().catch(() => ({}));
       if (!result.ok) throw Error(body.error?.message || "添加字幕失败");
-      const updated = await api(path + "/subtitles?picture=true");
+      const updated = await api(path + "/subtitles?picture=true&styled=true");
       if (watching !== s) return;
       render(updated.tracks, selected);
       feedback.textContent = "字幕已添加";

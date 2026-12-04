@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
 ARG PDF_NODE_IMAGE=node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+ARG ASS_VERSION=1:0.17.1-1+deb12u1
+ARG CJK_VERSION=1:20220127+repack1-1
 ARG AV_VERSION=7:5.1.9-0+deb12u1
 FROM ${PDF_NODE_IMAGE} AS pdf-runtime
 WORKDIR /opt/reader/pdf
@@ -32,10 +34,12 @@ WORKDIR /build
 ARG AV_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends libavformat-dev=${AV_VERSION} libseccomp-dev
 RUN apt-get install -y --no-install-recommends libswscale-dev=${AV_VERSION}
+ARG ASS_VERSION
+RUN apt-get update && apt-get install -y --no-install-recommends libass-dev=${ASS_VERSION}
 # Use the same Debian build for the image scaler and the headers used by the worker.
 RUN apt-get download libswscale6=${AV_VERSION} && mv libswscale6_*.deb /build/libswscale.deb
-COPY components/common/reader_limits.h components/media/matroska_input.h components/media/remux.c components/media/captions.c components/media/audio_convert.h components/media/audio_convert.c components/media/video_convert.h components/media/video_convert.c components/media/picture_subtitle.h components/media/picture_subtitle.c ./
-RUN cc -std=c11 -O2 -Wall -Wextra -Werror remux.c audio_convert.c video_convert.c picture_subtitle.c -lswscale -lswresample -lavformat -lavcodec -lavutil -lseccomp -o reader-video-remux
+COPY components/common/reader_limits.h components/media/matroska_input.h components/media/remux.c components/media/captions.c components/media/audio_convert.h components/media/audio_convert.c components/media/video_convert.h components/media/video_convert.c components/media/picture_subtitle.h components/media/picture_subtitle.c components/media/subtitle_color.h components/media/styled_subtitle.h components/media/styled_subtitle.c ./
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror remux.c audio_convert.c video_convert.c picture_subtitle.c styled_subtitle.c -lass -lswscale -lswresample -lavformat -lavcodec -lavutil -lseccomp -o reader-video-remux
 RUN cc -std=c11 -O2 -Wall -Wextra -Werror captions.c -lavformat -lavcodec -lavutil -lseccomp -o reader-video-captions
 
 COPY components/media/audio_guide.c ./
@@ -43,7 +47,9 @@ RUN cc -std=c11 -O2 -Wall -Wextra -Werror audio_guide.c -lavformat -lavutil -lse
 
 FROM pdf-runtime
 ARG AV_VERSION
-RUN apt-get update && apt-get install -y --no-install-recommends libmobi0=0.11+dfsg-1 libseccomp2 libavformat59=${AV_VERSION} && rm -rf /var/lib/apt/lists/*
+ARG ASS_VERSION
+ARG CJK_VERSION
+RUN apt-get update && apt-get install -y --no-install-recommends libmobi0=0.11+dfsg-1 libseccomp2 libass9=${ASS_VERSION} fonts-noto-cjk=${CJK_VERSION} libavformat59=${AV_VERSION} && rm -rf /var/lib/apt/lists/*
 RUN --mount=from=media-build,source=/build/libswscale.deb,target=/tmp/libswscale.deb dpkg -i /tmp/libswscale.deb
 COPY --from=media-build /build/reader-video-captions /usr/local/bin/reader-video-captions
 COPY --from=media-build /build/reader-video-remux /usr/local/bin/reader-video-remux

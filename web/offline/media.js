@@ -111,7 +111,7 @@ const offlineMedia=(()=>{
   }
   async function stream(m,compatible,signal){
     if(m.kind!=="video")return {url:"/api/v1/offline/media/audio/"+m.id};
-    const grant=await call("/videos/"+m.id+"/play"+(compatible?"?compatible=true&picture=selected":"?picture=selected"),"POST",undefined,signal);
+    const grant=await call("/videos/"+m.id+"/play"+(compatible?"?compatible=true&picture=selected&styled=true":"?picture=selected&styled=true"),"POST",undefined,signal);
     if(!/^\/api\/v1\/play\/video\/[a-f0-9]{64}$/.test(grant.src))throw Error("服务端返回的影片地址无效。");
     return {url:grant.src,pictureLabel:grant.pictureLabel};
   }

@@ -13,36 +13,14 @@ Rust 依赖由 Cargo.lock 固定，Android 插件由 Gradle 配置固定。未�
 
 视频上传的 Web Worker 使用 [js-sha256 0.11.1](https://www.npmjs.com/package/js-sha256/v/0.11.1) 的未压缩浏览器源码，仓库保存该版本的源码与 [MIT 许可证正文](web/vendor/js-sha256/LICENSE.txt)，服务同源提供两者。导入时核对 npm 发布包的 SHA-512 完整性值 `o6WSo/LUvY2uC4j7mO50a2ms7E/EAdbP0swigLV+nzHKTTaYnaLIWJ02VdXrsJX0vGedDESQnLsOekr94ryfjg==`。它在客户端读取用户选中的文件，计算后提交摘要和分片。
 
-0.1.0 的服务端通过 rusqlite 0.38（MIT）静态集成 SQLite，用于账号、索引和进度。RustCrypto argon2 0.5、sha2 0.10 及 rand 0.8 用于密码派生、摘要和随机会话（MIT OR Apache-2.0）。zip 6（MIT）、roxmltree 0.21（MIT OR Apache-2.0）、encoding_rs 0.8（双许可证外含 BSD-3-Clause 部分）负责受限的本地格式解析。具体版本、间接依赖及许可证可通过 `cargo metadata --locked --format-version 1` 核对。0.4.0 使用 tokio-util 0.7（MIT）把本地视频文件异步分块交给 HTTP 响应，客户端负责解码。测试使用的 FFmpeg 可执行文件不随服务镜像或 APK 分发。上述组件在服务进程内运行，解析器只消费当前书籍字节；尚未集成第三方插件、Kindle 转换器或转码程序。
+0.1.0 的服务端通过 rusqlite 0.38（MIT）静态集成 SQLite，用于账号、索引和进度。RustCrypto argon2 0.5、sha2 0.10 及 rand 0.8 用于密码派生、摘要和随机会话（MIT OR Apache-2.0）。zip 6（MIT）、roxmltree 0.21（MIT OR Apache-2.0）、encoding_rs 0.8（双许可证外含 BSD-3-Clause 部分）负责受限的本地格式解析。具体版本、间接依赖及许可证可通过 `cargo metadata --locked --format-version 1` 核对。0.4.0 使用 tokio-util 0.7（MIT）把本地视频文件异步分块交给 HTTP 响应，客户端负责解码。测试使用的 FFmpeg 可执行文件不随服务镜像或 APK 分发。上述组件在服务进程内运行，解析器只消费当前书籍字节。
 
 
 封面解码、图像方向和缩略图由 Rust 库 image 0.25.10（MIT OR Apache-2.0）处理，只启用 JPEG、PNG、GIF、WebP 和 BMP。其依赖包括 png 0.18.1、gif 0.14.2 与 image-webp 0.2.5（MIT OR Apache-2.0），zune-jpeg 0.5.15（MIT OR Apache-2.0 OR Zlib）以及 moxcms 0.8.1（BSD-3-Clause OR Apache-2.0）。这些组件在服务进程内处理受限的本地字节。[image-rs/image](https://github.com/image-rs/image)
 
-## 中华典藏和飞卢书源规则
+## ASS 字幕绘制
 
-`server/src/diancang.json` 的搜索请求与用于提取书目、书名、作者、链接的表达式，以及简介与正文选择规则，取自 luanmuc 汇集的「中华典藏1」。静态分类、作品标题、作者及章节筛选由本项目按现站页面维护。`server/src/faloo.json` 的搜索地址、分类、书目、简介与正文规则取自同一集合中的「飞卢小说2」。本项目按现站作者元数据、公开目录、完整章名和作品网址调整了预设。来源集合里的其他脚本没有随产品发布。[固定版本](https://github.com/luanmuc/legado-book-sources/blob/c7f9f0df24d146048e1652492f74f6347ed57f77/books.json) · [许可](https://github.com/luanmuc/legado-book-sources/blob/c7f9f0df24d146048e1652492f74f6347ed57f77/LICENSE)
-
-MIT License
-
-Copyright (c) 2026 luanmuc
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Docker 镜像使用 Debian 的 libass 0.17.1 绘制 ASS / SSA，使用 Noto Sans CJK 作为缺字与默认字体。影片附件字体只在当前受限转换进程内使用。libass 主体采用 ISC 许可，Noto CJK 字体采用 SIL Open Font License 1.1。镜像内 `/usr/share/doc/libass9/copyright` 和 `/usr/share/doc/fonts-noto-cjk/copyright` 保留各文件的版权与许可条款。[libass](https://github.com/libass/libass) · [Noto CJK](https://github.com/notofonts/noto-cjk)
 
 ## Symphonia
 

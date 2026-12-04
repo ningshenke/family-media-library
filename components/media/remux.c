@@ -110,6 +110,14 @@ int main(int argc, char **argv) {
         picture = (int)slot;
         encode = true;
     }
+    bool styled_file = !strncmp(argv[2],"ass-file-",9) && strlen(argv[2]+9)==64;
+    int styled_slot = -1;
+    if (!strncmp(argv[2],"ass-track-",10)) {
+        unsigned long slot = strtoul(argv[2]+10,&end,10);
+        if (!argv[2][10] || *end || slot>=MAX_STREAMS || strcmp(argv[3],"matroska")) return CODEC;
+        styled_slot = (int)slot;
+    }
+    if (styled_file || styled_slot>=0) encode=true;
     if (!encode && !modern && strcmp(argv[2], "remux")) return UNAVAILABLE;
     if (strcmp(argv[3], "mov") && strcmp(argv[3], "matroska")) return UNAVAILABLE;
     unsigned long long budget = strtoull(argv[1], &end, 10);
@@ -126,6 +134,11 @@ int main(int argc, char **argv) {
         seconds = strtoul(deadline, &end, 10);
         if (*end || seconds < 10 || seconds > 7200) return UNAVAILABLE;
     }
+    StyledSubtitle *styled=NULL;
+    if (styled_file || styled_slot>=0) {
+        const char *script=styled_file?getenv("READER_ASS_SCRIPT"):NULL;
+        if ((styled_file && !script) || !(styled=styled_resources(script))) return UNAVAILABLE;
+    }
     signal(SIGXFSZ, SIG_IGN);
     if (!confine(1024ULL * 1024 * 1024, seconds, budget)) return UNAVAILABLE;
     av_log_set_level(AV_LOG_ERROR);
@@ -140,6 +153,8 @@ int main(int argc, char **argv) {
     AudioConvert convert = {0};
     VideoConvert video = {0};
     if (picture >= 0 && !(video.subtitles = picture_subtitle_open(in_fd,(unsigned)picture))) return CODEC;
+    if (styled && styled_open(styled,input,in_fd,styled_slot)<0) return CODEC;
+    video.styled = styled;
     int result = configure_tracks(input, output, map, audio, &convert, &video, encode, modern);
     if (result) return result;
     if (avformat_write_header(output, NULL) < 0) return INVALID;

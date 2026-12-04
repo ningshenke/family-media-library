@@ -28,10 +28,15 @@ pub(crate) enum Profile {
     Copy,
     H264,
     Picture(u8),
+    Ass(u8),
+    AssFile([u8; 32]),
 }
 impl Profile {
     pub fn encodes(self) -> bool {
-        matches!(self, Self::H264 | Self::Picture(_))
+        matches!(
+            self,
+            Self::H264 | Self::Picture(_) | Self::Ass(_) | Self::AssFile(_)
+        )
     }
     pub fn name(self) -> String {
         match self {
@@ -39,7 +44,17 @@ impl Profile {
             Self::Copy => "copy".into(),
             Self::H264 => "h264".into(),
             Self::Picture(slot) => format!("picture-{slot}"),
+            Self::Ass(slot) => format!("ass-track-{slot}"),
+            Self::AssFile(hash) => format!("ass-file-{}", hex::encode(hash)),
         }
+    }
+    pub fn ass(video: &str, track: &str) -> Result<Self> {
+        if let Some(slot) = crate::matroska_tracks::index(video, track) {
+            return Ok(Self::Ass(slot));
+        }
+        let mut hash = [0; 32];
+        hex::decode_to_slice(track, &mut hash).map_err(|_| Error::bad("ASS 字幕标识无效"))?;
+        Ok(Self::AssFile(hash))
     }
     pub fn stored(value: Option<String>) -> Result<Self> {
         match value.as_deref() {
@@ -132,12 +147,29 @@ impl Cache {
         })
     }
 
+    pub async fn lookup(
+        &self,
+        id: &str,
+        audio: Option<u8>,
+        profile: Profile,
+    ) -> Result<Option<Prepared>> {
+        if !digest_name(id) {
+            return Err(Error::bad("无效的视频标识"));
+        }
+        self.cached(
+            &self
+                .root
+                .join(format!("{}.mp4", rendition(id, audio, profile))),
+        )
+        .await
+    }
     pub async fn prepare(
         &self,
         id: &str,
         source: &Original,
         audio: Option<u8>,
         profile: Profile,
+        script: Option<&str>,
     ) -> Result<Prepared> {
         if !digest_name(id) {
             return Err(Error::bad("无效的视频标识"));
@@ -159,6 +191,15 @@ impl Cache {
             return Ok(file);
         }
 
+        let script = if let Profile::AssFile(_) = profile {
+            use std::io::Write;
+            let data = script.ok_or_else(|| Error::conflict("需重新读取 ASS 字幕"))?;
+            let mut file = tempfile::NamedTempFile::new()?;
+            file.write_all(data.as_bytes())?;
+            Some(file)
+        } else {
+            None
+        };
         let may_expand = audio.is_some() || profile.encodes();
         let mut reserve = self
             .limit
@@ -181,7 +222,14 @@ impl Cache {
                 return Err(output_full());
             }
             if self
-                .process(source, audio, profile, &staged, budget)
+                .process(
+                    source,
+                    audio,
+                    profile,
+                    script.as_ref().map(|f| f.path()),
+                    &staged,
+                    budget,
+                )
                 .await?
             {
                 break staged;
@@ -219,6 +267,7 @@ impl Cache {
         source: &Original,
         audio: Option<u8>,
         profile: Profile,
+        script: Option<&Path>,
         staged: &tempfile::NamedTempFile,
         budget: u64,
     ) -> Result<bool> {
@@ -227,7 +276,12 @@ impl Cache {
         } else {
             300
         };
-        let mut child = Command::new(PROCESSOR)
+        let mut command = Command::new(PROCESSOR);
+        command.env_remove("READER_ASS_SCRIPT");
+        if let Some(path) = script {
+            command.env("READER_ASS_SCRIPT", path);
+        }
+        let mut child = command
             .env("READER_AUDIO_CPU_SECONDS", cpu_seconds.to_string())
             .arg(budget.to_string())
             .arg(profile.name())
@@ -336,7 +390,15 @@ fn rendition(id: &str, audio: Option<u8>, profile: Profile) -> String {
 }
 
 fn cached_name(name: &str) -> bool {
-    let name = if let Some(tail) = name.strip_prefix("picture-") {
+    if let Some(tail) = name.strip_prefix("ass-file-") {
+        return tail
+            .split_once('-')
+            .is_some_and(|(hash, tail)| digest_name(hash) && cached_content_name(tail));
+    }
+    let name = if let Some(tail) = name
+        .strip_prefix("picture-")
+        .or_else(|| name.strip_prefix("ass-track-"))
+    {
         let Some((number, tail)) = tail.split_once('-') else {
             return false;
         };
