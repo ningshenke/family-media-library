@@ -52,6 +52,11 @@ const readerDeviceSession = (() => {
   return {
     readPreference(key) { return change("readonly", value=>value, "preference:"+key); },
     writePreference(key,value) { return change("readwrite", ()=>value, "preference:"+key); },
+    async permitsDownload(owner, tag) {
+      if (!generation) return false;
+      return change("readonly", row => row?.generation === generation && !!row.token &&
+        row.profile?.owner === owner && row.profile?.tag === tag && sha256(row.token) === tag);
+    },
     async restore() {
       if (generation) {
         const old = await change("readonly", row => row);

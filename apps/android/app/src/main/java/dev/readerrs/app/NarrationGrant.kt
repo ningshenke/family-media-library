@@ -7,11 +7,27 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+internal abstract class NarrationSource {
+    abstract val server: String
+    abstract val book: String
+    abstract val title: String
+    abstract val voice: String
+    abstract val rate: Float
+    abstract val minutes: Int
+    abstract val first: JSONObject
+    abstract val revision: Long
+    open fun open(service: android.app.Service) {}
+    open fun close() {}
+    abstract fun passage(cursor: JSONObject, revision: Long): JSONObject
+    abstract fun save(at: JSONObject, revision: Long): Long
+    abstract fun time(spans: JSONArray)
+}
+
 internal class NarrationGrant private constructor(
-    val server: String, val book: String, val title: String,
-    val voice: String, val rate: Float, val minutes: Int,
-    private val control: String, val first: JSONObject, val revision: Long
-) {
+    override val server: String, override val book: String, override val title: String,
+    override val voice: String, override val rate: Float, override val minutes: Int,
+    private val control: String, override val first: JSONObject, override val revision: Long
+) : NarrationSource() {
     private fun request(path: String, method: String, payload: JSONObject): JSONObject {
         val connection = URL("$server/api/v1/narration/$path").openConnection() as HttpURLConnection
         try {
@@ -44,11 +60,11 @@ internal class NarrationGrant private constructor(
         } finally { connection.disconnect() }
     }
 
-    fun passage(cursor: JSONObject, revision: Long): JSONObject = request("passage","POST",
+    override fun passage(cursor: JSONObject, revision: Long): JSONObject = request("passage","POST",
         JSONObject().put("cursor",cursor).put("revision",revision))
-    fun save(at: JSONObject, revision: Long): Long = request("position","PUT",
+    override fun save(at: JSONObject, revision: Long): Long = request("position","PUT",
         JSONObject().put("at",at).put("revision",revision)).getLong("revision")
-    fun time(spans: JSONArray) { request("activity","PUT",JSONObject().put("spans",spans)) }
+    override fun time(spans: JSONArray) { request("activity","PUT",JSONObject().put("spans",spans)) }
 
     companion object {
         fun from(origin: Uri, command: JSONObject): NarrationGrant? {

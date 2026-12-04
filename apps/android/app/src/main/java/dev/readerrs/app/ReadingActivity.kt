@@ -63,7 +63,7 @@ class ReadingActivity : Activity() {
     private var selection: ValueCallback<Array<Uri>>? = null
     private val pickBooks = 27
     private val readAloud = 28
-    internal fun openNarration(grant:NarrationGrant) {
+    internal fun openNarration(grant:NarrationSource) {
         val intent=Intent(this,NarrationActivity::class.java).putExtra("book",grant.book)
         intent.putExtra("request",NarrationService.stage(grant))
         startActivityForResult(intent,readAloud)
@@ -96,7 +96,7 @@ class ReadingActivity : Activity() {
                     "/offline/" -> "index.html" to "text/html"
                     "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/style.css" -> "style.css" to "text/css"
-                    "/offline/navigator.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
+                    "/offline/narration.js", "/offline/navigator.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {
                         if (!pdfRuntimePath.matches(path)) return null

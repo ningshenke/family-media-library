@@ -30,6 +30,7 @@
     <script src="/offline/navigator.js" defer></script>
     <link rel="stylesheet" href="/offline/navigator.css" />
     <script src="/offline/reader.js" defer></script>
+    <script src="/offline/narration.js" defer></script>
   </head>
   <body>
     <header>
@@ -70,6 +71,13 @@
       <section id="reader" hidden>
         <button id="back">← 离线书房</button>
         <h1 id="title"></h1>
+        <details id="downloadSpeech" hidden><summary>离线朗读</summary>
+          <label>系统音色<select id="downloadVoice"></select></label>
+          <label>语速<select id="downloadRate"><option value="0.8">0.8 倍</option><option value="1" selected>正常</option><option value="1.25">1.25 倍</option><option value="1.5">1.5 倍</option><option value="2">2 倍</option></select></label>
+          <label>定时停止<select id="downloadTimer"><option value="0">下载末尾</option><option value="chapter">本章结束</option><option value="5">5 分钟</option><option value="15">15 分钟</option><option value="30">30 分钟</option></select></label>
+          <button id="downloadSpeak" disabled>后台朗读</button>
+          <p id="downloadVoiceHint" role="status"></p>
+        </details>
         <div id="bookNavigator" hidden></div>
         <label>目录<select id="toc"></select></label>
         <div class="actions">

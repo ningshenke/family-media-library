@@ -13,11 +13,11 @@ async function wait(check,label) {
   throw Error("Android did not reach "+label);
 }
 
-async function run(scenario, {openVideos=true,login=true}={}) {
+async function run(scenario, {openVideos=true,login=true,path=null}={}) {
   const tab = await wait(async()=>{
     try {
       const response=await fetch("http://127.0.0.1:"+port+"/json/list");
-      return (await response.json()).find(t=>t.url.startsWith(origin+"/"));
+      return (await response.json()).find(t=>t.url.startsWith(origin+"/") && (!path || new URL(t.url).pathname===path));
     } catch {return null;}
   },"the fixture WebView");
   const socket=new WebSocket(tab.webSocketDebuggerUrl);
@@ -45,7 +45,7 @@ async function run(scenario, {openVideos=true,login=true}={}) {
     if (openVideos) await evaluate('document.querySelector("button[data-view=videos]").click()');
     await scenario({evaluate, until, wait, credentials});
   } catch (error) {
-    const state=await evaluate('({page:document.querySelector("main section:not([hidden])")?.id,status:document.querySelector("#status")?.textContent,login:document.querySelector("#enter")?.textContent,ready:document.readyState})');
+    const state=await evaluate('({page:document.querySelector("main section:not([hidden])")?.id,status:(document.querySelector("#status")||document.querySelector("#message"))?.textContent,login:document.querySelector("#enter")?.textContent,ready:document.readyState})');
     throw Error(error.message+" · "+JSON.stringify(state));
   } finally {socket.close();}
 }

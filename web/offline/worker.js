@@ -1,5 +1,5 @@
 "use strict";
-const cacheName = "reader-rs-offline-shell-0.65.0";
+const cacheName = "reader-rs-offline-shell-0.68.0";
 const assets = [
   "/offline/",
   "/offline/style.css",
@@ -28,6 +28,7 @@ const assets = [
   "/offline/publication.js",
   "/offline/sync.js",
   "/offline/reader.js",
+  "/offline/narration.js",
   "/offline/sha256.js",
 ];
 self.addEventListener("install", (event) =>

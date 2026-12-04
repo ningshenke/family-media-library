@@ -47,7 +47,7 @@ class NarrationService : Service() {
     private var hasFocus=false
     private var ending=false
     private var disposed=false
-    private var grant:NarrationGrant?=null
+    private var grant:NarrationSource?=null
     private var cursor=JSONObject()
     private var revision=0L
     private var busy=false
@@ -116,11 +116,12 @@ class NarrationService : Service() {
         meter=ListeningMeter(newGrant::time,statistics)
         media.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,bookTitle).build())
         startForeground(ID,notification())
+        newGrant.open(this)
         refresh()
         engine=TextToSpeech(applicationContext){result->main.post{
             if(disposed || ending)return@post
             val tts=engine ?: return@post
-            val voice=tts.voices.orEmpty().find{it.name==newGrant.voice && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()}
+            val voice=tts.voices.orEmpty().find{it.name==newGrant.voice && (newGrant !is DownloadNarration || !it.isNetworkConnectionRequired) && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()}
             if(result!=TextToSpeech.SUCCESS || voice==null || tts.setVoice(voice)==TextToSpeech.ERROR ||
                 tts.setSpeechRate(newGrant.rate)==TextToSpeech.ERROR){
                 pause("所选音色不可用，请检查系统朗读引擎并返回原文");return@post
@@ -278,17 +279,20 @@ class NarrationService : Service() {
     override fun onDestroy(){
         disposed=true;pause("已结束");main.removeCallbacks(tick)
         engine?.shutdown();media.release();unregisterReceiver(noisy)
-        network.shutdown();statistics.shutdown();current=null
+        network.shutdown()
+        val source=grant
+        statistics.execute { main.post { source?.close() } }
+        statistics.shutdown();current=null
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
     companion object{
         private const val ID=6701
         private const val CHANNEL="novel_narration"
-        private var staged:Pair<String,NarrationGrant>?=null
+        private var staged:Pair<String,NarrationSource>?=null
         internal var current:NarrationService?=null
             private set
-        internal fun stage(grant:NarrationGrant):String{
+        internal fun stage(grant:NarrationSource):String{
             val id=UUID.randomUUID().toString()
             staged=id to grant
             return id

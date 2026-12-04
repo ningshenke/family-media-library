@@ -7,29 +7,34 @@ import time
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-def enter_room(adb, origin):
-    def tap(attribute, value):
-        for _ in range(16):
-            data = adb("exec-out", "uiautomator", "dump", "/dev/tty")
-            start, end = data.find("<hierarchy"), data.rfind("</hierarchy>")
-            if start >= 0 and end >= start:
-                view = ElementTree.fromstring(data[start:end+len("</hierarchy>")])
-                node = next((n for n in view.iter("node") if n.get(attribute)==value), None)
-                if node is not None:
-                    x,y,right,bottom = map(int,re.findall(r"\d+",node.get("bounds")))
-                    adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
-                    return
-            time.sleep(.25)
-        raise RuntimeError("Android launcher control missing: "+value)
+def tap_control(adb,attribute,value):
+    for _ in range(16):
+        data = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+        start, end = data.find("<hierarchy"), data.rfind("</hierarchy>")
+        if start >= 0 and end >= start:
+            view = ElementTree.fromstring(data[start:end+len("</hierarchy>")])
+            node = next((n for n in view.iter("node") if n.get(attribute)==value), None)
+            if node is not None:
+                x,y,right,bottom = map(int,re.findall(r"\d+",node.get("bounds")))
+                adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+                return
+        time.sleep(.25)
+    raise RuntimeError("Android launcher control missing: "+value)
+
+
+def enter_room(adb, origin, offline=False):
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard")
     adb("shell","am","force-stop","dev.readerrs.app")
     adb("shell","am","start","-W","-n","dev.readerrs.app/.MainActivity")
-    tap("content-desc","服务器地址")
+    if offline:
+        tap_control(adb,"text","离线书房")
+        return
+    tap_control(adb,"content-desc","服务器地址")
     adb("shell","input","keycombination","113","29")
     adb("shell","input","text",origin)
     adb("shell","input","keyevent","KEYCODE_BACK")
-    tap("text","进入书房")
+    tap_control(adb,"text","进入书房")
 
 
 def install_emulator_apk(args):
@@ -49,7 +54,10 @@ def run_webview(args, adb, base, auth, scenario="android_notebook.cjs", enter=Tr
     if not pid.isdigit(): raise RuntimeError("Expected one Reader RS WebView process")
     port=adb("forward","tcp:0","localabstract:webview_devtools_remote_"+pid)
     try:
-        subprocess.run(["node",Path(__file__).with_name(scenario),port,origin,args.adb,args.serial,*extra_args],
-                       input=json.dumps(auth).encode("utf8"),timeout=120,check=True)
+        result=subprocess.run(["node",Path(__file__).with_name(scenario),port,origin,args.adb,args.serial,*extra_args],
+                       input=json.dumps(auth).encode("utf8"),timeout=120,check=True,stdout=subprocess.PIPE)
+        output=result.stdout.decode("utf8")
+        if output: print(output.strip(),flush=True)
+        return output
     finally:
         adb("forward","--remove","tcp:"+port)

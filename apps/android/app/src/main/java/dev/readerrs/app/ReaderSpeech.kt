@@ -52,6 +52,14 @@ internal class ReaderSpeech(private val activity: ReadingActivity) {
                             NarrationGrant.from(origin,command)?.let { activity.openNarration(it) }
                         }
                     }
+                    "download" -> {
+                        val current=Uri.parse(web.url ?: return)
+                        val generation=activity.intent.getLongExtra("loginGeneration",0)
+                        if(current.scheme==origin.scheme && current.encodedAuthority==origin.encodedAuthority &&
+                            current.encodedPath=="/offline/" && visible && activity.hasWindowFocus() && generation>0){
+                            DownloadNarration.from(origin,command,generation)?.let { activity.openNarration(it) }
+                        }
+                    }
                     "logout" -> NarrationService.logout(origin.toString())
                     "voices" -> requestVoices()
                     "speak" -> speak(command)
@@ -67,6 +75,7 @@ internal class ReaderSpeech(private val activity: ReadingActivity) {
         if (id != null) event.put("id", id)
         if (message != null) event.put("message", message)
         if (voices != null) event.put("voices", voices).put("background",true)
+        if (voices != null || type=="unavailable") event.put("downloads",activity.intent.getLongExtra("loginGeneration",0)>0)
         port?.postMessage(WebMessage(event.toString()))
     }
 

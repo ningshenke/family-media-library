@@ -71,6 +71,7 @@ function panel(name) {
     name === "reader" ? "阅读 · Reader RS" : "离线书房 · Reader RS";
 }
 function lockShelf() {
+  if(typeof downloadSpeech!=="undefined")downloadSpeech.logout();
   activityMeter.reset();
   clearShelfCovers();
   comicReader.close();
@@ -441,6 +442,7 @@ async function openBook(book) {
     ),
   );
   panel("reader");
+  downloadSpeech.show();
   if(["txt","epub","kindle","network"].includes(current.format) && !current.imagePublication){
     bookNavigator.open(current.navigation || {partial:true,count:current.plan.count,order:Array.from({length:current.plan.count},(_,i)=>numberAt(current.plan,i)),chapters:current.toc.map(c=>[c.page,c.offset||0]),units:[]});
   } else bookNavigator.close();
