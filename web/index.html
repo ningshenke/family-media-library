@@ -27,6 +27,7 @@
     <script src="/reading-tools.js" defer></script>
     <script src="/upload.js" defer></script>
     <script src="/book-upload.js" defer></script>
+    <script src="/audio-upload.js" defer></script>
     <script src="/offline/mark-control.js" defer></script>
     <script src="/covers.js" defer></script>
     <script src="/metadata.js" defer></script>
@@ -286,6 +287,13 @@
       <section id="audioBooks" hidden>
         <h1 id="audioLibraryTitle">有声书</h1>
         <form id="musicSearch" class="titleRow" hidden><label>歌曲、艺人或专辑<input id="musicQuery" type="search" maxlength="150"></label><button>搜索音乐</button></form>
+        <details id="audioUpload" class="readerDetail" hidden><summary id="audioUploadTitle">上传音频</summary>
+          <label><span id="audioFolderLabel"></span><input id="audioFolder" maxlength="120"></label>
+          <label>选择音频文件<input id="audioFiles" type="file" accept="audio/*,.m4b,.opus,.flac,.oga" multiple></label>
+          <div class="actions"><button id="sendAudio">开始上传</button><button id="pauseAudioUpload" hidden>暂停上传</button>
+            <button id="indexAudioUploads" hidden>将已保存的音频入库</button></div>
+          <p id="audioUploadInfo" role="status"></p><ul id="audioUploadResults"></ul><ul id="audioUploadTasks"></ul>
+        </details>
         <button id="scanAudio" hidden>扫描有声书目录</button>
         <p id="audioScanInfo" role="status"></p>
         <div id="audioList" class="books"></div>

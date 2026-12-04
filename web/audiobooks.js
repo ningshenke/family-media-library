@@ -259,6 +259,7 @@ const listening = (() => {
     $("scanAudio").textContent=music ? "扫描音乐目录" : "扫描有声书目录";
     panel("audioBooks");
     $("scanAudio").hidden=!user.admin || !catalog.configured;
+    await audioUploads.show(music,user.admin && catalog.configured);
     const list=$("audioList");
     if (!offset) list.replaceChildren();
     else $("musicMore")?.remove();
@@ -285,12 +286,13 @@ const listening = (() => {
       more.id="musicMore"; list.append(more);
     }
     if (!list.childElementCount) {
-      const message=music ? !catalog.configured ? "请在部署中配置音乐目录。" : query ? "没有匹配的歌曲或专辑。" : "音乐库暂无曲目。将歌曲放入音乐目录后，由管理员扫描。"
-        : catalog.configured ? "有声书库暂无内容。将每本书放在有声书目录的单独子目录后，由管理员扫描。" : "请先在部署中配置有声书目录。";
+      const message=music ? !catalog.configured ? "请在部署中配置音乐目录。" : query ? "没有匹配的歌曲或专辑。" : "音乐库暂无曲目。管理员可上传歌曲，或扫描已放入音乐目录的文件。"
+        : catalog.configured ? "有声书库暂无内容。管理员可按书名上传章节，或扫描按目录整理的有声书。" : "请先在部署中配置有声书目录。";
       list.append(element("p",message,"empty"));
     }
   }
   function reset() {
+    audioUploads.reset();
     ++generation;
     port?.postMessage(JSON.stringify({ type: "stop" }));
     detach();
@@ -299,6 +301,7 @@ const listening = (() => {
     musicMode=false;
   }
   function init() {
+    audioUploads.init();
     window.addEventListener("message", (event) => {
       if (
         event.data === "reader-rs-audiobooks-v1" &&

@@ -33,13 +33,22 @@ class Client:
             return json.loads(raw) if raw.startswith((b"{", b"[")) else None
 
 @contextmanager
-def instance(directory, image):
+def instance(directory, image, *, audio=False):
     mounts = []
     for name in ("books", "data"):
         mount = directory/name
         mount.mkdir(exist_ok=True)
         mount.chmod(0o777)
         mounts.extend(["--mount", f"type=bind,source={mount.resolve()},target=/{name}"])
+    if audio:
+        for name, setting in (("music","MUSIC_DIR"),("audiobooks","AUDIOBOOKS_DIR")):
+            source=directory/name
+            inbox=source/".family-inbox"
+            inbox.mkdir(parents=True,exist_ok=True)
+            inbox.chmod(0o777)
+            mounts.extend(["-e",setting+"=/"+name,
+                "--mount",f"type=bind,source={source.resolve()},target=/{name},readonly",
+                "--mount",f"type=bind,source={inbox.resolve()},target=/{name}/.family-inbox"])
     tag = subprocess.check_output(["docker","run","-d","--pull=never","--network","bridge","-p","127.0.0.1::5890",
         "-e","DATA_DIR=/data","-e","BOOKS_DIR=/books","-e","VIDEOS_DIR=/videos",
         "--tmpfs","/videos:uid=10001,gid=10001",*mounts,image],text=True).strip()

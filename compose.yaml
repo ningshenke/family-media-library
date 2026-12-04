@@ -1,7 +1,7 @@
 name: family-media-library
 services:
   server:
-    image: family-media-library:0.68.0
+    image: family-media-library:0.69.0
     build:
       context: .
     ports:
@@ -36,7 +36,9 @@ services:
       - ${READER_RS_CACHE:-./.runtime/cache}:/cache
       - ${READER_RS_VIDEOS:-./.runtime/videos}:/videos
       - ${READER_RS_MUSIC:-./.runtime/music}:/music:ro
+      - ${READER_RS_MUSIC:-./.runtime/music}/.family-inbox:/music/.family-inbox
       - ${READER_RS_AUDIOBOOKS:-./.runtime/audiobooks}:/audiobooks:ro
+      - ${READER_RS_AUDIOBOOKS:-./.runtime/audiobooks}/.family-inbox:/audiobooks/.family-inbox
     restart: unless-stopped
     init: true
     security_opt:

@@ -3,6 +3,7 @@
 mod activity;
 mod annotations;
 
+mod audio_upload;
 mod audiobook_scan;
 mod audiobooks;
 mod auth;
@@ -140,6 +141,10 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/book-uploads/batch",post(book_upload::batch).layer(axum::extract::DefaultBodyLimit::max(32768)))
         .route("/api/v1/book-uploads/{id}",get(book_upload::get).put(book_upload::append).delete(book_upload::cancel))
         .route("/api/v1/book-uploads/{id}/finish",post(book_upload::finish))
+        .route("/audio-upload.js",get(||async {javascript(include_str!("../../web/audio-upload.js"))}))
+        .route("/api/v1/audio-uploads",get(audio_upload::list).post(audio_upload::start))
+        .route("/api/v1/audio-uploads/{id}",axum::routing::put(audio_upload::append).delete(audio_upload::cancel))
+        .route("/api/v1/audio-uploads/{id}/finish",post(audio_upload::finish))
         .route("/api/v1/video-uploads", get(video_upload::list).post(video_upload::start))
         .route("/api/v1/video-uploads/{id}", get(video_upload::get).put(video_upload::append).delete(video_upload::cancel))
         .route("/api/v1/video-uploads/{id}/finish", post(video_upload::finish))

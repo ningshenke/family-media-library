@@ -7,16 +7,18 @@ import time
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-def tap_control(adb,attribute,value):
+def tap_control(adb,attribute,value,resource=None,long_press=False):
     for _ in range(16):
         data = adb("exec-out", "uiautomator", "dump", "/dev/tty")
         start, end = data.find("<hierarchy"), data.rfind("</hierarchy>")
         if start >= 0 and end >= start:
             view = ElementTree.fromstring(data[start:end+len("</hierarchy>")])
-            node = next((n for n in view.iter("node") if n.get(attribute)==value), None)
+            node = next((n for n in view.iter("node") if n.get(attribute)==value and (resource is None or n.get("resource-id")==resource)), None)
             if node is not None:
                 x,y,right,bottom = map(int,re.findall(r"\d+",node.get("bounds")))
-                adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+                center=[str((x+right)//2),str((y+bottom)//2)]
+                if long_press:adb("shell","input","swipe",*center,*center,"650")
+                else:adb("shell","input","tap",*center)
                 return
         time.sleep(.25)
     raise RuntimeError("Android launcher control missing: "+value)
@@ -26,7 +28,7 @@ def enter_room(adb, origin, offline=False):
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard")
     adb("shell","am","force-stop","dev.readerrs.app")
-    adb("shell","am","start","-W","-n","dev.readerrs.app/.MainActivity")
+    adb("shell","am","start","-W","-f","0x10008000","-n","dev.readerrs.app/.MainActivity")
     if offline:
         tap_control(adb,"text","离线书房")
         return

@@ -12,7 +12,7 @@ use std::{
 };
 use walkdir::WalkDir;
 
-fn mime(path: &Path) -> Option<&'static str> {
+pub(crate) fn mime(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "mp3" => Some("audio/mpeg"),
         "m4a" | "m4b" => Some("audio/mp4"),
@@ -196,6 +196,9 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
             total += 1;
         }
     }
+    tx.execute("UPDATE audio_uploads SET state='complete' WHERE music=?1 AND state='published'
+        AND EXISTS(SELECT 1 FROM audio_chapters c WHERE c.is_music=?1 AND c.available=1 AND c.digest=audio_uploads.sha256
+        AND c.path='.family-inbox/'||audio_uploads.folder||'/'||audio_uploads.name)",[music])?;
     tx.commit()?;
     Ok(total)
 }
@@ -233,7 +236,9 @@ async fn scan_library(store: Store, key: String, music: bool) -> Result<Json<Val
                 .follow_links(false)
                 .into_iter()
                 .filter_entry(|e| {
-                    e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.')
+                    e.depth() == 0
+                        || (e.depth() == 1 && e.file_name() == crate::audio_upload::INBOX)
+                        || !e.file_name().to_string_lossy().starts_with('.')
                 });
             for entry in entries {
                 let entry = entry.map_err(Error::internal)?;
@@ -250,7 +255,8 @@ async fn scan_library(store: Store, key: String, music: bool) -> Result<Json<Val
                     .to_str()
                     .ok_or_else(|| Error::bad("有声书路径需要 UTF-8 编码"))?
                     .replace(std::path::MAIN_SEPARATOR, "/");
-                let folder = relative.split('/').next().unwrap_or(&relative).to_owned();
+                let logical = relative.strip_prefix(".family-inbox/").unwrap_or(&relative);
+                let folder = logical.split('/').next().unwrap_or(logical).to_owned();
                 let result =
                     inspect(&root, entry.path(), &relative, mime, |_| Ok(())).and_then(|file| {
                         let tags = if music {
@@ -262,7 +268,7 @@ async fn scan_library(store: Store, key: String, music: bool) -> Result<Json<Val
                     });
                 match result {
                     Ok(track) => {
-                        let group = track.music.as_ref().map_or(folder, |t| t.group(&relative));
+                        let group = track.music.as_ref().map_or(folder, |t| t.group(logical));
                         catalog.entry(group).or_default().push(track);
                     }
                     Err(e) if e.0 == axum::http::StatusCode::BAD_REQUEST => {
