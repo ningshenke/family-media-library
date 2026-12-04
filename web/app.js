@@ -64,6 +64,7 @@ async function api(path, method = "GET", body, signal) {
 }
 async function resetSession() {
   activityMeter.reset();
+  readingAssist.reset();
   statistics.close();
   familySearch.reset();
   passwords.close();
@@ -122,7 +123,7 @@ function panel(name) {
   if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close();}
   if (name !== "nasLibrary") nasLibrary.leave();
   if (name !== "sources") opdsInput.close();
-  if (name !== "reader") {readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
+  if (name !== "reader") {readingAssist.close();readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
   document.title = name === "reader" ? "阅读 · Reader RS" : "家庭影视音乐小说库";
   for (const id of [
     "account",
@@ -284,6 +285,7 @@ async function openBook(book, target = null) {
   state.savedPage = state.imagePublication ? (state.revision ? state.page : null) : page;
   state.savedOffset = state.imagePublication ? state.offset : offset;
   reading = state;
+  readingAssist.refresh();
   if (["txt","epub","kindle","network"].includes(book.format) && !state.imagePublication) bookNavigator.open(bookNavigation(book.format,state));
   else bookNavigator.close();
   clearReadingTools();
@@ -323,6 +325,7 @@ async function drawPage(result, offset, target) {
   reading.noteSelection = null;
   reading.annotations = result.annotations || [];
   $("newNote").disabled = true;
+  readingAssist.buttons();
   $("pageNotes").open = false;
   showPageNotes();
   $("speechSelection").disabled = true;
@@ -616,6 +619,7 @@ async function connectActivity() {
     }
   }
 }
+readingAssist.init();
 action(async () => {
   token = await readerDeviceSession.restore();
   if (!token) return showAccount();

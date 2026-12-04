@@ -96,6 +96,7 @@ function rememberEditionSelection(view) {
   const quote=a!=null && b>a ? map.raw.slice(a,b) : "";
   view.selection=start!=null && quote && Array.from(quote).length<=4096 ? {start,end,a,b,quote} : null;
   $("editionNote").disabled=!view.selection;
+  view.adapter.assist?.buttons();
   $("editionCorrect").disabled=!view.selection || Array.from(quote).length>4000;
 }
 
@@ -311,7 +312,7 @@ async function displayEdition(view, destination) {
     $("editionToc").selectedIndex=view.sections.indexOf(view.section);$("editionStatus").textContent=e.message;throw e;
   }
   if(view!==editionView || view.epoch!==epoch){sheets.forEach(s=>s.sheet.remove());return;}
-  view.selection=null;$("editionNote").disabled=true;
+  view.selection=null;$("editionNote").disabled=true;$("editionAi").disabled=true;
   if(view.path && view.section!==section) {
     $("editionDialog").classList.remove("editionOptionsOpen");
     $("editionOptions").setAttribute("aria-expanded","false");
@@ -330,6 +331,7 @@ async function displayEdition(view, destination) {
   $("editionReturn").hidden = !view.history.length;
   if (section?.visual || view.imageOnly || section?.media) {
     view.textMap=null;
+    $("editionAi").hidden=true;
     $("editionNote").hidden=$("editionCorrect").hidden=$("editionUndo").hidden=true;
     $("editionUnmatched").textContent="";
     if(section?.starts.length) {
@@ -341,7 +343,7 @@ async function displayEdition(view, destination) {
       : "图页 "+(index+1)+" / "+view.sections.length+(sheets[0].warning?" · "+sheets[0].warning:"");
     return;
   }
-  $("editionNote").hidden=false;
+  $("editionNote").hidden=false;view.adapter.assist?.buttons();
   $("editionCorrect").hidden=$("editionUndo").hidden=!view.adapter.correct;
   view.textMap=sheets.find(s=>s.index===index).textMap;
   updateEditionTextTools(view);
@@ -381,7 +383,7 @@ async function openEdition(requested) {
     text: async page => (await api("/books/"+state.book.id+"/pages/"+page)).text,
     source: path => data.root + path.split("/").map(encodeURIComponent).join("/"),
     save: (page,offset) => saveReadingPosition(state,page,offset),
-    edit: editNote,
+    edit: editNote, assist: readingAssist,
     correct: state.corrections ? correctionEditor.change : null,
     async *notes(section) {
       const params=new URLSearchParams({book:state.book.id,fromPage:section.firstPage,throughPage:section.firstPage+section.starts.length-1});
@@ -482,7 +484,7 @@ function initEdition(open = openEdition) {
     <button id="exitEditionFocus" class="focusExit" type="button">退出专注</button>
     <div id="editionStage"></div>
     <label id="editionProgressLabel" hidden>全书进度 <output id="editionPercent"></output><input id="editionProgress" aria-label="出版排版全书进度" type="range" min="0" max="100" step="0.1"></label>
-    <div class="editionBar editionFooter"><button id="enterEditionFocus" type="button">专注阅读</button><button id="editionOptions" aria-controls="editionTools" aria-expanded="false">目录与排版</button><button id="editionPrev">上一节</button><button id="editionNote" disabled>为选区写批注</button><button id="editionCorrect" disabled>纠正选区</button><button id="editionUndo" disabled>撤销纠错</button><span id="editionUnmatched"></span><span role="status" id="editionStatus"></span><button id="editionNext">下一节</button></div>
+    <div class="editionBar editionFooter"><button id="enterEditionFocus" type="button">专注阅读</button><button id="editionOptions" aria-controls="editionTools" aria-expanded="false">目录与排版</button><button id="editionPrev">上一节</button><button id="editionAi" hidden disabled>询问选区</button><button id="editionNote" disabled>为选区写批注</button><button id="editionCorrect" disabled>纠正选区</button><button id="editionUndo" disabled>撤销纠错</button><span id="editionUnmatched"></span><span role="status" id="editionStatus"></span><button id="editionNext">下一节</button></div>
     </dialog>
     <dialog id="editionEditDialog" aria-label="个人正文纠错">
     <p>选区原文</p><blockquote id="editionOriginal"></blockquote>
@@ -521,6 +523,7 @@ function initEdition(open = openEdition) {
   $("editionSave").onclick=()=>action(()=>changeEditionText(false));
   $("editionUndo").onclick=()=>action(()=>changeEditionText(true));
   $("editionCancel").onclick=()=>$("editionEditDialog").close();
+  $("editionAi").onclick=()=>action(async()=>{const view=editionView;if(view?.adapter.assist)await view.adapter.assist.open(await selectedEditionAnchor(view));});
   $("editionNote").onclick=()=>action(annotateEdition);
   $("editionClose").onclick=()=>action(closeEdition);
   $("editionDialog").addEventListener("keydown",event=>{

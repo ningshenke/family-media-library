@@ -50,6 +50,7 @@ mod pdf;
 mod progress;
 mod queue_player;
 mod reading_status;
+mod reading_ai;
 mod search;
 mod speech;
 mod subtitle_text;
@@ -284,6 +285,7 @@ pub fn router(store: db::Store) -> Router {
         .merge(opds::routes())
         .merge(opds_input::routes())
         .merge(openlist::routes())
+        .merge(reading_ai::routes())
         .merge(backup::routes())
         .route("/password.js",get(||async {javascript(include_str!("../../web/password.js"))}))
         .route("/registration.js",get(||async {javascript(include_str!("../../web/registration.js"))}))
@@ -396,6 +398,7 @@ async fn instance(
             "videoDirectoryRulesVersion": 3,
             "activityVersion": 1,
             "nasActivityVersion": 1,
+            "readingAssistVersion": 1,
             "notebookVersion": 1,
             "audiobookVersion": 1,
             "audioRecoveryVersion": 1,

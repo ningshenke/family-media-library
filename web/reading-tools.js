@@ -171,6 +171,7 @@ function rememberSelection() {
     reading.selectionOffset = offset;
     reading.noteSelection = selected.endOffset-offset <= 4096 ? selected : null;
     $("newNote").disabled = !reading.noteSelection;
+    readingAssist.buttons();
     $("speechSelection").disabled = false;
     previewBookmark();
   }

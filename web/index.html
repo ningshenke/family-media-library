@@ -64,6 +64,7 @@
     <script src="/track-metadata.js" defer></script>
     <script src="/audiobooks.js" defer></script>
     <script src="/statistics.js" defer></script>
+    <script src="/reading-ai.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -282,6 +283,19 @@
           <p id="metadataError" role="alert"></p>
           <div class="metadataActions"><button type="button" id="metadataCancel">关闭</button><button type="button" id="metadataReload" hidden>重新载入资料</button><button type="submit" class="primary">保存资料</button></div>
         </form>
+      </dialog>
+      <dialog id="assistDialog" aria-labelledby="assistHeading">
+        <h2 id="assistHeading">选区阅读辅助</h2>
+        <p id="assistDestination"></p>
+        <details open><summary>将发送的原文</summary><blockquote id="assistQuote" class="assistText"></blockquote></details>
+        <form id="assistForm">
+          <label>用途<select id="assistAction"><option value="explain">解释</option><option value="translate">翻译</option><option value="ask">提问</option></select></label>
+          <label id="assistLanguageBox" hidden>目标语言<input id="assistLanguage" maxlength="64" value="简体中文"></label>
+          <label id="assistQuestionBox" hidden>你的问题<textarea id="assistQuestion" maxlength="600"></textarea></label>
+          <button type="submit">发送选区</button>
+        </form>
+        <p id="assistStatus" role="status"></p><p id="assistAnswer" class="assistText"></p>
+        <div class="actions"><button id="assistSave" hidden>存为原文批注</button><button id="assistClose">关闭</button></div>
       </dialog>
       <dialog id="noteEditor">
         <form id="noteForm">
@@ -573,6 +587,20 @@
       </section>
       <section id="manage" hidden>
         <h1>书库管理</h1>
+        <details id="assistSettingsBox" class="readerDetail"><summary>AI 阅读辅助</summary>
+          <form id="assistSettings">
+            <label><input type="checkbox" id="assistEnabled"> 允许家庭成员向此模型发送选区</label>
+            <label>聊天接口完整地址<input id="assistEndpoint" type="url" placeholder="http://model:8080/v1/chat/completions"></label>
+            <label>模型名<input id="assistModel" maxlength="200"></label>
+            <label>服务密钥<input id="assistKey" type="password" autocomplete="new-password" maxlength="4096"></label>
+            <label><input id="assistClearKey" type="checkbox"> 清除已保存的密钥</label>
+            <small>变更接口地址时，请重新填写该服务需要的密钥。成员发送前可核对目标和原文。</small>
+            <label>每位成员每日请求上限<input id="assistMemberLimit" type="number" min="1" max="1000" required></label>
+            <label>全库每日请求上限<input id="assistInstanceLimit" type="number" min="1" max="10000" required></label>
+            <small>按 UTC 日期计算。读取已缓存回答不占次数，已发出的失败请求也计入上限。</small>
+            <button>保存阅读辅助设置</button>
+          </form><p id="assistSettingsStatus" role="status"></p>
+        </details>
         <div class="panels">
           <details class="readerDetail" id="missingMedia">
             <summary>失效影音整理</summary>
@@ -753,6 +781,7 @@
           </details>
           <details id="pageNotes" class="readerDetail">
             <summary>本页笔记</summary>
+            <button id="assistSelection" hidden disabled>询问选区</button>
             <button id="newNote" disabled>为选区写笔记</button>
             <div id="pageNoteList" class="readerList" aria-live="polite"></div>
           </details>
