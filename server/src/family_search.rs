@@ -1,0 +1,169 @@
+use crate::{
+    auth::{session, user},
+    db::{Error, Result, Store},
+    metadata,
+};
+use axum::{
+    Json,
+    extract::{Query, State},
+    http::HeaderMap,
+};
+use rusqlite::{Connection, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+const PAGE: u32 = 12;
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Books,
+    Videos,
+    Music,
+    Audiobooks,
+}
+
+#[derive(Deserialize)]
+pub struct Search {
+    q: String,
+    kind: Option<Kind>,
+    #[serde(default)]
+    offset: u32,
+}
+
+// Each arm returns one visible, actionable catalog item. Only the matching groups
+// are paged. Private acquisitions go through the same access view as the reader.
+const BOOKS: &str = "
+SELECT b.id,b.title,'book' AS type,coalesce(json_extract(b.fields,'$.author'),'') AS detail,
+       b.format AS format,NULL AS parent,
+       b.title||' '||coalesce(json_extract(b.fields,'$.author'),'')||' '||
+       coalesce(json_extract(b.fields,'$.series'),'')||' '||coalesce(json_extract(b.fields,'$.publisher'),'')||' '||
+       coalesce((SELECT group_concat(value,' ') FROM json_each(b.fields,'$.tags')),'') AS keywords,
+       0 AS secondary
+FROM catalog b WHERE b.id IN (SELECT book FROM book_access WHERE owner IN(0,?1))";
+
+const MUSIC: &str = "
+SELECT b.id,b.title,'album' AS type,a.artist AS detail,'' AS format,NULL AS parent,
+       b.title||' '||a.artist AS keywords,0 AS secondary
+FROM music_albums a JOIN audio_books b ON b.id=a.book
+WHERE EXISTS(SELECT 1 FROM audio_chapters c WHERE c.book=b.id AND c.available=1)
+UNION ALL
+SELECT c.id,c.title,'track',trim(coalesce(json_extract(t.tags,'$.artist'),a.artist)||' · '||b.title),'',b.id,
+       c.title||' '||b.title||' '||a.artist||' '||coalesce(json_extract(t.tags,'$.artist'),''),1
+FROM audio_chapters c JOIN music_albums a ON a.book=c.book JOIN audio_books b ON b.id=c.book
+LEFT JOIN music_tags t ON t.chapter=c.id WHERE c.is_music=1 AND c.available=1";
+
+const AUDIOBOOKS: &str = "
+SELECT b.id,b.title,'audiobook' AS type,'' AS detail,'' AS format,NULL AS parent,b.title AS keywords,0 AS secondary
+FROM audio_books b WHERE EXISTS(SELECT 1 FROM audio_chapters c WHERE c.book=b.id AND c.is_music=0 AND c.available=1)
+UNION ALL
+SELECT c.id,c.title,'chapter',b.title,'',b.id,c.title||' '||b.title,1
+FROM audio_chapters c JOIN audio_books b ON b.id=c.book WHERE c.is_music=0 AND c.available=1";
+
+// A series-name search opens the most recently watched available episode (otherwise the first).
+// More specific queries list individual matching episodes with their season and episode number.
+const VIDEO_CTE: &str = "WITH live AS (
+ SELECT v.*,p.updated_at,
+        CASE WHEN v.series_key IS NOT NULL AND NOT EXISTS(
+          SELECT 1 FROM json_each(?2) term WHERE instr(lower(v.series),lower(term.value))=0
+        ) THEN 1 ELSE 0 END AS group_series
+ FROM video_catalog v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?1
+ WHERE EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id)
+), grouped AS (
+ SELECT live.*, row_number() OVER(PARTITION BY series_key ORDER BY updated_at DESC,season,season_name,episode,sort_order,id) AS pick,
+        count(*) OVER(PARTITION BY series_key) AS episodes FROM live WHERE group_series=1
+)";
+const VIDEOS: &str = "
+SELECT v.id, v.series AS title,'series' AS type, printf('%d 部影片',v.episodes) AS detail,
+       '' AS format,NULL AS parent,v.series AS keywords,0 AS secondary
+FROM grouped v WHERE v.pick=1
+UNION ALL
+SELECT v.id,v.title,CASE WHEN v.series_key IS NULL THEN 'film' ELSE 'episode' END,
+       CASE WHEN v.series_key IS NULL THEN trim(coalesce(cast(v.year AS text),'')||' '||coalesce(v.edition,'')||' '||v.genre)
+         ELSE v.series||' · '||coalesce(v.season_name,'第'||v.season||'季')||' 第'||v.episode||'集' END,
+       '',NULL,v.title||' '||v.file_title||' '||v.genre||' '||coalesce(v.year,'')||' '||coalesce(v.edition,'')||
+       ' '||coalesce(v.series||' '||coalesce(v.season_name,'第'||v.season||'季')||' 第'||v.episode||'集 '||printf('S%02dE%02d',v.season,v.episode),''),
+       0
+FROM live v WHERE v.group_series=0";
+
+impl Kind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Books => "books",
+            Self::Videos => "videos",
+            Self::Music => "music",
+            Self::Audiobooks => "audiobooks",
+        }
+    }
+
+    fn page(
+        self,
+        db: &Connection,
+        uid: i64,
+        terms: &str,
+        phrase: &str,
+        offset: u32,
+    ) -> Result<Value> {
+        let (prefix, body) = match self {
+            Self::Books => (metadata::CATALOG, BOOKS),
+            Self::Videos => (VIDEO_CTE, VIDEOS),
+            Self::Music => ("", MUSIC),
+            Self::Audiobooks => ("", AUDIOBOOKS),
+        };
+        let join = if prefix.is_empty() { "WITH" } else { "," };
+        let sql=format!("{prefix} {join} items AS ({body})
+            SELECT id,title,type,detail,format,parent FROM items
+            WHERE NOT EXISTS(SELECT 1 FROM json_each(?2) term WHERE instr(lower(keywords),lower(term.value))=0)
+            ORDER BY CASE WHEN lower(title)=lower(?3) THEN 0 WHEN instr(lower(title),lower(?3))=1 THEN 1
+                          WHEN instr(lower(title),lower(?3))>0 THEN 2 ELSE 3 END,
+                     secondary,title COLLATE NOCASE,title,type,id LIMIT ?4 OFFSET ?5");
+        let mut statement = db.prepare_cached(&sql)?;
+        let rows=statement.query_map(params![uid,terms,phrase,PAGE+1,offset],|r|{
+            Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,
+                      "detail":r.get::<_,String>(3)?,"format":r.get::<_,String>(4)?,"parent":r.get::<_,Option<String>>(5)?}))
+        })?;
+        let mut items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let next = (items.len() > PAGE as usize)
+            .then(|| offset.checked_add(PAGE))
+            .flatten();
+        items.truncate(PAGE as usize);
+        Ok(json!({"kind":self.key(),"items":items,"next":next}))
+    }
+}
+pub async fn search(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Query(query): Query<Search>,
+) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    let words: Vec<_> = query.q.split_whitespace().collect();
+    if words.is_empty()
+        || query.q.chars().count() > 150
+        || words.len() > 12
+        || query.q.contains('\0')
+    {
+        return Err(Error::bad("请输入 1 至 150 个字符，最多 12 个关键词"));
+    }
+    if query.offset > 0 && query.kind.is_none() {
+        return Err(Error::bad("翻页时请选择结果类别"));
+    }
+    let terms = serde_json::to_string(&words).map_err(Error::internal)?;
+    let phrase = words.join(" ");
+    store
+        .work(move |db| {
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            let kinds = [Kind::Books, Kind::Videos, Kind::Music, Kind::Audiobooks];
+            let selected = query
+                .kind
+                .as_ref()
+                .map(std::slice::from_ref)
+                .unwrap_or(&kinds);
+            let groups = selected
+                .iter()
+                .map(|k| k.page(&tx, uid, &terms, &phrase, query.offset))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(Json(json!({"groups":groups})))
+        })
+        .await
+}

@@ -511,3 +511,12 @@ article.large {
 #noteBook { max-width:min(26rem,80vw); }
 #bookReview { margin-block:1rem; border-inline-start:3px solid var(--accent); padding-inline-start:.85rem; }
 #reviewExcerpt { white-space:pre-wrap; overflow-wrap:anywhere; max-height:16rem; overflow-y:auto; }
+
+.familySearchForm { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; margin: .75rem 0; }
+.familySearchForm label { font-weight: 600; }
+.familySearchForm input { flex: 1; min-width: 8rem; max-width: 32rem; }
+#familyGroups { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: 1.5rem; align-items: start; }
+#familyGroups ul { list-style: none; padding: 0; margin: .3rem 0 .8rem; }
+#familyGroups li { display: grid; justify-items: start; gap: .15rem; padding: .35rem 0; }
+#familyGroups li button { text-align: start; overflow-wrap: anywhere; max-width: 100%; }
+#familyGroups .meta { overflow-wrap: anywhere; }

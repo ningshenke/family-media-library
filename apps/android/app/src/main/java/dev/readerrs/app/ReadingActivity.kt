@@ -229,7 +229,7 @@ class ReadingActivity : Activity() {
 
     @Deprecated("Activity back navigation")
     override fun onBackPressed() {
-        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]'); if (dialog) { dialog.close(); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','chooseBack','resolveBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
+        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]'); if (dialog) { dialog.close(); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','chooseBack','resolveBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
             if (it != "true" && !isFinishing) finish()
         }
     }

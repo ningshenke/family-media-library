@@ -314,9 +314,10 @@ async function compatibleVideo(s) {
     }
   }
 }
-async function openVideo(video, autoplay = false, replay = false) {
+async function openVideo(video, autoplay = false, replay = false, fromSearch = watching?.fromSearch || false) {
   const fromShelf = watching?.fromShelf || !$("collection").hidden;
-  const catalog = video.series && (fromShelf || !videoCatalog.some(v => v.id === video.id)) ? await api("/videos") : videoCatalog;
+  const catalog = video.series && (fromSearch || fromShelf || !videoCatalog.some(v => v.id === video.id))
+    ? await api("/videos?"+new URLSearchParams({series:video.series.id})) : videoCatalog;
   await leaveVideo();
   const player = document.createElement("video");
   const mkv = video.mime === "video/x-matroska";
@@ -349,7 +350,7 @@ async function openVideo(video, autoplay = false, replay = false) {
   const p = data.progress;
   const s = {
     id: video.id,
-    fromShelf,
+    fromShelf, fromSearch,
     player,
     resumeAt: replay && p.positionMs === p.durationMs ? 0 : p.positionMs / 1000,
     lastGood: p.positionMs / 1000,
@@ -366,7 +367,7 @@ async function openVideo(video, autoplay = false, replay = false) {
   };
   watching = s;
   activityMeter.attach(player,"video",video.id);
-  $("backVideo").textContent = fromShelf ? "← 返回书架" : "← 返回视频库";
+  $("backVideo").textContent = fromSearch ? "← 返回搜索结果" : fromShelf ? "← 返回书架" : "← 返回视频库";
   $("watchTitle").textContent = [video.title,video.edition].filter(Boolean).join(" · ");
   episodePicker(video, catalog);
   $("watchProgress").textContent = p.revision
@@ -489,7 +490,9 @@ function initVideos() {
   $("backVideo").onclick = () =>
     action(async () => {
       const fromShelf = watching?.fromShelf;
+      const fromSearch = watching?.fromSearch;
       await leaveVideo();
+      if (fromSearch) return familySearch.back();
       if (fromShelf) return loadCollection("shelf");
       await showVideos();
     });

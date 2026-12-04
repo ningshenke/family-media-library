@@ -23,6 +23,7 @@ mod edition_positions;
 mod episode_names;
 mod epub;
 mod epub_fonts;
+mod family_search;
 mod format;
 mod kindle;
 mod kindle_html;
@@ -132,6 +133,8 @@ pub fn router(store: db::Store) -> Router {
         .route("/covers.js",get(||async { javascript(include_str!("../../web/covers.js")) }))
         .route("/metadata.js",get(||async { javascript(include_str!("../../web/metadata.js")) }))
         .route("/shelf.js",get(||async { javascript(include_str!("../../web/shelf.js")) }))
+        .route("/family-search.js",get(||async { javascript(include_str!("../../web/family-search.js")) }))
+        .route("/api/v1/library-search",get(family_search::search))
         .route("/browse.js",get(||async { javascript(include_str!("../../web/browse.js")) }))
         .route("/book-upload.js",get(||async { javascript(include_str!("../../web/book-upload.js")) }))
         .route("/originals.js",get(||async { javascript(include_str!("../../web/originals.js")) }))
@@ -382,6 +385,7 @@ async fn instance(
             "localAudioTrackVersion": u8::from(matroska_tracks::supported()),
             "embeddedSubtitlesVersion": u8::from(matroska_tracks::supported()),
             "localSubtitlesVersion": 1,
+            "familySearchVersion": 1,
             "localVideoTranscodeVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
             "localMkvRemuxVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
             "readerNavigationVersion": 1,

@@ -237,6 +237,18 @@ const listening = (() => {
     if(musicMode && (!port || navigator.userAgent.includes("FamilyMusicQueue/1")))return openQueue({album:book.id,track});
     return begin(book,track);
   }
+  async function openSearch(hit) {
+    await leave();
+    musicMode = hit.type === "album" || hit.type === "track";
+    await open({id:hit.parent || hit.id},hit.parent ? hit.id : undefined);
+    if (!active) return; // The Android system player opens above the search results.
+    active.fromSearch = true;
+    $("audioBooks").dataset.view = musicMode ? "music" : "audioBooks";
+    $("audioLibraryTitle").textContent = musicMode ? "音乐" : "有声书";
+    $("audioBrowsing").hidden = true;
+    $("audioClose").textContent = "返回搜索结果";
+    panel("audioBooks");
+  }
   function openQueue(selection){return begin(null,null,selection);}
   async function begin(book,track,selection) {
     ++generation;
@@ -297,6 +309,7 @@ const listening = (() => {
   }
   async function show(music = musicMode,offset = 0,query = $("musicQuery").value.trim()) {
     musicMode=music;
+    $("audioBrowsing").hidden=false;
     const catalog = await api(music ? "/music/albums?"+new URLSearchParams({q:query,offset}) : "/audiobooks");
     $("audioBooks").dataset.view=music ? "music" : "audioBooks";
     $("audioLibraryTitle").textContent=music ? "音乐" : "有声书";
@@ -387,12 +400,14 @@ const listening = (() => {
       action(() => advance(active,1));
     $("audioClose").onclick = () =>
       action(async () => {
+        const fromSearch=active?.fromSearch;
         await leave();
+        if(fromSearch)return familySearch.back();
         await show();
       });
     addEventListener("pagehide", () => {
       if (active) record(active).catch(() => {});
     });
   }
-  return { init, reset, leave, show, signedIn, openQueue, refreshQueue };
+  return { init, reset, leave, show, signedIn, openQueue, openSearch, refreshQueue };
 })();

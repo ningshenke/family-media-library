@@ -47,8 +47,16 @@ pub async fn play(
     State(store): State<Store>,
     Path(book): Path<String>,
     headers: HeaderMap,
+    selection: Option<Json<Selection>>,
 ) -> Result<Json<Value>> {
-    grant(store, session(&headers)?, book, false, None).await
+    grant(
+        store,
+        session(&headers)?,
+        book,
+        false,
+        selection.and_then(|v| v.0.track),
+    )
+    .await
 }
 #[derive(Default, Deserialize)]
 pub struct Selection {

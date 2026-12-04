@@ -89,7 +89,16 @@ struct SeriesEpisode {
     folder: String,
 }
 
-pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Vec<Video>>> {
+#[derive(Deserialize, Default)]
+pub struct Filter {
+    id: Option<String>,
+    series: Option<String>,
+}
+pub async fn list(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    axum::extract::Query(filter): axum::extract::Query<Filter>,
+) -> Result<Json<Vec<Video>>> {
     let key = session(&headers)?;
     store.work(move |db| {
         let uid = user(db, &key)?.id;
@@ -97,10 +106,11 @@ pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json
             "SELECT v.id,v.title,v.mime,v.size,EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id),
                     p.position_ms,p.duration_ms,p.revision,p.updated_at,v.year,v.genre,v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition,v.sort_order
              FROM video_catalog v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?
-             WHERE EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id) OR p.user_id IS NOT NULL
+             WHERE (EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id) OR p.user_id IS NOT NULL)
+             AND (?2 IS NULL OR v.id=?2) AND (?3 IS NULL OR v.series_key=?3)
              ORDER BY v.sort_order IS NULL,v.sort_order,v.title,v.id"
         )?;
-        let rows = query.query_map([uid], |row| {
+        let rows = query.query_map(params![uid,filter.id,filter.series], |row| {
             let series=match row.get::<_,Option<String>>(11)? {
                 Some(id)=>Some(SeriesEpisode{id,title:row.get(12)?,season:row.get(13)?,episode:row.get(14)?,file_title:row.get(15)?,folder:row.get(16)?,season_name:row.get(17)?}),
                 None=>None,

@@ -63,6 +63,7 @@ async function api(path, method = "GET", body, signal) {
 async function resetSession() {
   activityMeter.reset();
   statistics.close();
+  familySearch.reset();
   passwords.close();
   await readerDeviceSession.signOut(token);
   resetPdfControls();
@@ -107,6 +108,7 @@ async function resetSession() {
 }
 function panel(name) {
   activityMeter.setBook(name==="reader" ? reading?.book.id : null);
+  familySearch.panelChanged(name);
   if (name!=="statistics") statistics.close();
   if (name !== "manage") {backupPanel.close(); registration.close();}
   if (name !== "collection" || collection !== "shelf") externalReaders.close();
@@ -119,6 +121,7 @@ function panel(name) {
     "account",
     "collection",
     "statistics",
+    "familyResults",
     "bookmarkLibrary",
     "noteLibrary",
     "manage",
@@ -247,6 +250,7 @@ async function openBook(book, target = null) {
     ...detail,
     defaultToc: detail.toc,
     toc: detail.txtLayout?.chapters ?? detail.toc,
+    returnToSearch: Boolean(target?.fromSearch),
     returnToBookmarks: Boolean(target?.fromLibrary),
     returnToNotes: Boolean(target?.fromNotes),
   };
@@ -277,6 +281,7 @@ async function openBook(book, target = null) {
   txtRules.openBook(state);
   state.selectChapter = chapterPicker(state.toc, $("toc"), $("tocGroup"), page, false);
   $("readBook").textContent = book.title;
+  $("back").textContent = state.returnToSearch ? "← 返回搜索结果" : "← 返回书房";
   panel("reader");
   await drawPage(result, offset, target);
   if(state.imagePublication) await openEdition({page,offset});
@@ -463,7 +468,7 @@ $("navigation").onclick = (event) => {
 $("search").oninput = drawBooks;
 $("back").onclick = () =>
   action(() =>
-    editionView ? editionBack() : reading?.returnToNotes ? openNoteLibrary() : reading?.returnToBookmarks ? openBookmarkLibrary() : loadCollection(),
+    editionView ? editionBack() : reading?.returnToSearch ? familySearch.back() : reading?.returnToNotes ? openNoteLibrary() : reading?.returnToBookmarks ? openBookmarkLibrary() : loadCollection(),
   );
 $("refresh").onclick = () => action(() => loadCollection());
 $("prev").onclick = () => action(() => turnAdjacent(-1));
@@ -560,6 +565,7 @@ $("pdfDefault").onchange = () =>
       notice("已保存 PDF 默认阅读方式。");
     });
 uploadDirectories.init();
+familySearch.init();
 bookReplacements.init();
 originalManager.init();
 initVideoUploads();
