@@ -382,6 +382,7 @@ async fn instance(
             "localAudioTrackVersion": u8::from(matroska_tracks::supported()),
             "embeddedSubtitlesVersion": u8::from(matroska_tracks::supported()),
             "localSubtitlesVersion": 1,
+            "localVideoTranscodeVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
             "localMkvRemuxVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
             "readerNavigationVersion": 1,
             "deviceSessionVersion": 1,

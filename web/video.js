@@ -202,6 +202,7 @@ function discardPlayer() {
   const s = watching;
   watching = null;
   if (s) {
+    s.videoRequest?.abort();
     s.audioRequest?.abort();
     s.player.pause();
     s.player.removeAttribute("src");
@@ -250,6 +251,7 @@ async function leaveVideo() {
   const s = watching;
   if (!s) return;
   s.closing = true;
+  s.videoRequest?.abort();
   s.audioRequest?.abort();
   s.player.pause();
   try {
@@ -260,23 +262,76 @@ async function leaveVideo() {
   }
   discardPlayer();
 }
+function playbackOptions(player, compatible = false) {
+  if (compatible) return "?compatible=true";
+  const codecs = {hevc:"hvc1.1.6.L93.B0", vp9:"vp09.00.30.08", av1:"av01.0.04M.08"};
+  const copy = Object.entries(codecs).filter(([, codec]) =>
+    player.canPlayType('video/mp4; codecs="'+codec+'"') !== "").map(([name]) => name);
+  return copy.length ? "?copy="+copy.join(",") : "";
+}
+function showPlaybackMode(s, data) {
+  s.compatible = data.mode === "video-transcode";
+  $("videoMode").textContent = {direct:"原片播放", remux:"转封装播放",
+    "audio-transcode":"音轨已转换", "video-transcode":"兼容播放 · H.264"}[data.mode] || "";
+  $("videoCompatible").hidden = s.compatible;
+}
+async function compatibleVideo(s) {
+  if (watching !== s || s.closing || s.videoRequest || s.compatible) return;
+  const request = s.videoRequest = new AbortController();
+  s.audioRequest?.abort();
+  const resume = s.ready && !s.player.error ? s.player.currentTime : s.lastGood;
+  const autoplay = s.wantsPlayback || (!s.player.paused && !s.player.ended);
+  s.ready = false;
+  s.player.pause();
+  $("videoError").textContent = "";
+  $("videoMode").textContent = "服务器正在生成 H.264 播放副本，首次准备需要一些时间。";
+  const control = $("videoCompatible");
+  control.hidden = false;
+  control.textContent = "取消转换";
+  control.onclick = () => request.abort();
+  try {
+    const data = await api("/videos/"+s.id+"/play?compatible=true","POST",undefined,request.signal);
+    if (watching !== s || s.closing || request.signal.aborted) return;
+    if (data.mode !== "video-transcode") throw Error("此服务器尚未提供视频兼容转换。");
+    s.resumeAt = resume;
+    s.autoplay = autoplay;
+    s.streamSrc = data.src;
+    showPlaybackMode(s,data);
+    attachAudioChoices(s,data.audio);
+    s.player.src = data.src;
+    s.subtitles?.refreshSource();
+  } catch (e) {
+    if (watching === s && !s.closing) {
+      s.ready = !s.player.error && Number.isFinite(s.player.duration);
+      $("videoMode").textContent = "";
+      $("videoError").textContent = request.signal.aborted ? "已取消准备播放副本。" : e.message;
+    }
+  } finally {
+    s.videoRequest = null;
+    if (watching === s) {
+      control.textContent = "使用兼容播放";
+      control.onclick = () => compatibleVideo(s);
+    }
+  }
+}
 async function openVideo(video, autoplay = false, replay = false) {
   const fromShelf = watching?.fromShelf || !$("collection").hidden;
   const catalog = video.series && (fromShelf || !videoCatalog.some(v => v.id === video.id)) ? await api("/videos") : videoCatalog;
   await leaveVideo();
+  const player = document.createElement("video");
   const mkv = video.mime === "video/x-matroska";
   const cancel = $("cancelVideoPrepare");
   const opener = document.activeElement;
   const request = new AbortController();
   if (mkv) {
-    notice("正在准备 MKV 播放文件，首次转换音轨可能需要一些时间…");
+    notice("正在准备影片。首次转换画面或音轨可能需要一些时间…");
     cancel.hidden = false;
     cancel.onclick = () => request.abort();
     cancel.focus();
   }
   let data;
   try {
-    data = await api("/videos/" + video.id + "/play", "POST", undefined, request.signal);
+    data = await api("/videos/" + video.id + "/play" + playbackOptions(player), "POST", undefined, request.signal);
   } catch (error) {
     if (!request.signal.aborted) throw error;
     opener?.focus();
@@ -286,7 +341,6 @@ async function openVideo(video, autoplay = false, replay = false) {
     if (mkv) { cancel.hidden = true; cancel.onclick = null; }
   }
   if (mkv) notice();
-  const player = document.createElement("video");
   player.controls = true;
   player.playsInline = true;
   player.preload = "metadata";
@@ -323,6 +377,9 @@ async function openVideo(video, autoplay = false, replay = false) {
   $("videoSubtitles").hidden = true;
   $("videoSubtitles").replaceChildren();
   attachAudioChoices(s, data.audio);
+  $("videoCompatible").textContent = "使用兼容播放";
+  $("videoCompatible").onclick = () => compatibleVideo(s);
+  showPlaybackMode(s,data);
   panel("watch");
   player.onloadedmetadata = () => {
     if (watching !== s || !Number.isFinite(player.duration)) return;
@@ -352,9 +409,20 @@ async function openVideo(video, autoplay = false, replay = false) {
       save();
     }
   };
+  player.onloadeddata = () => {
+    if (watching === s && !s.closing && !player.videoWidth && !s.autoTried && !s.compatible) {
+      s.autoTried = true;
+      compatibleVideo(s);
+    }
+  };
   player.onerror = () => {
     if (watching !== s || s.closing) return;
-    $("videoError").textContent = "播放失败。请返回视频库重新打开，或检查本机是否支持该视频编码。";
+    if ([3,4].includes(player.error?.code) && !s.autoTried && !s.compatible) {
+      s.autoTried = true;
+      compatibleVideo(s);
+    } else {
+      $("videoError").textContent = "播放失败。请检查连接，或重新打开影片。";
+    }
   };
   player.src = data.src;
   attachVideoSubtitles(s).catch(e => { if (watching === s) notice(e.message, true); });
@@ -377,7 +445,7 @@ function attachAudioChoices(s, audio) {
   select.disabled = false;
   select.value = audio.selected ?? "";
   select.onchange = async () => {
-    if (watching !== s || s.closing) return;
+    if (watching !== s || s.closing || s.videoRequest) return;
     const request = s.audioRequest = new AbortController();
     const selected = select.value === "" ? null : Number(select.value);
     select.disabled = true;
@@ -385,7 +453,7 @@ function attachAudioChoices(s, audio) {
     cancel.onclick = () => request.abort();
     feedback.textContent = "正在准备音轨…";
     try {
-      const data = await api("/videos/" + s.id + "/audio-choice", "PUT",
+      const data = await api("/videos/" + s.id + "/audio-choice" + playbackOptions(s.player,s.compatible), "PUT",
         {track: selected, revision: audio.revision}, request.signal);
       if (watching !== s || s.closing) return;
       audio = data.audio;
@@ -397,6 +465,7 @@ function attachAudioChoices(s, audio) {
       }
       s.ready = false;
       s.streamSrc = data.src;
+      showPlaybackMode(s,data);
       s.player.src = data.src;
       s.subtitles?.refreshSource();
       feedback.textContent = "";

@@ -42,6 +42,11 @@ static int list(AVFormatContext *input) {
         const char *format = format_name(st->codecpar->codec_id);
         if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
             printf("%u%caudio/%s%c", i, 0, avcodec_get_name(st->codecpar->codec_id), 0);
+        } else if (st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && !(st->disposition & AV_DISPOSITION_ATTACHED_PIC)) {
+            const char *name = avcodec_get_name(st->codecpar->codec_id);
+            if (st->codecpar->codec_id == AV_CODEC_ID_H264 && st->codecpar->format != AV_PIX_FMT_YUV420P &&
+                st->codecpar->format != AV_PIX_FMT_YUVJ420P) name = "h264-other";
+            printf("%u%cvideo/%s%c", i, 0, name, 0);
         } else if (format) {
             printf("%u%c%s%c", i, 0, format, 0);
         } else continue;
@@ -137,7 +142,8 @@ static int extract(AVFormatContext *input, unsigned index) {
 
 int main(int argc, char **argv) {
     if (argc != 2) return UNAVAILABLE;
-    bool probe = !strcmp(argv[1], "list");
+    bool mp4 = !strcmp(argv[1], "list-mp4");
+    bool probe = mp4 || !strcmp(argv[1], "list");
     unsigned long index = 0;
     if (!probe) {
         char *end;
@@ -149,7 +155,7 @@ int main(int argc, char **argv) {
     av_log_set_level(AV_LOG_ERROR);
     av_log_set_callback(note_error);
     int fd = STDIN_FILENO;
-    AVFormatContext *input = open_matroska(&fd);
-    if (!input) return INVALID;
+    AVFormatContext *input = open_media(&fd, mp4 ? "mov" : "matroska");
+    if (!input || (probe && avformat_find_stream_info(input, NULL) < 0)) return INVALID;
     return probe ? list(input) : extract(input, index);
 }

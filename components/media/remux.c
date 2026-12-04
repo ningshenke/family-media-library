@@ -4,6 +4,7 @@
 #include "reader_limits.h"
 #include "matroska_input.h"
 #include "audio_convert.h"
+#include "video_convert.h"
 #include <libavformat/avformat.h>
 #include <libavutil/mem.h>
 #include <libavutil/pixfmt.h>
@@ -47,7 +48,7 @@ static AVIOContext *output_io(int *fd) {
     return ctx;
 }
 
-static int configure_tracks(AVFormatContext *input, AVFormatContext *output, int *map, int audio, AudioConvert *convert) {
+static int configure_tracks(AVFormatContext *input, AVFormatContext *output, int *map, int audio, AudioConvert *convert, VideoConvert *video, bool encode, bool modern) {
     if (audio >= 0 && ((unsigned)audio >= input->nb_streams ||
         input->streams[audio]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO)) return CODEC;
     unsigned videos = 0;
@@ -57,22 +58,26 @@ static int configure_tracks(AVFormatContext *input, AVFormatContext *output, int
         map[i] = -1;
         if (src->disposition & AV_DISPOSITION_ATTACHED_PIC) continue;
         if (codec->codec_type == AVMEDIA_TYPE_VIDEO) {
-            if (++videos > 1 || codec->codec_id != AV_CODEC_ID_H264 ||
-                (codec->format != AV_PIX_FMT_YUV420P && codec->format != AV_PIX_FMT_YUVJ420P)) return CODEC;
+            bool avc = codec->codec_id == AV_CODEC_ID_H264 &&
+                (codec->format == AV_PIX_FMT_YUV420P || codec->format == AV_PIX_FMT_YUVJ420P);
+            bool mp4_codec = modern && (codec->codec_id == AV_CODEC_ID_HEVC ||
+                codec->codec_id == AV_CODEC_ID_VP9 || codec->codec_id == AV_CODEC_ID_AV1);
+            if (++videos > 1 || (!encode && !avc && !mp4_codec)) return CODEC;
         } else if (codec->codec_type == AVMEDIA_TYPE_AUDIO) {
             if (audio >= 0 && (unsigned)audio != i) continue;
-            if (codec->codec_id != AV_CODEC_ID_AAC && (audio < 0 ||
-                (codec->codec_id != AV_CODEC_ID_AC3 && codec->codec_id != AV_CODEC_ID_EAC3))) return CODEC;
+            if (codec->codec_id != AV_CODEC_ID_AAC && audio < 0) return CODEC;
         } else continue;
         AVStream *dst = avformat_new_stream(output, NULL);
         if (!dst) return LIMIT;
-        if (codec->codec_type == AVMEDIA_TYPE_AUDIO && codec->codec_id != AV_CODEC_ID_AAC) {
+        if (codec->codec_type == AVMEDIA_TYPE_VIDEO && encode) {
+            if (video_convert_open(video, src, dst, output) < 0) return CODEC;
+        } else if (codec->codec_type == AVMEDIA_TYPE_AUDIO && codec->codec_id != AV_CODEC_ID_AAC) {
             if (audio_convert_open(convert, src, dst, output) < 0) return CODEC;
         } else {
             if (avcodec_parameters_copy(dst->codecpar, codec) < 0) return LIMIT;
             dst->time_base = src->time_base;
         }
-        dst->codecpar->codec_tag = 0;
+        dst->codecpar->codec_tag = (!encode && codec->codec_id == AV_CODEC_ID_HEVC) ? MKTAG('h','v','c','1') : 0;
         dst->avg_frame_rate = src->avg_frame_rate;
         dst->sample_aspect_ratio = src->sample_aspect_ratio;
         dst->disposition = src->disposition;
@@ -86,13 +91,16 @@ static int configure_tracks(AVFormatContext *input, AVFormatContext *output, int
 
 int main(int argc, char **argv) {
     char *end;
-    if (argc != 2 && argc != 3) return UNAVAILABLE;
+    if (argc != 4 && argc != 5) return UNAVAILABLE;
+    bool encode = !strcmp(argv[2], "h264"), modern = !strcmp(argv[2], "copy");
+    if (!encode && !modern && strcmp(argv[2], "remux")) return UNAVAILABLE;
+    if (strcmp(argv[3], "mov") && strcmp(argv[3], "matroska")) return UNAVAILABLE;
     unsigned long long budget = strtoull(argv[1], &end, 10);
     if (!budget || *end || budget > (1ULL << 40)) return UNAVAILABLE;
     int audio = -1;
-    if (argc == 3) {
-        unsigned long slot = strtoul(argv[2], &end, 10);
-        if (!*argv[2] || *end || slot >= MAX_STREAMS) return CODEC;
+    if (argc == 5) {
+        unsigned long slot = strtoul(argv[4], &end, 10);
+        if (!*argv[4] || *end || slot >= MAX_STREAMS) return CODEC;
         audio = (int)slot;
     }
     unsigned long seconds = 300;
@@ -106,14 +114,15 @@ int main(int argc, char **argv) {
     av_log_set_level(AV_LOG_ERROR);
     av_log_set_callback(note_error);
     int in_fd = STDIN_FILENO, out_fd = STDOUT_FILENO;
-    AVFormatContext *input = open_matroska(&in_fd), *output = NULL;
+    AVFormatContext *input = open_media(&in_fd, argv[3]), *output = NULL;
     if (!input || avformat_find_stream_info(input, NULL) < 0 || input->nb_streams > MAX_STREAMS) return INVALID;
     if (avformat_alloc_output_context2(&output, NULL, "mp4", NULL) < 0) return UNAVAILABLE;
     if (!(output->pb = output_io(&out_fd))) return LIMIT;
     output->flags |= AVFMT_FLAG_CUSTOM_IO | AVFMT_FLAG_BITEXACT;
     int map[MAX_STREAMS];
     AudioConvert convert = {0};
-    int result = configure_tracks(input, output, map, audio, &convert);
+    VideoConvert video = {0};
+    int result = configure_tracks(input, output, map, audio, &convert, &video, encode, modern);
     if (result) return result;
     if (avformat_write_header(output, NULL) < 0) return INVALID;
     AVPacket *pkt = av_packet_alloc();
@@ -129,7 +138,9 @@ int main(int argc, char **argv) {
             AVStream *dst = output->streams[map[index]];
             audio_packet |= index == audio;
             video_packet |= src->codecpar->codec_type == AVMEDIA_TYPE_VIDEO;
-            if (convert.input == src) {
+            if (video.input == src) {
+                ret = video_convert_packet(&video, pkt);
+            } else if (convert.input == src) {
                 ret = audio_convert_packet(&convert, pkt);
             } else {
                 av_packet_rescale_ts(pkt, src->time_base, dst->time_base);
@@ -142,6 +153,11 @@ int main(int argc, char **argv) {
         av_packet_unref(pkt);
     }
     if (ret != AVERROR_EOF || !video_packet || (audio >= 0 && !audio_packet) || media_error) return INVALID;
+    if (video.input) {
+        ret = video_convert_finish(&video);
+        if (ret < 0) return mux_error(ret);
+        if (media_error) return INVALID;
+    }
     if (convert.input) {
         ret = audio_convert_finish(&convert);
         if (ret < 0) return mux_error(ret);

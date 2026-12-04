@@ -31,13 +31,17 @@ FROM rust-base AS media-build
 WORKDIR /build
 ARG AV_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends libavformat-dev=${AV_VERSION} libseccomp-dev
-COPY components/common/reader_limits.h components/media/matroska_input.h components/media/remux.c components/media/captions.c components/media/audio_convert.h components/media/audio_convert.c ./
-RUN cc -std=c11 -O2 -Wall -Wextra -Werror remux.c audio_convert.c -lswresample -lavformat -lavcodec -lavutil -lseccomp -o reader-video-remux
+RUN apt-get install -y --no-install-recommends libswscale-dev=${AV_VERSION}
+# Use the same Debian build for the image scaler and the headers used by the worker.
+RUN apt-get download libswscale6=${AV_VERSION} && mv libswscale6_*.deb /build/libswscale.deb
+COPY components/common/reader_limits.h components/media/matroska_input.h components/media/remux.c components/media/captions.c components/media/audio_convert.h components/media/audio_convert.c components/media/video_convert.h components/media/video_convert.c ./
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror remux.c audio_convert.c video_convert.c -lswscale -lswresample -lavformat -lavcodec -lavutil -lseccomp -o reader-video-remux
 RUN cc -std=c11 -O2 -Wall -Wextra -Werror captions.c -lavformat -lavcodec -lavutil -lseccomp -o reader-video-captions
 
 FROM pdf-runtime
 ARG AV_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends libmobi0=0.11+dfsg-1 libseccomp2 libavformat59=${AV_VERSION} && rm -rf /var/lib/apt/lists/*
+RUN --mount=from=media-build,source=/build/libswscale.deb,target=/tmp/libswscale.deb dpkg -i /tmp/libswscale.deb
 COPY --from=media-build /build/reader-video-captions /usr/local/bin/reader-video-captions
 COPY --from=media-build /build/reader-video-remux /usr/local/bin/reader-video-remux
 COPY --from=kindle-build /build/reader-kindle-extract /usr/local/bin/reader-kindle-extract

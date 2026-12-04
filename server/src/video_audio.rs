@@ -6,12 +6,35 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+#[derive(Deserialize, Default)]
+pub struct Playback {
+    #[serde(default)]
+    compatible: bool,
+    #[serde(default)]
+    copy: String,
+}
+impl Playback {
+    fn profile(&self, codec: Option<&str>) -> video_remux::Profile {
+        use video_remux::Profile;
+        if self.compatible {
+            return Profile::H264;
+        }
+        match codec {
+            Some("h264") => Profile::Remux,
+            Some(name @ ("hevc" | "vp9" | "av1")) if self.copy.split(',').any(|v| v == name) => {
+                Profile::Copy
+            }
+            _ => Profile::H264,
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Update {
@@ -23,9 +46,10 @@ pub async fn choose(
     State(store): State<Store>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    Query(playback): Query<Playback>,
     Json(update): Json<Update>,
 ) -> Result<Json<Value>> {
-    grant(store, id, session(&headers)?, Some(update)).await
+    grant(store, id, session(&headers)?, Some(update), playback).await
 }
 
 fn choice(db: &Connection, uid: i64, id: &str) -> Result<(Option<u8>, i64)> {
@@ -78,10 +102,12 @@ pub(crate) async fn grant(
     id: String,
     key: String,
     update: Option<Update>,
+    playback: Playback,
 ) -> Result<Json<Value>> {
     let root = store.videos.clone();
     let lookup = id.clone();
     let lookup_key = key.clone();
+    let requested = playback.compatible || update.is_some();
     let (source, previous) = store
         .work(move |db| {
             let uid = user(db, &lookup_key)?.id;
@@ -90,12 +116,13 @@ pub(crate) async fn grant(
                 db.query_row("SELECT mime FROM videos WHERE id=?", [&lookup], |r| {
                     r.get(0)
                 })?;
-            let source = if mime == video_remux::MIME {
+            let previous = choice(db, uid, &lookup)?;
+            let source = if mime == video_remux::MIME || requested || previous.0.is_some() {
                 Some(video_stream::original(db, &root, &lookup)?)
             } else {
                 None
             };
-            Ok((source, choice(db, uid, &lookup)?))
+            Ok((source, previous))
         })
         .await?;
     if let Some(change) = &update {
@@ -109,10 +136,27 @@ pub(crate) async fn grant(
     let selected = update.as_ref().map_or(previous.0, |change| change.track);
     let mut tracks = Vec::new();
     let mut variant = None;
+    let mut profile = video_remux::Profile::Remux;
     if let Some(original) = &source {
-        tracks = store.matroska_tracks.directory(&id, original).await?.audio;
+        let directory = store.matroska_tracks.directory(&id, original).await?;
+        profile = if original.mime == video_remux::MIME {
+            playback.profile(directory.video_codec.as_deref())
+        } else {
+            video_remux::Profile::H264
+        };
+        tracks = directory.audio;
         variant = rendition(&tracks, selected)?;
-        store.video_remux.prepare(&id, original, variant).await?;
+        if profile == video_remux::Profile::H264 && variant.is_none() {
+            variant = tracks
+                .iter()
+                .filter(|t| t.playable)
+                .min_by_key(|t| !t.default)
+                .map(|t| t.index);
+        }
+        store
+            .video_remux
+            .prepare(&id, original, variant, profile)
+            .await?;
     }
     let converted = tracks
         .iter()
@@ -138,7 +182,9 @@ pub(crate) async fn grant(
                         params![uid, id, selected, revision],
                     )?;
                 }
-                if converted {
+                if profile == video_remux::Profile::H264 {
+                    "video-transcode"
+                } else if converted {
                     "audio-transcode"
                 } else {
                     "remux"
@@ -148,6 +194,12 @@ pub(crate) async fn grant(
             };
             let progress = video::progress(&tx, uid, &id)?;
             let secret = video::ticket(&tx, &key, &id)?;
+            if profile != video_remux::Profile::Remux {
+                tx.execute(
+                    "INSERT INTO video_playback_profiles(ticket,profile) VALUES(?,?)",
+                    params![digest(secret.as_bytes()), profile.name()],
+                )?;
+            }
             if let Some(slot) = variant {
                 tx.execute(
                     "INSERT INTO video_audio_tickets(ticket,stream) VALUES(?,?)",

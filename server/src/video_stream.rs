@@ -1,3 +1,4 @@
+use crate::video_remux::Profile;
 use crate::{
     auth::digest,
     db::{Error, Result, Store},
@@ -133,17 +134,23 @@ pub(crate) fn authorized_video(db: &rusqlite::Connection, key: &str) -> Result<S
     Ok(authorized_rendition(db, key)?.0)
 }
 
-fn authorized_rendition(db: &rusqlite::Connection, key: &str) -> Result<(String, Option<u8>)> {
-    db.query_row(
-        "SELECT t.video,a.stream FROM video_tickets t
+fn authorized_rendition(
+    db: &rusqlite::Connection,
+    key: &str,
+) -> Result<(String, Option<u8>, Profile)> {
+    let (video, audio, profile) = db
+        .query_row(
+            "SELECT t.video,a.stream,p.profile FROM video_tickets t
+        LEFT JOIN video_playback_profiles p ON p.ticket=t.digest
         LEFT JOIN video_audio_tickets a ON t.digest=a.ticket
         JOIN sessions s ON s.digest=t.session_digest JOIN videos v ON v.id=t.video
         WHERE t.digest=? AND t.expires>unixepoch() AND s.expires>unixepoch()",
-        [key],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-    .optional()?
-    .ok_or_else(denied)
+            [key],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .ok_or_else(denied)?;
+    Ok((video, audio, Profile::stored(profile)?))
 }
 
 pub async fn stream(
@@ -158,14 +165,14 @@ pub async fn stream(
     let key = digest(ticket.as_bytes());
     let first_key = key.clone();
     let root = store.videos.clone();
-    let (id, audio, source) = store
+    let (id, audio, profile, source) = store
         .work(move |db| {
-            let (id, audio) = authorized_rendition(db, &first_key)?;
+            let (id, audio, profile) = authorized_rendition(db, &first_key)?;
             let source = original(db, &root, &id)?;
-            Ok((id, audio, source))
+            Ok((id, audio, profile, source))
         })
         .await?;
-    if source.mime != crate::video_remux::MIME {
+    if source.mime != crate::video_remux::MIME && profile == Profile::Remux {
         return serve_file(
             source.file,
             &id,
@@ -177,7 +184,10 @@ pub async fn stream(
         )
         .await;
     }
-    let prepared = store.video_remux.prepare(&id, &source, audio).await?;
+    let prepared = store
+        .video_remux
+        .prepare(&id, &source, audio, profile)
+        .await?;
     let file = prepared.file;
     // Preparing a cold or evicted rendition can take time. Recheck the session and
     // the current source path before sending even a cached byte.
@@ -189,7 +199,7 @@ pub async fn stream(
         })
         .await?;
     let size = file.metadata()?.len();
-    let tag = crate::video_remux::tag(&id, audio, &file)?;
+    let tag = crate::video_remux::tag(&id, audio, profile, &file)?;
     serve_file(
         file,
         &tag,

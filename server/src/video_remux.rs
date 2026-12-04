@@ -21,6 +21,30 @@ use tokio::{
 
 pub(crate) const MIME: &str = "video/x-matroska";
 pub(crate) const PROCESSOR: &str = "/usr/local/bin/reader-video-remux";
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Profile {
+    #[default]
+    Remux,
+    Copy,
+    H264,
+}
+impl Profile {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Remux => "remux",
+            Self::Copy => "copy",
+            Self::H264 => "h264",
+        }
+    }
+    pub fn stored(value: Option<String>) -> Result<Self> {
+        match value.as_deref() {
+            None => Ok(Self::Remux),
+            Some("copy") => Ok(Self::Copy),
+            Some("h264") => Ok(Self::H264),
+            _ => Err(Error::bad("无效的播放格式")),
+        }
+    }
+}
 const MIB: u64 = 1024 * 1024;
 
 pub(crate) struct Prepared {
@@ -108,11 +132,14 @@ impl Cache {
         id: &str,
         source: &Original,
         audio: Option<u8>,
+        profile: Profile,
     ) -> Result<Prepared> {
         if !digest_name(id) {
             return Err(Error::bad("无效的视频标识"));
         }
-        let path = self.root.join(format!("{}.mp4", rendition(id, audio)));
+        let path = self
+            .root
+            .join(format!("{}.mp4", rendition(id, audio, profile)));
         if let Some(file) = self.cached(&path).await? {
             return Ok(file);
         }
@@ -127,6 +154,7 @@ impl Cache {
             return Ok(file);
         }
 
+        let may_expand = audio.is_some() || profile == Profile::H264;
         let mut reserve = self
             .limit
             .min(source.size.saturating_add((source.size / 8).max(4 * MIB)));
@@ -138,7 +166,7 @@ impl Cache {
             let open_files = self.open_files.clone();
             let (staged, budget, guard) = tokio::task::spawn_blocking(move || {
                 let (file, available) =
-                    make_room(&root, capacity, reserve, &open_files, audio.is_some())?;
+                    make_room(&root, capacity, reserve, &open_files, may_expand)?;
                 Ok::<_, Error>((file, available, worker))
             })
             .await
@@ -147,12 +175,15 @@ impl Cache {
             if budget <= previous_budget {
                 return Err(output_full());
             }
-            if self.process(source, audio, &staged, budget).await? {
+            if self
+                .process(source, audio, profile, &staged, budget)
+                .await?
+            {
                 break staged;
             }
             // A low-bitrate original can expand when its audio is converted to AAC.
             // On an output-size limit, retry once after reclaiming other idle renditions.
-            if audio.is_none() || reserve == capacity || budget == capacity {
+            if !may_expand || reserve == capacity || budget == capacity {
                 return Err(output_full());
             }
             previous_budget = budget;
@@ -182,10 +213,11 @@ impl Cache {
         &self,
         source: &Original,
         audio: Option<u8>,
+        profile: Profile,
         staged: &tempfile::NamedTempFile,
         budget: u64,
     ) -> Result<bool> {
-        let cpu_seconds = if audio.is_some() {
+        let cpu_seconds = if audio.is_some() || profile == Profile::H264 {
             self.transcode_seconds
         } else {
             300
@@ -193,6 +225,12 @@ impl Cache {
         let mut child = Command::new(PROCESSOR)
             .env("READER_AUDIO_CPU_SECONDS", cpu_seconds.to_string())
             .arg(budget.to_string())
+            .arg(profile.name())
+            .arg(if source.mime == "video/mp4" {
+                "mov"
+            } else {
+                "matroska"
+            })
             .args(audio.map(|n| n.to_string()))
             .stdin(Stdio::from(source.file.try_clone()?))
             .stdout(Stdio::from(staged.reopen()?))
@@ -202,10 +240,10 @@ impl Cache {
             .map_err(|_| {
                 Error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "当前服务缺少 MKV 转封装组件，请使用正式 Docker 镜像".into(),
+                    "当前服务缺少视频转换组件，请使用正式 Docker 镜像".into(),
                 )
             })?;
-        let wall_seconds = if audio.is_some() {
+        let wall_seconds = if audio.is_some() || profile == Profile::H264 {
             cpu_seconds + 30
         } else {
             600
@@ -215,7 +253,7 @@ impl Cache {
             .map_err(|_| {
                 Error(
                     StatusCode::GATEWAY_TIMEOUT,
-                    "准备 MKV 超时，请稍后重试".into(),
+                    "准备播放副本超时，请稍后重试".into(),
                 )
             })??;
         if status.code() == Some(6) {
@@ -228,25 +266,24 @@ impl Cache {
                 if status.signal() == Some(9) {
                     return Err(Error(
                         StatusCode::SERVICE_UNAVAILABLE,
-                        "MKV 处理已被系统终止，请检查 CPU 时限或可用内存".into(),
+                        "视频处理已被系统终止，请检查 CPU 时限或可用内存".into(),
                     ));
                 }
             }
             return Err(match status.code() {
                 Some(3) => Error(
                     StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                    "此 MKV 的编码暂不支持。支持单路 8 位 H.264 画面，音轨支持 AAC、AC3 和 E-AC3"
-                        .into(),
+                    "无法准备此影片的播放副本，请检查画面编码、分辨率和所选音轨".into(),
                 ),
                 Some(4) => Error(
                     StatusCode::INSUFFICIENT_STORAGE,
-                    "MKV 准备超过缓存或处理资源上限，请检查缓存配额和可用空间".into(),
+                    "视频准备超过缓存或处理资源上限，请检查缓存配额和可用空间".into(),
                 ),
                 Some(5) => Error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "无法启动受限的 MKV 转封装组件".into(),
+                    "无法启动受限的视频转换组件".into(),
                 ),
-                _ => Error::bad("MKV 内容不完整、格式不受支持或超过处理时限"),
+                _ => Error::bad("影片内容不完整、格式不受支持或超过处理时限"),
             });
         }
         Ok(true)
@@ -281,7 +318,12 @@ fn output_full() -> Error {
     )
 }
 
-fn rendition(id: &str, audio: Option<u8>) -> String {
+fn rendition(id: &str, audio: Option<u8>, profile: Profile) -> String {
+    let id = if profile == Profile::Remux {
+        id.to_owned()
+    } else {
+        format!("{}-{id}", profile.name())
+    };
     match audio {
         Some(slot) => format!("{id}-a{slot}"),
         None => id.to_owned(),
@@ -289,6 +331,10 @@ fn rendition(id: &str, audio: Option<u8>) -> String {
 }
 
 fn cached_name(name: &str) -> bool {
+    let name = name
+        .strip_prefix("h264-")
+        .or_else(|| name.strip_prefix("copy-"))
+        .unwrap_or(name);
     if let Some((id, slot)) = name.split_once("-a") {
         return digest_name(id)
             && slot
@@ -298,9 +344,9 @@ fn cached_name(name: &str) -> bool {
     digest_name(name)
 }
 
-pub(crate) fn tag(id: &str, audio: Option<u8>, file: &File) -> Result<String> {
+pub(crate) fn tag(id: &str, audio: Option<u8>, profile: Profile, file: &File) -> Result<String> {
     let meta = file.metadata()?;
-    let id = rendition(id, audio);
+    let id = rendition(id, audio, profile);
     Ok(format!(
         "mkv-mp4-v1-{id}-{}-{}",
         meta.len(),

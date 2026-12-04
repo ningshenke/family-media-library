@@ -129,8 +129,9 @@ pub async fn play(
     State(store): State<Store>,
     Path(video): Path<String>,
     headers: HeaderMap,
+    axum::extract::Query(playback): axum::extract::Query<crate::video_audio::Playback>,
 ) -> Result<Json<Value>> {
-    crate::video_audio::grant(store, video, session(&headers)?, None).await
+    crate::video_audio::grant(store, video, session(&headers)?, None, playback).await
 }
 
 #[derive(Deserialize)]

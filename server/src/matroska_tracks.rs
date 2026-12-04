@@ -66,6 +66,7 @@ pub struct AudioTrack {
 pub struct Directory {
     pub audio: Vec<AudioTrack>,
     pub subtitles: Vec<Track>,
+    pub video_codec: Option<String>,
 }
 
 #[derive(Default)]
@@ -116,11 +117,13 @@ impl Cache {
         };
         let mut output = tempfile::tempfile()?;
         let mut child = Command::new(PROCESSOR)
-            .arg(
-                track
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|| "list".into()),
-            )
+            .arg(track.map(|n| n.to_string()).unwrap_or_else(|| {
+                if source.mime == "video/mp4" {
+                    "list-mp4".into()
+                } else {
+                    "list".into()
+                }
+            }))
             .stdin(Stdio::from(source.file.try_clone()?))
             .stdout(Stdio::from(output.try_clone()?))
             .stderr(Stdio::null())
@@ -213,6 +216,12 @@ impl Cache {
                 "und" => "",
                 other => other,
             };
+            if let Some(video_codec) = codec.strip_prefix("video/") {
+                if tracks.video_codec.replace(video_codec.to_owned()).is_some() {
+                    tracks.video_codec = Some("multiple".into());
+                }
+                continue;
+            }
             let audio = codec.strip_prefix("audio/");
             let kind = if audio.is_some() {
                 "音轨"
@@ -237,7 +246,19 @@ impl Cache {
                 names.push("默认".into());
             }
             if let Some(codec) = audio {
-                let transcode = matches!(codec, "ac3" | "eac3");
+                let transcode = matches!(
+                    codec,
+                    "ac3"
+                        | "eac3"
+                        | "opus"
+                        | "vorbis"
+                        | "mp3"
+                        | "flac"
+                        | "dts"
+                        | "alac"
+                        | "pcm_s16le"
+                        | "pcm_s24le"
+                );
                 let playable = codec == "aac" || transcode;
                 if transcode {
                     names.push("转为 AAC".into());

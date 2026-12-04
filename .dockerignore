@@ -58,3 +58,6 @@
 
 !components/media/audio_convert.h
 !components/media/audio_convert.c
+
+!components/media/video_convert.h
+!components/media/video_convert.c

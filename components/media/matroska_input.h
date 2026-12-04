@@ -23,7 +23,7 @@ static int64_t seek_file(void *opaque, int64_t offset, int whence) {
     return pos < 0 ? AVERROR(errno) : pos;
 }
 
-static AVFormatContext *open_matroska(int *fd) {
+static AVFormatContext *open_media(int *fd, const char *demuxer) {
     if (lseek(*fd, 0, SEEK_SET) < 0) return NULL;
     AVFormatContext *input = avformat_alloc_context();
     uint8_t *buffer = av_malloc(64 * 1024);
@@ -32,7 +32,7 @@ static AVFormatContext *open_matroska(int *fd) {
     if (!input->pb) return NULL;
     input->flags |= AVFMT_FLAG_CUSTOM_IO;
     input->max_streams = MAX_STREAMS;
-    const AVInputFormat *format = av_find_input_format("matroska");
+    const AVInputFormat *format = av_find_input_format(demuxer);
     if (!format || avformat_open_input(&input, NULL, format, NULL) < 0 ||
         input->nb_streams > MAX_STREAMS) return NULL;
     return input;
