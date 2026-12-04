@@ -110,16 +110,16 @@ const offlineMedia=(()=>{
     next=result.next;$("mediaMore").hidden=next===null;
   }
   async function stream(m,compatible,signal){
-    if(m.kind!=="video")return "/api/v1/offline/media/audio/"+m.id;
-    const grant=await call("/videos/"+m.id+"/play"+(compatible?"?compatible=true":""),"POST",undefined,signal);
+    if(m.kind!=="video")return {url:"/api/v1/offline/media/audio/"+m.id};
+    const grant=await call("/videos/"+m.id+"/play"+(compatible?"?compatible=true&picture=selected":"?picture=selected"),"POST",undefined,signal);
     if(!/^\/api\/v1\/play\/video\/[a-f0-9]{64}$/.test(grant.src))throw Error("服务端返回的影片地址无效。");
-    return grant.src;
+    return {url:grant.src,pictureLabel:grant.pictureLabel};
   }
   async function download(m,task){
     const {who,controller}=task,signal=controller.signal;
     const check=()=>{if(signal.aborted || !live(who))throw new DOMException("下载已暂停","AbortError");};
     status("正在准备「"+m.title+"」…");
-    const url=await stream(m,m.compatible,signal);
+    const {url,pictureLabel}=await stream(m,m.compatible,signal);
     const headers=m.kind==="video"?{}:{Authorization:"Bearer "+sessionToken};
     const fetchFile=async(method,extra={})=>{
       check();
@@ -130,7 +130,7 @@ const offlineMedia=(()=>{
     };
     const head=await fetchFile("HEAD"),etag=head.headers.get("etag"),size=Number(head.headers.get("content-length")),type=head.headers.get("content-type");
     if(!etag || !Number.isSafeInteger(size) || size<=0 || !/^(audio|video)\//.test(type))throw Error("媒体大小或格式无效。");
-    let row=await mediaStore.begin(m,{etag,size,type});
+    let row=await mediaStore.begin(m,{etag,size,type,pictureLabel});
     while(row.bytes<size){
       const end=Math.min(row.bytes+2*1024*1024,size)-1;
       const r=await fetchFile("GET",{Range:"bytes="+row.bytes+"-"+end,"If-Range":etag});
@@ -225,7 +225,7 @@ const offlineMedia=(()=>{
     let bytes=0;
     for(const m of rows.sort((a,b)=>a.title.localeCompare(b.title,"zh-CN",{numeric:true}))){
       bytes+=m.bytes;
-      const li=node("li");li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
+      const li=node("li");li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.pictureLabel,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
       if(m.bytes===m.size)li.append(control(nativeAudio && m.kind!=="video"?"后台收听":"离线播放",()=>play(m)));
       else li.append(control("继续下载",()=>queue([m],m.compatible)));
       if(m.bytes===m.size && m.kind!=="video" && navigator.onLine)

@@ -138,19 +138,26 @@ fn authorized_rendition(
     db: &rusqlite::Connection,
     key: &str,
 ) -> Result<(String, Option<u8>, Profile)> {
-    let (video, audio, profile) = db
+    let (video, audio, profile, picture) = db
         .query_row(
-            "SELECT t.video,a.stream,p.profile FROM video_tickets t
+            "SELECT t.video,a.stream,p.profile,b.stream FROM video_tickets t
+        LEFT JOIN video_picture_tickets b ON b.ticket=t.digest
         LEFT JOIN video_playback_profiles p ON p.ticket=t.digest
         LEFT JOIN video_audio_tickets a ON t.digest=a.ticket
         JOIN sessions s ON s.digest=t.session_digest JOIN videos v ON v.id=t.video
         WHERE t.digest=? AND t.expires>unixepoch() AND s.expires>unixepoch()",
             [key],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, Option<u8>>(3)?)),
         )
         .optional()?
         .ok_or_else(denied)?;
-    Ok((video, audio, Profile::stored(profile)?))
+    let profile = if let Some(slot) = picture {
+        crate::media_settings::require_subtitles(db)?;
+        Profile::Picture(slot)
+    } else {
+        Profile::stored(profile)?
+    };
+    Ok((video, audio, profile))
 }
 
 pub async fn stream(

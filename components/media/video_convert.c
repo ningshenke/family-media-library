@@ -99,6 +99,11 @@ int video_convert_packet(VideoConvert *v, const AVPacket *packet) {
             if ((ret = av_frame_make_writable(out)) < 0) return ret;
             if (sws_scale(v->scaler, (const uint8_t *const *)frame->data, frame->linesize, 0, frame->height,
                           out->data, out->linesize) != out->height) return AVERROR_INVALIDDATA;
+            if (v->subtitles) {
+                int64_t ms = av_rescale_q(frame->best_effort_timestamp, v->input->time_base, (AVRational){1,1000});
+                ret = picture_subtitle_draw(v->subtitles, out, ms, frame->width, frame->height, v->encoder->colorspace);
+                if (ret < 0) return ret;
+            }
             out->pts = pts;
             if ((ret = write_encoded(v, out)) < 0) return ret;
             v->last_pts = pts;

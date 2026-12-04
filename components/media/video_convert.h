@@ -3,6 +3,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
+#include "picture_subtitle.h"
 
 typedef struct {
     AVCodecContext *decoder, *encoder;
@@ -12,6 +13,7 @@ typedef struct {
     AVStream *input, *output;
     AVFormatContext *container;
     int64_t last_pts;
+    PictureSubtitle *subtitles;
 } VideoConvert;
 
 int video_convert_open(VideoConvert *v, AVStream *source, AVStream *destination, AVFormatContext *mp4);

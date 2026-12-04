@@ -246,6 +246,7 @@ impl Store {
             include_str!("missing_media.sql"),
             include_str!("track_metadata.sql"),
             include_str!("comic_groups.sql"),
+            include_str!("video_picture.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));

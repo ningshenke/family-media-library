@@ -27,13 +27,18 @@ pub(crate) enum Profile {
     Remux,
     Copy,
     H264,
+    Picture(u8),
 }
 impl Profile {
-    pub fn name(self) -> &'static str {
+    pub fn encodes(self) -> bool {
+        matches!(self, Self::H264 | Self::Picture(_))
+    }
+    pub fn name(self) -> String {
         match self {
-            Self::Remux => "remux",
-            Self::Copy => "copy",
-            Self::H264 => "h264",
+            Self::Remux => "remux".into(),
+            Self::Copy => "copy".into(),
+            Self::H264 => "h264".into(),
+            Self::Picture(slot) => format!("picture-{slot}"),
         }
     }
     pub fn stored(value: Option<String>) -> Result<Self> {
@@ -154,7 +159,7 @@ impl Cache {
             return Ok(file);
         }
 
-        let may_expand = audio.is_some() || profile == Profile::H264;
+        let may_expand = audio.is_some() || profile.encodes();
         let mut reserve = self
             .limit
             .min(source.size.saturating_add((source.size / 8).max(4 * MIB)));
@@ -217,7 +222,7 @@ impl Cache {
         staged: &tempfile::NamedTempFile,
         budget: u64,
     ) -> Result<bool> {
-        let cpu_seconds = if audio.is_some() || profile == Profile::H264 {
+        let cpu_seconds = if audio.is_some() || profile.encodes() {
             self.transcode_seconds
         } else {
             300
@@ -243,7 +248,7 @@ impl Cache {
                     "当前服务缺少视频转换组件，请使用正式 Docker 镜像".into(),
                 )
             })?;
-        let wall_seconds = if audio.is_some() || profile == Profile::H264 {
+        let wall_seconds = if audio.is_some() || profile.encodes() {
             cpu_seconds + 30
         } else {
             600
@@ -331,10 +336,27 @@ fn rendition(id: &str, audio: Option<u8>, profile: Profile) -> String {
 }
 
 fn cached_name(name: &str) -> bool {
+    let name = if let Some(tail) = name.strip_prefix("picture-") {
+        let Some((number, tail)) = tail.split_once('-') else {
+            return false;
+        };
+        if !number
+            .parse::<u8>()
+            .is_ok_and(|n| n < 64 && number == n.to_string())
+        {
+            return false;
+        }
+        return cached_content_name(tail);
+    } else {
+        name
+    };
     let name = name
         .strip_prefix("h264-")
         .or_else(|| name.strip_prefix("copy-"))
         .unwrap_or(name);
+    cached_content_name(name)
+}
+fn cached_content_name(name: &str) -> bool {
     if let Some((id, slot)) = name.split_once("-a") {
         return digest_name(id)
             && slot

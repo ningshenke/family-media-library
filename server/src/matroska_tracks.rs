@@ -237,6 +237,14 @@ impl Cache {
             }
             names.push(if let Some(codec) = audio {
                 codec.to_ascii_uppercase()
+            } else if let Some(picture) = codec.strip_prefix("picture/") {
+                match picture {
+                    "hdmv_pgs_subtitle" => "PGS 图形字幕",
+                    "dvd_subtitle" => "DVD 图形字幕",
+                    "dvb_subtitle" => "DVB 图形字幕",
+                    _ => return Err(invalid()),
+                }
+                .into()
             } else if codec == "ASS" {
                 "ASS 文本".into()
             } else {
@@ -281,6 +289,7 @@ impl Cache {
                 id: format!("mkv-{video}-{index}"),
                 label: names.join(" · "),
                 uploaded: false,
+                picture: codec.starts_with("picture/"),
             });
         }
         Ok(tracks)

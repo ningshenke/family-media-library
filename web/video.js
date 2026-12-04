@@ -278,17 +278,21 @@ async function leaveVideo() {
   }
   discardPlayer();
 }
-function playbackOptions(player, compatible = false) {
-  if (compatible) return "?compatible=true";
+function playbackOptions(player, compatible = false, picture = "selected") {
+  const query = new URLSearchParams({picture});
+  if (compatible) query.set("compatible","true");
   const codecs = {hevc:"hvc1.1.6.L93.B0", vp9:"vp09.00.30.08", av1:"av01.0.04M.08"};
   const copy = Object.entries(codecs).filter(([, codec]) =>
     player.canPlayType('video/mp4; codecs="'+codec+'"') !== "").map(([name]) => name);
-  return copy.length ? "?copy="+copy.join(",") : "";
+  if (copy.length && !compatible) query.set("copy",copy.join(","));
+  return "?"+query;
 }
 function showPlaybackMode(s, data) {
+  s.picture = data.picture || null;
   s.compatible = data.mode === "video-transcode";
   $("videoMode").textContent = {direct:"原片播放", remux:"转封装播放",
     "audio-transcode":"音轨已转换", "video-transcode":"兼容播放 · H.264"}[data.mode] || "";
+  if (s.picture) $("videoMode").textContent = "图形字幕播放 · H.264";
   $("videoCompatible").hidden = s.compatible;
 }
 async function compatibleVideo(s) {
@@ -306,7 +310,7 @@ async function compatibleVideo(s) {
   control.textContent = "取消转换";
   control.onclick = () => request.abort();
   try {
-    const data = await api("/videos/"+s.id+"/play?compatible=true","POST",undefined,request.signal);
+    const data = await api("/videos/"+s.id+"/play"+playbackOptions(s.player,true),"POST",undefined,request.signal);
     if (watching !== s || s.closing || request.signal.aborted) return;
     if (data.mode !== "video-transcode") throw Error("此服务器尚未提供视频兼容转换。");
     s.resumeAt = resume;
@@ -496,6 +500,7 @@ function attachAudioChoices(s, audio) {
     } catch (error) {
       if (watching === s) feedback.textContent = request.signal.aborted ? "已取消切换" : error.message;
     } finally {
+      if (s.audioRequest === request) s.audioRequest = null;
       if (watching === s && !s.closing) {
         cancel.hidden = true;
         cancel.onclick = null;

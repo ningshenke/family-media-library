@@ -140,6 +140,7 @@ pub(crate) struct Track {
     pub id: String,
     pub label: String,
     pub uploaded: bool,
+    pub picture: bool,
 }
 
 #[derive(Serialize)]
@@ -164,6 +165,7 @@ fn list(db: &Connection, uid: i64, video: &str) -> Result<Catalog> {
                 id: r.get(0)?,
                 label: r.get(1)?,
                 uploaded: r.get(2)?,
+                picture: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -212,10 +214,17 @@ async fn mkv_source(
         .await
 }
 
+#[derive(Default, Deserialize)]
+pub struct Formats {
+    #[serde(default)]
+    picture: bool,
+}
+
 pub async fn catalog(
     State(store): State<Store>,
     ApiPath(video): ApiPath<String>,
     headers: HeaderMap,
+    Query(formats): Query<Formats>,
 ) -> Result<Json<Catalog>> {
     let key = session(&headers)?;
     let source = mkv_source(&store, &key, &video).await?;
@@ -238,7 +247,11 @@ pub async fn catalog(
             }
             let mut result = list(&tx, uid, &video)?;
             if crate::media_settings::enabled(&tx)? {
-                result.tracks.extend(embedded);
+                result.tracks.extend(
+                    embedded
+                        .into_iter()
+                        .filter(|t| formats.picture || !t.picture),
+                );
                 result.warning = warning;
             } else if result
                 .selected
@@ -321,10 +334,10 @@ pub async fn choose(
     if embedded {
         let source = mkv_source(&store, &key, &video)
             .await?
-            .ok_or_else(|| Error::bad("影片没有内嵌文字字幕"))?;
+            .ok_or_else(|| Error::bad("影片没有可用的内嵌字幕"))?;
         let tracks = store.matroska_tracks.tracks(&video, &source).await?;
         if !tracks.iter().any(|t| Some(&t.id) == input.track.as_ref()) {
-            return Err(Error::bad("未找到该影片的内嵌文字轨道"));
+            return Err(Error::bad("未找到该影片的内嵌字幕轨道"));
         }
     }
     let root = store.videos.clone();

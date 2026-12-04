@@ -47,6 +47,10 @@ static int list(AVFormatContext *input) {
             if (st->codecpar->codec_id == AV_CODEC_ID_H264 && st->codecpar->format != AV_PIX_FMT_YUV420P &&
                 st->codecpar->format != AV_PIX_FMT_YUVJ420P) name = "h264-other";
             printf("%u%cvideo/%s%c", i, 0, name, 0);
+        } else if (st->codecpar->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE ||
+                   st->codecpar->codec_id == AV_CODEC_ID_DVD_SUBTITLE ||
+                   st->codecpar->codec_id == AV_CODEC_ID_DVB_SUBTITLE) {
+            printf("%u%cpicture/%s%c",i,0,avcodec_get_name(st->codecpar->codec_id),0);
         } else if (format) {
             printf("%u%c%s%c", i, 0, format, 0);
         } else continue;

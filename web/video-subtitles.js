@@ -4,7 +4,7 @@ async function attachVideoSubtitles(s) {
   const viewerToken = token;
   const path = "/videos/" + encodeURIComponent(s.id);
   const host = $("videoSubtitles");
-  const catalog = await api(path + "/subtitles");
+  const catalog = await api(path + "/subtitles?picture=true");
   if (watching !== s || (!user.admin && !catalog.tracks.length && !catalog.warning)) return;
   const select = document.createElement("select");
   select.setAttribute("aria-label", "字幕");
@@ -48,7 +48,7 @@ async function attachVideoSubtitles(s) {
     activeNode = null;
     pick(id);
     const item = tracksById.get(id);
-    if (!item) return;
+    if (!item || item.picture) return;
     // Present only the chosen language to the native player. Some WebViews
     // otherwise auto-select the first track after metadata loads and overwrite
     // the account's explicit choice when the restored track is later in the list.
@@ -76,12 +76,45 @@ async function attachVideoSubtitles(s) {
   state.refreshSource = () => show(select.value || null);
   render(catalog.tracks, selected);
   if (!catalog.warning && selected && !tracksById.has(selected)) feedback.textContent = "上次使用的字幕已不在目录中。";
-  select.onchange = () => {
+  select.onchange = () => choose(select.value || null);
+  async function choose(id) {
+    const picture = tracksById.get(id)?.picture ? id : null;
     feedback.textContent = "";
-    const id = select.value || null;
+    if (picture !== s.picture) {
+      if (s.videoRequest || s.audioRequest || s.closing) { pick(selected); return; }
+      const request = s.videoRequest = new AbortController();
+      const cancel = button("取消准备",()=>request.abort());
+      host.append(cancel);
+      select.disabled = true;
+      feedback.textContent = picture ? "正在准备带图形字幕的影片…" : "正在切换播放副本…";
+      try {
+        const options = playbackOptions(s.player, s.compatible && !s.picture, picture || "off");
+        const data = await api(path+"/play"+options,"POST",undefined,request.signal);
+        if (watching !== s || s.closing) return;
+        if ((data.picture || null) !== picture) throw Error("服务器未能准备所选字幕。");
+        if (s.ready) {
+          s.resumeAt = s.player.currentTime;
+          s.autoplay = !s.player.paused && !s.player.ended;
+          s.speed = s.player.playbackRate;
+        }
+        s.ready = false;
+        s.streamSrc = data.src;
+        showPlaybackMode(s,data);
+        attachAudioChoices(s,data.audio);
+        s.player.src = data.src;
+        feedback.textContent = "";
+      } catch (error) {
+        if (watching === s) { pick(selected); feedback.textContent = request.signal.aborted ? "已取消切换字幕。" : error.message; }
+        return;
+      } finally {
+        select.disabled = false;
+        cancel.remove();
+        if (s.videoRequest === request) s.videoRequest = null;
+      }
+    }
     show(id);
     save(id);
-  };
+  }
   s.player.textTracks.addEventListener("change", () => {
     if (watching !== s || !activeNode || activeNode.readyState !== 2) return;
     const id = activeNode.track.mode === "showing" ? activeNode.dataset.trackId : null;
@@ -103,7 +136,7 @@ async function attachVideoSubtitles(s) {
     remove.disabled = true;
     try {
       await api(path + "/subtitles/" + encodeURIComponent(id), "DELETE");
-      const updated = await api(path + "/subtitles");
+      const updated = await api(path + "/subtitles?picture=true");
       if (watching !== s) return;
       const remaining = updated.tracks.some(track => track.id === id) ? id : null;
       render(updated.tracks, remaining);
@@ -126,11 +159,11 @@ async function attachVideoSubtitles(s) {
       });
       const body = await result.json().catch(() => ({}));
       if (!result.ok) throw Error(body.error?.message || "添加字幕失败");
-      const updated = await api(path + "/subtitles");
+      const updated = await api(path + "/subtitles?picture=true");
       if (watching !== s) return;
-      render(updated.tracks, body.id);
-      save(body.id);
+      render(updated.tracks, selected);
       feedback.textContent = "字幕已添加";
+      await choose(body.id);
     } catch (e) {
       if (watching === s) feedback.textContent = e.message;
     } finally {

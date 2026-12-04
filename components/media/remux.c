@@ -39,6 +39,16 @@ static int push(void *opaque, uint8_t *buf, int size) {
     return size;
 }
 
+static int64_t seek_file(void *opaque, int64_t offset, int whence) {
+    int fd = *(int *)opaque;
+    if (whence == AVSEEK_SIZE) {
+        struct stat st;
+        return fstat(fd, &st) == 0 ? st.st_size : AVERROR(errno);
+    }
+    off_t pos = lseek(fd, offset, whence & ~AVSEEK_FORCE);
+    return pos < 0 ? AVERROR(errno) : pos;
+}
+
 static AVIOContext *output_io(int *fd) {
     const int size = 64 * 1024;
     uint8_t *buffer = av_malloc(size);
@@ -93,6 +103,13 @@ int main(int argc, char **argv) {
     char *end;
     if (argc != 4 && argc != 5) return UNAVAILABLE;
     bool encode = !strcmp(argv[2], "h264"), modern = !strcmp(argv[2], "copy");
+    int picture = -1;
+    if (!strncmp(argv[2], "picture-", 8)) {
+        unsigned long slot = strtoul(argv[2]+8, &end, 10);
+        if (!argv[2][8] || *end || slot >= MAX_STREAMS || strcmp(argv[3],"matroska")) return CODEC;
+        picture = (int)slot;
+        encode = true;
+    }
     if (!encode && !modern && strcmp(argv[2], "remux")) return UNAVAILABLE;
     if (strcmp(argv[3], "mov") && strcmp(argv[3], "matroska")) return UNAVAILABLE;
     unsigned long long budget = strtoull(argv[1], &end, 10);
@@ -122,6 +139,7 @@ int main(int argc, char **argv) {
     int map[MAX_STREAMS];
     AudioConvert convert = {0};
     VideoConvert video = {0};
+    if (picture >= 0 && !(video.subtitles = picture_subtitle_open(in_fd,(unsigned)picture))) return CODEC;
     int result = configure_tracks(input, output, map, audio, &convert, &video, encode, modern);
     if (result) return result;
     if (avformat_write_header(output, NULL) < 0) return INVALID;

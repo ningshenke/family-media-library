@@ -19,6 +19,7 @@ pub struct Playback {
     compatible: bool,
     #[serde(default)]
     copy: String,
+    picture: Option<String>,
 }
 impl Playback {
     fn profile(&self, codec: Option<&str>) -> video_remux::Profile {
@@ -108,7 +109,8 @@ pub(crate) async fn grant(
     let lookup = id.clone();
     let lookup_key = key.clone();
     let requested = playback.compatible || update.is_some();
-    let (source, previous) = store
+    let requested_picture = playback.picture.clone();
+    let (source, previous, picture) = store
         .work(move |db| {
             let uid = user(db, &lookup_key)?.id;
             video::available(db, &lookup)?;
@@ -122,7 +124,26 @@ pub(crate) async fn grant(
             } else {
                 None
             };
-            Ok((source, previous))
+            let picture = match requested_picture.as_deref() {
+                None | Some("off") => None,
+                Some("selected") if crate::media_settings::enabled(db)? => db
+                    .query_row(
+                        "SELECT track FROM video_subtitle_choices WHERE user_id=? AND video=?",
+                        params![uid, lookup],
+                        |r| r.get::<_, Option<String>>(0),
+                    )
+                    .optional()?
+                    .flatten(),
+                Some("selected") => None,
+                Some(id) => {
+                    crate::media_settings::require_subtitles(db)?;
+                    if crate::matroska_tracks::index(&lookup, id).is_none() {
+                        return Err(Error::bad("图形字幕不属于这部影片"));
+                    }
+                    Some(id.to_owned())
+                }
+            };
+            Ok((source, previous, picture))
         })
         .await?;
     if let Some(change) = &update {
@@ -137,6 +158,14 @@ pub(crate) async fn grant(
     let mut tracks = Vec::new();
     let mut variant = None;
     let mut profile = video_remux::Profile::Remux;
+    let mut picture_label = None;
+    let explicit_picture = !matches!(
+        playback.picture.as_deref(),
+        None | Some("off") | Some("selected")
+    );
+    if explicit_picture && source.as_ref().is_none_or(|s| s.mime != video_remux::MIME) {
+        return Err(Error::bad("这部影片没有可绘制的图形字幕"));
+    }
     if let Some(original) = &source {
         let directory = store.matroska_tracks.directory(&id, original).await?;
         profile = if original.mime == video_remux::MIME {
@@ -144,9 +173,24 @@ pub(crate) async fn grant(
         } else {
             video_remux::Profile::H264
         };
+        if let Some(track) = picture.as_ref().and_then(|id| {
+            directory
+                .subtitles
+                .iter()
+                .find(|t| t.id == *id && t.picture)
+        }) {
+            picture_label = Some(track.label.clone());
+            profile = video_remux::Profile::Picture(
+                crate::matroska_tracks::index(&id, &track.id)
+                    .ok_or_else(|| Error::bad("图形字幕编号无效"))?,
+            );
+        }
+        if explicit_picture && picture_label.is_none() {
+            return Err(Error::bad("未找到可绘制的图形字幕"));
+        }
         tracks = directory.audio;
         variant = rendition(&tracks, selected)?;
-        if profile == video_remux::Profile::H264 && variant.is_none() {
+        if profile.encodes() && variant.is_none() {
             variant = tracks
                 .iter()
                 .filter(|t| t.playable)
@@ -182,7 +226,7 @@ pub(crate) async fn grant(
                         params![uid, id, selected, revision],
                     )?;
                 }
-                if profile == video_remux::Profile::H264 {
+                if profile.encodes() {
                     "video-transcode"
                 } else if converted {
                     "audio-transcode"
@@ -197,7 +241,21 @@ pub(crate) async fn grant(
             if profile != video_remux::Profile::Remux {
                 tx.execute(
                     "INSERT INTO video_playback_profiles(ticket,profile) VALUES(?,?)",
-                    params![digest(secret.as_bytes()), profile.name()],
+                    params![
+                        digest(secret.as_bytes()),
+                        if profile.encodes() {
+                            "h264".into()
+                        } else {
+                            profile.name()
+                        }
+                    ],
+                )?;
+            }
+            if let video_remux::Profile::Picture(slot) = profile {
+                crate::media_settings::require_subtitles(&tx)?;
+                tx.execute(
+                    "INSERT INTO video_picture_tickets(ticket,stream) VALUES(?,?)",
+                    params![digest(secret.as_bytes()), slot],
                 )?;
             }
             if let Some(slot) = variant {
@@ -210,6 +268,8 @@ pub(crate) async fn grant(
             Ok(Json(json!({
                 "src": format!("/api/v1/play/video/{secret}"),
                 "mode": mode,
+                "picture": picture.filter(|_|picture_label.is_some()),
+                "pictureLabel": picture_label,
                 "progress": progress,
                 "audio": {"selected": selected, "revision": revision, "tracks": tracks}
             })))
