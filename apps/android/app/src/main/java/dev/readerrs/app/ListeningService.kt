@@ -120,7 +120,7 @@ class ListeningService : MediaSessionService() {
                     grant.recovery?.let {
                         if (!ListeningRecovery.write(this, grant.server, it)) status = "本机暂时无法保存收听恢复信息"
                     }
-                    if (grant.supportsActivity) meter = ListeningMeter(grant,statisticsNetwork)
+                    if (grant.supportsActivity) meter = ListeningMeter(grant::reportActivity,statisticsNetwork)
                     player.prepare()
                     if (grant.expectedRevision == null) player.play()
                 }.onFailure { fail(it) }

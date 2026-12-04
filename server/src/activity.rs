@@ -128,6 +128,16 @@ fn now_ms(db: &Connection) -> Result<i64> {
 pub struct AudioBatch {
     spans: Vec<Span>,
 }
+pub(crate) fn reading_time(db: &Connection, uid: i64, book: &str, input: AudioBatch) -> Result<()> {
+    if input.spans.is_empty() || input.spans.len() > 64 {
+        return Err(Error::bad("无效的朗读时段"));
+    }
+    let now = now_ms(db)?;
+    for span in input.spans {
+        save(db, uid, Kind::Reading, book, span, now)?;
+    }
+    Ok(())
+}
 pub async fn listen(
     State(store): State<Store>,
     headers: HeaderMap,

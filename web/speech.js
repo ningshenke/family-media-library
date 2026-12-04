@@ -4,6 +4,7 @@ let narration = null;
 let speechPort = null;
 let androidVoices = [];
 let androidError = "";
+let nativeBackground = false, serverBackground = false;
 let httpVoices = [];
 const speechPageId = crypto.getRandomValues(new Uint32Array(2)).join("-");
 let speechSequence = 0;
@@ -22,6 +23,8 @@ function speechControls() {
   $("speechPause").hidden = !playing;
   $("speechStop").hidden = !narration;
   $("speechSelection").hidden = playing;
+  $("speechBackground").hidden = playing || !nativeBackground || !serverBackground ||
+    $("speechEngine").value!=="android" || !$("speechVoice").value;
 }
 function silence(run) {
   clearTimeout(run.timer);
@@ -43,8 +46,21 @@ function pauseSpeech(message = "已暂停，继续时从当前句起读") {
   $("speechStatus").textContent = message;
   speechControls();
 }
+let speechBookKey = null;
+function showSpeechBookmark() {
+  $("resumeNarration").hidden = !(speechPort && speechBookKey && localStorage.getItem(speechBookKey));
+}
+function bindSpeechAccount(identity) {
+  speechBookKey = "reader.speech.last." + JSON.stringify([identity.instance,identity.account]);
+  showSpeechBookmark();
+}
 function resetSpeechSession() {
+  if (speechBookKey) localStorage.removeItem(speechBookKey);
+  speechBookKey = null;
+  showSpeechBookmark();
   stopSpeech();
+  speechPort?.postMessage(JSON.stringify({type:"logout"}));
+  serverBackground = false;
   httpVoices = [];
   optionsFor = null;
   $("speechTools").open = false;
@@ -88,6 +104,7 @@ function showVoices() {
   }
   if (!select.options.length) select.add(new Option(engine === "browser" ? "浏览器默认音色" : "暂无音色", ""));
   if (preferred && [...select.options].some(o=>o.value===preferred)) select.value=preferred;
+  speechControls();
 }
 function speechEngines() {
   const select = $("speechEngine");
@@ -108,12 +125,23 @@ async function loadSpeechOptions() {
   if (token !== owner) return;
   httpVoices = options.voices;
   optionsFor = owner;
+  serverBackground = options.nativeNarrationVersion>=1;
   speechEngines();
 }
 function handleNativeSpeech(event) {
   let msg;
   try {msg = JSON.parse(event.data);} catch {return;}
+  if(msg.type==="returned" && reading?.book.id===msg.book && !$("reader").hidden){
+    const book=reading.book;
+    action(async()=>{
+      await openBook(book);
+      if(speechBookKey) localStorage.removeItem(speechBookKey);
+      showSpeechBookmark();
+    });
+    return;
+  }
   if (msg.type === "voices" || msg.type === "unavailable") {
+    nativeBackground=msg.background===true;
     androidVoices = msg.voices || [];
     androidError = msg.message || "";
     if ($("speechEngine").value === "android") {
@@ -273,6 +301,7 @@ function initSpeech() {
     speechPort?.close();
     speechPort=event.ports[0];
     speechPort.onmessage=handleNativeSpeech;
+    showSpeechBookmark();
     if ($("speechTools").open) {speechEngines();speechPort.postMessage(JSON.stringify({type:"voices"}));}
   });
   window.speechSynthesis?.addEventListener("voiceschanged",()=>{if ($("speechEngine").value==="browser") showVoices();});
@@ -284,6 +313,43 @@ function initSpeech() {
       loadSpeechOptions().catch(e=>{$("speechStatus").textContent=e.message;});
     }
   };
+  $("resumeNarration").onclick=()=>action(async()=>{
+    const key=speechBookKey;
+    const id=key && localStorage.getItem(key);
+    if(!id)return;
+    const books=await api("/books");
+    if(key!==speechBookKey)return;
+    const book=books.find(b=>b.id===id);
+    if(!book){
+      localStorage.removeItem(key);
+      showSpeechBookmark();
+      throw Error("此书已移出当前书库");
+    }
+    await openBook(book);
+    $("speechTools").open=true;
+  });
+  $("speechBackground").onclick=()=>action(async()=>{
+    const state=reading, account=token;
+    if(!state || !nativeBackground || !serverBackground || !speechPort)return;
+    const voice=$("speechVoice").value, timer=$("speechTimer").value;
+    if(!voice)throw Error("请先选择已安装的 Android 系统音色");
+    const offset=narration?.state===state ? state.projection.source(narration.cursor) : state.offset;
+    stopSpeech();
+    await state.progressWrite;
+    const chapter=currentChapter(state,state.page,offset), index=state.toc.indexOf(chapter);
+    const until=timer==="chapter" && index>=0 ? state.toc[index+1] : null;
+    const reply=await api("/books/"+state.book.id+"/narration","POST",{
+      page:state.page,offset,revision:state.revision,correctionRevision:state.corrections?.revision ?? state.correctionRevision,
+      until:until?{page:until.page,offset:until.offset||0}:null
+    });
+    if(token!==account || reading!==state || document.hidden)return;
+    if(speechBookKey){
+      localStorage.setItem(speechBookKey,state.book.id);
+      showSpeechBookmark();
+    }
+    speechPort.postMessage(JSON.stringify({...reply,type:"background",book:state.book.id,voice,
+      rate:Number($("speechRate").value),minutes:timer==="chapter"?0:Number(timer)}));
+  });
   $("speechStart").onclick=()=>startSpeech();
   $("speechSelection").onclick=()=>startSpeech(true);
   $("speechPause").onclick=()=>pauseSpeech();

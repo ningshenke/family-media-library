@@ -62,6 +62,12 @@ class ReadingActivity : Activity() {
 
     private var selection: ValueCallback<Array<Uri>>? = null
     private val pickBooks = 27
+    private val readAloud = 28
+    internal fun openNarration(grant:NarrationGrant) {
+        val intent=Intent(this,NarrationActivity::class.java).putExtra("book",grant.book)
+        intent.putExtra("request",NarrationService.stage(grant))
+        startActivityForResult(intent,readAloud)
+    }
     private val pdfRuntimePath = Regex("""/pdfjs/6\.5\.438/(lib|cmaps|iccs|wasm|standard_fonts)/[A-Za-z0-9][A-Za-z0-9_.-]*""")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -181,6 +187,10 @@ class ReadingActivity : Activity() {
     @Deprecated("Framework callback for the system document picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == readAloud) {
+            if(resultCode==RESULT_OK)data?.getStringExtra("book")?.let { speech.returned(it) }
+            return
+        }
         if (requestCode != pickBooks) return
         val uris = mutableListOf<Uri>()
         if (resultCode == RESULT_OK && data != null) {

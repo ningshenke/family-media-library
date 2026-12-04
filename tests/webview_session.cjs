@@ -13,7 +13,7 @@ async function wait(check,label) {
   throw Error("Android did not reach "+label);
 }
 
-async function run(scenario, {openVideos=true}={}) {
+async function run(scenario, {openVideos=true,login=true}={}) {
   const tab = await wait(async()=>{
     try {
       const response=await fetch("http://127.0.0.1:"+port+"/json/list");
@@ -37,9 +37,11 @@ async function run(scenario, {openVideos=true}={}) {
   }
   const until=(expr,label)=>wait(()=>evaluate(expr),label);
   try {
-    await until('typeof needsSetup!=="undefined" && needsSetup===false && !document.querySelector("#account").hidden && !document.querySelector("#enter").disabled && !document.body.hasAttribute("aria-busy")',"login");
-    await evaluate('document.querySelector("#name").value='+JSON.stringify(credentials.name)+';document.querySelector("#password").value='+JSON.stringify(credentials.password)+';document.querySelector("#enter").click()');
-    await until('!document.querySelector("#collection").hidden && !document.body.hasAttribute("aria-busy")',"shelf");
+    if (login) {
+      await until('typeof needsSetup!=="undefined" && needsSetup===false && !document.querySelector("#account").hidden && !document.querySelector("#enter").disabled && !document.body.hasAttribute("aria-busy")',"login");
+      await evaluate('document.querySelector("#name").value='+JSON.stringify(credentials.name)+';document.querySelector("#password").value='+JSON.stringify(credentials.password)+';document.querySelector("#enter").click()');
+      await until('!document.querySelector("#collection").hidden && !document.body.hasAttribute("aria-busy")',"shelf");
+    }
     if (openVideos) await evaluate('document.querySelector("button[data-view=videos]").click()');
     await scenario({evaluate, until, wait, credentials});
   } catch (error) {

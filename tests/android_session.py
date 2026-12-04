@@ -41,14 +41,15 @@ def install_emulator_apk(args):
     return adb
 
 
-def run_webview(args, adb, base, auth):
+def run_webview(args, adb, base, auth, scenario="android_notebook.cjs", enter=True, extra_args=()):
     origin="http://10.0.2.2:"+str(urlsplit(base).port)
-    enter_room(adb,origin)
+    if enter:
+        enter_room(adb,origin)
     pid=adb("shell","pidof","dev.readerrs.app")
     if not pid.isdigit(): raise RuntimeError("Expected one Reader RS WebView process")
     port=adb("forward","tcp:0","localabstract:webview_devtools_remote_"+pid)
     try:
-        subprocess.run(["node",Path(__file__).with_name("android_notebook.cjs"),port,origin,args.adb,args.serial],
+        subprocess.run(["node",Path(__file__).with_name(scenario),port,origin,args.adb,args.serial,*extra_args],
                        input=json.dumps(auth).encode("utf8"),timeout=120,check=True)
     finally:
         adb("forward","--remove","tcp:"+port)

@@ -13,6 +13,8 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
+        <service android:name=".NarrationService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <activity android:name=".NarrationActivity" android:exported="false" android:launchMode="singleTop" />
         <service android:name=".ListeningService" android:exported="false" android:foregroundServiceType="mediaPlayback">
             <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
         </service>

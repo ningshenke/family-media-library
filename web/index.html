@@ -135,6 +135,7 @@
           <h1 id="collectionTitle"></h1>
           <div>
             <a href="/offline/">离线书房</a>
+            <button id="resumeNarration" hidden>回到上次朗读</button>
             <button id="showNotes">我的笔记</button>
             <button id="showBookmarks">我的书签</button>
             <button id="folderToggle" hidden>按目录浏览</button>
@@ -523,6 +524,7 @@
           </details>
           <div id="speechTransport" role="group" aria-label="朗读控制" hidden>
             <button id="speechStart" class="primary">从当前位置朗读</button>
+            <button id="speechBackground" hidden>后台朗读</button>
             <button id="speechSelection" disabled>从选区朗读</button>
             <button id="speechPause" hidden>暂停朗读</button>
             <button id="speechStop" hidden>停止朗读</button>

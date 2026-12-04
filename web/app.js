@@ -583,7 +583,9 @@ async function connectActivity() {
   if (!key) return;
   try {
     const identity=await api("/offline/identity", "GET", undefined, AbortSignal.timeout(10000));
-    if (key===token && identity.activityVersion>=1) activityMeter.connect(identity.instance+"/"+identity.account,key);
+    if (key!==token) return;
+    bindSpeechAccount(identity);
+    if (identity.activityVersion>=1) activityMeter.connect(identity.instance+"/"+identity.account,key);
   } catch (error) {
     if (key===token && (!error.status || error.status>=500)) {
       activityRetry=setTimeout(connectActivity,15000);

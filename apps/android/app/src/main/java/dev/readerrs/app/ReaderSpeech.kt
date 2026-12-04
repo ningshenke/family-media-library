@@ -17,8 +17,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Each top-level Reader document receives its own port, addressed to its selected server origin. */
-internal class ReaderSpeech(context: Context) {
-    private val app = context.applicationContext
+internal class ReaderSpeech(private val activity: ReadingActivity) {
+    private val app = activity.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val audio = app.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder()
@@ -45,6 +45,14 @@ internal class ReaderSpeech(context: Context) {
                 if (raw.length > 12000) return
                 val command = runCatching { JSONObject(raw) }.getOrNull() ?: return
                 when (command.optString("type")) {
+                    "background" -> {
+                        val current=Uri.parse(web.url ?: return)
+                        if(current.scheme==origin.scheme && current.encodedAuthority==origin.encodedAuthority &&
+                            current.encodedPath=="/" && visible && activity.hasWindowFocus()){
+                            NarrationGrant.from(origin,command)?.let { activity.openNarration(it) }
+                        }
+                    }
+                    "logout" -> NarrationService.logout(origin.toString())
                     "voices" -> requestVoices()
                     "speak" -> speak(command)
                     "stop" -> stop()
@@ -58,8 +66,12 @@ internal class ReaderSpeech(context: Context) {
         val event = JSONObject().put("type", type)
         if (id != null) event.put("id", id)
         if (message != null) event.put("message", message)
-        if (voices != null) event.put("voices", voices)
+        if (voices != null) event.put("voices", voices).put("background",true)
         port?.postMessage(WebMessage(event.toString()))
+    }
+
+    fun returned(book:String) {
+        port?.postMessage(WebMessage(JSONObject().put("type","returned").put("book",book).toString()))
     }
 
     private fun requestVoices() {

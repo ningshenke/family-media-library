@@ -92,7 +92,7 @@ pub async fn options(State(store): State<Store>, h: HeaderMap) -> Result<Json<Va
         })
         .await?;
     Ok(Json(
-        json!({"voices":store.speech.as_ref().map(|s| &s.voices).into_iter().flatten().collect::<Vec<_>>()}),
+        json!({"nativeNarrationVersion":1,"voices":store.speech.as_ref().map(|s| &s.voices).into_iter().flatten().collect::<Vec<_>>()}),
     ))
 }
 

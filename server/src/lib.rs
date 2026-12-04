@@ -29,6 +29,7 @@ mod matroska_tracks;
 mod media_settings;
 mod metadata;
 mod music;
+mod narration;
 mod notebook;
 mod offline;
 mod opds;
@@ -187,6 +188,10 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/speech/options",get(speech::options))
         .route("/api/v1/books/{id}/speech",post(speech::synthesize))
         .route("/annotations.js", get(|| async { javascript(include_str!("../../web/annotations.js")) }))
+        .route("/api/v1/books/{id}/narration", post(narration::start))
+        .route("/api/v1/narration/passage", post(narration::passage))
+        .route("/api/v1/narration/position", put(narration::checkpoint))
+        .route("/api/v1/narration/activity", put(narration::time).layer(axum::extract::DefaultBodyLimit::max(8192)))
         .route("/api/v1/me/notebook", get(notebook::list))
         .route("/api/v1/me/notebook/books", get(notebook::books))
         .route("/api/v1/me/notebook/export", get(notebook::export))

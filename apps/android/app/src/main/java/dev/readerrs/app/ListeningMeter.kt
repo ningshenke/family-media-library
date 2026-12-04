@@ -7,7 +7,7 @@ import java.util.ArrayDeque
 import java.util.concurrent.Executor
 
 /** One clock belongs to one playback grant. Seeking or changing playback speed never adds media time. */
-internal class ListeningMeter(private val grant: ListeningGrant, private val network: Executor) {
+internal class ListeningMeter(private val report: (JSONArray) -> Unit, private val network: Executor) {
     private data class Span(val start: Long, val end: Long)
     private val pending = ArrayDeque<Span>()
     private var writing = false
@@ -41,7 +41,7 @@ internal class ListeningMeter(private val grant: ListeningGrant, private val net
                 }
                 val spans = JSONArray()
                 batch.forEach { spans.put(JSONObject().put("start",it.start).put("end",it.end)) }
-                grant.reportActivity(spans)
+                report(spans)
                 synchronized(this) { repeat(batch.size) { pending.removeFirst() } }
             }
         } catch (error: java.io.IOException) {
