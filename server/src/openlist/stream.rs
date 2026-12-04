@@ -8,7 +8,7 @@ use axum::{
 use reqwest::Url;
 use std::time::Duration;
 
-fn file(db: &Connection, library: &str, id: &str) -> Result<File> {
+pub(super) fn file(db: &Connection, library: &str, id: &str) -> Result<File> {
     db.query_row(
         "SELECT id,path,name,mime,size,modified FROM nas_files WHERE library=? AND id=? AND available=1",
         params![library,id],
@@ -25,7 +25,7 @@ pub(super) async fn issue(
 ) -> Result<Json<Value>> {
     let key = session(&h)?;
     s.work(move |db| {
-        let tx = db.transaction()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let uid = access(&tx, &key, &id)?;
         let f = file(&tx, &id, &fid)?;
         let c = config(&tx, &id)?;
@@ -73,7 +73,7 @@ pub(super) async fn save(
     }
     let key = session(&h)?;
     s.work(move |db| {
-        let tx = db.transaction()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let uid = access(&tx, &key, &id)?;
         file(&tx, &id, &fid)?;
         let rev = tx
@@ -89,24 +89,39 @@ pub(super) async fn save(
                 "另一客户端已保存新位置，请重新打开文件后继续。",
             ));
         }
-        tx.execute(
-            "INSERT INTO nas_progress VALUES(?,?,?,?) ON CONFLICT(file,user_id)
-            DO UPDATE SET position_ms=excluded.position_ms,revision=excluded.revision",
-            params![fid, uid, p.position_ms, rev + 1],
-        )?;
-        if p.finished {
-            tx.execute(
-                "UPDATE nas_play_events SET finished=1 WHERE file=? AND user_id=? AND revision=?",
-                params![fid, uid, rev + 1],
-            )?;
-        }
+        write_position(&tx, uid, &fid, p.position_ms, rev, p.finished)?;
         tx.commit()?;
         Ok(Json(json!({"revision":rev+1})))
     })
     .await
 }
-async fn grant(s: &Store, digest: String) -> Result<(Config, File)> {
+pub(super) fn write_position(
+    db: &Connection,
+    uid: i64,
+    fid: &str,
+    position_ms: i64,
+    rev: i64,
+    finished: bool,
+) -> Result<()> {
+    db.execute(
+        "INSERT INTO nas_progress VALUES(?,?,?,?) ON CONFLICT(file,user_id)
+            DO UPDATE SET position_ms=excluded.position_ms,revision=excluded.revision",
+        params![fid, uid, position_ms, rev + 1],
+    )?;
+    if finished {
+        db.execute(
+            "UPDATE nas_play_events SET finished=1 WHERE file=? AND user_id=? AND revision=?",
+            params![fid, uid, rev + 1],
+        )?;
+    }
+    Ok(())
+}
+async fn grant(s: &Store, digest: String, audio_file: Option<String>) -> Result<(Config, File)> {
     s.work(move |db| {
+        if let Some(fid) = audio_file {
+            let tx = db.transaction()?;
+            return listen::stream_grant(&tx, &digest, &fid);
+        }
         let (key, id, fid, rev) = db
             .query_row(
                 "SELECT t.session,f.library,t.file,t.revision FROM nas_tickets t JOIN nas_files f
@@ -154,8 +169,16 @@ pub(super) async fn play(
     if ticket.len() != 64 {
         return Err(missing());
     }
-    let digest = auth::digest(ticket.as_bytes());
-    let (c, f) = grant(&s, digest.clone()).await?;
+    serve(s, auth::digest(ticket.as_bytes()), None, method, h).await
+}
+pub(super) async fn serve(
+    s: Store,
+    digest: String,
+    audio_file: Option<String>,
+    method: Method,
+    h: HeaderMap,
+) -> Result<Response> {
+    let (c, f) = grant(&s, digest.clone(), audio_file.clone()).await?;
     let permit = s
         .nas
         .transfers
@@ -168,7 +191,7 @@ pub(super) async fn play(
         .header("referrer-policy", "no-referrer")
         .header("x-content-type-options", "nosniff");
     if c.direct {
-        grant(&s, digest).await?;
+        grant(&s, digest, audio_file).await?;
         return response
             .status(StatusCode::TEMPORARY_REDIRECT)
             .header(header::LOCATION, url.as_str())
@@ -203,7 +226,7 @@ pub(super) async fn play(
     response = response.header(header::CONTENT_LENGTH, length);
     let res = download(&s.nas, &c, url, wanted).await?;
     check_response(&res, wanted, size, length)?;
-    grant(&s, digest).await?;
+    grant(&s, digest, audio_file).await?;
     let body = if method == Method::HEAD {
         Body::empty()
     } else {

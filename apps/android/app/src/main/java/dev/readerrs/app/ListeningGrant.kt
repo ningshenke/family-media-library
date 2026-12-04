@@ -7,10 +7,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 internal class ListeningError(val status: Int, message: String) : IOException(message)
-internal data class ListeningPoint(val chapter: String, val position: Long, val duration: Long)
+internal data class ListeningPoint(val chapter: String, val position: Long, val duration: Long, val finished: Boolean = false)
 
 internal class ListeningGrant private constructor(override val server: String, val control: String, private val stream: String,
-    val recovery: String?, val expectedRevision: Long?, val queue:Boolean):ListeningSource {
+    val recovery: String?, val expectedRevision: Long?, val queue:Boolean, val nas:Boolean):ListeningSource {
     // Accessed only on the serial network executor, including the last unacknowledged write.
     private var revision = 0L
     private var acknowledged: ListeningPoint? = null
@@ -23,7 +23,11 @@ internal class ListeningGrant private constructor(override val server: String, v
     var supportsRate = false
         private set
 
-    private fun request(body: JSONObject? = null, path: String = if(queue) "/music/player" else "/listen"): JSONObject {
+    private val endpoint get() = when { nas -> "/nas/listen"; queue -> "/music/player"; else -> "/listen" }
+    var autoNext = true
+        private set
+
+    private fun request(body: JSONObject? = null, path: String = endpoint): JSONObject {
         val connection = URL("$server/api/v1$path").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -61,6 +65,7 @@ internal class ListeningGrant private constructor(override val server: String, v
 
     override fun load(): JSONObject = request().also { plan ->
         supportsActivity = plan.optInt("activityVersion") >= 1
+        autoNext = plan.optBoolean("autoNext", true)
         supportsRate = plan.has("ratePercent")
         ratePercent = plan.optInt("ratePercent",100).takeIf { it in rates } ?: 100
         val progress = plan.getJSONObject("progress")
@@ -79,7 +84,7 @@ internal class ListeningGrant private constructor(override val server: String, v
     }
 
     override fun saveRate(percent: Int) {
-        if (supportsRate) request(JSONObject().put("percent", percent), if(queue) "/music/player/rate" else "/listen/rate")
+        if (supportsRate) request(JSONObject().put("percent", percent), endpoint + "/rate")
     }
 
     override fun save(point: ListeningPoint) {
@@ -87,7 +92,8 @@ internal class ListeningGrant private constructor(override val server: String, v
             if (value == acknowledged) return
             retry = value
             val result = request(JSONObject().put("chapter", value.chapter).put("positionMs", value.position)
-                .put("durationMs", value.duration).put("revision", revision))
+                .put("durationMs", value.duration).put("revision", revision)
+                .apply { if (nas) put("finished", value.finished) })
             revision = result.getLong("revision")
             acknowledged = value
             retry = null
@@ -98,11 +104,12 @@ internal class ListeningGrant private constructor(override val server: String, v
 
     override fun guide(id:String):JSONObject {
         require(token.matches(id))
-        return request(path="/play/audio/$stream/$id/guide")
+        return request(path=if (nas) "$endpoint/guide/$id" else "/play/audio/$stream/$id/guide")
     }
     override fun chapterUri(id: String): Uri {
         require(token.matches(id))
-        return Uri.parse("$server/api/v1/play/audio/$stream/$id")
+        val path = if (nas) "nas/audio" else "play/audio"
+        return Uri.parse("$server/api/v1/$path/$stream/$id")
     }
 
     companion object {
@@ -118,7 +125,10 @@ internal class ListeningGrant private constructor(override val server: String, v
             val recovery = command.optString("recovery").takeIf(token::matches)
             val revision = if (restored) command.optLong("revision", -1) else null
             if (restored && (revision == null || revision < 1 || recovery == null)) return null
-            return ListeningGrant(base, control, stream, recovery, revision,command.optBoolean("queue"))
+            val nas = command.optBoolean("nas")
+            val queue = command.optBoolean("queue")
+            if (nas && queue) return null
+            return ListeningGrant(base, control, stream, recovery, revision, queue, nas)
         }
     }
 }

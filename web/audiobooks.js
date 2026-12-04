@@ -424,5 +424,11 @@ const listening = (() => {
       if (active) record(active).catch(() => {});
     });
   }
-  return { init, reset, leave, show, signedIn, openQueue, openSearch, refreshQueue };
+  function supportsNas() { return !!port && navigator.userAgent.includes("FamilyNasAudio/1"); }
+  function openNas(grant) {
+    if (!supportsNas() || !grant.nas) throw Error("当前应用无法启动家庭存储后台收听");
+    ++generation;
+    port.postMessage(JSON.stringify({type:"open",...grant}));
+  }
+  return { init, reset, leave, show, signedIn, supportsNas, openNas, openQueue, openSearch, refreshQueue };
 })();

@@ -145,6 +145,7 @@ pub async fn recover(
         let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let uid=user(&tx,&key)?.id;
         if input.id.len()!=64 {return Err(missing())}
+        if let Some(grant)=crate::openlist::listen::recover(&tx,&key,&input.id)?{tx.commit()?;return Ok(Json(grant))}
         if let Some(grant)=crate::queue_player::recover(&tx,&key,uid,&input.id)?{tx.commit()?;return Ok(Json(grant))}
         let (book,revision,expires):(String,Option<i64>,i64)=tx.query_row(
             "SELECT book,revision,expires FROM audio_recovery WHERE id=? AND session_digest=? AND expires>unixepoch()",

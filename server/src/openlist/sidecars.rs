@@ -105,7 +105,13 @@ pub(super) async fn read(
     h: HeaderMap,
     Path(ids): Path<(String, String, String)>,
 ) -> Result<Json<Value>> {
-    let key = session(&h)?;
+    read_as(&s, session(&h)?, ids).await
+}
+pub(super) async fn read_as(
+    s: &Store,
+    key: String,
+    ids: (String, String, String),
+) -> Result<Json<Value>> {
     let (c, a, info) = s
         .work({
             let key = key.clone();

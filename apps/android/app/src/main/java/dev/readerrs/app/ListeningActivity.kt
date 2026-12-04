@@ -38,6 +38,8 @@ class ListeningActivity : Activity() {
     private var guideTask:java.util.concurrent.Future<*>?=null
     private var source:ListeningSource?=null
     private var guideId:String?=null
+    private var guideRetryAt = Long.MAX_VALUE
+    private var guideRetryDelay = 2000L
     private var guide=org.json.JSONObject()
     private lateinit var lyricButton:Button
     private lateinit var sectionButton:Button
@@ -81,6 +83,7 @@ class ListeningActivity : Activity() {
         toggle = button("播放") { controller?.let { p ->
             if (p.isPlaying) p.pause() else {
                 if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+                if (p.playbackState == Player.STATE_IDLE) p.prepare()
                 p.play()
             }
         } }
@@ -203,14 +206,29 @@ class ListeningActivity : Activity() {
     private fun updateGuide(p:Player){
         val id=p.currentMediaItem?.mediaId
         val active=ListeningService.sourceFor(id)
-        if(guideId!=id || source!==active){
+        val changed = guideId != id || source !== active
+        if (changed || android.os.SystemClock.elapsedRealtime() >= guideRetryAt) {
             guideTask?.cancel(false)
-            guideId=id;source=active;guide=org.json.JSONObject()
-            if(active!=null && id!=null){
-                guideTask=guideWorker.submit {
-                    val result=runCatching { active.guide(id) }.getOrNull()
+            if (changed) {
+                guideId = id
+                source = active
+                guide = org.json.JSONObject()
+                guideRetryDelay = 2000L
+            }
+            guideRetryAt = Long.MAX_VALUE
+            if (active != null && id != null) {
+                guideTask = guideWorker.submit {
+                    val result = runCatching { active.guide(id) }
                     main.post {
-                        if(!isDestroyed && guideId==id && source===active && result!=null)guide=result
+                        if (isDestroyed || guideId != id || source !== active) return@post
+                        result.onSuccess { guide = it }.onFailure { error ->
+                            val transient = error is java.io.IOException && (error !is ListeningError ||
+                                error.status == 429 || error.status >= 500)
+                            if ((active as? ListeningGrant)?.nas == true && transient) {
+                                guideRetryAt = android.os.SystemClock.elapsedRealtime() + guideRetryDelay
+                                guideRetryDelay = (guideRetryDelay * 2).coerceAtMost(30000L)
+                            }
+                        }
                     }
                 }
             }

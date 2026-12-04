@@ -10,6 +10,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Timeline
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -19,6 +20,7 @@ import java.util.concurrent.Executors
 
 class ListeningService : MediaSessionService() {
     private lateinit var player: ExoPlayer
+    private var defaultPreviousThreshold = 0L
     private lateinit var session: MediaSession
     private val main = Handler(Looper.getMainLooper())
     private val network = Executors.newSingleThreadExecutor()
@@ -30,6 +32,8 @@ class ListeningService : MediaSessionService() {
     private var refreshing=false
     private var requestedMode:String?=null
     private var measuredTrack:String?=null
+    private var pausedAtEndId: String? = null
+    private var retryCount = 0
     private var writeEnabled = false
     private var ready = false
     private var sleepDeadline = 0L
@@ -65,6 +69,7 @@ class ListeningService : MediaSessionService() {
         player = ExoPlayer.Builder(this).setWakeMode(C.WAKE_MODE_LOCAL).setAudioAttributes(AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
             .setHandleAudioBecomingNoisy(true).build()
+        defaultPreviousThreshold = player.maxSeekToPreviousPosition
         val open = PendingIntent.getActivity(this, 0, Intent(this, ListeningActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()
@@ -74,16 +79,39 @@ class ListeningService : MediaSessionService() {
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { meter?.sample(isPlaying) }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && (active as? ListeningGrant)?.nas == true) {
+                    pausedAtEndId = player.currentMediaItem?.mediaId
+                    checkpoint()
+                }
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && afterPart) {
                     afterPart = false
                     // Keep the completed item selected until the next explicit play or seek.
                     checkpoint()
                 } else if (playWhenReady) {
-                    if (!afterPart) player.pauseAtEndOfMediaItems = false
+                    pausedAtEndId = null
+                    updatePauseAtEnd()
                     checkDeadline()
                 }
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                pausedAtEndId = null
+                val grant = active as? ListeningGrant
+                val previous = oldPosition.mediaItem?.mediaId
+                if (ready && writeEnabled && grant?.nas == true && previous != null &&
+                    previous != newPosition.mediaItem?.mediaId && oldPosition.mediaItemIndex in 0 until player.currentTimeline.windowCount) {
+                    val duration = player.currentTimeline.getWindow(oldPosition.mediaItemIndex, Timeline.Window()).durationMs
+                    if (duration > 0) {
+                        val ended = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
+                        val last = ListeningPoint(previous, if (ended) duration else oldPosition.positionMs.coerceIn(0L,duration), duration, ended)
+                        // Keep the old chapter checkpoint ahead of the new chapter's first write.
+                        pending = null
+                        network.execute { runCatching { grant.save(last) }.onFailure { e ->
+                            if (e is ListeningError && e.status in listOf(400,401,403,404,409)) {
+                                main.post { if (active === grant) fail(e) }
+                            }
+                        } }
+                    }
+                }
                 if (ready && reason == Player.DISCONTINUITY_REASON_SEEK) writeEnabled = true
             }
             override fun onEvents(player: Player, events: Player.Events) {
@@ -91,7 +119,25 @@ class ListeningService : MediaSessionService() {
                 if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
                         Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) checkpoint()
             }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) retryCount = 0
+            }
             override fun onPlayerError(error: PlaybackException) {
+                val grant = active as? ListeningGrant
+                if (grant?.nas == true) {
+                    val response = generateSequence<Throwable>(error) { it.cause }
+                        .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                    if (response?.responseCode in listOf(401,403,404,409)) {
+                        fail(ListeningError(response!!.responseCode, "家庭存储授权、文件或进度已变化，请重新打开"))
+                        return
+                    }
+                    if (player.playWhenReady && retryCount < 3 && error.errorCode in 2000..2999) {
+                        val delay = 2000L shl retryCount++
+                        status = "正在重新连接家庭存储…"
+                        main.postDelayed({ if (active === grant && player.playWhenReady && player.playbackState == Player.STATE_IDLE) player.prepare() }, delay)
+                        return
+                    }
+                }
                 if(active is DownloadedAudio)fail(java.io.IOException("设备上的音频无法播放，请重新打开离线影音"))
                 else status = "音频无法播放，请检查网络、文件和收听授权"
             }
@@ -132,7 +178,9 @@ class ListeningService : MediaSessionService() {
                         C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_SPEECH
                     player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(content).build(), true)
                     player.setPlaybackSpeed(grant.ratePercent / 100f)
+                    player.setMaxSeekToPreviousPositionMs(if ((grant as? ListeningGrant)?.nas == true) Long.MAX_VALUE else defaultPreviousThreshold)
                     queueRevision=revision;applyMode(initialMode)
+                    updatePauseAtEnd()
                     if(grant is DownloadedAudio){
                         val factory=ProgressiveMediaSource.Factory { grant.Source() }
                         player.setMediaSources(items.map(factory::createMediaSource),at,ms)
@@ -229,7 +277,8 @@ class ListeningService : MediaSessionService() {
     private fun point(): ListeningPoint? {
         if (!ready || !writeEnabled || player.duration <= 0) return null
         val id = player.currentMediaItem?.mediaId ?: return null
-        return ListeningPoint(id, player.currentPosition.coerceIn(0L, player.duration), player.duration)
+        return ListeningPoint(id, player.currentPosition.coerceIn(0L, player.duration), player.duration,
+            player.playbackState == Player.STATE_ENDED || id == pausedAtEndId)
     }
 
     private fun checkpoint() {
@@ -274,10 +323,14 @@ class ListeningService : MediaSessionService() {
         }
     }
 
+    private fun updatePauseAtEnd() {
+        player.pauseAtEndOfMediaItems = afterPart || (active as? ListeningGrant)?.autoNext == false
+    }
+
     private fun setTimer(minutes: Int, part: Boolean) {
         main.removeCallbacks(timedPause)
         afterPart = part
-        player.pauseAtEndOfMediaItems = part
+        updatePauseAtEnd()
         sleepDeadline = if (minutes > 0) SystemClock.elapsedRealtime() + minutes * 60000L else 0
         if (minutes > 0) main.postDelayed(timedPause, minutes * 60000L)
     }
@@ -301,6 +354,8 @@ class ListeningService : MediaSessionService() {
         ready = false
         pending = null
         writing = false
+        retryCount = 0
+        pausedAtEndId = null
         setTimer(0,false)
         if(grant!=null)network.execute{
             if(save && last!=null)runCatching{grant.save(last)}

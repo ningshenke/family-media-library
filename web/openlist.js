@@ -46,6 +46,16 @@ const nasLibrary = (() => {
     const p = {media,endpoint,work:grant.work,finished:!!grant.finished,revision:grant.revision,saved:grant.positionMs,session:token,ready:false,last:0,conflict:false};
     player=p; $("nasTitle").textContent=item.name; $("nasPlayStatus").textContent="";
     $("nasPlayer").replaceChildren(media,mediaTimeControl(media)); $("nasNow").hidden=false;
+    if (media.tagName === "AUDIO" && listening.supportsNas()) {
+      $("nasPlayer").append(button("后台收听", async () => {
+        media.pause(); persist(p); await pending;
+        if (p !== player) return;
+        if (p.conflict || p.saveFailed) throw Error("请先重新打开文件，同步当前收听位置。");
+        const native = await api(endpoint + "/listen", "POST", {autoNext:$("nasAutoNext").checked});
+        if (p !== player) return;
+        listening.openNas(native); stop(false);
+      }));
+    }
     p.closeSidecars = mountNasSidecars(media, endpoint, grant.sidecars || [], $("nasPlayer"));
     $("nasQueue").hidden=!p.work;
     $("nasPrevPart").disabled=!p.work?.previous; $("nasNextPart").disabled=!p.work?.next;

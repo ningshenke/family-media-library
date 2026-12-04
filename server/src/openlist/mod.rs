@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub(crate) mod listen;
 pub(crate) mod organize;
 mod remote;
 mod sidecars;
@@ -102,6 +103,7 @@ pub fn routes() -> Router<Store> {
         .route("/api/v1/nas/{id}", put(update))
         .route("/api/v1/nas/{id}/scan", post(scan))
         .merge(works::routes())
+        .merge(listen::routes())
         .route("/api/v1/nas/{id}/files", get(files))
         .route("/api/v1/nas/{id}/files/{file}/play", post(stream::issue))
         .route("/api/v1/nas/{id}/files/{file}/progress", put(stream::save))
