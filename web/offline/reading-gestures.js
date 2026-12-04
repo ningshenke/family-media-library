@@ -1,0 +1,189 @@
+"use strict";
+
+const readingGestures = (() => {
+  const root = document.documentElement;
+  const byId = id => document.getElementById(id);
+  const mode = () => root.dataset.readingFocus;
+  let controls, revealTimer;
+  const otherDialog = () => document.querySelector("dialog[open]:not(#editionDialog)");
+  const pageSurface = () => ["pdfScroll","comicSurface","text"].map(byId).find(el => el?.getClientRects().length);
+  const exitButton = () => byId(mode()==="edition" ? "exitEditionFocus" : "exitReadingFocus");
+
+  function reveal() {
+    if (!mode()) return;
+    root.classList.add("showFocusExit");
+    clearTimeout(revealTimer);
+    revealTimer=setTimeout(()=>root.classList.remove("showFocusExit"),3500);
+  }
+  function setFocus(next, align=true) {
+    const previous=mode();
+    if (next===previous) return;
+    const edition=previous==="edition" || next==="edition" ? editionView : null;
+    const bookmark=align && edition?.textMap && !edition.fixed ? viewportPosition(edition) : null;
+    // Keep the same visible line when the controls above the article change height.
+    const surface=previous==="edition" || next==="edition" ? null : pageSurface();
+    const rect=surface?.getBoundingClientRect();
+    const visible=rect && rect.top<innerHeight && rect.bottom>0;
+    clearTimeout(revealTimer);
+    root.classList.remove("showFocusExit");
+    if (next) root.dataset.readingFocus=next;
+    else delete root.dataset.readingFocus;
+    if(bookmark!=null)scrollToCompact(edition,bookmark);
+    if (align && surface) {
+      if (visible) window.scrollBy(0,surface.getBoundingClientRect().top-rect.top);
+      else if (next) surface.scrollIntoView({block:"start"});
+    }
+    if (next) {
+      reveal();
+      exitButton()?.focus({preventScroll:true});
+    } else if (previous && align) {
+      byId(previous==="edition"?"enterEditionFocus":"enterReadingFocus")?.focus({preventScroll:true});
+    }
+  }
+  function back() {
+    if (!mode() || otherDialog()) return false;
+    setFocus(undefined);
+    return true;
+  }
+  function escape(event) {
+    if (event.key==="Escape" && back()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  // Touch distances are measured in displayed pixels, also for scaled publication sheets.
+  function bind(surface,{active,scale=()=>1,step,blockedTarget,clickCenter=false}) {
+    const doc=surface.ownerDocument || surface;
+    const win=doc.defaultView;
+    const targetBlocked=t=>t?.closest?.(blockedTarget);
+    const selected=()=>doc.getSelection()?.isCollapsed===false;
+    let start=null, timer=0, lastTap=-1000;
+    function clear(){start=null;win.clearTimeout(timer);}
+    surface.addEventListener("touchstart",e=>{
+      win.clearTimeout(timer);
+      const t=e.touches[0];
+      start=e.touches.length===1 && active() && !targetBlocked(e.target) && !selected() ?
+        {x:t.clientX,y:t.clientY,id:t.identifier,at:performance.now(),moved:false} : null;
+    },{passive:true});
+    surface.addEventListener("touchmove",e=>{
+      if(e.touches.length!==1){clear();return;}
+      if(!start || !active() || selected())return;
+      const dx=(e.touches[0].clientX-start.x)*scale(),dy=(e.touches[0].clientY-start.y)*scale();
+      if(Math.hypot(dx,dy)>14)start.moved=true;
+      if(e.cancelable && Math.abs(dx)>10 && Math.abs(dx)>1.7*Math.abs(dy) &&
+          (win.visualViewport?.scale || 1)<=1.02)e.preventDefault();
+    },{passive:false});
+    surface.addEventListener("touchcancel",clear,{passive:true});
+    surface.addEventListener("contextmenu",clear);
+    surface.addEventListener("touchend",e=>{
+      const from=start,t=e.changedTouches[0];start=null;
+      if(!from || !t || t.identifier!==from.id || e.touches.length || !active() || selected() ||
+          targetBlocked(e.target) || (win.visualViewport?.scale || 1)>1.02) return;
+      const dx=(t.clientX-from.x)*scale(),dy=(t.clientY-from.y)*scale(),now=performance.now();
+      if(Math.abs(dx)>=48 && Math.abs(dx)>1.7*Math.abs(dy)){
+        if(e.cancelable)e.preventDefault();
+        step(dx<0?1:-1);return;
+      }
+      if(!mode() || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
+      const bounds=surface.nodeType===9 ? {left:0,width:win.innerWidth} : surface.getBoundingClientRect();
+      const x=(t.clientX-bounds.left)/bounds.width;
+      const dir=x<.28?-1:x>.72?1:0;
+      const double=now-lastTap<320;lastTap=now;
+      if(double)return;
+      // Leave native double-tap selection and long press to the browser.
+      timer=win.setTimeout(()=>{
+        if(active() && mode() && !selected()){
+          if(dir)step(dir);else reveal();
+        }
+      },320);
+    },{passive:false});
+    if(clickCenter)surface.addEventListener("click",e=>{
+      if(mode() && active() && !targetBlocked(e.target) && !selected() &&
+          !e.sourceCapabilities?.firesTouchEvents)reveal();
+    });
+  }
+
+  async function pageStep(surface,dir) {
+    const rect=surface.getBoundingClientRect();
+    const distance=dir>0 ? rect.bottom-innerHeight : -rect.top;
+    if(distance>18){
+      window.scrollBy(0,dir*Math.min(Math.round(innerHeight*.86),distance));
+    }else{
+      if(byId(dir>0?"next":"prev").disabled)return;
+      await controls.turn(dir);
+      if(byId("reader").hidden || byId("editionDialog")?.open || !surface.getClientRects().length)return;
+      surface.scrollIntoView({block:dir>0?"start":"end"});
+    }
+    if(surface.id==="text")await controls.checkpoint();
+  }
+
+  function init(config) {
+    controls=config;
+    byId("enterReadingFocus").onclick=()=>setFocus("page");
+    byId("exitReadingFocus").onclick=()=>setFocus(undefined);
+    document.addEventListener("keydown",escape,true);
+    document.addEventListener("click",event=>{
+      if(mode() && event.target.matches?.("html,body,main,#reader,.reading,#editionStage,#comicReader"))reveal();
+    });
+    for(const id of ["text","pdfScroll"]){
+      const surface=byId(id);
+      bind(surface,{
+        active:()=>!byId("reader").hidden && !surface.hidden && !document.querySelector("dialog[open]") &&
+          !document.body.hasAttribute("aria-busy") && (id!=="pdfScroll" || surface.scrollWidth<=surface.clientWidth+2),
+        blockedTarget:"a,button,input,select,textarea,summary,mark[data-id],figure",
+        step:dir=>config.run(()=>pageStep(surface,dir)),clickCenter:true
+      });
+    }
+  }
+  function sheet(view,item) {
+    const doc=item.doc,win=doc.defaultView;
+    const writingMode=()=>win.getComputedStyle(doc.body || doc.documentElement).writingMode;
+    const vertical=()=>writingMode().startsWith("vertical");
+    const scroller=doc.scrollingElement || doc.documentElement;
+    doc.documentElement.style.overscrollBehaviorX="contain";
+    const active=()=>editionView===view && view.sheets?.includes(item) && !otherDialog() &&
+      !document.body.hasAttribute("aria-busy") &&
+      (item.fixed || vertical() || scroller.scrollWidth<=win.innerWidth+2);
+    doc.addEventListener("keydown",escape,true);
+    bind(doc,{
+      active,scale:()=>item.scale || 1,
+      blockedTarget:item.fixed?"a,button,input,select,textarea":"a,button,input,select,textarea,img,svg,video,audio",
+      clickCenter:true,
+      step:dir=>controls.run(async()=>{
+        let n=editionSheetStep(view,dir>0?"ArrowRight":"ArrowLeft");
+        if(!item.fixed){
+          const sideways=vertical();
+          const rtl=sideways && writingMode()==="vertical-rl";
+          const position=sideways?Math.abs(win.scrollX):win.scrollY;
+          const viewport=sideways?win.innerWidth:win.innerHeight;
+          const extent=sideways?scroller.scrollWidth:scroller.scrollHeight;
+          if(rtl)n=-dir;
+          const distance=n>0?extent-viewport-position:position;
+          if(distance>12){
+            const delta=Math.min(Math.round(viewport*.86),distance)*dir;
+            win.scrollBy(sideways?delta:0,sideways?0:delta);
+            return;
+          }
+        }
+        if(byId(n>0?"editionNext":"editionPrev").disabled)return;
+        await moveEdition(n);
+        if(editionView===view && !view.fixed && n<0){
+          const prev=view.frame.contentWindow;
+          const writing=prev.getComputedStyle(view.doc.body).writingMode;
+          const end=view.doc.scrollingElement || view.doc.documentElement;
+          if(writing.startsWith("vertical"))prev.scrollTo((writing==="vertical-rl"?-1:1)*end.scrollWidth,0);
+          else prev.scrollTo(0,end.scrollHeight);
+        }
+      })
+    });
+  }
+  function editionControls() {
+    byId("enterEditionFocus").onclick=()=>setFocus("edition");
+    byId("exitEditionFocus").onclick=()=>setFocus(undefined);
+  }
+  return {init,sheet,editionControls,back,reveal,
+    close:()=>setFocus(undefined,false),
+    editionClosed:()=>{if(mode()==="edition")setFocus(undefined,false);},
+    focused:()=>Boolean(mode())};
+})();

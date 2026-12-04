@@ -123,6 +123,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/watch-history.js", get(|| async { javascript(include_str!("../../web/watch-history.js")) }))
         .route("/api/v1/watch-history", get(watch_history::list))
         .route("/navigator.js",get(|| async {javascript(include_str!("../../web/offline/navigator.js"))}))
+        .route("/reading-gestures.js",get(|| async {javascript(include_str!("../../web/offline/reading-gestures.js"))}))
         .route("/navigator.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/navigator.css")) }))
         .route("/search-pages.js",get(|| async {javascript(include_str!("../../web/offline/download-search.js"))}))
         .route("/media-time.js",get(|| async {javascript(include_str!("../../web/media-time.js"))}))

@@ -142,6 +142,10 @@ const comicReader = (() => {
       reset();
       if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) return;
       const bounds = surface.getBoundingClientRect();
+      if(readingGestures.focused() && Math.abs(dx)<12 && Math.abs(dy)<12 &&
+          e.clientX>bounds.left+bounds.width*.28 && e.clientX<bounds.right-bounds.width*.28){
+        readingGestures.reveal();return;
+      }
       const side =
         Math.abs(dx) > 30
           ? -Math.sign(dx)

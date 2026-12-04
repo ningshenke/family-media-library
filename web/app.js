@@ -16,6 +16,8 @@ const bookNavigator=mountBookNavigator($("bookNavigator"),action,(...args)=>turn
   if(reading===state && state.page===page){state.offset=offset;state.bookmarkOffset=offset;previewBookmark();}
 });
 
+readingGestures.init({run:action,turn:turnAdjacent,checkpoint:bookNavigator.checkpoint});
+
 function notice(message = "", error = false) {
   $("status").textContent = message;
   $("status").classList.toggle("error", error);
@@ -117,7 +119,7 @@ function panel(name) {
   leaveHistoryPanels(name);
   if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close();}
   if (name !== "sources") opdsInput.close();
-  if (name !== "reader") {bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
+  if (name !== "reader") {readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
   document.title = name === "reader" ? "阅读 · Reader RS" : "家庭影视音乐小说库";
   for (const id of [
     "account",

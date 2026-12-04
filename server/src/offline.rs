@@ -107,6 +107,7 @@ pub async fn edition_style() -> Response {
 }
 pub async fn asset(Path(name): Path<String>) -> Response {
     match name.as_str() {
+        "reading-gestures.js" => crate::javascript(include_str!("../../web/offline/reading-gestures.js")).into_response(),
         "navigator.js" => {
             crate::javascript(include_str!("../../web/offline/navigator.js")).into_response()
         }

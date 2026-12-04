@@ -28,6 +28,7 @@
     <script src="/offline/chapter-location.js" defer></script>
     <script src="/offline/download-search.js" defer></script>
     <script src="/offline/navigator.js" defer></script>
+    <script src="/offline/reading-gestures.js" defer></script>
     <link rel="stylesheet" href="/offline/navigator.css" />
     <script src="/offline/media-store.js" defer></script>
     <script src="/offline/audio-guide.js" defer></script>
@@ -88,6 +89,8 @@
         <button id="download" class="primary">开始下载</button>
       </section>
       <section id="reader" hidden>
+        <button id="enterReadingFocus" type="button" title="隐藏阅读工具，点正文中央可退出">专注阅读</button>
+        <button id="exitReadingFocus" class="focusExit" type="button">退出专注</button>
         <button id="back">← 离线书房</button>
         <h1 id="title"></h1>
         <details id="downloadSpeech" hidden><summary>离线朗读</summary>

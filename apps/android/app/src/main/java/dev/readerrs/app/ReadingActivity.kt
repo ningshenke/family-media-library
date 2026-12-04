@@ -123,7 +123,7 @@ class ReadingActivity : Activity() {
                     "/offline/" -> "index.html" to "text/html"
                     "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/style.css" -> "style.css" to "text/css"
-                    "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/narration.js", "/offline/navigator.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
+                    "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/narration.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {
                         if (!pdfRuntimePath.matches(path)) return null
@@ -256,7 +256,7 @@ class ReadingActivity : Activity() {
 
     @Deprecated("Activity back navigation")
     override fun onBackPressed() {
-        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]'); if (dialog) { dialog.close(); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
+        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]:not(#editionDialog)'); if (dialog) { dialog.close(); return true; } if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true; if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') { action(editionBack); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
             if (it != "true" && !isFinishing) finish()
         }
     }

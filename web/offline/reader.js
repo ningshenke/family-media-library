@@ -20,6 +20,8 @@ const bookNavigator=mountBookNavigator($("bookNavigator"),run,(...args)=>turnPag
   if(current===book && activePage?.number===page)offlineOffset=offset;
 });
 
+readingGestures.init({run:run,turn:move,checkpoint:bookNavigator.checkpoint});
+
 function tell(text = "", error = false) {
   $("message").textContent = text;
   $("message").classList.toggle("error", error);
@@ -60,6 +62,7 @@ function panel(name) {
   viewName = name;
   activityMeter.setBook(name==="reader" ? current?.id : null);
   if (name !== "reader") {
+    readingGestures.close();
     bookNavigator.close();
     offlineFinder.reset();
     offlineHit = null;

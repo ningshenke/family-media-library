@@ -44,6 +44,7 @@
     <script src="/browse.js" defer></script>
     <script src="/video-upload.js" defer></script>
     <script src="/navigator.js" defer></script>
+    <script src="/reading-gestures.js" defer></script>
     <script src="/search-pages.js" defer></script>
     <script src="/media-time.js" defer></script>
     <link rel="stylesheet" href="/navigator.css" />
@@ -565,6 +566,8 @@
         </div>
       </section>
       <section id="reader" hidden>
+        <button id="enterReadingFocus" type="button" title="隐藏阅读工具，点正文中央可退出">专注阅读</button>
+        <button id="exitReadingFocus" class="focusExit" type="button">退出专注</button>
         <button id="back" class="quiet">← 返回书房</button>
         <div class="reading">
           <p class="eyebrow" id="readBook"></p>

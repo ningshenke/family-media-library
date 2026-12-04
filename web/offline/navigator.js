@@ -42,21 +42,32 @@ function mountBookNavigator(host, run, go, saveScroll) {
     clearTimeout(scrollTimer);
     const expected=position;
     scrollTimer=setTimeout(()=>{
-      if(!map || expected!==position || document.body.hasAttribute("aria-busy") || document.querySelector("dialog[open]"))return;
-      const article=document.getElementById("text"), rect=article.getBoundingClientRect();
-      if(rect.bottom<10 || rect.top>=window.innerHeight || !article.readerProjection)return;
-      const [page,old,length]=expected;
-      const x=rect.left+Math.min(14,rect.width/4), y=Math.max(8,rect.top+6);
-      const point=document.caretPositionFromPoint?.(x,y), caret=document.caretRangeFromPoint?.(x,y);
+      if(position===expected && !document.body.hasAttribute("aria-busy") && !document.querySelector("dialog[open]"))
+        run(checkpoint);
+    },220);
+  },{passive:true});
+  async function checkpoint(){
+    if(!map || !position)return;
+    const expected=position;
+    const article=document.getElementById("text"),rect=article.getBoundingClientRect();
+    if(rect.bottom<10 || rect.top>=window.innerHeight || !article.readerProjection)return;
+    const [page,old,length]=expected;
+    let offset=0;
+    if(rect.top < -1){
+      const x=rect.left+1, y=8;
+      const point=document.caretPositionFromPoint?.(x,y),caret=document.caretRangeFromPoint?.(x,y);
       const node=point?.offsetNode || caret?.startContainer;
       if(!node || !article.contains(node))return;
       const span=document.createRange();
       span.selectNodeContents(article);
       span.setEnd(node,point?.offset ?? caret.startOffset);
-      const offset=Math.max(0,Math.min(length-1,article.readerProjection.source(Array.from(span.toString()).length)));
-      if(old!==offset)run(async()=>{await saveScroll(page,offset);if(position===expected)update(page,offset,length);});
-    },220);
-  },{passive:true});
+      offset=Math.max(0,Math.min(length-1,article.readerProjection.source(Array.from(span.toString()).length)));
+    }
+    if(old!==offset){
+      await saveScroll(page,offset);
+      if(position===expected)update(page,offset,length);
+    }
+  }
   function applyTheme() {
     const saved=localStorage.getItem("reader.text.theme") || "paper";
     theme.value=Array.from(theme.options).some(o=>o.value===saved) ? saved : "paper";
@@ -142,5 +153,5 @@ function mountBookNavigator(host, run, go, saveScroll) {
     mode.querySelector('[value="percent"]').textContent=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();
   }
-  return {open,update,close,target,fractionAt};
+  return {open,update,close,target,fractionAt,checkpoint};
 }

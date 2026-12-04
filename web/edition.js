@@ -438,6 +438,7 @@ async function moveEdition(step) {
 }
 
 function discardEdition() {
+  readingGestures.editionClosed();
   if (editionView) {
     clearTimeout(editionView.timer);
     editionView.resize?.disconnect();
@@ -478,9 +479,10 @@ function initEdition(open = openEdition) {
     <label id="editionThemeLabel" hidden>出版阅读主题<select id="editionTheme"><option value="original">原书配色</option><option value="paper">纸白</option><option value="warm">暖纸</option><option value="green">豆绿</option><option value="night">夜读</option></select></label>
     <label id="editionNavLabel" hidden>书内目录<select id="editionNav"></select></label></div>
     <div class="editionBar"><label id="editionSpreadLabel" hidden>页面排列<select id="editionSpread"><option value="auto">随原书与屏幕</option><option value="single">单页</option><option value="double">双页</option></select></label><button id="editionCompanion" hidden></button><label id="editionFitLabel" hidden>图页适配<select id="editionFit"><option value="page">整页</option><option value="width">适宽</option></select></label><label id="editionDirectionLabel" hidden>翻页方向<select id="editionDirection"><option value="book">随原书</option><option value="ltr">从左到右</option><option value="rtl">从右到左</option></select></label></div></div>
+    <button id="exitEditionFocus" class="focusExit" type="button">退出专注</button>
     <div id="editionStage"></div>
     <label id="editionProgressLabel" hidden>全书进度 <output id="editionPercent"></output><input id="editionProgress" aria-label="出版排版全书进度" type="range" min="0" max="100" step="0.1"></label>
-    <div class="editionBar editionFooter"><button id="editionOptions" aria-controls="editionTools" aria-expanded="false">目录与排版</button><button id="editionPrev">上一节</button><button id="editionNote" disabled>为选区写批注</button><button id="editionCorrect" disabled>纠正选区</button><button id="editionUndo" disabled>撤销纠错</button><span id="editionUnmatched"></span><span role="status" id="editionStatus"></span><button id="editionNext">下一节</button></div>
+    <div class="editionBar editionFooter"><button id="enterEditionFocus" type="button">专注阅读</button><button id="editionOptions" aria-controls="editionTools" aria-expanded="false">目录与排版</button><button id="editionPrev">上一节</button><button id="editionNote" disabled>为选区写批注</button><button id="editionCorrect" disabled>纠正选区</button><button id="editionUndo" disabled>撤销纠错</button><span id="editionUnmatched"></span><span role="status" id="editionStatus"></span><button id="editionNext">下一节</button></div>
     </dialog>
     <dialog id="editionEditDialog" aria-label="个人正文纠错">
     <p>选区原文</p><blockquote id="editionOriginal"></blockquote>
@@ -488,6 +490,7 @@ function initEdition(open = openEdition) {
     <p role="alert" id="editionEditError"></p><button id="editionSave">保存修改</button><button id="editionCancel">取消</button></dialog>
     <dialog id="editionZoom" aria-label="插图"><button id="zoomClose">关闭插图</button><img id="zoomImage" alt=""></dialog>
   `;
+  readingGestures.editionControls();
   restoreReadingTheme("reader.edition.theme",()=>{if(editionView?.doc) editionTheme(editionView);});
   $("editionTheme").onchange=()=>{
     rememberReadingTheme("reader.edition.theme",$("editionTheme").value);
@@ -525,7 +528,7 @@ function initEdition(open = openEdition) {
     const step=editionSheetStep(editionView,event.key);
     if(step){ event.preventDefault();action(()=>moveEdition(step)); }
   });
-  $("editionDialog").oncancel=e=>{e.preventDefault();action(closeEdition);};
+  $("editionDialog").oncancel=e=>{e.preventDefault();if(!readingGestures.back())action(closeEdition);};
   $("editionPrev").onclick=()=>action(()=>moveEdition(-1));
   $("editionNext").onclick=()=>action(()=>moveEdition(1));
   $("editionNav").onchange=()=>action(async()=>{

@@ -6,8 +6,7 @@ function editionSheetStep(view, key) {
   const choice = $("editionDirection").value;
   return choice === "rtl" || (choice === "book" && view.rtl) ? -step : step;
 }
-function trackSheetNavigation(view, doc, prepared) {
-  let start;
+function trackSheetNavigation(view, doc) {
   doc.addEventListener("keydown", (event) => {
     const step = editionSheetStep(view, event.key);
     if (
@@ -22,47 +21,6 @@ function trackSheetNavigation(view, doc, prepared) {
     event.preventDefault();
     action(() => moveEdition(step));
   });
-  doc.addEventListener(
-    "touchstart",
-    (event) => {
-      const touch = event.touches[0];
-      start =
-        event.touches.length === 1 ? [touch.clientX, touch.clientY] : null;
-    },
-    { passive: true },
-  );
-  doc.addEventListener(
-    "touchcancel",
-    () => {
-      start = null;
-    },
-    { passive: true },
-  );
-  doc.addEventListener(
-    "touchend",
-    (event) => {
-      const point = start;
-      start = null;
-      if (
-        !point ||
-        event.touches.length ||
-        !view.sheets?.some((s) => s.doc === doc) ||
-        view !== editionView ||
-        !doc.getSelection()?.isCollapsed
-      )
-        return;
-      const t = event.changedTouches[0],
-        dx = (t.clientX - point[0]) * prepared.scale,
-        dy = (t.clientY - point[1]) * prepared.scale;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(dy))
-        action(() =>
-          moveEdition(
-            editionSheetStep(view, dx < 0 ? "ArrowRight" : "ArrowLeft"),
-          ),
-        );
-    },
-    { passive: true },
-  );
 }
 
 async function prepareEditionSheet(view, section, path) {
@@ -299,10 +257,11 @@ function mountEditionSheets(view, sheets, index) {
     item.sheet.className = fixed ? "editionFixed" : "editionFlow";
     item.sheet.classList.toggle("editionActive", item === primary);
     if (item.side) item.sheet.dataset.side = item.side;
+    readingGestures.sheet(view,item);
     if (fixed) {
       item.frame.style.width = item.viewport[0] + "px";
       item.frame.style.height = item.viewport[1] + "px";
-      trackSheetNavigation(view, item.doc, item);
+      trackSheetNavigation(view, item.doc);
     }
   }
   view.fit = null;
