@@ -1,0 +1,246 @@
+package dev.readerrs.app
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.KeyEvent
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceResponse
+import android.widget.FrameLayout
+import android.widget.Toast
+
+class ReadingActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var speech: ReaderSpeech
+    private var audioPort: android.webkit.WebMessagePort? = null
+    private fun attachAudio(view: WebView, origin: Uri) {
+        val ports = view.createWebMessageChannel()
+        audioPort = ports[0]
+        ports[0].setWebMessageCallback(object : android.webkit.WebMessagePort.WebMessageCallback() {
+            override fun onMessage(port: android.webkit.WebMessagePort, message: android.webkit.WebMessage) {
+                val current = Uri.parse(view.url ?: return)
+                if (port !== audioPort || current.scheme != origin.scheme || current.encodedAuthority != origin.encodedAuthority || current.encodedPath != "/") return
+                val raw = message.data ?: return
+                if (raw.length > 512) return
+                val command = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return
+                when (command.optString("type")) {
+                    "stop" -> {
+                        ListeningRecovery.clear(this@ReadingActivity, origin.toString())
+                        ListeningService.logout(origin.toString())
+                    }
+                    "ready" -> if (!ListeningService.hasQueue()) {
+                        ListeningRecovery.read(this@ReadingActivity, origin.toString())?.let { id ->
+                            port.postMessage(android.webkit.WebMessage(org.json.JSONObject()
+                                .put("type", "recover").put("id", id).toString()))
+                        }
+                    }
+                    "forget" -> if (ListeningRecovery.read(this@ReadingActivity, origin.toString()) == command.optString("id"))
+                        ListeningRecovery.clear(this@ReadingActivity, origin.toString())
+                    "open", "resume" -> if (hasWindowFocus()) {
+                        val restored = command.optString("type") == "resume"
+                        if (restored && (ListeningService.hasQueue() ||
+                            ListeningRecovery.read(this@ReadingActivity, origin.toString()) != command.optString("id"))) return
+                        val grant = ListeningGrant.from(origin.toString(), command, restored) ?: return
+                        if (!restored) ListeningRecovery.clear(this@ReadingActivity, origin.toString())
+                        val request = ListeningService.stage(grant)
+                        startActivity(Intent(this@ReadingActivity, ListeningActivity::class.java).putExtra("request", request))
+                    }
+                }
+            }
+        })
+        view.postWebMessage(android.webkit.WebMessage("reader-rs-audiobooks-v1", arrayOf(ports[1])), origin)
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !ListeningService.hasQueue()) audioPort?.postMessage(android.webkit.WebMessage("""{"type":"foreground"}"""))
+    }
+
+    private var selection: ValueCallback<Array<Uri>>? = null
+    private val pickBooks = 27
+    private val pdfRuntimePath = Regex("""/pdfjs/6\.5\.438/(lib|cmaps|iccs|wasm|standard_fonts)/[A-Za-z0-9][A-Za-z0-9_.-]*""")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val origin = Uri.parse(intent.getStringExtra("server") ?: run { finish(); return })
+        speech = ReaderSpeech(this)
+        web = WebView(this)
+        web.settings.apply {
+            userAgentString += " ReaderRSOfflinePDF/1"
+            val generation = intent.getLongExtra("loginGeneration", 0L)
+            if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportMultipleWindows(false)
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url
+                if (request.method != "GET" || url.scheme != origin.scheme || url.encodedAuthority != origin.encodedAuthority)
+                    return null
+                val path = url.encodedPath ?: return null
+                val asset = when (path) {
+                    "/offline/" -> "index.html" to "text/html"
+                    "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
+                    "/offline/style.css" -> "style.css" to "text/css"
+                    "/offline/navigator.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
+                        url.lastPathSegment!! to "text/javascript"
+                    else -> {
+                        if (!pdfRuntimePath.matches(path)) return null
+                        val type = when {
+                            path.endsWith(".mjs") || path.endsWith(".js") -> "text/javascript"
+                            path.endsWith(".wasm") -> "application/wasm"
+                            else -> "application/octet-stream"
+                        }
+                        path.removePrefix("/") to type
+                    }
+                }
+                val body = try { assets.open("offline/" + asset.first) } catch (_: java.io.FileNotFoundException) { return null }
+                return WebResourceResponse(asset.second, if (asset.second.startsWith("text/")) "utf-8" else null, 200, "OK", mapOf(
+                    "Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff",
+                    "Content-Security-Policy" to "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; frame-src blob:; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                ), body)
+            }
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                audioPort?.close()
+                audioPort = null
+                speech.detach()
+            }
+            override fun onPageFinished(view: WebView, url: String?) {
+                val current = Uri.parse(url ?: return)
+                if (url == view.url && current.scheme == origin.scheme && current.encodedAuthority == origin.encodedAuthority) {
+                    speech.attach(view, origin)
+                    if (current.encodedPath == "/") {
+                        attachAudio(view, origin)
+                        val generation = intent.getLongExtra("loginGeneration", 0L)
+                        if (generation > 0) view.evaluateJavascript("typeof readerDeviceSession !== 'undefined'") { supported ->
+                            if (supported == "false" && view.url == url && !isDestroyed) {
+                                val prefs = getSharedPreferences("server", MODE_PRIVATE)
+                                val key = "loginGeneration:$origin"
+                                if (prefs.getLong(key, 0L) == generation) prefs.edit().putLong(key,-generation).commit()
+                                intent.putExtra("loginGeneration",0L)
+                                view.settings.userAgentString = view.settings.userAgentString.replace(" ReaderRSDeviceSession/$generation","")
+                            }
+                        }
+                    }
+                }
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (url.scheme == origin.scheme && url.encodedAuthority == origin.encodedAuthority) return false
+                if (!request.isForMainFrame && url.scheme == "blob") {
+                    val source = Uri.parse(url.encodedSchemeSpecificPart)
+                    val page = Uri.parse(view.url ?: "")
+                    if (page.scheme == origin.scheme && page.encodedAuthority == origin.encodedAuthority &&
+                        page.encodedPath == "/offline/" && source.scheme == origin.scheme &&
+                        source.encodedAuthority == origin.encodedAuthority) return false
+                }
+                if (request.isForMainFrame && request.hasGesture() && url.scheme in listOf("http", "https") && url.userInfo == null) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(this@ReadingActivity, "没有可打开原站的浏览器", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return true
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                selection?.onReceiveValue(null)
+                selection = callback
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                }
+                try { startActivityForResult(picker, pickBooks) }
+                catch (_: android.content.ActivityNotFoundException) {
+                    selection?.onReceiveValue(null)
+                    selection = null
+                    Toast.makeText(this@ReadingActivity, "未找到系统文件选择器", Toast.LENGTH_LONG).show()
+                }
+                return true
+            }
+        }
+        val layout = FrameLayout(this)
+        layout.fitsSystemWindows = true
+        layout.addView(web)
+        setContentView(layout)
+        val path = if (intent.getBooleanExtra("offline", false)) "/offline/" else "/"
+        web.loadUrl(origin.toString() + path)
+    }
+
+    @Deprecated("Framework callback for the system document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickBooks) return
+        val uris = mutableListOf<Uri>()
+        if (resultCode == RESULT_OK && data != null) {
+            data.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(uris::add) }
+            data.data?.let(uris::add)
+        }
+        selection?.onReceiveValue(uris.distinct().filter { it.scheme == "content" }.toTypedArray())
+        selection = null
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val turn = when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> "next"
+            KeyEvent.KEYCODE_VOLUME_UP -> "prev"
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        if (web.title != "阅读 · Reader RS") return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) {
+            val editionTurn = if (turn == "next") "editionNext" else "editionPrev"
+            web.evaluateJavascript(
+                """(() => {
+                    if (document.querySelector('dialog[open]:not(#editionDialog)')) return;
+                    const button = document.getElementById('editionDialog')?.open ? '$editionTurn' : '$turn';
+                    document.getElementById(button)?.click();
+                })()""".trimIndent(), null
+            )
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (web.title == "阅读 · Reader RS" && keyCode in listOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN)) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    @Deprecated("Activity back navigation")
+    override fun onBackPressed() {
+        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]'); if (dialog) { dialog.close(); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','chooseBack','resolveBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
+            if (it != "true" && !isFinishing) finish()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::speech.isInitialized) speech.foreground(true)
+    }
+
+    override fun onStop() {
+        if (::speech.isInitialized) speech.foreground(false)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        audioPort?.close()
+        if (::speech.isInitialized) speech.destroy()
+        selection?.onReceiveValue(null)
+        if (::web.isInitialized) {
+            (web.parent as? FrameLayout)?.removeView(web)
+            web.destroy()
+        }
+        super.onDestroy()
+    }
+}

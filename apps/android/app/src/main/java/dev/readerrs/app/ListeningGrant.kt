@@ -1,0 +1,116 @@
+package dev.readerrs.app
+
+import android.net.Uri
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+internal class ListeningError(val status: Int, message: String) : IOException(message)
+internal data class ListeningPoint(val chapter: String, val position: Long, val duration: Long)
+
+internal class ListeningGrant private constructor(val server: String, val control: String, private val stream: String,
+    val recovery: String?, val expectedRevision: Long?) {
+    // Accessed only on the serial network executor, including the last unacknowledged write.
+    private var revision = 0L
+    private var acknowledged: ListeningPoint? = null
+    private var retry: ListeningPoint? = null
+
+    var ratePercent = 100
+        private set
+    var supportsActivity = false
+        private set
+    var supportsRate = false
+        private set
+
+    private fun request(body: JSONObject? = null, path: String = "/listen"): JSONObject {
+        val connection = URL("$server/api/v1$path").openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 5000
+            connection.readTimeout = 8000
+            connection.useCaches = false
+            connection.setRequestProperty("Authorization", "Bearer $control")
+            if (body != null) {
+                connection.requestMethod = "PUT"
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val code = connection.responseCode
+            if (code != 200) throw ListeningError(code, when (code) {
+                401 -> "收听授权已结束，请重新打开"
+                409 -> "其他设备已更新进度，请重新打开"
+                404 -> "音频暂缺，请刷新目录"
+                else -> "收听服务暂不可用（$code）"
+            })
+            val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val result = StringBuilder()
+                val buffer = CharArray(8192)
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    if (result.length + count > 4 * 1024 * 1024) throw IOException("目录超过大小限制")
+                    result.append(buffer, 0, count)
+                }
+                result.toString()
+            }
+            return JSONObject(text)
+        } finally { connection.disconnect() }
+    }
+
+    fun load(): JSONObject = request().also { plan ->
+        supportsActivity = plan.optInt("activityVersion") >= 1
+        supportsRate = plan.has("ratePercent")
+        ratePercent = plan.optInt("ratePercent",100).takeIf { it in rates } ?: 100
+        val progress = plan.getJSONObject("progress")
+        revision = progress.getLong("revision")
+        if (expectedRevision != null && expectedRevision != revision) throw ListeningError(409, "其他设备已更新进度，请从音频库继续")
+        if (!progress.isNull("chapter")) acknowledged = ListeningPoint(progress.getString("chapter"),
+            progress.getLong("positionMs"), progress.getLong("durationMs"))
+    }
+
+    fun reportActivity(spans: org.json.JSONArray) {
+        request(JSONObject().put("spans",spans),"/listen/activity")
+    }
+
+    fun saveRate(percent: Int) {
+        if (supportsRate) request(JSONObject().put("percent", percent), "/listen/rate")
+    }
+
+    fun save(point: ListeningPoint) {
+        fun send(value: ListeningPoint) {
+            if (value == acknowledged) return
+            retry = value
+            val result = request(JSONObject().put("chapter", value.chapter).put("positionMs", value.position)
+                .put("durationMs", value.duration).put("revision", revision))
+            revision = result.getLong("revision")
+            acknowledged = value
+            retry = null
+        }
+        retry?.let(::send)
+        send(point)
+    }
+
+    fun chapterUri(id: String): Uri {
+        require(token.matches(id))
+        return Uri.parse("$server/api/v1/play/audio/$stream/$id")
+    }
+
+    companion object {
+        val rates = listOf(50,75,100,125,150,175,200,250,300)
+        val token = Regex("[a-f0-9]{64}")
+        fun from(base: String, command: JSONObject, restored: Boolean): ListeningGrant? {
+            val uri = Uri.parse(base)
+            if (uri.scheme !in listOf("http", "https") || uri.host.isNullOrEmpty() || uri.userInfo != null ||
+                !uri.path.isNullOrEmpty() || uri.query != null || uri.fragment != null) return null
+            val control = command.optString("control")
+            val stream = command.optString("stream")
+            if (!token.matches(control) || !token.matches(stream)) return null
+            val recovery = command.optString("recovery").takeIf(token::matches)
+            val revision = if (restored) command.optLong("revision", -1) else null
+            if (restored && (revision == null || revision < 1 || recovery == null)) return null
+            return ListeningGrant(base, control, stream, recovery, revision)
+        }
+    }
+}

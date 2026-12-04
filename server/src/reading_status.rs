@@ -1,0 +1,271 @@
+use crate::metadata::CATALOG;
+use crate::{
+    auth::{session, user},
+    db::{Error, Result, Store},
+};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mark {
+    Want,
+    Reading,
+    Finished,
+}
+
+impl Mark {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Want => "want",
+            Self::Reading => "reading",
+            Self::Finished => "finished",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edit {
+    #[serde(deserialize_with = "Option::deserialize")]
+    mark: Option<Mark>,
+    revision: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfState {
+    on_shelf: bool,
+    mark: Option<String>,
+    revision: i64,
+    effective: Option<String>,
+    progress: Option<f64>,
+    added_at: Option<i64>,
+    added_order: Option<i64>,
+    last_read_at: Option<i64>,
+}
+
+const BOOKS: &str = "SELECT b.id,b.title,b.format,b.pages,p.page,s.book IS NOT NULL,m.mark,
+    coalesce(m.revision,0),
+    CASE
+      WHEN p.page IS NULL THEN NULL
+      WHEN w.total>0 THEN (w.start_units + w.units*MIN(1.0,1.0*p.offset/MAX(1,w.units-1))) / w.total
+      WHEN b.format='network' THEN (c.ordering + MIN(1.0,1.0*p.offset/MAX(1,w.units-1)))
+           / (SELECT count(*) FROM network_chapters n WHERE n.book=b.id AND n.ordering IS NOT NULL)
+      WHEN b.format='pdf' THEN (p.page + MIN(1.0,1.0*p.offset/MAX(1,w.units-1))) / b.pages
+      ELSE 1.0*p.page/b.pages
+    END,s.added_at,s.rowid,CASE WHEN v.opened_at IS NULL THEN p.updated_at
+                               ELSE MAX(v.opened_at,COALESCE(p.updated_at,0)) END,
+    json_remove(b.fields,'$.description','$.isbn','$.publisher','$.pubdate','$.language','$.title'),
+    coalesce(choice.image,base.image),choice.image IS NOT NULL,coalesce(choice.revision,0),
+    b.format IN ('epub','kindle','cbz','comic-dir') AND base.book IS NULL AND choice.image IS NULL,
+    (SELECT j.key FROM epub_layouts e,json_each(e.page_order) j WHERE e.book=b.id AND j.value=p.page) AS display_page
+    FROM catalog b
+    LEFT JOIN book_source_covers base ON base.book=b.id
+    LEFT JOIN book_cover_choices choice ON choice.book=b.id AND choice.scope=CASE WHEN b.format='network' THEN ?1 ELSE 0 END LEFT JOIN shelf s ON s.book=b.id AND s.user_id=?1
+    LEFT JOIN shelf_marks m ON m.book=b.id AND m.user_id=?1
+    LEFT JOIN progress p ON p.book=b.id AND p.user_id=?1
+    LEFT JOIN book_last_opened v ON v.book=b.id AND v.user_id=?1
+    LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page
+    LEFT JOIN network_chapters c ON b.format='network' AND c.book=b.id AND c.slot=p.page";
+
+fn state(r: &Row<'_>) -> rusqlite::Result<ShelfState> {
+    let page: Option<i64> = r.get(4)?;
+    let on_shelf: bool = r.get(5)?;
+    let mark: Option<String> = r.get(6)?;
+    let fraction: Option<f64> = r.get(8)?;
+    let effective = if !on_shelf {
+        None
+    } else {
+        match mark.as_deref() {
+            Some(explicit @ ("reading" | "finished")) => Some(explicit),
+            _ if fraction.is_some_and(|p| p >= 0.99) => Some("finished"),
+            _ if fraction.is_some_and(|p| p > 0.0) || (fraction.is_none() && page.is_some()) => {
+                Some("reading")
+            }
+            other => other,
+        }
+    }
+    .map(str::to_owned);
+    Ok(ShelfState {
+        on_shelf,
+        effective,
+        mark,
+        revision: r.get(7)?,
+        progress: fraction,
+        added_at: r.get(9)?,
+        added_order: r.get(10)?,
+        last_read_at: r.get(11)?,
+    })
+}
+
+pub fn snapshot(db: &Connection, uid: i64, book: &str) -> Result<ShelfState> {
+    db.query_row(
+        &format!("{CATALOG} {BOOKS} WHERE b.id=?2"),
+        params![uid, book],
+        state,
+    )
+    .optional()?
+    .ok_or_else(|| Error(StatusCode::NOT_FOUND, "未找到这本书".into()))
+}
+
+pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            let uid = user(db, &key)?.id;
+            let mut q = db.prepare(&format!(
+                "{CATALOG} {BOOKS}
+            WHERE EXISTS (SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1)) ORDER BY b.title,b.id"
+            ))?;
+            let rows = q.query_map([uid], |r| {
+                let shelf = state(r)?;
+                let metadata: Value = crate::metadata::decode(r.get(12)?)?;
+                Ok(json!({
+                    "id": r.get::<_,String>(0)?, "title": r.get::<_,String>(1)?,
+                    "format": r.get::<_,String>(2)?, "pages": r.get::<_,u32>(3)?,
+                    "page": r.get::<_,Option<u32>>(4)?, "displayPage":r.get::<_,Option<u32>>(17)?, "onShelf": shelf.on_shelf, "shelf": shelf, "metadata":metadata, "cover":crate::covers::row_state(r,13)?
+                }))
+            })?;
+            Ok(Json(json!(rows.collect::<rusqlite::Result<Vec<_>>>()?)))
+        })
+        .await
+}
+
+pub async fn set(
+    State(store): State<Store>,
+    Path(book): Path<String>,
+    headers: HeaderMap,
+    input: std::result::Result<Json<Edit>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<ShelfState>> {
+    let key = session(&headers)?;
+    let Json(edit) = input.map_err(|e| Error(e.status(), "请提供有效的阅读标记和修订号".into()))?;
+    store
+        .work(move |db| {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let uid = user(&tx, &key)?.id;
+            crate::library::available(&tx, uid, &book)?;
+            let current = snapshot(&tx, uid, &book)?;
+            if !current.on_shelf {
+                return Err(Error(
+                    StatusCode::NOT_FOUND,
+                    "请先把书加入自己的书架".into(),
+                ));
+            }
+            let mark = edit.mark.map(Mark::name);
+            if edit.revision < 0 || edit.revision > current.revision {
+                return Err(Error::conflict("状态版本不符，请刷新书架"));
+            }
+            if current.mark.as_deref() == mark {
+                return Ok(Json(current));
+            }
+            if current.revision != edit.revision {
+                return Err(Error::conflict("另一设备已修改阅读标记，请先核对最新状态"));
+            }
+            tx.execute(
+                "INSERT INTO shelf_marks(user_id,book,mark,revision) VALUES(?,?,?,1)
+                    ON CONFLICT(user_id,book) DO UPDATE SET mark=excluded.mark,revision=revision+1",
+                params![uid, book, mark],
+            )?;
+            let saved = snapshot(&tx, uid, &book)?;
+            tx.commit()?;
+            Ok(Json(saved))
+        })
+        .await
+}
+
+pub async fn get(
+    State(store): State<Store>,
+    Path(book): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<ShelfState>> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            let uid = user(db, &key)?.id;
+            crate::library::available(db, uid, &book)?;
+            Ok(Json(snapshot(db, uid, &book)?))
+        })
+        .await
+}
+
+// Persist scalar counts once so listing shelves never has to read chapter bodies.
+pub fn measure_book(db: &Connection, book: &str, format: &str) -> Result<()> {
+    if !matches!(format, "txt" | "epub" | "kindle" | "pdf" | "network") {
+        return Ok(());
+    }
+    let weighted = matches!(format, "txt" | "epub" | "kindle");
+    let mut query = db.prepare("SELECT number,body FROM pages WHERE book=? ORDER BY number")?;
+    let mut pages = query.query([book])?;
+    let mut insert =
+        db.prepare("INSERT INTO reading_spans(book,page,units,start_units) VALUES(?,?,?,?)")?;
+    let mut total: i64 = 0;
+    while let Some(row) = pages.next()? {
+        let page: i64 = row.get(0)?;
+        let body = row.get_ref(1)?.as_str().map_err(Error::internal)?;
+        let units = body.chars().count().max(1) as i64;
+        insert.execute(params![book, page, units, total])?;
+        if weighted {
+            total += units;
+        }
+    }
+    if weighted {
+        db.execute(
+            "UPDATE reading_spans SET total=? WHERE book=?",
+            params![total, book],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn measure_existing(db: &Connection) -> Result<()> {
+    let mut q = db.prepare(
+        "SELECT id,format FROM books WHERE format IN ('txt','epub','kindle','pdf','network')",
+    )?;
+    let mut books = q.query([])?;
+    while let Some(row) = books.next()? {
+        measure_book(
+            db,
+            row.get_ref(0)?.as_str().map_err(Error::internal)?,
+            row.get_ref(1)?.as_str().map_err(Error::internal)?,
+        )?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct Opened {
+    at: i64,
+}
+pub async fn opened(
+    State(store): State<Store>,
+    Path(book): Path<String>,
+    headers: HeaderMap,
+    Json(event): Json<Opened>,
+) -> Result<StatusCode> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let uid = user(&tx, &key)?.id;
+            crate::library::available(&tx, uid, &book)?;
+            if event.at <= 0 {
+                return Err(Error::bad("阅读时间无效"));
+            }
+            tx.execute(
+                "INSERT INTO book_last_opened(user_id,book,opened_at)
+            VALUES(?,?,MIN(?,CAST(unixepoch('subsec')*1000 AS INTEGER)))
+            ON CONFLICT(user_id,book) DO UPDATE SET opened_at=MAX(opened_at,excluded.opened_at)",
+                params![uid, book, event.at],
+            )?;
+            tx.commit()?;
+            Ok(StatusCode::NO_CONTENT)
+        })
+        .await
+}

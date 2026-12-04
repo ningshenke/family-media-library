@@ -1,0 +1,441 @@
+"use strict";
+let watching = null;
+let videoCatalog = [];
+let scanTimer = 0;
+let videoScanId = "";
+
+function clockTime(ms) {
+  const seconds = Math.floor(ms / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return (
+    (hours ? hours + ":" + String(minutes).padStart(2, "0") : minutes) +
+    ":" +
+    String(seconds % 60).padStart(2, "0")
+  );
+}
+
+async function listVideos() {
+  const account = token;
+  const result = await api("/videos");
+  if (token !== account || $("videos").hidden) return;
+  videoCatalog = result;
+  drawVideos();
+}
+
+function seasonLabel(season) {
+  if (typeof season === "string") return season;
+  return season === 0 ? "特别篇" : "第 " + season + " 季";
+}
+
+function seasonsOf(items) {
+  const seasons = new Map();
+  for (const video of [...items].sort((a,b) => {
+    const left = a.series, right = b.series;
+    return Number(!!left.seasonName) - Number(!!right.seasonName) || left.season - right.season ||
+      (left.seasonName || "").localeCompare(right.seasonName || "", "zh-CN", {numeric:true}) ||
+      left.episode - right.episode || left.fileTitle.localeCompare(right.fileTitle) || a.id.localeCompare(b.id);
+  })) {
+    const key = video.series.seasonName ?? video.series.season;
+    if (!seasons.has(key)) seasons.set(key, []);
+    seasons.get(key).push(video);
+  }
+  return seasons;
+}
+
+function videoCard(video, variant = false) {
+  const card = element("div", "", "book");
+  const p = video.progress;
+  const meta = [
+    video.mime === "video/x-matroska" ? "MKV" : video.mime.slice(6).toUpperCase(),
+    (video.size / 1048576).toFixed(1) + " MiB",
+  ];
+  if (video.edition) meta.unshift(video.edition);
+  if (variant) meta.unshift(video.series.fileTitle);
+  if (video.year) meta.push(String(video.year));
+  if (video.genre) meta.push(video.genre);
+  if (p.revision)
+    meta.push(clockTime(p.positionMs) + " / " + clockTime(p.durationMs));
+  if (!video.available) meta.push("文件暂缺");
+  card.append(
+    element(video.series ? "h4" : "h2", video.series ? "第 " + video.series.episode + " 集 · " + video.title : video.title, "bookTitle"),
+    element("p", meta.join(" · "), "meta"),
+  );
+  if (video.available)
+    card.append(
+      button(
+        p.revision ? "继续观看" : "打开视频",
+        () => openVideo(video),
+        "primary",
+      ),
+    );
+  card.append(button(user.admin ? "编辑影片资料" : "影片资料", () => videoMetadata.open(video)));
+  return card;
+}
+
+function drawVideos() {
+  const query = $("filmQuery").value.trim().toLocaleLowerCase();
+  const videos = videoCatalog.filter(video => [video.title,video.year,video.genre,video.series?.title,
+    video.edition,video.series?.seasonName,video.series?.fileTitle].some(value => String(value ?? "").toLocaleLowerCase().includes(query)));
+  const list = $("videoList");
+  const expanded = new Set([...list.querySelectorAll("details[open]")].map(node => node.dataset.key));
+  list.replaceChildren();
+  const shows = new Map();
+  for (const video of videos) {
+    if (!video.series) { list.append(videoCard(video)); continue; }
+    if (!shows.has(video.series.id)) shows.set(video.series.id, []);
+    shows.get(video.series.id).push(video);
+  }
+  const titleCounts = new Map();
+  for (const items of shows.values()) {
+    const name = items[0].series.title;
+    titleCounts.set(name, (titleCounts.get(name) || 0) + 1);
+  }
+  for (const [id, items] of shows) {
+    const seasons = seasonsOf(items);
+    const group = element("details", "", "book seriesCard");
+    group.dataset.key = id;
+    group.open = Boolean(query) || expanded.has(id);
+    const series = items[0].series;
+    const summary = element("summary");
+    summary.append(element("span", series.title + " · " + seasons.size + " 季"));
+    if (titleCounts.get(series.title) > 1) summary.append(element("small", " · " + (series.folder || "视频根目录"), "meta"));
+    group.append(summary);
+    for (const [season, episodes] of seasons) {
+      const section = element("details", "", "seriesSeason");
+      section.dataset.key = id + "/" + season;
+      section.open = Boolean(query) || expanded.has(section.dataset.key) || seasons.size === 1;
+      section.append(element("summary", seasonLabel(season)));
+      for (const [i, video] of episodes.entries()) {
+        const duplicate = episodes[i-1]?.series.episode === video.series.episode || episodes[i+1]?.series.episode === video.series.episode;
+        section.append(videoCard(video, duplicate));
+      }
+      group.append(section);
+    }
+    list.append(group);
+  }
+  if (!videos.length) list.append(element("p",query ? "没有找到匹配的本地影片。" : "视频库暂无影片。管理员可上传视频，也可扫描视频目录。","empty"));
+}
+
+function episodePicker(video, catalog) {
+  const select = $("watchEpisode");
+  select.replaceChildren();
+  $("watchEpisodeField").hidden = !video.series;
+  if (!video.series) return;
+  for (const [season, episodes] of seasonsOf(catalog.filter(v => v.series?.id === video.series.id))) {
+    const group = document.createElement("optgroup");
+    group.label = seasonLabel(season);
+    for (const [i, v] of episodes.entries()) {
+      const duplicate = episodes[i-1]?.series.episode === v.series.episode || episodes[i+1]?.series.episode === v.series.episode;
+      const label = "第 " + v.series.episode + " 集 · " + v.title + (v.edition ? " · " + v.edition : "") + (duplicate ? " · " + v.series.fileTitle : "");
+      const opt = new Option(label,v.id);
+      opt.disabled = !v.available;
+      group.append(opt);
+    }
+    select.append(group);
+  }
+  select.value = video.id;
+  select.onchange = () => {
+    const next = catalog.find(v => v.id === select.value);
+    select.value = video.id;
+    if (next && next.id !== video.id) action(() => openVideo(next, !watching.player.paused));
+  };
+}
+async function scanStatus(loadCatalog = false) {
+  clearTimeout(scanTimer);
+  const report = await api("/videos/scan");
+  if ($("videos").hidden || !user?.admin) return;
+  const active = ["running", "publishing"].includes(report.phase);
+  videoScanId = report.id;
+  $("cancelVideoScan").hidden = report.phase !== "running";
+  const phases = {
+    running: "正在扫描",
+    publishing: "正在更新索引",
+    complete: "扫描完成",
+    failed: "扫描失败",
+    cancelled: "已取消",
+  };
+  $("videoScanStatus").textContent =
+    report.phase === "idle"
+      ? ""
+      : [
+          phases[report.phase],
+          report.indexed + " 个已识别",
+          report.failed + " 个失败",
+          (report.bytes / 1048576).toFixed(1) + " MiB",
+          report.current,
+          report.message,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+  $("videoScanErrors").replaceChildren(
+    ...report.errors.map((e) => element("li", e.path + " · " + e.reason)),
+  );
+  if (loadCatalog || !active) await listVideos();
+  if ($("videos").hidden || !user?.admin) return;
+  $("startVideoScan").disabled = active;
+  if (active)
+    scanTimer = setTimeout(
+      () => scanStatus().catch((e) => notice(e.message, true)),
+      650,
+    );
+}
+async function showVideos() {
+  reading = null;
+  $("startVideoScan").disabled = true;
+  $("cancelVideoScan").hidden = true;
+  panel("videos");
+  $("videoAdmin").hidden = !user.admin;
+  loadWatchHistory(false);
+  const details = [];
+  if (user.admin) details.push(refreshVideoTasks());
+  const results = await Promise.allSettled(details);
+  if ($("videos").hidden || !user) return;
+  if (user.admin) await scanStatus(true);
+  else await listVideos();
+  for (const result of results) {
+    if (result.status === "rejected") notice(result.reason.message, true);
+  }
+}
+
+function discardPlayer() {
+  const s = watching;
+  watching = null;
+  if (s) {
+    s.audioRequest?.abort();
+    s.player.pause();
+    s.player.removeAttribute("src");
+    s.player.load();
+    s.player.remove();
+  }
+}
+function queuePosition(s) {
+  if (
+    watching !== s ||
+    !s.ready ||
+    s.player.error ||
+    s.conflict ||
+    !Number.isFinite(s.player.duration)
+  )
+    return s.pending;
+  const durationMs = Math.round(s.player.duration * 1000);
+  if (durationMs <= 0) return s.pending;
+  const positionMs = Math.min(
+    durationMs,
+    Math.max(0, Math.round(s.player.currentTime * 1000)),
+  );
+  s.pending = s.pending
+    .catch(() => {})
+    .then(async () => {
+      if (watching !== s || s.conflict || positionMs === s.saved) return;
+      try {
+        const update = await api("/videos/" + s.id + "/progress", "PUT", {
+          positionMs,
+          durationMs,
+          revision: s.revision,
+        });
+        s.revision = update.revision;
+        s.saved = positionMs;
+        if (watching === s)
+          $("watchProgress").textContent = "已同步到 " + clockTime(positionMs);
+      } catch (e) {
+        if (e.status === 409) s.conflict = true;
+        if (watching === s) $("watchProgress").textContent = e.message;
+        throw e;
+      }
+    });
+  return s.pending;
+}
+async function leaveVideo() {
+  const s = watching;
+  if (!s) return;
+  s.closing = true;
+  s.audioRequest?.abort();
+  s.player.pause();
+  try {
+    await queuePosition(s);
+    await s.subtitles?.pending;
+  } catch (e) {
+    if (!s.conflict) { s.closing = false; throw e; }
+  }
+  discardPlayer();
+}
+async function openVideo(video, autoplay = false, replay = false) {
+  const fromShelf = watching?.fromShelf || !$("collection").hidden;
+  const catalog = video.series && (fromShelf || !videoCatalog.some(v => v.id === video.id)) ? await api("/videos") : videoCatalog;
+  await leaveVideo();
+  const mkv = video.mime === "video/x-matroska";
+  const cancel = $("cancelVideoPrepare");
+  const opener = document.activeElement;
+  const request = new AbortController();
+  if (mkv) {
+    notice("正在准备 MKV 播放文件，首次转换音轨可能需要一些时间…");
+    cancel.hidden = false;
+    cancel.onclick = () => request.abort();
+    cancel.focus();
+  }
+  let data;
+  try {
+    data = await api("/videos/" + video.id + "/play", "POST", undefined, request.signal);
+  } catch (error) {
+    if (!request.signal.aborted) throw error;
+    opener?.focus();
+    notice("已取消准备影片");
+    return;
+  } finally {
+    if (mkv) { cancel.hidden = true; cancel.onclick = null; }
+  }
+  if (mkv) notice();
+  const player = document.createElement("video");
+  player.controls = true;
+  player.playsInline = true;
+  player.preload = "metadata";
+  player.id = "movie";
+  player.setAttribute("aria-label", video.title);
+  const p = data.progress;
+  const s = {
+    id: video.id,
+    fromShelf,
+    player,
+    resumeAt: replay && p.positionMs === p.durationMs ? 0 : p.positionMs / 1000,
+    lastGood: p.positionMs / 1000,
+    wantsPlayback: autoplay,
+    autoplay,
+    speed: player.playbackRate,
+    streamSrc: data.src,
+    saved: p.positionMs,
+    revision: p.revision,
+    ready: false,
+    conflict: false,
+    lastTick: 0,
+    pending: Promise.resolve(),
+  };
+  watching = s;
+  activityMeter.attach(player,"video",video.id);
+  $("backVideo").textContent = fromShelf ? "← 返回书架" : "← 返回视频库";
+  $("watchTitle").textContent = [video.title,video.edition].filter(Boolean).join(" · ");
+  episodePicker(video, catalog);
+  $("watchProgress").textContent = p.revision
+    ? "上次观看到 " + clockTime(p.positionMs)
+    : "";
+  $("videoError").textContent = "";
+  $("screen").replaceChildren(player,mediaTimeControl(player));
+  $("videoSubtitles").hidden = true;
+  $("videoSubtitles").replaceChildren();
+  attachAudioChoices(s, data.audio);
+  panel("watch");
+  player.onloadedmetadata = () => {
+    if (watching !== s || !Number.isFinite(player.duration)) return;
+    player.currentTime = Math.min(s.resumeAt, player.duration);
+    player.playbackRate = s.speed;
+    s.ready = true;
+    if (s.autoplay && !s.closing) player.play().catch(() => {});
+  };
+  const save = () => {
+    if (watching === s && s.ready) queuePosition(s).catch(() => {});
+  };
+  player.onplay = () => { s.wantsPlayback = true; };
+  player.onpause = () => {
+    if (s.ready && !player.error) s.wantsPlayback = false;
+    save();
+  };
+  player.onseeked = save;
+  player.onended = () => {
+    save();
+  };
+  player.ontimeupdate = () => {
+    if (s.ready && !player.error && player.readyState >= 2) {
+      s.lastGood = player.currentTime;
+    }
+    if (!player.paused && performance.now() - s.lastTick >= 5000) {
+      s.lastTick = performance.now();
+      save();
+    }
+  };
+  player.onerror = () => {
+    if (watching !== s || s.closing) return;
+    $("videoError").textContent = "播放失败。请返回视频库重新打开，或检查本机是否支持该视频编码。";
+  };
+  player.src = data.src;
+  attachVideoSubtitles(s).catch(e => { if (watching === s) notice(e.message, true); });
+}
+function attachAudioChoices(s, audio) {
+  const host = $("videoAudio");
+  host.hidden = !audio || audio.tracks.length < 2;
+  if (host.hidden) return;
+  const select = host.querySelector("select");
+  const feedback = host.querySelector("output");
+  const cancel = host.querySelector("button");
+  cancel.hidden = true;
+  feedback.textContent = "";
+  select.replaceChildren(new Option("自动（采用默认可用音轨）", ""));
+  for (const track of audio.tracks) {
+    const option = new Option(track.label, track.index);
+    option.disabled = !track.playable;
+    select.add(option);
+  }
+  select.disabled = false;
+  select.value = audio.selected ?? "";
+  select.onchange = async () => {
+    if (watching !== s || s.closing) return;
+    const request = s.audioRequest = new AbortController();
+    const selected = select.value === "" ? null : Number(select.value);
+    select.disabled = true;
+    cancel.hidden = false;
+    cancel.onclick = () => request.abort();
+    feedback.textContent = "正在准备音轨…";
+    try {
+      const data = await api("/videos/" + s.id + "/audio-choice", "PUT",
+        {track: selected, revision: audio.revision}, request.signal);
+      if (watching !== s || s.closing) return;
+      audio = data.audio;
+      if (s.ready) {
+        queuePosition(s).catch(() => {});
+        s.resumeAt = s.player.currentTime;
+        s.autoplay = !s.player.paused && !s.player.ended;
+        s.speed = s.player.playbackRate;
+      }
+      s.ready = false;
+      s.streamSrc = data.src;
+      s.player.src = data.src;
+      s.subtitles?.refreshSource();
+      feedback.textContent = "";
+    } catch (error) {
+      if (watching === s) feedback.textContent = request.signal.aborted ? "已取消切换" : error.message;
+    } finally {
+      if (watching === s && !s.closing) {
+        cancel.hidden = true;
+        cancel.onclick = null;
+        select.value = audio.selected ?? "";
+        select.disabled = false;
+      }
+    }
+  };
+}
+
+function initVideos() {
+  videoMetadata.init();
+  directoryRules.init();
+  $("filmQuery").oninput = drawVideos;
+  $("backVideo").onclick = () =>
+    action(async () => {
+      const fromShelf = watching?.fromShelf;
+      await leaveVideo();
+      if (fromShelf) return loadCollection("shelf");
+      await showVideos();
+    });
+  $("refreshVideos").onclick = () => action(showVideos);
+  $("startVideoScan").onclick = () =>
+    action(async () => {
+      await api("/videos/scan", "POST");
+      await scanStatus();
+    });
+  $("cancelVideoScan").onclick = () =>
+    action(async () => {
+      await api("/videos/scan/" + videoScanId, "DELETE");
+      await scanStatus();
+    });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && watching) queuePosition(watching).catch(() => {});
+  });
+}

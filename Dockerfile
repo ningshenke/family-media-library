@@ -1,0 +1,52 @@
+# syntax=docker/dockerfile:1
+ARG PDF_NODE_IMAGE=node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+ARG AV_VERSION=7:5.1.9-0+deb12u1
+FROM ${PDF_NODE_IMAGE} AS pdf-runtime
+WORKDIR /opt/reader/pdf
+COPY components/pdf/package.json components/pdf/package-lock.json ./
+RUN --mount=type=cache,id=reader-rs-pdf-npm,target=/root/.npm \
+    npm ci --prefer-offline --omit=dev --ignore-scripts --no-fund --no-audit
+COPY components/pdf/extract.mjs ./
+
+FROM rust:1.93-bookworm@sha256:7c4ae649a84014c467d79319bbf17ce2632ae8b8be123ac2fb2ea5be46823f31 AS rust-base
+
+FROM rust-base AS build
+WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+COPY server ./server
+COPY web ./web
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
+    touch server/src/lib.rs server/src/main.rs && \
+    cargo build --locked --release -p reader-rs-server && cp target/release/reader-rs-server target/release/reader-music-inspect /build/
+
+FROM rust-base AS kindle-build
+WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends libmobi-dev=0.11+dfsg-1 libseccomp-dev
+COPY components/common/reader_limits.h /build/reader_limits.h
+COPY components/kindle/extract.c /build/kindle.c
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror /build/kindle.c -lmobi -lseccomp -o /build/reader-kindle-extract
+
+FROM rust-base AS media-build
+WORKDIR /build
+ARG AV_VERSION
+RUN apt-get update && apt-get install -y --no-install-recommends libavformat-dev=${AV_VERSION} libseccomp-dev
+COPY components/common/reader_limits.h components/media/matroska_input.h components/media/remux.c components/media/captions.c components/media/audio_convert.h components/media/audio_convert.c ./
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror remux.c audio_convert.c -lswresample -lavformat -lavcodec -lavutil -lseccomp -o reader-video-remux
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror captions.c -lavformat -lavcodec -lavutil -lseccomp -o reader-video-captions
+
+FROM pdf-runtime
+ARG AV_VERSION
+RUN apt-get update && apt-get install -y --no-install-recommends libmobi0=0.11+dfsg-1 libseccomp2 libavformat59=${AV_VERSION} && rm -rf /var/lib/apt/lists/*
+COPY --from=media-build /build/reader-video-captions /usr/local/bin/reader-video-captions
+COPY --from=media-build /build/reader-video-remux /usr/local/bin/reader-video-remux
+COPY --from=kindle-build /build/reader-kindle-extract /usr/local/bin/reader-kindle-extract
+ENV READER_RS_PDF_DIR=/opt/reader/pdf
+RUN groupadd --gid 10001 reader && useradd --uid 10001 --gid 10001 --no-create-home reader
+COPY --from=build /build/reader-rs-server /build/reader-music-inspect /usr/local/bin/
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/reader-rs/THIRD_PARTY_NOTICES.md
+USER 10001:10001
+ENV HOST=0.0.0.0 PORT=5890
+EXPOSE 5890
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 CMD ["reader-rs-server", "healthcheck"]
+ENTRYPOINT ["reader-rs-server"]

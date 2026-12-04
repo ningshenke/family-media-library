@@ -1,0 +1,54 @@
+"""Drive a dedicated, explicitly selected Android emulator for the notebook scenario."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+from urllib.parse import urlsplit
+from xml.etree import ElementTree
+
+def enter_room(adb, origin):
+    def tap(attribute, value):
+        for _ in range(16):
+            data = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+            start, end = data.find("<hierarchy"), data.rfind("</hierarchy>")
+            if start >= 0 and end >= start:
+                view = ElementTree.fromstring(data[start:end+len("</hierarchy>")])
+                node = next((n for n in view.iter("node") if n.get(attribute)==value), None)
+                if node is not None:
+                    x,y,right,bottom = map(int,re.findall(r"\d+",node.get("bounds")))
+                    adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+                    return
+            time.sleep(.25)
+        raise RuntimeError("Android launcher control missing: "+value)
+    adb("shell","input","keyevent","KEYCODE_WAKEUP")
+    adb("shell","wm","dismiss-keyguard")
+    adb("shell","am","force-stop","dev.readerrs.app")
+    adb("shell","am","start","-W","-n","dev.readerrs.app/.MainActivity")
+    tap("content-desc","服务器地址")
+    adb("shell","input","keycombination","113","29")
+    adb("shell","input","text",origin)
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    tap("text","进入书房")
+
+
+def install_emulator_apk(args):
+    def adb(*command):
+        return subprocess.check_output([args.adb,"-s",args.serial,*command],timeout=45).decode("utf8",errors="replace").strip()
+    if adb("shell","getprop","ro.kernel.qemu") != "1":
+        raise ValueError("This scenario expects an Android emulator")
+    assert "Success" in adb("install","-r",str(args.apk.resolve()))
+    return adb
+
+
+def run_webview(args, adb, base, auth):
+    origin="http://10.0.2.2:"+str(urlsplit(base).port)
+    enter_room(adb,origin)
+    pid=adb("shell","pidof","dev.readerrs.app")
+    if not pid.isdigit(): raise RuntimeError("Expected one Reader RS WebView process")
+    port=adb("forward","tcp:0","localabstract:webview_devtools_remote_"+pid)
+    try:
+        subprocess.run(["node",Path(__file__).with_name("android_notebook.cjs"),port,origin,args.adb,args.serial],
+                       input=json.dumps(auth).encode("utf8"),timeout=120,check=True)
+    finally:
+        adb("forward","--remove","tcp:"+port)

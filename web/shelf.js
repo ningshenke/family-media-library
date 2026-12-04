@@ -1,0 +1,172 @@
+"use strict";
+const personalShelf = (() => {
+  const collator = new Intl.Collator("zh-CN", { numeric: true });
+  const statuses = ["", "reading", "want", "finished"];
+  let filter = "";
+  let groupedLibrary;
+  function selectFilter(next) {
+    filter = next;
+    for (const btn of $("shelfFilter").querySelectorAll("button"))
+      btn.setAttribute("aria-pressed", String(btn.dataset.status === next));
+    drawBooks();
+  }
+  function init() {
+    for (const btn of $("shelfFilter").querySelectorAll("button"))
+      btn.onclick = () => selectFilter(btn.dataset.status);
+    let touch = null;
+    const strip = $("shelfFilter");
+    strip.addEventListener(
+      "touchstart",
+      (e) => {
+        touch =
+          e.touches.length === 1
+            ? [e.touches[0].clientX, e.touches[0].clientY]
+            : null;
+      },
+      { passive: true },
+    );
+    strip.addEventListener("touchcancel", () => {
+      touch = null;
+    });
+    strip.addEventListener(
+      "touchend",
+      (e) => {
+        if (!touch) return;
+        const dx = e.changedTouches[0].clientX - touch[0],
+          dy = e.changedTouches[0].clientY - touch[1];
+        touch = null;
+        if (Math.abs(dx) > 45 && Math.abs(dx) > 2 * Math.abs(dy))
+          selectFilter(
+            statuses[
+              Math.min(
+                3,
+                Math.max(0, statuses.indexOf(filter) + (dx < 0 ? 1 : -1)),
+              )
+            ],
+          );
+      },
+      { passive: true },
+    );
+    $("shelfGroup").onchange = drawBooks;
+    $("shelfSort").onchange = $("shelfOrder").onchange = drawBooks;
+    $("shelfDensity").value =
+      localStorage.getItem("reader.shelfDensity") === "compact"
+        ? "compact"
+        : "normal";
+    $("shelfDensity").onchange = () => {
+      localStorage.setItem("reader.shelfDensity", $("shelfDensity").value);
+      drawBooks();
+    };
+  }
+  function reset() {
+    filter = "";
+    groupedLibrary = null;
+    $("shelfGroup").replaceChildren(new Option("全部分组", ""));
+    $("shelfSort").value = "added";
+    $("shelfOrder").value = "default";
+    for (const btn of $("shelfFilter").querySelectorAll("button"))
+      btn.setAttribute("aria-pressed", String(!btn.dataset.status));
+  }
+  function arrange(books) {
+    const shown = collection === "shelf";
+    $("shelfControls").hidden = !shown;
+    $("books").classList.toggle(
+      "compactShelf",
+      shown && $("shelfDensity").value === "compact",
+    );
+    if (!shown) return books;
+    const group = $("shelfGroup");
+    if (groupedLibrary !== library) {
+      groupedLibrary = library;
+      const selected = group.value;
+      const series = new Set(),
+        tags = new Set();
+      for (const book of library) {
+        if (!book.onShelf) continue;
+        if (book.metadata?.series) series.add(book.metadata.series);
+        for (const tag of book.metadata?.tags || []) tags.add(tag);
+      }
+      group.replaceChildren(new Option("全部分组", ""));
+      for (const [prefix, label, values] of [
+        ["series:", "系列", series],
+        ["tag:", "标签", tags],
+      ]) {
+        for (const value of [...values].sort(collator.compare))
+          group.add(new Option(label + " · " + value, prefix + value));
+      }
+      group.value = selected;
+      if (group.selectedIndex < 0) group.selectedIndex = 0;
+    }
+    const mode = $("shelfSort").value;
+    const desc =
+      $("shelfOrder").value === "default"
+        ? mode !== "title" && mode !== "author"
+        : $("shelfOrder").value === "desc";
+    const byTitle = (a, b) =>
+      collator.compare(a.title, b.title) || a.id.localeCompare(b.id);
+    return books
+      .filter((b) => !filter || b.shelf?.effective === filter)
+      .filter(
+        (b) =>
+          !group.value ||
+          (group.value.startsWith("series:")
+            ? b.metadata?.series === group.value.slice(7)
+            : b.metadata?.tags?.includes(group.value.slice(4))),
+      )
+      .sort((a, b) => {
+        if (mode === "author") {
+          const left = a.metadata?.author || "",
+            right = b.metadata?.author || "";
+          if (Boolean(left) !== Boolean(right)) return left ? -1 : 1;
+          return (
+            (desc ? -1 : 1) * (collator.compare(left, right) || byTitle(a, b))
+          );
+        }
+        if (mode === "title") return desc ? -byTitle(a, b) : byTitle(a, b);
+        const field = mode === "added" ? "addedAt" : "lastReadAt";
+        const left = a.shelf?.[field],
+          right = b.shelf?.[field];
+        if (left == null && right != null) return 1;
+        if (right == null && left != null) return -1;
+        const time = (left ?? 0) - (right ?? 0);
+        const joined =
+          mode === "added"
+            ? (a.shelf?.addedOrder ?? 0) - (b.shelf?.addedOrder ?? 0)
+            : 0;
+        return (desc ? -1 : 1) * (time || joined) || byTitle(a, b);
+      });
+  }
+  function describe(book) {
+    const s = book.shelf;
+    if (!s?.onShelf) return "";
+    const parts = [];
+    if (s.effective) parts.push(readingMarkLabels[s.effective]);
+    if (s.progress != null) parts.push(Math.floor(s.progress * 100) + "%");
+    return parts.length ? " · " + parts.join(" · ") : "";
+  }
+  function control(book) {
+    return readingMarkControl(book.title, book.shelf.mark, (mark) =>
+      action(async () => {
+        try {
+          book.shelf = await api(
+            "/books/" + book.id + "/reading-status",
+            "PUT",
+            { mark, revision: book.shelf.revision },
+          );
+          drawBooks();
+        } catch (e) {
+          if (e.status === 409 || e.status === 404) await loadCollection();
+          throw e;
+        }
+      }),
+    );
+  }
+  return {
+    init,
+    reset,
+    arrange,
+    control,
+    describe,
+    filtered: () => Boolean(filter || $("shelfGroup").value),
+  };
+})();

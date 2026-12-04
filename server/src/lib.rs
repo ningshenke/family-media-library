@@ -1,0 +1,374 @@
+#![recursion_limit = "256"]
+
+mod activity;
+mod annotations;
+
+mod audiobook_scan;
+mod audiobooks;
+mod auth;
+pub mod backup;
+mod book_upload;
+mod bookmarks;
+mod browse;
+mod comic;
+mod corrections;
+mod covers;
+pub mod db;
+mod edition;
+mod edition_css;
+mod edition_html;
+mod episode_names;
+mod epub;
+mod epub_fonts;
+mod format;
+mod kindle;
+mod kindle_html;
+mod library;
+mod locator;
+mod matroska_tracks;
+mod media_settings;
+mod metadata;
+mod music;
+mod notebook;
+mod offline;
+mod opds;
+mod opds_input;
+mod outbound;
+mod pdf;
+mod progress;
+mod reading_status;
+mod search;
+mod speech;
+mod subtitle_text;
+mod txt_layout;
+mod upload_io;
+mod video;
+mod video_audio;
+mod video_filename;
+mod video_metadata;
+mod video_preview;
+mod video_recognition;
+mod video_remux;
+mod video_rules;
+mod video_scan;
+mod video_stream;
+mod video_subtitle;
+mod video_upload;
+mod watch_history;
+pub use auth::setup_code;
+use axum::{
+    Json, Router,
+    http::{StatusCode, header},
+    response::Html,
+    routing::{delete, get, post, put},
+};
+use serde_json::{Value, json};
+
+fn javascript(source: &'static str) -> ([(header::HeaderName, &'static str); 1], &'static str) {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        source,
+    )
+}
+
+pub fn router(store: db::Store) -> Router {
+    Router::new()
+        .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
+        .route(
+            "/",
+            get(|| async { Html(include_str!("../../web/index.html")) }),
+        )
+        .route(
+            "/app.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../web/app.js"),
+                )
+            }),
+        )
+        .route("/text-finder.js", get(|| async { javascript(include_str!("../../web/offline/text-finder.js")) }))
+        .route(
+            "/reading-tools.js",
+            get(|| async {
+                ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../web/reading-tools.js"))
+            }),
+        )
+        .route(
+            "/styles.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+                    include_str!("../../web/styles.css"),
+                )
+            }),
+        )
+        .route("/statistics.js", get(|| async {javascript(include_str!("../../web/statistics.js"))}))
+        .route("/api/v1/me/activity", axum::routing::put(activity::record).layer(axum::extract::DefaultBodyLimit::max(32768)))
+        .route("/api/v1/me/activity/summary",post(activity::summary).layer(axum::extract::DefaultBodyLimit::max(16384)))
+        .route("/api/v1/listen/activity",axum::routing::put(activity::listen).layer(axum::extract::DefaultBodyLimit::max(8192)))
+        .route("/watch-history.js", get(|| async { javascript(include_str!("../../web/watch-history.js")) }))
+        .route("/api/v1/watch-history", get(watch_history::list))
+        .route("/navigator.js",get(|| async {javascript(include_str!("../../web/offline/navigator.js"))}))
+        .route("/navigator.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/navigator.css")) }))
+        .route("/search-pages.js",get(|| async {javascript(include_str!("../../web/offline/download-search.js"))}))
+        .route("/media-time.js",get(|| async {javascript(include_str!("../../web/media-time.js"))}))
+        .route("/video-rules.js",get(||async { javascript(include_str!("../../web/video-rules.js")) }))
+        .route("/video-metadata.js",get(||async { javascript(include_str!("../../web/video-metadata.js")) }))
+        .route("/video-subtitles.js", get(|| async { javascript(include_str!("../../web/video-subtitles.js")) }))
+        .route("/video.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../web/video.js")) }))
+        .route("/text-projection.js",get(||async { javascript(include_str!("../../web/offline/text-projection.js")) }))
+        .route("/corrections.js",get(||async { javascript(include_str!("../../web/corrections.js")) }))
+        .route("/chapter-location.js",get(||async { javascript(include_str!("../../web/offline/chapter-location.js")) }))
+        .route("/txt-layout.js",get(||async { javascript(include_str!("../../web/txt-layout.js")) }))
+        .route("/covers.js",get(||async { javascript(include_str!("../../web/covers.js")) }))
+        .route("/metadata.js",get(||async { javascript(include_str!("../../web/metadata.js")) }))
+        .route("/shelf.js",get(||async { javascript(include_str!("../../web/shelf.js")) }))
+        .route("/browse.js",get(||async { javascript(include_str!("../../web/browse.js")) }))
+        .route("/book-upload.js",get(||async { javascript(include_str!("../../web/book-upload.js")) }))
+        .route("/upload.js",get(||async { javascript(include_str!("../../web/upload.js")) }))
+        .route("/video-upload.js",get(|| async { javascript(include_str!("../../web/video-upload.js")) }))
+        .route("/video-hash.js",get(|| async { javascript(include_str!("../../web/video-hash.js")) }))
+        .route("/vendor/js-sha256/sha256.js",get(|| async { javascript(include_str!("../../web/vendor/js-sha256/sha256.js")) }))
+        .route("/vendor/js-sha256/LICENSE.txt",get(|| async { include_str!("../../web/vendor/js-sha256/LICENSE.txt") }))
+        .route("/api/v1/settings/library-shelf",get(browse::settings).put(browse::configure))
+        .route("/api/v1/library/browse",get(browse::directory))
+        .route("/api/v1/library/browse/shelf",post(browse::change_shelf).layer(axum::extract::DefaultBodyLimit::max(262144)))
+        .route("/api/v1/settings/book-uploads",get(book_upload::settings).put(book_upload::configure))
+        .route("/api/v1/book-uploads",get(book_upload::list).post(book_upload::start))
+        .route("/api/v1/book-uploads/batch",post(book_upload::batch).layer(axum::extract::DefaultBodyLimit::max(32768)))
+        .route("/api/v1/book-uploads/{id}",get(book_upload::get).put(book_upload::append).delete(book_upload::cancel))
+        .route("/api/v1/book-uploads/{id}/finish",post(book_upload::finish))
+        .route("/api/v1/video-uploads", get(video_upload::list).post(video_upload::start))
+        .route("/api/v1/video-uploads/{id}", get(video_upload::get).put(video_upload::append).delete(video_upload::cancel))
+        .route("/api/v1/video-uploads/{id}/finish", post(video_upload::finish))
+        .route("/listening-controls.js",get(|| async {javascript(include_str!("../../web/listening-controls.js"))}))
+        .route("/audiobooks.js",get(|| async {javascript(include_str!("../../web/audiobooks.js"))}))
+        .route("/api/v1/music/albums",get(music::list))
+        .route("/api/v1/music/albums/{id}",get(music::album))
+        .route("/api/v1/music/albums/{id}/play",post(audiobooks::play_music))
+        .route("/api/v1/music/scan",post(audiobook_scan::scan_music))
+        .route("/api/v1/audiobooks",get(audiobooks::list))
+        .route("/api/v1/audiobooks/scan",post(audiobook_scan::scan))
+        .route("/api/v1/audiobooks/{id}/play",post(audiobooks::play))
+        .route("/api/v1/listen/rate",put(audiobooks::set_rate))
+        .route("/api/v1/listen/recover",post(audiobooks::recover))
+        .route("/api/v1/listen",get(audiobooks::plan).put(audiobooks::save))
+        .route("/api/v1/play/audio/{ticket}/{chapter}",get(audiobooks::stream))
+        .route("/api/v1/videos",get(video::list))
+        .route("/api/v1/video-rules",get(video_rules::browse).put(video_rules::save).layer(axum::extract::DefaultBodyLimit::max(16384)))
+        .route("/api/v1/video-rules/preview",post(video_preview::preview).layer(axum::extract::DefaultBodyLimit::max(16384)))
+        .route("/api/v1/video-rules/apply",post(video_preview::apply).layer(axum::extract::DefaultBodyLimit::max(65536)))
+        .route("/api/v1/videos/{id}/metadata",get(video_metadata::get).put(video_metadata::save).layer(axum::extract::DefaultBodyLimit::max(49152)))
+        .route("/api/v1/videos/scan",get(video_scan::status).post(video_scan::start))
+        .route("/api/v1/videos/scan/{id}",delete(video_scan::cancel))
+        .route("/api/v1/videos/{id}/play",post(video::play))
+        .route("/api/v1/videos/{id}/subtitles",get(video_subtitle::catalog).post(video_subtitle::upload).layer(axum::extract::DefaultBodyLimit::max(subtitle_text::MAX_BYTES)))
+        .route("/api/v1/videos/{id}/subtitles/{track}",delete(video_subtitle::remove))
+        .route("/api/v1/videos/{id}/subtitle-choice",put(video_subtitle::choose))
+        .route("/api/v1/play/video/{ticket}/subtitles/{track}",get(video_subtitle::stream))
+        .route("/api/v1/videos/{id}/audio-choice",put(video_audio::choose))
+        .route("/api/v1/videos/{id}/progress",put(video::save))
+        .route("/api/v1/play/video/{ticket}",get(video_stream::stream))
+        .route("/api/v1/health", get(health))
+        .route("/api/v1/instance", get(instance))
+        .route("/api/v1/auth/status", get(auth::status))
+        .route("/api/v1/auth/setup", post(auth::setup))
+        .route("/api/v1/auth/register", post(auth::registration::register))
+        .route("/api/v1/admin/registration", get(auth::registration::list).patch(auth::registration::configure))
+        .route("/api/v1/admin/invites", post(auth::registration::create))
+        .route("/api/v1/admin/invites/{id}", delete(auth::registration::disable))
+        .route("/api/v1/auth/password", post(auth::password::change))
+        .route("/api/v1/admin/users/{id}/password", post(auth::password::reset))
+        .route("/api/v1/auth/login", post(auth::login))
+        .route("/api/v1/auth/logout", post(auth::logout))
+        .route("/api/v1/me", get(auth::me))
+        .route("/speech.js",get(||async {javascript(include_str!("../../web/speech.js"))}))
+        .route("/api/v1/speech/options",get(speech::options))
+        .route("/api/v1/books/{id}/speech",post(speech::synthesize))
+        .route("/annotations.js", get(|| async { javascript(include_str!("../../web/annotations.js")) }))
+        .route("/api/v1/me/notebook", get(notebook::list))
+        .route("/api/v1/me/notebook/books", get(notebook::books))
+        .route("/api/v1/me/notebook/export", get(notebook::export))
+        .route("/api/v1/books/{id}/review", get(notebook::get_review).put(notebook::save_review).layer(axum::extract::DefaultBodyLimit::max(262144)))
+        .route("/api/v1/me/annotations", get(annotations::list))
+        .route("/api/v1/me/annotations/export", get(annotations::export))
+        .route("/api/v1/me/annotations/{id}", put(annotations::update).delete(annotations::remove).layer(axum::extract::DefaultBodyLimit::max(131072)))
+        .route("/api/v1/books/{id}/annotations", post(annotations::create).layer(axum::extract::DefaultBodyLimit::max(131072)))
+        .route("/api/v1/books/{id}/comic/{page}",get(comic::image))
+        .route("/api/v1/books/{id}/content", get(pdf::content))
+        .route("/api/v1/books/{id}/pdf/mode", axum::routing::put(pdf::preference))
+        .route("/api/v1/settings/media",get(media_settings::get).put(media_settings::update))
+        .route("/api/v1/settings/pdf", get(pdf::default_mode).put(pdf::set_default))
+        .route("/pdfjs/6.5.438/{*path}", get(pdf::asset))
+        .route("/comic.js",get(||async{javascript(include_str!("../../web/comic.js"))}))
+        .route("/comic.css",get(||async{ ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/comic.css")) }))
+        .route("/pdf-layout.js", get(|| async {javascript(include_str!("../../web/pdf-layout.js"))}))
+        .route("/pdf-figures.js", get(|| async {javascript(include_str!("../../web/pdf-figures.js"))}))
+        .route("/pdf-reader.js", get(|| async {javascript(include_str!("../../web/pdf-reader.js"))}))
+        .route("/pdf-reader.css", get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/pdf-reader.css")) }))
+        .route("/offline/", get(offline::shell))
+        .route("/offline/{name}", get(offline::asset))
+        .route("/reader-offline-worker.js", get(offline::worker))
+        .route("/api/v1/offline/identity", get(offline::identity))
+        .route("/api/v1/books/{id}/offline/pages", post(offline::pages))
+        .route("/api/v1/me/bookmarks", get(bookmarks::list))
+        .route("/api/v1/me/bookmarks/{id}", delete(bookmarks::remove))
+        .route("/api/v1/users", get(auth::members).post(auth::member))
+        .route("/api/v1/users/{id}/access",put(auth::access))
+        .route("/opds.js",get(||async {javascript(include_str!("../../web/opds.js"))}))
+        .route("/api/v1/opds/credentials",get(opds::clients).post(opds::create))
+        .route("/api/v1/opds/credentials/{id}",delete(opds::revoke))
+        .route("/api/v1/opds/shelf",get(opds::feed::selection))
+        .route("/api/v1/opds/shelf/{id}",put(opds::visibility))
+        .merge(opds::routes())
+        .merge(opds_input::routes())
+        .merge(backup::routes())
+        .route("/password.js",get(||async {javascript(include_str!("../../web/password.js"))}))
+        .route("/registration.js",get(||async {javascript(include_str!("../../web/registration.js"))}))
+        .route("/backups.js",get(||async {javascript(include_str!("../../web/backups.js"))}))
+        .route("/opds-input.js",get(||async {javascript(include_str!("../../web/opds-input.js"))}))
+        .route("/api/v1/books", get(reading_status::list).post(library::upload))
+        .route("/api/v1/books/scan", post(library::scan))
+        .route("/api/v1/books/{id}", get(library::detail))
+        .route("/api/v1/books/{id}/corrections",get(corrections::list).put(corrections::change))
+        .route("/api/v1/books/{id}/corrections/undo",post(corrections::undo))
+        .route("/api/v1/books/{id}/txt-layout/preview",post(txt_layout::preview))
+        .route("/api/v1/books/{id}/txt-layout",axum::routing::put(txt_layout::apply))
+        .route("/api/v1/books/{id}/txt-layout/undo",post(txt_layout::undo))
+        .route("/api/v1/books/{id}/search", post(search::search))
+        .route("/api/v1/books/{id}/bookmarks", post(bookmarks::save))
+        .route("/edition.css", get(offline::edition_style))
+        .route("/edition-layout.js", get(|| async { javascript(include_str!("../../web/offline/edition-layout.js")) }))
+        .route("/edition-text.js", get(|| async { javascript(include_str!("../../web/offline/edition-text.js")) }))
+        .route("/edition.js", get(|| async { javascript(include_str!("../../web/edition.js")) }))
+        .route("/api/v1/books/{id}/edition", post(edition::open))
+        .route("/api/v1/edition/{ticket}/{*path}", get(edition::resource))
+        .route("/api/v1/books/{id}/pages/{num}", get(library::page))
+        .route("/api/v1/books/{id}/opened", post(reading_status::opened))
+        .route("/api/v1/books/{id}/cover",get(covers::get).put(covers::replace).delete(covers::restore))
+        .route("/api/v1/books/{id}/metadata",get(metadata::get).patch(metadata::edit).layer(axum::extract::DefaultBodyLimit::max(65536)))
+        .route("/api/v1/books/{id}/reading-status", get(reading_status::get).put(reading_status::set))
+        .route("/api/v1/books/{id}/shelf", put(library::shelf))
+        .route("/api/v1/books/{id}/progress", put(progress::save))
+        .route("/api/v1/books/{id}/progress/history", get(progress::history))
+        .fallback(|| async {
+            (
+                StatusCode::NOT_FOUND,
+                Json(json!({"error": {"code": "NOT_FOUND", "message": "接口或资源不存在"}})),
+            )
+        })
+        .layer(axum::extract::DefaultBodyLimit::max(8192))
+        .layer(axum::middleware::map_response(|mut response: axum::response::Response| async {
+            let headers=response.headers_mut();
+            headers.entry(header::CACHE_CONTROL).or_insert("no-store".parse().unwrap());
+            headers.entry(header::CONTENT_SECURITY_POLICY).or_insert("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; font-src 'self' data: blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'".parse().unwrap());
+            headers.insert(header::REFERRER_POLICY,"no-referrer".parse().unwrap());
+            headers.insert(header::X_CONTENT_TYPE_OPTIONS,"nosniff".parse().unwrap());
+            response
+        }))
+        .with_state(store)
+}
+
+async fn health(
+    axum::extract::State(store): axum::extract::State<db::Store>,
+) -> db::Result<Json<Value>> {
+    store
+        .work(|db| {
+            if db.is_readonly(rusqlite::MAIN_DB)? {
+                return Err(db::Error::internal("业务数据库以只读方式打开"));
+            }
+            db.query_row(
+                "SELECT 1 FROM instance_identity WHERE singleton=1",
+                [],
+                |_| Ok(()),
+            )?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| {
+            db::Error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "业务数据库暂不可用，请检查数据挂载及容器日志".into(),
+            )
+        })?;
+    Ok(Json(json!({
+        "status": "ok",
+        "service": "reader-rs-server",
+        "version": env!("CARGO_PKG_VERSION"),
+        "stage": "local-library-and-media"
+    })))
+}
+
+async fn instance(
+    axum::extract::State(store): axum::extract::State<db::Store>,
+) -> db::Result<Json<Value>> {
+    let policy = store.work(|db| auth::registration::policy(db)).await?;
+    Ok(Json(json!({
+        "registrationMode": policy.registration_mode,
+        "registrationOpen": policy.registration_open,
+        "invitationRequired": policy.invitation_required,
+        "name": "Reader RS",
+        "version": env!("CARGO_PKG_VERSION"),
+        "apiVersion": 1,
+        "stage": "local-library-and-media",
+        "displayName": "家庭影视音乐小说库",
+        "message": "本地阅读、观影与收听",
+        "features": {
+            "authentication": true,
+            "reading": true,
+            "progressHistory": true,
+            "textSearch": true,
+            "textSearchVersion": 2,
+            "bookmarks": true,
+            "annotations": true,
+            "epubPublication": true,
+            "readAloud": true,
+            "media": true,
+            "localVideo": true,
+            "videoMetadataVersion": 1,
+            "localSeriesVersion": 1,
+            "videoDirectoryRulesVersion": 3,
+            "activityVersion": 1,
+            "notebookVersion": 1,
+            "audiobookVersion": 1,
+            "audioRecoveryVersion": 1,
+            "audioControlsVersion": 1,
+            "opdsCatalogVersion": 1,
+            "opdsSourcesVersion": 1,
+            "webdavBackupsVersion": 1,
+            "registrationVersion": 1,
+            "passwordChangeVersion": 1,
+            "musicLibraryVersion": 1,
+            "networkVideo": false,
+            "resumableVideoUploads": true,
+            "uploads": true,
+            "networkSources": false,
+            "watchHistoryVersion": 1,
+            "localAc3Version": u8::from(matroska_tracks::supported() && std::path::Path::new(video_remux::PROCESSOR).is_file()),
+            "localAudioTrackVersion": u8::from(matroska_tracks::supported()),
+            "embeddedSubtitlesVersion": u8::from(matroska_tracks::supported()),
+            "localSubtitlesVersion": 1,
+            "localMkvRemuxVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
+            "readerNavigationVersion": 1,
+            "deviceSessionVersion": 1,
+            "offline": true,
+            "offlineTextVersion": 1,
+            "offlineEditionVersion": 3,
+            "illustratedEpubVersion": 2,
+            "kindlePublicationVersion": 1,
+            "embeddedFontVersion": 1,
+            "pdfVersion": 1,
+            "offlinePdfVersion": 1,
+            "pdfReflowLayoutVersion": 1,
+            "comicVersion": 1,
+            "bookUploadVersion":1,
+            "libraryBrowseVersion":1,
+            "readingStatusVersion":1,
+            "bookMetadataVersion":1,
+            "bookCoverVersion":1,
+            "txtLayoutVersion":1,
+            "correctionsVersion":1
+        }
+    })))
+}

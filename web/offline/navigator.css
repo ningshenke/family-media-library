@@ -1,0 +1,27 @@
+.journeyLine { margin: 12px 0 4px; }
+.journeyLine label { display: block; color: var(--ink, inherit); font-weight: 600; }
+.journeyLine input[type=range] { display: block; width: 100%; height: 24px; padding: 0; margin: 0; accent-color: var(--accent,#245c48); }
+.journeyValue { font-variant-numeric: tabular-nums; }
+.journeyForm, .mediaSeek { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
+.journeyForm label, .mediaSeek label { display: grid; gap: 3px; margin: 0; }
+.journeyForm input { box-sizing: border-box; width: 6.4em; min-width: 0; }
+.mediaSeek input { width: 9em; }
+.mediaSeek output { align-self: center; }
+html[data-reading-theme] { color-scheme: light; --paper:#fffdf8; --ink:#252923; --muted:#596358; --accent:#285f48; --surface:#fff; --line:#c6cec4; }
+html[data-reading-theme=warm] { --paper:#f3e5c9; --ink:#413526; --surface:#f8ecd6; --muted:#655640; --accent:#70491b; --line:#c2ad88; }
+html[data-reading-theme=green] { --paper:#e1ebde; --ink:#233c30; --surface:#edf3e9; --muted:#475e4c; --accent:#245940; --line:#a8bcaa; }
+html[data-reading-theme=night] { color-scheme: dark; --paper:#1b201f; --ink:#e0e5db; --surface:#29302c; --muted:#b2beb3; --accent:#a1d4ae; --line:#505d53; }
+html[data-reading-theme], html[data-reading-theme] body { background: var(--paper); color: var(--ink); }
+html[data-reading-theme] :is(header, #reader input, #reader select, #reader textarea, #reader button, header button) { background: var(--surface); color: var(--ink); border-color: var(--line); }
+html[data-reading-theme] :is(#reader a,header a,#reader summary) { color: var(--accent); }
+html[data-reading-theme] #text { color: var(--ink); background: var(--paper); }
+html[data-reading-theme] :is(#reader label,#reader .meta,#reader #position,#reader .eyebrow) { color: var(--muted); }
+html[data-reading-theme] #reader .primary { background: var(--ink); color: var(--paper); }
+html[data-reading-theme] .passageFocus { color: #291f12; background: #f4d184; }
+
+#switchDialog { box-sizing:border-box; width:min(38rem,94vw); max-height:86dvh; overflow:auto; }
+#switchDialog label { display:block; margin:.5rem 0; }
+#switchDialog :is(input,select) { max-width:100%; }
+#switchDialog #switchHits { max-height:30vh; overflow:auto; }
+#switchDialog #switchBody { max-height:28vh; padding:.65rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; }
+#switchDialog::backdrop { background:#162019a6; }

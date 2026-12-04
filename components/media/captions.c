@@ -1,0 +1,155 @@
+/* List audio and text tracks from Matroska, or extract one selected subtitle as WebVTT. */
+#define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 64
+#include "reader_limits.h"
+#include "matroska_input.h"
+#include <libavcodec/avcodec.h>
+#include <inttypes.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { INVALID = 2, UNSUPPORTED = 3, LIMIT = 4, UNAVAILABLE = 5 };
+enum { MAX_CUE = 256 * 1024, MAX_CUES = 32768, MAX_OUTPUT = 4 * 1024 * 1024 };
+
+static bool media_error;
+
+static void note_error(void *context, int level, const char *message, va_list args) {
+    (void)context; (void)message; (void)args;
+    if (level <= AV_LOG_ERROR) media_error = true;
+}
+
+static const char *format_name(enum AVCodecID id) {
+    switch (id) {
+    case AV_CODEC_ID_SUBRIP: return "SRT";
+    case AV_CODEC_ID_ASS: case AV_CODEC_ID_SSA: return "ASS";
+    case AV_CODEC_ID_WEBVTT: return "WebVTT";
+    default: return NULL;
+    }
+}
+
+static void metadata(AVStream *st, const char *key) {
+    AVDictionaryEntry *entry = av_dict_get(st->metadata, key, NULL, 0);
+    if (entry) fwrite(entry->value, 1, strnlen(entry->value, 240), stdout);
+    putchar(0);
+}
+
+static int list(AVFormatContext *input) {
+    for (unsigned i = 0; i < input->nb_streams; i++) {
+        AVStream *st = input->streams[i];
+        const char *format = format_name(st->codecpar->codec_id);
+        if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+            printf("%u%caudio/%s%c", i, 0, avcodec_get_name(st->codecpar->codec_id), 0);
+        } else if (format) {
+            printf("%u%c%s%c", i, 0, format, 0);
+        } else continue;
+        metadata(st, "language");
+        metadata(st, "title");
+        printf("%u%c", (unsigned)st->disposition, 0);
+    }
+    return fflush(stdout) == 0 && !ferror(stdout) ? 0 : LIMIT;
+}
+
+static void timestamp(int64_t ms) {
+    printf("%02" PRId64 ":%02" PRId64 ":%02" PRId64 ".%03" PRId64,
+        ms / 3600000, (ms / 60000) % 60, (ms / 1000) % 60, ms % 1000);
+}
+
+static int cue(AVPacket *pkt, AVStream *stream, AVCodecContext *decoder,
+               AVCodecContext *encoder, uint8_t *text) {
+    AVSubtitle sub = {0};
+    int got = 0;
+    if (avcodec_decode_subtitle2(decoder, &sub, &got, pkt) < 0) return INVALID;
+    int length = got && sub.num_rects ? avcodec_encode_subtitle(encoder, text, MAX_CUE, &sub) : 0;
+    int64_t offset = sub.start_display_time, end_offset = sub.end_display_time;
+    avsubtitle_free(&sub);
+    if (length < 0 || length >= MAX_CUE) return INVALID;
+    if (!length) return 0;
+    if (pkt->pts == AV_NOPTS_VALUE) return INVALID;
+    AVRational ms = {1, 1000};
+    int64_t base = av_rescale_q(pkt->pts, stream->time_base, ms);
+    if (end_offset <= offset || end_offset == UINT32_MAX) {
+        end_offset = av_rescale_q(pkt->duration, stream->time_base, ms);
+    }
+    const int64_t max_ms = 3600000000000LL;
+    if (base < -max_ms || base > max_ms || end_offset <= offset || end_offset > max_ms) return INVALID;
+    int64_t start = base + offset, end = base + end_offset;
+    if (end <= 0) return 0;
+    timestamp(start < 0 ? 0 : start);
+    fputs(" --> ", stdout);
+    timestamp(end);
+    putchar('\n');
+    bool line_empty = true;
+    for (int i = 0; i < length; ++i) {
+        if (!text[i]) return INVALID;
+        if (text[i] == '\r') continue;
+        if (text[i] == '\n' && line_empty) fputs("\xE2\x80\x8B", stdout);
+        putchar(text[i]);
+        line_empty = text[i] == '\n';
+    }
+    if (!line_empty) putchar('\n');
+    putchar('\n');
+    return ferror(stdout) ? LIMIT : 0;
+}
+
+static int extract(AVFormatContext *input, unsigned index) {
+    if (index >= input->nb_streams) return UNSUPPORTED;
+    AVStream *st = input->streams[index];
+    if (!format_name(st->codecpar->codec_id)) return UNSUPPORTED;
+    const AVCodec *dec = avcodec_find_decoder(st->codecpar->codec_id);
+    const AVCodec *enc = avcodec_find_encoder(AV_CODEC_ID_WEBVTT);
+    if (!dec || !enc) return UNAVAILABLE;
+    AVCodecContext *decoder = avcodec_alloc_context3(dec), *encoder = avcodec_alloc_context3(enc);
+    if (!decoder || !encoder || avcodec_parameters_to_context(decoder, st->codecpar) < 0) return LIMIT;
+    decoder->pkt_timebase = st->time_base;
+    if (avcodec_open2(decoder, dec, NULL) < 0) return INVALID;
+    encoder->time_base = (AVRational){1, 1000};
+    if (!decoder->subtitle_header || decoder->subtitle_header_size <= 0) return INVALID;
+    size_t size = (size_t)decoder->subtitle_header_size;
+    encoder->subtitle_header = av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!encoder->subtitle_header) return LIMIT;
+    memcpy(encoder->subtitle_header, decoder->subtitle_header, size);
+    encoder->subtitle_header_size = (int)size;
+    if (avcodec_open2(encoder, enc, NULL) < 0) return INVALID;
+    for (unsigned i = 0; i < input->nb_streams; i++) {
+        if (i != index) input->streams[i]->discard = AVDISCARD_ALL;
+    }
+    AVPacket *pkt = av_packet_alloc();
+    uint8_t *text = av_malloc(MAX_CUE);
+    if (!pkt || !text) return LIMIT;
+    fputs("WEBVTT\n\n", stdout);
+    int ret;
+    unsigned count = 0;
+    while ((ret = av_read_frame(input, pkt)) >= 0) {
+        if (pkt->stream_index == (int)index) {
+            if (pkt->flags & AV_PKT_FLAG_CORRUPT) return INVALID;
+            if (++count > MAX_CUES) return LIMIT;
+            int error = cue(pkt, st, decoder, encoder, text);
+            if (error) return error;
+        }
+        av_packet_unref(pkt);
+    }
+    if (ret != AVERROR_EOF || media_error) return INVALID;
+    return fflush(stdout) == 0 && !ferror(stdout) ? 0 : LIMIT;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2) return UNAVAILABLE;
+    bool probe = !strcmp(argv[1], "list");
+    unsigned long index = 0;
+    if (!probe) {
+        char *end;
+        index = strtoul(argv[1], &end, 10);
+        if (!*argv[1] || *end || index >= MAX_STREAMS) return UNSUPPORTED;
+    }
+    signal(SIGXFSZ, SIG_IGN);
+    if (!confine(512u * 1024 * 1024, probe ? 15 : 180, probe ? 65536 : MAX_OUTPUT)) return UNAVAILABLE;
+    av_log_set_level(AV_LOG_ERROR);
+    av_log_set_callback(note_error);
+    int fd = STDIN_FILENO;
+    AVFormatContext *input = open_matroska(&fd);
+    if (!input) return INVALID;
+    return probe ? list(input) : extract(input, index);
+}

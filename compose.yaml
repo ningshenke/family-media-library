@@ -1,0 +1,45 @@
+name: family-media-library
+services:
+  server:
+    image: family-media-library:0.66.0
+    build:
+      context: .
+    ports:
+      - "${READER_RS_BIND:-127.0.0.1}:${READER_RS_PORT:-5890}:5890"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "5890"
+      DATA_DIR: /data
+      BACKUP_DIR: /backups
+      WEBDAV_PROXY: ${READER_RS_WEBDAV_PROXY:-}
+      OPDS_TEMP_DIR: /cache/opds
+      OPDS_PUBLIC_URL: ${READER_RS_OPDS_PUBLIC_URL:-}
+      BOOKS_DIR: /books
+      KINDLE_CACHE_DIR: /cache/kindle-v1
+      VIDEO_CACHE_DIR: /cache
+      VIDEO_CACHE_MIB: ${READER_RS_VIDEO_CACHE_MIB:-8192}
+      VIDEO_TRANSCODE_SECONDS: ${READER_RS_VIDEO_TRANSCODE_SECONDS:-1800}
+      VIDEOS_DIR: /videos
+      TTS_URL: ${READER_RS_TTS_URL:-}
+      TTS_MODEL: ${READER_RS_TTS_MODEL:-tts-1}
+      TTS_VOICES: ${READER_RS_TTS_VOICES:-alloy}
+      TTS_FORMAT: ${READER_RS_TTS_FORMAT:-mp3}
+      TTS_API_KEY: ${READER_RS_TTS_API_KEY:-}
+      TTS_PROXY: ${READER_RS_TTS_PROXY:-}
+      SOURCE_PROXY: ${READER_RS_SOURCE_PROXY:-}
+      MUSIC_DIR: /music
+      AUDIOBOOKS_DIR: /audiobooks
+    volumes:
+      - ${READER_RS_DATA:-./.runtime/data}:/data
+      - ${READER_RS_BACKUPS:-./.runtime/webdav-backups}:/backups
+      - ${READER_RS_BOOKS:-./.runtime/books}:/books
+      - ${READER_RS_CACHE:-./.runtime/cache}:/cache
+      - ${READER_RS_VIDEOS:-./.runtime/videos}:/videos
+      - ${READER_RS_MUSIC:-./.runtime/music}:/music:ro
+      - ${READER_RS_AUDIOBOOKS:-./.runtime/audiobooks}:/audiobooks:ro
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

@@ -1,0 +1,866 @@
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+let library = [],
+  selectedBook,
+  selectedDetail,
+  current,
+  viewName = "shelf",
+  activePage,
+  selection,
+  editing;
+let busy = false,
+  shelfRequest = 0;
+const transfers = new Map();
+let offlineHit = null, offlineOffset = 0;
+const bookNavigator=mountBookNavigator($("bookNavigator"),run,(...args)=>turnPage(...args),async(page,offset)=>{
+  const book=current;
+  if(!book || page!==activePage?.number)return;
+  await saveLocalPosition(owner,book.id,page,offset);
+  if(current===book && activePage?.number===page)offlineOffset=offset;
+});
+
+function tell(text = "", error = false) {
+  $("message").textContent = text;
+  $("message").classList.toggle("error", error);
+}
+function node(tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+function button(label, fn) {
+  const el = node("button", label);
+  el.onclick = () => run(fn);
+  return el;
+}
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  $("books").inert = true;
+  document.body.setAttribute("aria-busy", "true");
+  try {
+    await fn();
+  } catch (e) {
+    tell(e.message || String(e), true);
+  } finally {
+    busy = false;
+    $("books").inert = false;
+    document.body.removeAttribute("aria-busy");
+  }
+}
+const shelfCoverUrls = new Set();
+function clearShelfCovers() {
+  for (const url of shelfCoverUrls) URL.revokeObjectURL(url);
+  shelfCoverUrls.clear();
+}
+function panel(name) {
+  if (name !== "shelf") clearShelfCovers();
+  viewName = name;
+  activityMeter.setBook(name==="reader" ? current?.id : null);
+  if (name !== "reader") {
+    bookNavigator.close();
+    offlineFinder.reset();
+    offlineHit = null;
+    comicReader.close();
+  }
+  for (const id of ["shelf", "choose", "reader", "resolve"])
+    $(id).hidden = id !== name;
+  document.title =
+    name === "reader" ? "阅读 · Reader RS" : "离线书房 · Reader RS";
+}
+function lockShelf() {
+  activityMeter.reset();
+  clearShelfCovers();
+  comicReader.close();
+  resetOfflinePdf();
+  if (editionView) discardEdition();
+  owner = null;
+  for (const task of transfers.values()) task.abort();
+  current = null;
+  editing = null;
+  selection = null;
+  library = [];
+  for (const id of [
+    "text",
+    "books",
+    "notes",
+    "downloads",
+    "conflicts",
+    "catalogBook",
+    "toc",
+    "account",
+    "quote",
+    "title",
+    "disk",
+    "extent",
+  ])
+    $(id).replaceChildren();
+  $("note").value = $("tags").value = "";
+  if ($("editor").open) $("editor").close();
+  panel("shelf");
+  $("signOut").hidden = true;
+  $("catalog").disabled = $("sync").disabled = true;
+  tell("请先登录在线书房，再打开此账号的离线下载。", true);
+}
+function size(bytes) {
+  return bytes >= 1048576
+    ? (bytes / 1048576).toFixed(1) + " MiB"
+    : Math.ceil(bytes / 1024) + " KiB";
+}
+const labelPos = (p, book = current) =>
+  "第 " + (displayPageIndex(p.page, book?.imagePublication ? book.plan.numbers : null) + 1) + " 页 · 第 " + (p.offset + 1) + " 字";
+function card(title) {
+  const el = node("div", null, "card");
+  el.append(node("h2", title));
+  return el;
+}
+function actions(el, ...buttons) {
+  const row = node("div", null, "actions");
+  row.append(...buttons);
+  el.append(row);
+}
+
+async function shelf() {
+  resetOfflinePdf();
+  current = null;
+  selection = null;
+  panel("shelf");
+  await renderShelf();
+}
+async function renderShelf() {
+  if (!owner || viewName !== "shelf") return;
+  const request = ++shelfRequest;
+  const [books, jobs, positions, notes, estimate] = await Promise.all([
+    ...["books", "jobs", "positions", "notes"].map((n) => list(n, owner)),
+    navigator.storage?.estimate?.().catch(() => null),
+  ]);
+  if (request !== shelfRequest || !owner || viewName !== "shelf") return;
+  clearShelfCovers();
+  $("downloads").replaceChildren();
+  $("books").replaceChildren();
+  const bytes = books.concat(jobs).reduce((sum, b) => sum + b.bytes + (b.cover?.blob?.size || 0), 0);
+  $("disk").textContent =
+    books.length +
+    " 本已下载 · 下载内容 " +
+    size(bytes) +
+    (estimate?.quota
+      ? " · 此站点可用约 " + size(Math.max(0, estimate.quota - estimate.usage))
+      : "");
+  for (const job of jobs) {
+    const el = card(job.title),
+      running = transfers.has(job.id);
+    el.append(
+      node(
+        "p",
+        (running ? "下载中" : "等待继续") +
+          " · " +
+          job.cursor +
+          " / " +
+          job.plan.count +
+          " · " +
+          size(job.bytes) +
+          (job.assetCount
+            ? (comicFormat(job.format) ? " · 漫画图页 " : job.pdfSource ? " · 原件分段 " : " · 出版资源 ") + job.assetCursor + " / " + job.assetCount
+            : ""),
+      ),
+    );
+    const control = button(running ? "暂停" : "继续下载", () =>
+      running ? transfers.get(job.id)?.abort() : launchDownload(job),
+    );
+    actions(
+      el,
+      control,
+      button("放弃任务", async () => {
+        if (!confirm("放弃这次下载？之前完成的版本会保留。")) return;
+        transfers.get(job.id)?.abort();
+        await discardJob(owner, job.id, job.gen);
+        await renderShelf();
+      }),
+    );
+    $("downloads").append(el);
+  }
+  for (const book of books) {
+    const el = card(book.title),
+      pos = positions.find((p) => p.id === book.id),
+      ns = notes.filter((n) => n.id === book.id);
+    if (book.cover?.blob) {
+      const url=URL.createObjectURL(book.cover.blob);
+      shelfCoverUrls.add(url);
+      const img=document.createElement("img");
+      img.className="offlineCover";
+      img.loading="lazy";
+      img.alt="";
+      img.src=url;
+      el.prepend(img);
+    }
+    const conflicts =
+      (pos?.conflict ? 1 : 0) + ns.filter((n) => n.conflict).length + (book.shelfDraft?.conflict ? 1 : 0);
+    const pending = (pos?.dirty ? 1 : 0) + ns.filter((n) => n.dirty).length + (book.shelfDraft ? 1 : 0);
+    el.append(
+      node(
+        "p",
+        book.plan.count +
+          (book.format === "network" ? " 章" : " 页") +
+          " · " +
+          size(book.bytes + (book.cover?.blob?.size || 0)) +
+          (comicFormat(book.format) ? " · 含漫画图页" : book.pdfSource ? " · 含 PDF 原件" : book.assetCount ? " · 含出版排版" : "") +
+          (pending ? " · " + pending + " 项待同步" : " · 已保存到设备"),
+      ),
+    );
+    const controls = [button("离线阅读", () => openBook(book))];
+    if (book.shelfState?.onShelf && !book.shelfDraft?.conflict) {
+      const mark = book.shelfDraft ? book.shelfDraft.mark : book.shelfState.mark;
+      controls.push(readingMarkControl(book.title,mark, value => run(async () => {
+        try { await saveLocalMark(book,value); }
+        finally { await renderShelf(); }
+      })));
+    }
+    if (conflicts)
+      controls.push(
+        button("处理冲突（" + conflicts + "）", () => showConflicts(book)),
+      );
+    if (pos?.kept && includesPage(book.plan, pos.kept.page))
+      controls.push(
+        button("恢复保留的本机位置", async () => {
+          await saveLocalPosition(
+            owner,
+            book.id,
+            pos.kept.page,
+            pos.kept.offset,
+          );
+          await openBook(book);
+        }),
+      );
+    controls.push(
+      button("更改下载范围", () => choose(book.id)),
+      button("移除下载", async () => {
+        if (
+          !confirm(
+            "从本设备移除《" +
+              book.title +
+              "》及其离线记录？" +
+              (pending ? "其中有 " + pending + " 项尚未同步。" : ""),
+          )
+        )
+          return;
+        transfers.get(book.id)?.abort();
+        await eraseBook(owner, book.id);
+        await renderShelf();
+      }),
+    );
+    actions(el, ...controls);
+    $("books").append(el);
+  }
+  if (!books.length && !jobs.length)
+    $("books").textContent =
+      "这台设备还没有下载。连接服务器后可选择整书或一段章节。";
+}
+
+async function choose(id) {
+  await identify();
+  library = await call("/books");
+  if (!library.length) throw Error("书库还没有书籍。");
+  $("catalogBook").replaceChildren(
+    ...library.map((b) => new Option(b.title, b.id)),
+  );
+  if (id && library.some((b) => b.id === id)) $("catalogBook").value = id;
+  await selectBook();
+  panel("choose");
+  tell();
+}
+async function selectBook() {
+  selectedBook = library.find((b) => b.id === $("catalogBook").value);
+  selectedDetail = await call(route(selectedBook.id));
+  if(selectedDetail.pages!=null) selectedBook.pages=selectedDetail.pages;
+  const count =
+    selectedBook.format === "network"
+      ? selectedDetail.toc.length
+      : selectedBook.pages;
+  const imageOnlyPdf = selectedBook.format === "pdf" && !selectedDetail.pdf?.reflow;
+  $("pdfOption").hidden = selectedBook.format !== "pdf";
+  $("withPdf").checked = selectedBook.format === "pdf";
+  $("withPdf").disabled = imageOnlyPdf;
+  $("download").disabled = imageOnlyPdf && !$("withPdf").checked;
+  $("layoutOption").hidden = !publicationFormat(selectedBook.format);
+  $("withLayout").disabled=$("withLayout").checked=Boolean(selectedDetail.imagePublication);
+  $("first").disabled = $("last").disabled = $("withPdf").checked || $("withLayout").checked;
+  $("first").max = $("last").max = count;
+  $("first").value = 1;
+  $("last").value =
+    selectedBook.format === "network" ? Math.min(20, count) : count;
+  $("extent").textContent =
+    selectedBook.format === "network"
+      ? "全书 " + count + " 章，按目录顺序下载。"
+      : "全书 " + count + " 个文字页。";
+  if(selectedDetail.imagePublication)$("extent").textContent="全书 "+count+" 页，整本下载后可离线翻阅。";
+  if(comicFormat(selectedBook.format))$("extent").textContent="全书 "+count+" 张图页，可整本或按范围下载。";
+  if (selectedBook.format === "pdf") {
+    $("extent").textContent = "全书 " + count + " 页。" +
+      (imageOnlyPdf ? "这本扫描件可整本下载，断网后可翻页、缩放。" : "原件包含插图和版面。取消勾选可只下载指定范围的文字。") +
+      (tabOnlyPdf() ? "普通 HTTP 断网阅读时请保留本页。" : "");
+  }
+}
+async function startDownload() {
+  const first = Number($("first").value),
+    last = Number($("last").value);
+  if (
+    !Number.isInteger(first) ||
+    !Number.isInteger(last) ||
+    first < 1 ||
+    last < first ||
+    last > Number($("last").max)
+  )
+    throw Error("请输入有效的下载范围。");
+  const publication = $("withLayout").checked
+    ? (await editionManifest(selectedBook.id)).manifest
+    : null;
+  const pdfSource = $("withPdf").checked ? await pdfDownloadInfo(selectedBook.id) : null;
+  const job = await beginJob(
+    owner,
+    selectedBook.id,
+    selectedBook,
+    selectedDetail,
+    first,
+    last,
+    publication,
+    pdfSource,
+  );
+  await shelf();
+  launchDownload(job);
+}
+function launchDownload(job) {
+  if (transfers.has(job.id)) return;
+  const ctrl = new AbortController();
+  transfers.set(job.id, ctrl);
+  renderShelf().catch((e) => tell(e.message, true));
+  download(job, ctrl.signal)
+    .then(() => tell("已下载《" + job.title + "》。"))
+    .catch((e) =>
+      tell(
+        ctrl.signal.aborted ? "下载已暂停。" : "下载未完成：" + e.message,
+        !ctrl.signal.aborted,
+      ),
+    )
+    .finally(() => {
+      transfers.delete(job.id);
+      renderShelf().catch((e) => tell(e.message, true));
+    });
+}
+async function download(initial, signal) {
+  const who = await identify();
+  if (who.owner !== initial.owner) throw Error("当前账号与下载任务不符。");
+  if (initial.pdfSource) await preparePdfRuntime(signal);
+  for (;;) {
+    if (signal.aborted || !sameLogin() || owner !== initial.owner)
+      throw Error("下载已暂停。");
+    const job = await one("jobs", initial.owner, initial.id);
+    if (!job || job.gen !== initial.gen) throw Error("下载任务已更新。");
+    if (job.cursor === job.plan.count) {
+      if (job.assetCursor < job.assetCount) {
+        if(comicFormat(job.format)){
+          const n=numberAt(job.plan,job.assetCursor);
+          const {bytes,checksum,type}=await call(route(job.id)+"/comic/"+n,"GET",undefined,signal,true);
+          if(signal.aborted || owner!==job.owner || !sameLogin())throw Error("下载已暂停。");
+          if(!await stageAsset(job,job.assetCursor,bytes,checksum,type))return;
+          await renderShelf();
+        }else if (job.pdfSource) await downloadPdfChunks(job, signal);
+        else await downloadEdition(job, signal);
+        continue;
+      }
+      if (job.pdfSource) await verifyPdfDownload(job, signal);
+      const epoch = (await one("books", job.owner, job.id))?.notesEpoch;
+      const [detail, notes] = await Promise.all([
+        call(route(job.id), "GET", undefined, signal),
+        call(noteExport(job.id), "GET", undefined, signal),
+      ]);
+      if (signal.aborted) throw Error("下载已暂停。");
+      const old = await one("books", job.owner, job.id);
+      let cover;
+      try {cover=await downloadCover(job.id,detail.cover,old?.cover,signal);}
+      catch (error) {
+        if (signal?.aborted || !sameLogin() || error.status===401) throw error;
+        // A failed optional thumbnail can be fetched on the next sync.
+      }
+      const corrections = await downloadCorrections(job.id,detail,old?.corrections,signal);
+      if (signal.aborted || !sameLogin()) throw Error("下载已暂停。");
+      await publish(job, detail, notes.items, epoch, cover, corrections);
+      return;
+    }
+    const count = Math.min(
+      job.format === "network" ? 1 : 64,
+      job.plan.count - job.cursor,
+    );
+    const numbers = Array.from({ length: count }, (_, i) =>
+      numberAt(job.plan, job.cursor + i),
+    );
+    const { pages } = await call(
+      route(job.id) + "/offline/pages",
+      "POST",
+      { pages: numbers, comicImages:comicFormat(job.format), publicationImages: Boolean(job.imagePublication && job.assetCount) },
+      signal,
+    );
+    if (pages.length !== count) throw Error("服务返回的页数不符。");
+    for (let i = 0; i < pages.length; i++) {
+      const p = pages[i];
+      if (
+        p.page !== numbers[i] ||
+        typeof p.text !== "string" ||
+        sha256(p.text) !== p.sha256
+      )
+        throw Error("正文校验失败，已保留上个完整批次。");
+      p.bytes = new TextEncoder().encode(p.text).length;
+    }
+    if (signal.aborted) throw Error("下载已暂停。");
+    await stagePages(job, pages);
+    await renderShelf();
+  }
+}
+
+async function openBook(book) {
+  offlineFinder.reset();
+  current = await one("books", owner, book.id);
+  if (!current) throw Error("下载已移除。");
+  const pos = await one("positions", owner, book.id),
+    inside = includesPage(current.plan, pos.page);
+  resetOfflinePdf();
+  $("write").parentElement.hidden=$("notes").hidden=$("text").hidden=false;
+  $("openEdition").textContent=current.imagePublication ? "打开图册" : "出版排版";
+  $("openEdition").hidden = !publicationFormat(current.format) || !current.assetCount;
+  if (current.pdfSource) setOfflinePdf(current);
+  $("findText").hidden = comicFormat(current.format);
+  $("title").textContent = book.title;
+  $("toc").replaceChildren(
+    ...current.toc.map(
+      (c) =>
+        new Option(
+          c.title,
+          includesPage(current.plan, c.page) ? chapterValue(c.page,c.offset) : String(numberAt(current.plan, 0)),
+        ),
+    ),
+  );
+  panel("reader");
+  if(["txt","epub","kindle","network"].includes(current.format) && !current.imagePublication){
+    bookNavigator.open(current.navigation || {partial:true,count:current.plan.count,order:Array.from({length:current.plan.count},(_,i)=>numberAt(current.plan,i)),chapters:current.toc.map(c=>[c.page,c.offset||0]),units:[]});
+  } else bookNavigator.close();
+  tell();
+  await turnPage(
+    inside ? pos.page : numberAt(current.plan, 0),
+    inside ? pos.offset : 0,
+  );
+  await rememberOpen(book);
+}
+async function turnPage(number, offset = 0, target, toolsOnly=false) {
+  const book = current;
+  activityMeter.touch();
+  const page = await one("pages", book.owner, book.id, book.gen, number);
+  if (current !== book || owner !== book.owner || !sameLogin()) return;
+  if (!page) throw Error("此页未下载，可更改下载范围。");
+  if (sha256(page.text) !== page.sha256)
+    throw Error("本机这一页的内容校验失败，请联网重新下载。");
+  let picture;
+  if(comicFormat(current.format)){
+    const book=current;
+    const asset=await one("assets",owner,book.id,book.gen,indexOfPage(book.plan,number));
+    if(!asset || sha256(await asset.blob.arrayBuffer())!==asset.checksum)throw Error("本机漫画图页缺失或损坏，请重新下载。");
+    picture=await comicPicture(asset.blob);
+    if(current!==book || !sameLogin() || owner!==book.owner)return;
+  }
+  if(target?.pageFraction != null)offset=Math.round(Math.max(0,Array.from(page.text).length-1)*target.pageFraction);
+  activePage = page;
+  offlineOffset = offset;
+  bookNavigator.update(number,offset,Array.from(page.text).length);
+  offlineHit = target?.start ? target : null;
+  $("findText").open = false;
+  selection = null;
+  $("write").disabled = $("pin").disabled = true;
+  const i = indexOfPage(current.plan, number);
+  $("position").textContent =
+    i +
+    1 +
+    " / " +
+    current.plan.count +
+    (current.format === "network" ? " 章" : " 页") +
+    (current.format === "pdf" && !current.pdfSource && !page.text ? " · 此页仅有图像，请联网查看原页。" : "");
+  $("prev").disabled = i <= 0;
+  $("next").disabled = i + 1 >= current.plan.count;
+  const chapter = chapterAt(current.toc,current.format==="network",number,offset,current.imagePublication);
+  if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
+    chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
+  if (!book.imagePublication) await saveLocalPosition(owner, current.id, number, offset);
+  if (current !== book || activePage !== page) return;
+  await paintPage(offset);
+  if(picture){
+    $("text").hidden=$("write").parentElement.hidden=$("notes").hidden=true;
+    comicReader.show(picture,number,current.plan.first+1,current.plan.first+current.plan.count,current.title);
+  }else comicReader.close();
+  if (book.imagePublication) {
+    $("text").hidden=$("findText").hidden=$("write").parentElement.hidden=$("notes").hidden=!page.text;
+    $("openEdition").textContent="打开图册";
+    if(!toolsOnly) await openDownloadedEdition({page:number,offset});
+  }
+  if (offlinePdf) {
+    offlinePdf.page = number;
+    offlinePdf.text = page.text;
+    await displayPdf(offlinePdf,target);
+  }
+}
+function move(step) {
+  const i = indexOfPage(current.plan, activePage.number) + step;
+  if (i < 0 || i >= current.plan.count) return;
+  const page = numberAt(current.plan, i);
+  if (offlineHit && page >= offlineHit.start.page && page <= offlineHit.end.page) {
+    return turnPage(page, page === offlineHit.start.page ? offlineHit.start.offset : 0, offlineHit);
+  }
+  return turnPage(page);
+}
+async function paintPage(offset = null) {
+  const book = current,
+    page = activePage;
+  const notes = (await list("notes", owner, book.id)).filter(
+    (n) => n.page === page.number && n.dirty !== "delete",
+  );
+  if (current !== book || activePage !== page) return;
+  const projection = textProjection(page.text,book.corrections?.items,page.number);
+  $("text").readerProjection = projection;
+  const chars = Array.from(projection.text);
+  const raw = Array.from(page.text);
+  const matched = notes.filter(
+    (n) => raw.slice(n.offset, n.endOffset).join("") === n.quote,
+  );
+  const events = new Map();
+  function point(n) {
+    if (!events.has(n)) events.set(n, { add: [], remove: [] });
+    return events.get(n);
+  }
+  point(0);
+  point(chars.length);
+  for (const n of matched) {
+    const from = projection.view(n.offset), to = projection.view(n.endOffset,true);
+    if (to <= from) continue;
+    point(from).add.push(n);
+    point(to).remove.push(n);
+  }
+  const hit = offlineHit;
+  const start = hit ? (page.number === hit.start.page ? hit.displayStart?.offset ?? projection.view(hit.start.offset) : 0)
+    : projection.view(offset ?? 0);
+  const end = hit ? (page.number === hit.end.page ? hit.displayEnd?.offset ?? projection.view(hit.end.offset,true) : chars.length)
+    : offset > 0 ? projection.view(Math.min(raw.length,offset+1),true) : start;
+  point(start);
+  point(end);
+  const bounds = Array.from(events.keys()).sort((a, b) => a - b),
+    active = new Map(),
+    frag = document.createDocumentFragment();
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const at = bounds[i],
+      event = events.get(at);
+    for (const n of event.remove) active.delete(n.key);
+    for (const n of event.add) active.set(n.key, n);
+    const note = active.values().next().value,
+      text = chars.slice(at, bounds[i + 1]).join("");
+    const focused = at >= start && at < end;
+    const part =
+      note || focused
+        ? node("mark", text, note?.color || "focus")
+        : document.createTextNode(text);
+    if (focused) part.classList.add("focus");
+    frag.append(part);
+  }
+  $("text").replaceChildren(frag);
+  restorePdfFigures();
+  $("notes").replaceChildren();
+  for (const n of notes) {
+    const el = card(
+      n.localOnly
+        ? "保留的本机草稿"
+        : n.tags.map((t) => "#" + t).join(" ") || "批注",
+    );
+    el.append(node("blockquote", n.quote), node("p", n.note));
+    actions(
+      el,
+      button("编辑", () => edit(n)),
+      button("删除", async () => {
+        if (!confirm("删除这条笔记？")) return;
+        await saveLocalNote(owner, book.id, n, "delete");
+        await paintPage();
+      }),
+    );
+    $("notes").append(el);
+  }
+  if (offset != null) {
+    if (offset > 0 || hit)
+      $("text").querySelector(".focus")?.scrollIntoView({ block: "center" });
+    else window.scrollTo(0, 0);
+  }
+}
+function capture() {
+  if (!current || !activePage) return;
+  const selected = originalSelection($("text"),activePage.text,activePage.number);
+  if (!selected) return;
+  selection = selected;
+  const n = selected.endOffset-selected.offset;
+  $("write").disabled = !n || n > 4096;
+  $("pin").disabled = !n;
+}
+function edit(item) {
+  editing = { ...item };
+  $("quote").textContent = item.quote;
+  $("note").value = item.note || "";
+  $("tags").value = (item.tags || []).join("，");
+  $("color").value = item.color || "amber";
+  $("editor").showModal();
+}
+async function storeNote() {
+  const tags = Array.from(
+    new Set(
+      $("tags")
+        .value.split(/[,，]/u)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
+  if (
+    Array.from($("note").value).length > 4096 ||
+    tags.length > 12 ||
+    tags.some((t) => Array.from(t).length > 32)
+  )
+    throw Error("批注最多 4096 字，最多 12 个标签，每个标签最多 32 字。");
+  await saveLocalNote(
+    owner,
+    current.id,
+    { ...editing, note: $("note").value, tags, color: $("color").value },
+    "save",
+  );
+  $("editor").close();
+  await paintPage();
+  if (editionView) await paintEditionNotes(editionView);
+  tell("笔记已保存在本机。");
+}
+async function showConflicts(book) {
+  book = await one("books", owner, book.id);
+  if (!book) return renderShelf();
+  const pos = await one("positions", owner, book.id),
+    notes = await list("notes", owner, book.id);
+  const box = $("conflicts");
+  box.replaceChildren();
+  panel("resolve");
+  async function done(fn) {
+    await fn();
+    try { await syncAll(); }
+    finally { await showConflicts(book); }
+  }
+  if (book.shelfDraft?.conflict) {
+    const draft=book.shelfDraft, remote=draft.conflict;
+    const label = m => readingMarkLabels[m] || "按进度判断";
+    const row=card("阅读标记");
+    row.append(node("p","本机 · "+label(draft.mark)+"　服务器 · "+(remote.onShelf ? label(remote.mark) : "已移出书架")));
+    if (remote.onShelf) row.append(button("采用本机标记",()=>done(()=>resolveShelfMark(book,true))));
+    row.append(button("采用服务器标记",()=>done(()=>resolveShelfMark(book,false))));
+    box.append(row);
+  }
+  if (pos?.conflict) {
+    const row = card("阅读位置");
+    row.append(
+      node("p", "本机：" + labelPos(pos,book)),
+      node("p", "服务器：" + labelPos(pos.conflict,book)),
+    );
+    actions(
+      row,
+      button("使用本机位置", () => done(() => resolvePosition(pos, true))),
+      button("使用服务器位置", () => done(() => resolvePosition(pos, false))),
+    );
+    box.append(row);
+  }
+  for (const n of notes.filter((n) => n.conflict)) {
+    const row = card("批注 · " + labelPos(n,book)),
+      remote = n.conflict.remote;
+    row.append(
+      node("blockquote", n.quote),
+      node("p", "本机：" + (n.dirty === "delete" ? "待删除" : n.note)),
+      node("p", "服务器：" + (remote ? remote.note : "已移除")),
+    );
+    actions(
+      row,
+      button("使用本机修改", () => done(() => resolveNote(n, true))),
+      button("采用服务器并保留本机草稿", () =>
+        done(() => resolveNote(n, false)),
+      ),
+    );
+    box.append(row);
+  }
+  if (!box.childElementCount) box.textContent = "这本书的冲突已处理。";
+}
+async function synchronize() {
+  activityMeter.sample(true);await activityMeter.flush(true);
+  await syncAll();
+  await renderShelf();
+  const [positions, notes] = await Promise.all([
+    list("positions", owner),
+    list("notes", owner),
+  ]);
+  const books = await list("books", owner);
+  const count = positions.concat(notes).filter((n) => n.conflict).length +
+    books.filter(b=>b.shelfDraft?.conflict).length;
+  const pending = positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
+    books.some(b=>b.shelfDraft || b.pendingOpen);
+  tell(count ? "有 " + count + " 项在另一端也发生了变化，请处理冲突。" :
+    pending ? "本机仍有变更等待同步。" : "已与服务器同步。");
+}
+async function start() {
+  sessionToken = await readerDeviceSession.restore();
+  if (!sameLogin()) {
+    lockShelf();
+    return;
+  }
+  const id = await identify(true);
+  owner = id.owner;
+  if (id.activityVersion>=1) activityMeter.connect(owner,sessionToken);
+  $("account").textContent = id.name;
+  $("signOut").hidden = false;
+  $("sync").disabled = $("catalog").disabled = false;
+  let boot = "";
+  if (!/; wv\)/.test(navigator.userAgent)) {
+    if (navigator.serviceWorker && isSecureContext) {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration("/");
+        if (!registration?.active) {
+          await navigator.serviceWorker.register("/reader-offline-worker.js");
+          let timeout;
+          try {
+            await Promise.race([
+              navigator.serviceWorker.ready,
+              new Promise((_, reject) => {
+                timeout = setTimeout(
+                  () => reject(Error("离线入口安装超时")),
+                  10000,
+                );
+              }),
+            ]);
+          } finally {
+            clearTimeout(timeout);
+          }
+        } else if (id.online) registration.update().catch(() => {});
+      } catch {
+        boot = "浏览器未能保存离线入口。";
+      }
+    } else
+      boot =
+        "此 HTTP 地址须保持标签页打开。断网重开可使用 Android 离线书房，或通过 HTTPS、电脑 localhost 打开。";
+  }
+  await shelf();
+  if (id.online && tabOnlyPdf() && (await list("books",owner)).some(b=>b.pdfSource)) {
+    try { await preparePdfRuntime(); } catch(e) { boot = e.message; }
+  }
+  const wanted = new URLSearchParams(location.search).get("book");
+  if (id.online && wanted) await choose(wanted);
+  else if (id.online) await synchronize();
+  $("entryHint").hidden = !boot;
+  $("entryHint").textContent = boot;
+  if (boot) tell(boot);
+  else if (!id.online) tell("已离线，可阅读已下载的内容。");
+}
+$("signOut").onclick = () =>
+  run(async () => {
+    const old = sessionToken;
+    await readerDeviceSession.signOut(old);
+    sessionToken = null;
+    lockShelf();
+    if (old)
+      fetch("/api/v1/auth/logout", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + old },
+        keepalive: true,
+      }).catch(() => {});
+    tell("已退出本机。同一账号重新登录后可继续使用已有下载和待同步记录。");
+  });
+$("sync").onclick = () => run(synchronize);
+$("catalog").onclick = () => run(() => choose());
+$("catalogBook").onchange = () => run(selectBook);
+$("download").onclick = () => run(startDownload);
+for (const id of ["chooseBack", "back", "resolveBack"])
+  $(id).onclick = () => run(editionView ? editionBack : shelf);
+$("withPdf").onchange = $("withLayout").onchange = () => {
+  const checked = $("withLayout").checked || $("withPdf").checked;
+  $("first").disabled = $("last").disabled = checked;
+  if (checked) {
+    $("first").value = 1;
+    $("last").value = $("last").max;
+  }
+};
+const offlineFinder = createTextFinder({
+  scan: searchDownload,
+  position: () => current && activePage && ({locator: {page: activePage.number, offset: offlineOffset},
+    scope: "仅查本机已下载正文"}),
+  describe: at => {
+    const chapter = chapterAt(current.toc,current.format==="network",at.page,at.offset,current.imagePublication);
+    return [chapter?.title, labelPos(at)].filter(Boolean).join(" · ");
+  },
+  navigate: (at, hit, done) => run(async () => { await turnPage(at.page, at.offset, hit); done(); }),
+});
+initEdition(openDownloadedEdition);
+comicReader.init({go:n=>run(()=>turnPage(n)),step:n=>run(()=>move(n)),error:m=>tell(m,true)});
+initOfflinePdf();
+$("prev").onclick = () => run(() => (editionView ? moveEdition(-1) : move(-1)));
+$("next").onclick = () => run(() => (editionView ? moveEdition(1) : move(1)));
+$("toc").onchange = () => run(() => {
+  const at=chapterPosition($("toc").value);
+  return turnPage(at.page,at.offset);
+});
+document.addEventListener("selectionchange", capture);
+$("pin").onclick = () =>
+  run(async () => {
+    if (selection) {
+      await saveLocalPosition(
+        owner,
+        current.id,
+        selection.page,
+        selection.offset,
+      );
+      offlineOffset = selection.offset;
+      bookNavigator.update(selection.page,selection.offset,Array.from(activePage.text).length);
+      tell("已记住 " + labelPos(selection));
+    }
+  });
+$("write").onclick = () =>
+  run(async () => {
+    if (!selection) return;
+    const match = (await list("notes", owner, current.id)).find(
+      (n) => !n.localOnly && n.dirty !== "delete" && sameRange(n, selection),
+    );
+    edit(
+      match || { ...selection, key: "n-" + uid(), serverId: null, revision: 0 },
+    );
+  });
+$("noteForm").onsubmit = (e) => {
+  e.preventDefault();
+  run(storeNote);
+};
+$("cancelNote").onclick = () => $("editor").close();
+window.addEventListener("online", () => {
+  if (owner) run(synchronize);
+});
+window.addEventListener("storage", (event) => {
+  if (
+    event.key === "reader.session" ||
+    (event.key === identityKey && !event.newValue)
+  ) {
+    lockShelf();
+    location.reload();
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    viewName !== "reader" ||
+    document.querySelector("dialog[open]") ||
+    e.target.closest("button,textarea,input,select")
+  )
+    return;
+  const n = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }[e.key];
+  if (n) {
+    e.preventDefault();
+    run(() => (editionView ? moveEdition(n) : move(comicReader.keyboard(n,e.key))));
+  }
+});
+$("sync").disabled = $("catalog").disabled = true;
+run(start);

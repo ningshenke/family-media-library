@@ -1,0 +1,445 @@
+use crate::{
+    db::{Error, Result},
+    video_scan::modified_ns,
+    video_stream::Original,
+};
+use axum::http::StatusCode;
+use std::{
+    collections::HashMap,
+    env,
+    fs::{self, File},
+    io::{Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{Arc, Weak},
+    time::Duration,
+};
+use tokio::{
+    process::Command,
+    sync::{Mutex, Semaphore},
+};
+
+pub(crate) const MIME: &str = "video/x-matroska";
+pub(crate) const PROCESSOR: &str = "/usr/local/bin/reader-video-remux";
+const MIB: u64 = 1024 * 1024;
+
+pub(crate) struct Prepared {
+    pub file: File,
+    pub lease: Arc<()>,
+}
+
+#[derive(Default)]
+struct OpenFiles(std::sync::Mutex<HashMap<PathBuf, Weak<()>>>);
+
+impl OpenFiles {
+    fn open(&self, path: &Path) -> Result<Option<Prepared>> {
+        let (mut file, lease) = {
+            let mut leases = self.0.lock().map_err(Error::internal)?;
+            let file = match File::open(path) {
+                Ok(file) => file,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            };
+            leases.retain(|_, holders| holders.strong_count() > 0);
+            let lease = leases.get(path).and_then(Weak::upgrade).unwrap_or_default();
+            leases.insert(path.to_owned(), Arc::downgrade(&lease));
+            (file, lease)
+        };
+        if !complete_mp4(&mut file)? {
+            return Ok(None);
+        }
+        file.rewind()?;
+        Ok(Some(Prepared { file, lease }))
+    }
+
+    fn evict(&self, path: &Path) -> Result<bool> {
+        let leases = self.0.lock().map_err(Error::internal)?;
+        if leases
+            .get(path)
+            .is_some_and(|lease| lease.strong_count() > 0)
+        {
+            return Ok(false);
+        }
+        fs::remove_file(path)?;
+        Ok(true)
+    }
+}
+
+pub(crate) struct Cache {
+    root: PathBuf,
+    limit: u64,
+    transcode_seconds: u64,
+    cache_checked: Arc<std::sync::Mutex<bool>>,
+    worker: Arc<Mutex<()>>,
+    open_files: Arc<OpenFiles>,
+    requests: Semaphore,
+}
+
+impl Cache {
+    pub fn configured(data: &Path) -> Result<Self> {
+        let mib = env::var("VIDEO_CACHE_MIB").unwrap_or_else(|_| "8192".into());
+        let mib = mib
+            .parse::<u64>()
+            .ok()
+            .filter(|n| (8..=1_048_576).contains(n))
+            .ok_or_else(|| Error::bad("VIDEO_CACHE_MIB 需为 8 到 1048576 之间的整数"))?;
+        let transcode_seconds = env::var("VIDEO_TRANSCODE_SECONDS")
+            .unwrap_or_else(|_| "1800".into())
+            .parse::<u64>()
+            .ok()
+            .filter(|n| (10..=7200).contains(n))
+            .ok_or_else(|| Error::bad("VIDEO_TRANSCODE_SECONDS 需为 10 到 7200 之间的整数"))?;
+        let root = env::var_os("VIDEO_CACHE_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data.join("cache"));
+        Ok(Self {
+            root: root.join("mkv-mp4-v1"),
+            limit: mib * MIB,
+            transcode_seconds,
+            cache_checked: Default::default(),
+            worker: Arc::new(Mutex::new(())),
+            requests: Semaphore::new(8),
+            open_files: Default::default(),
+        })
+    }
+
+    pub async fn prepare(
+        &self,
+        id: &str,
+        source: &Original,
+        audio: Option<u8>,
+    ) -> Result<Prepared> {
+        if !digest_name(id) {
+            return Err(Error::bad("无效的视频标识"));
+        }
+        let path = self.root.join(format!("{}.mp4", rendition(id, audio)));
+        if let Some(file) = self.cached(&path).await? {
+            return Ok(file);
+        }
+        let _slot = self.requests.try_acquire().map_err(|_| {
+            Error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "视频准备队列已满，请稍后重试".into(),
+            )
+        })?;
+        let worker = self.worker.clone().lock_owned().await;
+        if let Some(file) = self.cached(&path).await? {
+            return Ok(file);
+        }
+
+        let mut reserve = self
+            .limit
+            .min(source.size.saturating_add((source.size / 8).max(4 * MIB)));
+        let mut previous_budget = 0;
+        let mut worker = worker;
+        let staged = loop {
+            let root = self.root.clone();
+            let capacity = self.limit;
+            let open_files = self.open_files.clone();
+            let (staged, budget, guard) = tokio::task::spawn_blocking(move || {
+                let (file, available) =
+                    make_room(&root, capacity, reserve, &open_files, audio.is_some())?;
+                Ok::<_, Error>((file, available, worker))
+            })
+            .await
+            .map_err(Error::internal)??;
+            worker = guard;
+            if budget <= previous_budget {
+                return Err(output_full());
+            }
+            if self.process(source, audio, &staged, budget).await? {
+                break staged;
+            }
+            // A low-bitrate original can expand when its audio is converted to AAC.
+            // On an output-size limit, retry once after reclaiming other idle renditions.
+            if audio.is_none() || reserve == capacity || budget == capacity {
+                return Err(output_full());
+            }
+            previous_budget = budget;
+            reserve = capacity;
+        };
+        source.check_metadata()?;
+        let open_files = self.open_files.clone();
+        tokio::task::spawn_blocking(move || {
+            let _worker = worker;
+            let mut file = staged.reopen()?;
+            if !complete_mp4(&mut file)? {
+                return Err(Error::bad("未能生成完整的 MP4 播放文件"));
+            }
+            staged.as_file().sync_all()?;
+            drop(file);
+            staged.persist(&path).map_err(|e| Error::from(e.error))?;
+            // Reopen by the published name. Some Docker Desktop bind mounts lose
+            // metadata access on a descriptor opened before the rename.
+            open_files
+                .open(&path)?
+                .ok_or_else(|| Error::conflict("播放文件已变化，请重新打开影片"))
+        })
+        .await
+        .map_err(Error::internal)?
+    }
+    async fn process(
+        &self,
+        source: &Original,
+        audio: Option<u8>,
+        staged: &tempfile::NamedTempFile,
+        budget: u64,
+    ) -> Result<bool> {
+        let cpu_seconds = if audio.is_some() {
+            self.transcode_seconds
+        } else {
+            300
+        };
+        let mut child = Command::new(PROCESSOR)
+            .env("READER_AUDIO_CPU_SECONDS", cpu_seconds.to_string())
+            .arg(budget.to_string())
+            .args(audio.map(|n| n.to_string()))
+            .stdin(Stdio::from(source.file.try_clone()?))
+            .stdout(Stdio::from(staged.reopen()?))
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|_| {
+                Error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "当前服务缺少 MKV 转封装组件，请使用正式 Docker 镜像".into(),
+                )
+            })?;
+        let wall_seconds = if audio.is_some() {
+            cpu_seconds + 30
+        } else {
+            600
+        };
+        let status = tokio::time::timeout(Duration::from_secs(wall_seconds), child.wait())
+            .await
+            .map_err(|_| {
+                Error(
+                    StatusCode::GATEWAY_TIMEOUT,
+                    "准备 MKV 超时，请稍后重试".into(),
+                )
+            })??;
+        if status.code() == Some(6) {
+            return Ok(false);
+        }
+        if !status.success() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::ExitStatusExt;
+                if status.signal() == Some(9) {
+                    return Err(Error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "MKV 处理已被系统终止，请检查 CPU 时限或可用内存".into(),
+                    ));
+                }
+            }
+            return Err(match status.code() {
+                Some(3) => Error(
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    "此 MKV 的编码暂不支持。支持单路 8 位 H.264 画面，音轨支持 AAC、AC3 和 E-AC3"
+                        .into(),
+                ),
+                Some(4) => Error(
+                    StatusCode::INSUFFICIENT_STORAGE,
+                    "MKV 准备超过缓存或处理资源上限，请检查缓存配额和可用空间".into(),
+                ),
+                Some(5) => Error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "无法启动受限的 MKV 转封装组件".into(),
+                ),
+                _ => Error::bad("MKV 内容不完整、格式不受支持或超过处理时限"),
+            });
+        }
+        Ok(true)
+    }
+
+    async fn cached(&self, path: &Path) -> Result<Option<Prepared>> {
+        let path = path.to_owned();
+        let open_files = self.open_files.clone();
+        let checked = self.cache_checked.clone();
+        let root = self.root.clone();
+        let capacity = self.limit;
+        tokio::task::spawn_blocking(move || {
+            // Run on first playback, including a warm hit after a quota reduction.
+            // CLI setup and health commands can share the mount with a live server.
+            let mut initialized = checked.lock().map_err(Error::internal)?;
+            if !*initialized {
+                free_space(&root, capacity, 0, &open_files, false)?;
+                *initialized = true;
+            }
+            drop(initialized);
+            open_files.open(&path)
+        })
+        .await
+        .map_err(Error::internal)?
+    }
+}
+
+fn output_full() -> Error {
+    Error(
+        StatusCode::INSUFFICIENT_STORAGE,
+        "转换后的影片超过可用缓存，请提高视频缓存配额或稍后重试".into(),
+    )
+}
+
+fn rendition(id: &str, audio: Option<u8>) -> String {
+    match audio {
+        Some(slot) => format!("{id}-a{slot}"),
+        None => id.to_owned(),
+    }
+}
+
+fn cached_name(name: &str) -> bool {
+    if let Some((id, slot)) = name.split_once("-a") {
+        return digest_name(id)
+            && slot
+                .parse::<u8>()
+                .is_ok_and(|n| n < 64 && slot == n.to_string());
+    }
+    digest_name(name)
+}
+
+pub(crate) fn tag(id: &str, audio: Option<u8>, file: &File) -> Result<String> {
+    let meta = file.metadata()?;
+    let id = rendition(id, audio);
+    Ok(format!(
+        "mkv-mp4-v1-{id}-{}-{}",
+        meta.len(),
+        modified_ns(&meta)?
+    ))
+}
+
+fn digest_name(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
+
+// Only this service's dedicated directory and its own filenames participate in eviction.
+fn make_room(
+    root: &Path,
+    capacity: u64,
+    reserve: u64,
+    open_files: &OpenFiles,
+    allow_smaller: bool,
+) -> Result<(tempfile::NamedTempFile, u64)> {
+    let available = free_space(root, capacity, reserve, open_files, allow_smaller)?;
+    let stage = tempfile::Builder::new()
+        .prefix(".reader-mkv-")
+        .suffix(".part")
+        .tempfile_in(root)?;
+    Ok((stage, available))
+}
+
+fn free_space(
+    root: &Path,
+    capacity: u64,
+    reserve: u64,
+    open_files: &OpenFiles,
+    allow_smaller: bool,
+) -> Result<u64> {
+    fs::create_dir_all(root)?;
+    let mut entries = Vec::new();
+    let mut total = 0_u64;
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(".reader-mkv-") && name.ends_with(".part") {
+            fs::remove_file(entry.path())?;
+        } else if name.strip_suffix(".mp4").is_some_and(cached_name) {
+            let meta = entry.metadata()?;
+            total = total.saturating_add(meta.len());
+            entries.push((meta.modified()?, entry.path(), meta.len()));
+        }
+    }
+    entries.sort_unstable();
+    for (_, file, size) in entries {
+        if total <= capacity - reserve {
+            break;
+        }
+        if open_files.evict(&file)? {
+            total -= size;
+        }
+    }
+    if (reserve > 0 && total >= capacity) || (!allow_smaller && total > capacity - reserve) {
+        return Err(Error(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "其他播放请求正在读取缓存，请稍后重试或提高视频缓存配额".into(),
+        ));
+    }
+    Ok(capacity.saturating_sub(total))
+}
+
+// The helper writes a seekable MP4 with a finalized movie index. Check box boundaries
+// without reading the media payload, including the 64-bit size form used for large movies.
+fn complete_mp4(file: &mut File) -> Result<bool> {
+    let size = file.metadata()?.len();
+    let mut at = 0;
+    let mut media = false;
+    for _ in 0..16 {
+        if size.saturating_sub(at) < 8 {
+            return Ok(false);
+        }
+        file.seek(SeekFrom::Start(at))?;
+        let mut header = [0; 8];
+        file.read_exact(&mut header)?;
+        if at == 0 && &header[4..] != b"ftyp" {
+            return Ok(false);
+        }
+        let mut bytes = u32::from_be_bytes(header[..4].try_into().unwrap()) as u64;
+        if bytes == 1 {
+            if size - at < 16 {
+                return Ok(false);
+            }
+            let mut extended = [0; 8];
+            file.read_exact(&mut extended)?;
+            bytes = u64::from_be_bytes(extended);
+            if bytes < 16 {
+                return Ok(false);
+            }
+        }
+        if bytes < 8 || bytes > size - at {
+            return Ok(false);
+        }
+        at += bytes;
+        media |= &header[4..] == b"mdat" && bytes > 8;
+        if &header[4..] == b"moov" {
+            return Ok(media && bytes > 8 && at == size);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eviction_waits_for_the_last_range_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(format!("{}.mp4", "a".repeat(64)));
+        fs::write(
+            &path,
+            b"\x00\x00\x00\x0cftypisom\x00\x00\x00\x09mdatx\x00\x00\x00\x09moovx",
+        )
+        .unwrap();
+        let open = OpenFiles::default();
+        let first = open.open(&path).map_err(|e| e.1).unwrap().unwrap();
+        let second = open.open(&path).map_err(|e| e.1).unwrap().unwrap();
+        drop(first);
+        assert!(matches!(
+            make_room(dir.path(), 40, 32, &open, false),
+            Err(Error(StatusCode::INSUFFICIENT_STORAGE, _))
+        ));
+        assert!(path.exists());
+        drop(second);
+        let _stage = make_room(dir.path(), 40, 32, &open, false)
+            .map_err(|e| e.1)
+            .unwrap();
+        assert!(!path.exists());
+    }
+}

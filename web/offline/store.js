@@ -1,0 +1,372 @@
+"use strict";
+
+let vaultPromise;
+function vault() {
+  if (!vaultPromise)
+    vaultPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open("reader-rs-downloads", 2);
+      request.onupgradeneeded = (event) => {
+        const db = request.result;
+        db.createObjectStore("assets", {
+          keyPath: ["owner", "id", "gen", "index"],
+        });
+        if (event.oldVersion >= 1) return;
+        for (const name of ["books", "jobs", "positions"])
+          db.createObjectStore(name, { keyPath: ["owner", "id"] });
+        db.createObjectStore("pages", {
+          keyPath: ["owner", "id", "gen", "number"],
+        });
+        db.createObjectStore("notes", { keyPath: ["owner", "id", "key"] });
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
+      request.onerror = () => {
+        vaultPromise = null;
+        reject(request.error);
+      };
+    });
+  return vaultPromise;
+}
+function read(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function transaction(names, mode, work) {
+  const db = await vault(),
+    tx = db.transaction(names, mode);
+  const finished = new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || Error("设备存储操作已取消"));
+  });
+  finished.catch(() => {});
+  try {
+    const stores = Object.fromEntries(names.map((n) => [n, tx.objectStore(n)]));
+    const result = await work(stores);
+    await finished;
+    return result;
+  } catch (e) {
+    try {
+      tx.abort();
+    } catch {}
+    throw e;
+  }
+}
+const prefix = (...keys) => IDBKeyRange.bound(keys, [...keys, []]);
+const one = (store, ...key) =>
+  transaction([store], "readonly", (s) => read(s[store].get(key)));
+const list = (store, ...keys) =>
+  transaction([store], "readonly", (s) =>
+    read(s[store].getAll(prefix(...keys))),
+  );
+const uid = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+
+function numberAt(plan, index) {
+  return plan.numbers ? plan.numbers[index] : plan.first + index;
+}
+function indexOfPage(plan, page) {
+  return plan.numbers ? plan.numbers.indexOf(page) : page - plan.first;
+}
+function includesPage(plan, page) {
+  const i = indexOfPage(plan, page);
+  return i >= 0 && i < plan.count;
+}
+async function beginJob(
+  owner,
+  id,
+  book,
+  detail,
+  first,
+  last,
+  publication,
+  pdfSource,
+) {
+  const network = book.format === "network";
+  const plan = { first: first - 1, count: last - first + 1 };
+  if(detail.imagePublication) plan.numbers=detail.pageOrder;
+  if (network)
+    plan.numbers = detail.toc.slice(first - 1, last).map((c) => c.page);
+  // Retain the heading containing the beginning of a partial local download.
+  const toc = network
+    ? detail.toc.slice(first - 1, last)
+    : downloadedToc(detail, plan);
+  const job = {
+    owner,
+    id,
+    gen: uid(),
+    title: book.title,
+    format: book.format,
+    imagePublication: Boolean(detail.imagePublication),
+    toc,
+    plan,
+    cursor: 0,
+    bytes: 0,
+  };
+  if (pdfSource) {
+    job.pdfSource = pdfSource;
+    job.pdf = detail.pdf;
+  }
+  if(comicFormat(book.format)){job.assetCount=plan.count;job.assetCursor=0;job.assetBytes=0;}
+  if (publication || pdfSource) {
+    job.assetCount = publication
+      ? publication.files.length
+      : Math.ceil(pdfSource.length / pdfSource.chunk);
+    job.assetCursor = 0;
+    job.assetBytes = 0;
+  }
+  await transaction(["jobs", "assets"], "readwrite", async (s) => {
+    if (await read(s.jobs.get([owner, id])))
+      throw Error("这本书已有下载任务，可继续或放弃该任务。");
+    await read(s.jobs.add(job));
+    if (publication)
+      await read(
+        s.assets.put({ owner, id, gen: job.gen, index: -1, publication }),
+      );
+  });
+  return job;
+}
+async function stagePages(job, pages) {
+  return transaction(["jobs", "pages"], "readwrite", async (s) => {
+    const live = await read(s.jobs.get([job.owner, job.id]));
+    if (!live || live.gen !== job.gen || live.cursor !== job.cursor)
+      return false;
+    for (const page of pages) {
+      await read(
+        s.pages.put({
+          owner: job.owner,
+          id: job.id,
+          gen: job.gen,
+          number: page.page,
+          text: page.text,
+          sha256: page.sha256,
+        }),
+      );
+      live.bytes += page.bytes;
+    }
+    live.cursor += pages.length;
+    await read(s.jobs.put(live));
+    return true;
+  });
+}
+function noteFromServer(owner, id, item) {
+  return {
+    owner,
+    id,
+    key: "s" + item.id,
+    serverId: item.id,
+    revision: item.revision,
+    page: item.page,
+    offset: item.offset,
+    endOffset: item.endOffset,
+    quote: item.quote,
+    color: item.color,
+    note: item.note,
+    tags: item.tags,
+    anchor: item.anchor,
+  };
+}
+async function mergeNotes(store, owner, id, items) {
+  const locals = await read(store.getAll(prefix(owner, id)));
+  const dirtyIds = new Set(
+    locals.filter((n) => n.dirty && n.serverId != null).map((n) => n.serverId),
+  );
+  for (const n of locals)
+    if (!n.dirty && !n.localOnly) await read(store.delete([owner, id, n.key]));
+  const newDrafts = locals.filter((n) => n.dirty && n.serverId == null);
+  for (const item of items)
+    if (!dirtyIds.has(item.id) && !newDrafts.some((n) => sameRange(n, item)))
+      await read(store.put(noteFromServer(owner, id, item)));
+}
+function cleanPosition(owner, id, remote) {
+  return {
+    owner,
+    id,
+    page: remote.page,
+    offset: remote.offset,
+    revision: remote.revision,
+  };
+}
+// A response that started before another tab edited, deleted or acknowledged a note
+// cannot replace that tab's newer snapshot.
+async function advanceNotes(books, owner, id) {
+  const book = await read(books.get([owner, id]));
+  if (book) await read(books.put({ ...book, notesEpoch: uid() }));
+}
+function coverUpdate(stored, remote, fetched) {
+  if (!remote || (stored?.coverRevision ?? -1) > remote.revision) return {};
+  if (fetched === undefined && (remote.pending || remote.image !== (stored?.cover?.id ?? null))) return {};
+  return {cover: fetched === undefined ? stored?.cover : fetched, coverRevision: remote.revision};
+}
+async function publish(job, remote, notes, epoch, cover, corrections) {
+  await transaction(
+    ["jobs", "books", "pages", "assets", "notes", "positions"],
+    "readwrite",
+    async (s) => {
+      const key = [job.owner, job.id],
+        live = await read(s.jobs.get(key));
+      if (
+        !live ||
+        live.gen !== job.gen ||
+        live.cursor !== live.plan.count ||
+        live.assetCursor !== live.assetCount
+      )
+        throw Error("下载尚未完成或已被替换");
+      const previous = await read(s.books.get(key)),
+        pos = await read(s.positions.get(key));
+      if (remote.txtLayout && (previous?.layoutRevision ?? -1) > remote.txtLayout.revision)
+        throw Error("个人目录刚在另一端更新，请继续下载以读取最新目录。");
+      if (previous) {
+        await read(s.pages.delete(prefix(...key, previous.gen)));
+        await read(s.assets.delete(prefix(...key, previous.gen)));
+      }
+      await read(
+        s.books.put({
+          ...live, navigation:bookNavigation(live.format,remote), title: remote.title || live.title, notesEpoch: uid(), downloaded: Date.now(),
+          ...(remote.txtLayout ? {toc:downloadedToc(remote,live.plan),layoutRevision:remote.txtLayout.revision} : {}),
+          corrections:(previous?.corrections?.revision ?? -1) > (corrections?.revision ?? -1) ? previous.corrections : corrections,
+          cover:previous?.cover, coverRevision:previous?.coverRevision,
+          ...coverUpdate(previous,remote.cover,cover),
+          shelfState: previous?.shelfDraft || (previous?.shelfState?.revision ?? -1) > (remote.shelf?.revision ?? -1)
+            ? previous.shelfState : remote.shelf,
+          shelfDraft: previous?.shelfDraft, shelfStamp: uid(), pendingOpen: previous?.pendingOpen
+        }),
+      );
+      if (!pos?.dirty && (!pos || pos.revision <= remote.revision))
+        await read(
+          s.positions.put({
+            ...cleanPosition(...key, remote),
+            kept: pos?.kept,
+          }),
+        );
+      if (previous?.notesEpoch === epoch)
+        await mergeNotes(s.notes, ...key, notes);
+      await read(s.jobs.delete(key));
+    },
+  );
+}
+async function discardJob(owner, id, gen) {
+  await transaction(["jobs", "pages", "assets"], "readwrite", async (s) => {
+    const job = await read(s.jobs.get([owner, id]));
+    if (job?.gen !== gen) return;
+    await read(s.assets.delete(prefix(owner, id, gen)));
+    await read(s.pages.delete(prefix(owner, id, gen)));
+    await read(s.jobs.delete([owner, id]));
+  });
+}
+async function eraseBook(owner, id) {
+  await transaction(
+    ["books", "pages", "assets", "positions", "jobs", "notes"],
+    "readwrite",
+    async (s) => {
+      for (const name of ["books", "positions", "jobs"])
+        await read(s[name].delete([owner, id]));
+      for (const name of ["pages", "assets", "notes"])
+        await read(s[name].delete(prefix(owner, id)));
+    },
+  );
+}
+async function saveLocalPosition(owner, id, page, offset) {
+  await transaction(["positions", "books"], "readwrite", async (s) => {
+    if (!(await read(s.books.get([owner, id])))) throw Error("此下载已被移除");
+    const pos = await read(s.positions.get([owner, id]));
+    if (pos.page === page && pos.offset === offset) return;
+    await read(
+      s.positions.put({ ...pos, page, offset, dirty: true, stamp: uid() }),
+    );
+  });
+}
+async function saveLocalNote(owner, id, item, change) {
+  return transaction(["notes", "books"], "readwrite", async (s) => {
+    if (!(await read(s.books.get([owner, id])))) throw Error("此下载已被移除");
+    await advanceNotes(s.books, owner, id);
+    const key = [owner, id, item.key],
+      existing = await read(s.notes.get(key));
+    if (
+      existing
+        ? existing.stamp !== item.stamp || existing.revision !== item.revision
+        : item.stamp || item.serverId != null
+    )
+      throw Error("笔记已由其他窗口修改，请重新打开。");
+    if (change === "delete" && item.localOnly) {
+      await read(s.notes.delete(key));
+      return;
+    }
+    await read(
+      s.notes.put({
+        ...item,
+        owner,
+        id,
+        dirty: item.localOnly ? null : change,
+        stamp: uid(),
+      }),
+    );
+  });
+}
+
+async function stageAsset(job, i, bytes, checksum, type) {
+  const key = [job.owner, job.id, job.gen];
+  return transaction(["jobs", "assets"], "readwrite", async (s) => {
+    const live = await read(s.jobs.get(key.slice(0, 2)));
+    if (live?.gen !== job.gen || live.assetCursor !== i) return false;
+    if (live.assetBytes + bytes.length > 256 * 1024 * 1024)
+      throw Error("下载资源超过 256 MiB。");
+    await read(
+      s.assets.put({
+        owner: job.owner,
+        id: job.id,
+        gen: job.gen,
+        index: i,
+        checksum,
+        blob: new Blob([bytes], { type }),
+      }),
+    );
+    live.assetCursor++;
+    live.assetBytes += bytes.length;
+    live.bytes += bytes.length;
+    await read(s.jobs.put(live));
+    return true;
+  });
+}
+
+async function editShelfMark(book, edit) {
+  return transaction(["books"], "readwrite", async ({books}) => {
+    const key = [book.owner, book.id];
+    const live = await read(books.get(key));
+    if (!live || live.gen !== book.gen || live.shelfStamp !== book.shelfStamp)
+      throw Error("这本书的标记已变化，请刷新后再试。");
+    const changes = edit(live);
+    await read(books.put({...live,...changes,shelfStamp:uid()}));
+  });
+}
+async function saveLocalMark(book, mark) {
+  await editShelfMark(book, live => {
+    if (!live.shelfState?.onShelf || live.shelfDraft?.conflict)
+      throw Error("请先核对这本书的书架状态。");
+    return {shelfDraft:{mark,revision:live.shelfDraft?.revision ?? live.shelfState.revision}};
+  });
+}
+async function resolveShelfMark(book, local) {
+  await editShelfMark(book, live => {
+    const remote = live.shelfDraft?.conflict;
+    if (!remote || (local && !remote.onShelf)) throw Error("请重新查看标记冲突。");
+    return {
+      shelfState: remote,
+      shelfDraft: local ? {mark:live.shelfDraft.mark,revision:remote.revision} : null
+    };
+  });
+}
+
+async function rememberOpen(book) {
+  await transaction(["books"], "readwrite", async ({books}) => {
+    const live = await read(books.get([book.owner, book.id]));
+    if (live?.gen === book.gen && live.shelfState)
+      await read(books.put({...live,pendingOpen:Math.max(live.pendingOpen || 0, Date.now())}));
+  });
+}

@@ -1,0 +1,38 @@
+async page => {
+  const button=name=>page.getByRole("button",{name,exact:true});
+  const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
+  await page.getByLabel("账号",{exact:true}).fill("馆员");
+  await page.getByLabel("密码",{exact:true}).fill(FIXTURE_PASSWORD);
+  await button("登录").click();
+  await button("我的笔记").waitFor();await idle();
+  await button("我的笔记").click();await page.locator("#noteBook option").nth(1).waitFor({state:"attached"});await idle();
+  const book=await page.locator("#noteBook option").evaluateAll(opts=>opts.find(o=>o.textContent.includes("渡口")).value);
+  await page.locator("#noteBook").selectOption(book);
+  await button("编辑书评").waitFor();await idle();await button("编辑书评").click();
+  const body=page.getByLabel("书评正文");
+  if(await body.inputValue()!=="舟上的书评")throw Error("Prior review missing");
+  await body.fill("在网页写下的书评");
+  await button("保存书评").click();
+  await page.locator("#reviewDialog").waitFor({state:"hidden"});await idle();
+  await page.locator("#noteKind").selectOption("bookmark");await idle();
+  await page.locator("#personalNotes .resultButton").first().click();
+  await page.waitForFunction(()=>!document.querySelector("#reader").hidden && document.querySelector("#text .passageFocus")?.textContent==="渡，舟行不息。");
+  await button("← 返回书房").click();await idle();
+  await page.locator("#exportNotes").click();
+  await page.locator("#noteExport").waitFor();
+  await page.locator("#exportKind").selectOption("json");
+  const json=page.waitForEvent("download");
+  await page.locator("#downloadNotes").click();
+  await (await json).saveAs(FIXTURE_DIRECTORY+"/notebook.json");
+  await button("关闭").click();await idle();
+  await page.locator("#noteKind").selectOption("");await idle();
+  await page.locator("#noteTag").fill("渡");await button("查找").click();await idle();
+  await button("导出当前结果").click();await page.locator("#noteExport").waitFor();
+  await page.locator("#exportKind").selectOption("md");
+  const markdown=page.waitForEvent("download");
+  await page.locator("#downloadNotes").click();
+  await (await markdown).saveAs(FIXTURE_DIRECTORY+"/notebook.md");
+  await button("关闭").click();await page.setViewportSize({width:390,height:844});
+  if(!await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))throw Error("Small screen overflows");
+  return {downloaded:true};
+}

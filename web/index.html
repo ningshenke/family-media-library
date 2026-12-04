@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>家庭影视音乐小说库</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/edition.css" />
+    <link rel="stylesheet" href="/pdf-reader.css" />
+    <script src="/offline/device-session.js" defer></script>
+    <script src="/offline/activity-meter.js" defer></script>
+    <script src="/speech.js" defer></script>
+    <link rel="stylesheet" href="/comic.css" />
+    <script src="/comic.js" defer></script>
+    <script src="/pdf-layout.js" defer></script>
+    <script src="/pdf-figures.js" defer></script>
+    <script src="/pdf-reader.js" defer></script>
+    <script src="/edition-layout.js" defer></script>
+    <script src="/edition-text.js" defer></script>
+    <script src="/edition.js" defer></script>
+    <script src="/annotations.js" defer></script>
+    <script src="/text-finder.js" defer></script>
+    <script src="/text-projection.js" defer></script>
+    <script src="/corrections.js" defer></script>
+    <script src="/chapter-location.js" defer></script>
+    <script src="/txt-layout.js" defer></script>
+    <script src="/reading-tools.js" defer></script>
+    <script src="/upload.js" defer></script>
+    <script src="/book-upload.js" defer></script>
+    <script src="/offline/mark-control.js" defer></script>
+    <script src="/covers.js" defer></script>
+    <script src="/metadata.js" defer></script>
+    <script src="/opds.js" defer></script>
+    <script src="/opds-input.js" defer></script>
+    <script src="/password.js" defer></script>
+    <script src="/registration.js" defer></script>
+    <script src="/backups.js" defer></script>
+    <script src="/shelf.js" defer></script>
+    <script src="/browse.js" defer></script>
+    <script src="/video-upload.js" defer></script>
+    <script src="/navigator.js" defer></script>
+    <script src="/search-pages.js" defer></script>
+    <script src="/media-time.js" defer></script>
+    <link rel="stylesheet" href="/navigator.css" />
+    <script src="/video-subtitles.js" defer></script>
+    <script src="/video-rules.js" defer></script>
+    <script src="/video-metadata.js" defer></script>
+    <script src="/video.js" defer></script>
+    <script src="/watch-history.js" defer></script>
+    <script src="/listening-controls.js" defer></script>
+    <script src="/audiobooks.js" defer></script>
+    <script src="/statistics.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="brand" href="/">家庭影视音乐小说库</a>
+        <nav id="navigation" hidden aria-label="书房导航">
+          <button data-view="shelf">我的书架</button
+          ><button data-view="library">书库</button
+          ><button data-view="sources">外部书库</button
+          ><button data-view="videos">视频</button
+          ><button data-view="music">音乐</button
+          ><button data-view="audioBooks">有声书</button
+          ><button data-view="statistics">时长统计</button
+          ><button data-view="manage" id="manageTab">管理</button>
+        </nav>
+        <button id="logout" class="quiet" hidden>退出</button>
+      </div>
+    </header>
+    <main>
+      <p id="status" role="status" aria-live="polite"></p>
+      <button type="button" class="quiet" id="cancelVideoPrepare" hidden>取消准备影片</button>
+      <section id="account" hidden>
+        <div class="auth">
+          <p class="eyebrow">个人书房</p>
+          <h1 id="accountTitle">登录</h1>
+          <form id="credentials">
+            <label id="setupCode" hidden
+              >初始化码<input
+                id="code"
+                autocomplete="off"
+                spellcheck="false"
+              /><small
+                >在项目目录运行
+                <code
+                  >docker compose exec server reader-rs-server setup-code</code
+                >
+                获取，15 分钟内有效。</small
+              ></label
+            >
+            <label
+              >账号<input
+                id="name"
+                required
+                autocomplete="username"
+                maxlength="128" /></label
+            ><label
+              >密码<input
+                id="password"
+                required
+                type="password"
+                autocomplete="current-password"
+                maxlength="512"
+            /></label>
+            <label id="inviteField" hidden>邀请码<input id="inviteCode" autocomplete="off" maxlength="32" spellcheck="false"></label>
+            <button class="primary" id="enter">登录</button>
+          </form>
+          <button id="switchRegistration" class="quiet" hidden>注册成员账号</button>
+        </div>
+      </section>
+      <section id="statistics" hidden>
+        <h1>时长统计</h1>
+        <fieldset class="statTypes" id="statTypes"><legend>活动类型</legend>
+          <label><input type="checkbox" value="reading" checked>阅读</label>
+          <label><input type="checkbox" value="video" checked>观影</label>
+          <label><input type="checkbox" value="audiobook" checked>有声书</label>
+          <label><input type="checkbox" value="music" checked>音乐</label>
+        </fieldset>
+        <h2>近一年日历</h2><p id="statTotals"></p>
+        <div id="statCalendarScroll"><div id="statCalendar" aria-label="近一年每天的时长"></div></div>
+        <div class="statLegend" aria-label="每日活动颜色图例"><span data-level="0">无记录</span><span data-level="1">不足 15 分钟</span><span data-level="2">15 分钟起</span><span data-level="3">30 分钟起</span><span data-level="4">1 小时起</span><span data-level="5">2 小时起</span></div>
+        <h2 id="statPeriod"></h2>
+        <div class="actions"><label>统计周期<select id="statScale"><option value="day">按天 · 月视图</option><option value="month">按月 · 年视图</option><option value="year">按年 · 近六年</option></select></label>
+          <button id="statPrev">上一期</button><button id="statNext">下一期</button><button id="statNow">回到今天</button></div>
+        <div id="statChart" aria-label="各时段时长"></div>
+        <h3 id="statSelection"></h3><ul id="statWorks"></ul>
+        <details id="statAccounts" hidden><summary>当前时段各账号合计</summary><ul id="statUsers"></ul></details>
+        <p id="statNote" role="status"></p>
+      </section>
+      <section id="collection" hidden>
+        <p class="eyebrow" id="owner"></p>
+        <div class="titleRow">
+          <h1 id="collectionTitle"></h1>
+          <div>
+            <a href="/offline/">离线书房</a>
+            <button id="showNotes">我的笔记</button>
+            <button id="showBookmarks">我的书签</button>
+            <button id="folderToggle" hidden>按目录浏览</button>
+            <button id="bookUploadEntry" hidden>上传书籍</button>
+            <button id="refresh">刷新</button>
+          </div>
+        </div>
+        <section id="watchShelf" hidden aria-label="继续观看">
+          <h2>继续观看</h2><div id="watchShelfCards" class="books"></div>
+        </section>
+        <section id="shelfControls" hidden aria-label="书架筛选与排序">
+          <button id="changeMyPassword" class="quiet">修改我的密码</button>
+          <details id="opdsPanel" class="readerDetail"><summary>连接外部阅读器（OPDS）</summary>
+            <label>OPDS 目录地址<input id="opdsUrl" readonly></label>
+            <form id="opdsCreate"><label>客户端名称<input id="opdsName" required maxlength="80" placeholder="例如：我的墨水屏"></label><button>创建只读凭据</button></form>
+            <section id="opdsIssued" hidden><p>请将以下凭据填入阅读器。密码只显示这一次。</p>
+              <label>OPDS 用户名<input id="opdsUsername" readonly autocomplete="off"></label>
+              <label>OPDS 密码<input id="opdsPassword" readonly autocomplete="off" spellcheck="false"></label>
+              <button type="button" id="opdsDismiss">已保存，隐藏密码</button></section>
+            <ul id="opdsClients" aria-label="已连接的阅读器"></ul>
+            <details id="opdsBooks"><summary>选择对阅读器可见的书</summary>
+              <form id="opdsFilter"><label>书名或作者<input id="opdsSearch" maxlength="200"></label><button>查找书架书籍</button></form>
+              <ul id="opdsVisibility"></ul><div id="opdsPages"></div></details>
+          </details>
+          <div id="shelfFilter" role="group" aria-label="阅读状态">
+            <button data-status="" aria-pressed="true">全部</button><button data-status="reading" aria-pressed="false">在读</button><button data-status="want" aria-pressed="false">想读</button><button data-status="finished" aria-pressed="false">已读</button>
+          </div>
+          <label>排序 <select id="shelfSort"><option value="added">加入书架时间</option><option value="read">最近阅读</option><option value="title">书名</option><option value="author">作者</option></select></label>
+          <label>顺序 <select id="shelfOrder"><option value="default">默认顺序</option><option value="desc">降序</option><option value="asc">升序</option></select></label>
+          <label>分组 <select id="shelfGroup"><option value="">全部分组</option></select></label>
+          <label>密度 <select id="shelfDensity"><option value="normal">标准</option><option value="compact">紧凑</option></select></label>
+        </section>
+        <label class="search" id="bookSearchLabel"
+          >查找书籍<input type="search" id="search" placeholder="书名、作者、系列或标签"
+        /></label>
+        <section id="libraryUploader" hidden></section>
+        <section id="folderPanel" hidden>
+          <div class="folderHead"><h2 id="folderPath">书库根目录</h2><button id="folderParent" hidden>上一级</button></div>
+          <div class="folderTools">
+            <label><input type="checkbox" id="folderAll" disabled> 选择本页</label>
+            <span id="folderSelection"></span>
+            <button id="folderAdd" disabled>加入我的书架</button>
+            <button id="folderRemove" disabled>从我的书架移出</button>
+          </div>
+          <ul id="folderEntries"></ul>
+          <button id="folderPrevious" hidden>上一页</button><button id="folderNext" hidden>下一页</button>
+          <p id="folderReport" role="status"></p>
+        </section>
+        <div class="books" id="books"></div>
+      </section>
+      <section id="noteLibrary" hidden>
+        <button id="notesBack" class="quiet">← 返回书架</button>
+        <h1>我的笔记</h1>
+        <form id="noteFilter">
+          <label>书籍<select id="noteBook"><option value="">全部书籍</option></select></label>
+          <label>类型<select id="noteKind"><option value="">全部类型</option><option value="highlight">高亮</option><option value="note">批注</option><option value="bookmark">书签</option></select></label>
+          <label>精确标签<input id="noteTag" maxlength="32"></label>
+          <label>查找笔记<input type="search" id="noteTerm" maxlength="128" placeholder="书名、摘录、批注或标签"></label>
+          <button>查找</button>
+        </form>
+        <section id="bookReview" hidden>
+          <h2>我的书评</h2><p id="reviewExcerpt"></p><button id="editReview" class="quiet">写书评</button>
+        </section>
+        <div class="noteActions"><button id="exportNotes">导出当前结果</button></div>
+        <div id="personalNotes" class="readerList" aria-live="polite"></div>
+      </section>
+      <dialog id="passwordDialog" aria-labelledby="passwordHeading">
+        <form id="passwordForm"><h2 id="passwordHeading">修改密码</h2>
+          <p id="passwordAccount"></p>
+          <label id="currentPasswordField">当前密码<input id="currentPassword" type="password" autocomplete="current-password" maxlength="512"></label>
+          <label>新密码<input id="newPassword" type="password" autocomplete="new-password" minlength="10" maxlength="512" required></label>
+          <label>再次输入新密码<input id="confirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="512" required></label>
+          <p>新密码至少 10 个字符。保存后，此账号的所有设备都需要重新登录。外部阅读器的独立 OPDS 凭据可在书架中撤销。</p>
+          <p id="passwordMessage" role="alert"></p>
+          <button type="submit" id="savePassword" class="primary">保存新密码</button>
+          <button type="button" id="cancelPassword">取消</button>
+        </form>
+      </dialog>
+      <dialog id="metadataDialog" aria-labelledby="metadataHeading">
+        <form id="metadataForm">
+          <h2 id="metadataHeading">书籍资料</h2>
+          <p id="metadataScope"></p>
+          <section id="coverEditor" hidden aria-label="书籍封面">
+            <h3>封面</h3><div id="coverPreview"></div>
+            <div class="coverActions">
+              <button type="button" id="coverFull" hidden>查看原图</button>
+              <label id="coverPick" hidden>选择封面图片<input type="file" id="coverFile" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"></label>
+              <button type="button" id="coverSave" hidden>保存封面</button>
+              <button type="button" id="coverReset" hidden>恢复原封面</button>
+            </div>
+            <p id="coverMessage" role="status"></p>
+          </section>
+          <div id="metadataFields"></div>
+          <p id="metadataError" role="alert"></p>
+          <div class="metadataActions"><button type="button" id="metadataCancel">关闭</button><button type="button" id="metadataReload" hidden>重新载入资料</button><button type="submit" class="primary">保存资料</button></div>
+        </form>
+      </dialog>
+      <dialog id="noteEditor">
+        <form id="noteForm">
+          <h2 id="noteHeading">写笔记</h2>
+          <blockquote id="noteQuote"></blockquote>
+          <label>高亮颜色<select id="noteColor"><option value="amber">琥珀黄</option><option value="green">草绿</option><option value="blue">浅蓝</option><option value="pink">粉红</option></select></label>
+          <label>批注<textarea id="noteBody" rows="4" placeholder="写下想法，或只保留高亮"></textarea></label>
+          <label>标签<input id="noteTags" placeholder="多个标签用逗号分隔"></label>
+          <p id="noteError" role="alert"></p>
+          <div class="noteActions"><button class="primary">保存笔记</button><button type="button" id="cancelNote">取消</button></div>
+        </form>
+      </dialog>
+      <dialog id="reviewDialog" aria-labelledby="reviewHeading">
+        <form id="reviewForm"><h2 id="reviewHeading"></h2>
+          <label>书评正文<textarea id="reviewBody" rows="9"></textarea></label>
+          <p id="reviewError" role="alert"></p>
+          <div class="noteActions"><button type="submit" class="primary">保存书评</button><button type="button" id="reloadReview" hidden>读取最新书评</button><button type="button" id="cancelReview">取消</button></div>
+        </form>
+      </dialog>
+      <dialog id="noteExport">
+        <h2>导出笔记</h2>
+        <label>文件格式<select id="exportKind"><option value="md">Markdown</option><option value="json">JSON（含定位信息）</option></select></label>
+        <label>导出内容<textarea readonly id="exportText" rows="8"></textarea></label>
+        <div class="noteActions"><button id="copyNotes">复制内容</button><a id="downloadNotes" download>下载文件</a><button id="closeExport">关闭</button></div>
+        <p id="exportStatus" role="status"></p>
+      </dialog>
+      <section id="bookmarkLibrary" hidden>
+        <button id="backToShelf" class="quiet">← 返回书架</button>
+        <h1>我的书签</h1>
+        <div id="personalMarks" class="readerList" aria-live="polite"></div>
+      </section>
+      <section id="sources" hidden>
+        <h1>外部书库</h1>
+        <details id="remoteCatalogs" class="readerDetail"><summary>外部书库（OPDS）</summary>
+          <label>外部目录<select id="remoteChoice"></select></label>
+          <div class="actions"><button id="remoteOpen">浏览目录</button><button id="remoteBack" hidden>返回上一级</button></div>
+          <details id="remoteCredentials"><summary>我的目录凭据</summary>
+            <form id="remoteLogin"><label>目录用户名<input id="remoteUser" autocomplete="off"></label>
+              <label>目录密码<input id="remotePassword" type="password" autocomplete="new-password"></label>
+              <button>保存凭据</button><button type="button" id="remoteForget">清除凭据</button></form>
+          </details>
+          <form id="remoteSearch"><label>搜索此目录<input id="remoteQuery" type="search" maxlength="200" required></label><button>搜索外部书库</button></form>
+          <p id="remoteStatus" role="status"></p><div id="remoteResults"></div>
+          <details id="remoteAdmin" hidden><summary>管理外部目录</summary>
+            <form id="remoteAdd"><label>名称<input id="remoteName" maxlength="100" required></label>
+            <label>OPDS 目录地址<input id="remoteUrl" type="url" required placeholder="https://"></label>
+            <label>额外下载站点（每行一个，可留空）<textarea id="remoteOrigins" rows="2"></textarea></label>
+            <button>添加目录</button></form><ul id="remoteSources"></ul>
+          </details>
+        </details>
+      </section>
+      <section id="audioBooks" hidden>
+        <h1 id="audioLibraryTitle">有声书</h1>
+        <form id="musicSearch" class="titleRow" hidden><label>歌曲、艺人或专辑<input id="musicQuery" type="search" maxlength="150"></label><button>搜索音乐</button></form>
+        <button id="scanAudio" hidden>扫描有声书目录</button>
+        <p id="audioScanInfo" role="status"></p>
+        <div id="audioList" class="books"></div>
+        <section id="audioPlayer" hidden>
+          <h2 id="audioTitle"></h2>
+          <label><span id="audioSelectLabel">选择章节</span><select id="audioChapter"></select></label>
+          <div id="audioSurface"></div>
+          <div class="readerTools">
+            <label>播放速度<select id="audioRate"></select></label>
+            <details class="readerDetail" id="audioSleep">
+              <summary id="audioSleepSummary">睡眠定时 · 关闭</summary>
+              <form id="audioSleepForm">
+                <label>暂停时间<select id="audioSleepMode">
+                  <option value="off">关闭定时</option><option value="part">播完本章</option>
+                  <option value="15">15 分钟</option><option value="30">30 分钟</option>
+                  <option value="45">45 分钟</option><option value="60">60 分钟</option>
+                  <option value="90">90 分钟</option><option value="120">120 分钟</option><option value="custom">自定义分钟</option>
+                </select></label>
+                <label id="audioCustomMinutes" hidden>分钟数<input type="number" id="audioMinutes" min="1" max="240" step="1" value="15" disabled required></label>
+                <button>应用定时</button>
+              </form>
+            </details>
+          </div>
+          <div class="readerTools"><button id="audioPrev">上一章</button><button id="audioNext">下一章</button><button id="audioClose">返回书目</button></div>
+          <p id="audioMessage" role="status"></p>
+        </section>
+      </section>
+      <section id="videos" hidden>
+        <div class="titleRow">
+          <h1>视频库</h1>
+          <button id="refreshVideos">刷新</button>
+        </div>
+        <div id="videoAdmin" hidden>
+          <details class="readerDetail">
+            <summary>上传视频</summary>
+            <p>暂停或断线后，重新选择同一文件即可续传。</p>
+            <label
+              >选择一个或多个视频<input
+                id="videoFiles"
+                type="file"
+                accept=".mp4,.m4v,.webm,.mkv,video/mp4,video/webm,video/x-matroska,video/matroska"
+                multiple
+            /></label>
+            <button id="beginVideoUpload" class="primary">
+              开始或继续上传
+            </button>
+            <button id="pauseVideoUpload" hidden>暂停本批上传</button>
+            <p id="videoTransferInfo" role="status"></p>
+            <ul id="videoResults"></ul>
+            <ul id="videoTasks" aria-label="未完成上传"></ul>
+          </details>
+          <p>可扫描 MP4、M4V、WebM 和 MKV。首次播放 H.264/AAC 的 MKV 时，服务器会准备 MP4 播放文件。</p>
+          <details id="videoRules" class="readerDetail">
+            <summary>目录识别规则与预览</summary>
+            <h3 id="ruleLocation">视频根目录</h3>
+            <div id="ruleFolder" class="actions" aria-label="视频文件夹"></div>
+            <p id="ruleEffective"></p>
+            <form id="ruleForm"><fieldset id="ruleFields">
+              <label>此目录的识别方式<select id="ruleMode">
+                <option value="inherit">继承上级</option><option value="auto">自动识别</option>
+                <option value="movie">电影目录</option><option value="series">剧集目录</option>
+                <option value="season">指定季目录</option><option value="ignore">忽略目录</option>
+              </select></label>
+              <div id="ruleSeriesFields" hidden><label>剧名<input id="ruleSeriesTitle" maxlength="480"></label>
+                <label>季号或分组名称<input id="ruleSeason" maxlength="160" placeholder="例如 1、OVA 或导演版"></label></div>
+              <fieldset id="ruleFilename" hidden><legend>文件名识别</legend>
+                <label>文件名正则<input id="rulePattern" maxlength="1000" spellcheck="false" placeholder="例如 ^(?&lt;order&gt;[0-9]+)_(?&lt;name&gt;.+)&#92;.mp4$"></label>
+                <p>匹配包含扩展名的文件名。可提取 name（片名）、show（剧名）、year、season、episode、order（顺序）和 edition（版本）。</p>
+                <label>覆盖年份<input id="ruleYear" type="number" min="1" max="9999" step="1"></label>
+                <label><input id="ruleStrip" type="checkbox">移除片名开头的排列编号</label>
+              </fieldset>
+              <p>规则适用于当前目录和继承它的子目录。要更改已有影片，请先预览再勾选文件。</p>
+              <div class="actions"><button type="button" id="ruleSave">只保存规则</button>
+                <button type="submit">预览已有影片</button><button id="ruleReload" type="button">重新载入规则</button></div>
+              <ul id="ruleResults"></ul>
+              <button id="ruleConfirm" type="button" class="primary" hidden>保存规则并应用所选变更</button>
+            </fieldset></form>
+            <p id="ruleNote" role="status"></p>
+          </details>
+          <button id="startVideoScan">扫描视频目录</button>
+          <button id="cancelVideoScan" hidden>取消扫描</button>
+          <p id="videoScanStatus" role="status"></p>
+          <ul id="videoScanErrors"></ul>
+        </div>
+        <section id="watchRecent" hidden aria-label="最近观看">
+          <h2>最近观看</h2><div id="watchRecentCards" class="books"></div>
+          <button type="button" id="watchMore" hidden>更早的观看记录</button>
+        </section>
+        <label>查找本地影片<input id="filmQuery" type="search" placeholder="片名、剧名、版本、年份或类型"></label>
+        <div id="videoList" class="books"></div>
+        <dialog id="videoMetadata" aria-labelledby="filmHeading">
+          <h2 id="filmHeading"></h2>
+          <p id="filmOriginal" class="meta"></p>
+          <div id="filmDetails"></div>
+          <form id="filmForm">
+            <label>片名<input id="filmTitle" maxlength="480"></label>
+            <small>留空的字段采用扫描识别值；没有识别片名时显示入库片名。</small>
+            <label>年份<input id="filmYear" type="number" min="1" max="9999" step="1" inputmode="numeric"></label>
+            <label>类型<input id="filmGenre" maxlength="320"></label>
+            <label>简介<textarea id="filmSynopsis" rows="5" maxlength="12000"></textarea></label>
+            <button id="filmSave" type="submit" class="primary">保存影片资料</button>
+          </form>
+          <p id="filmError" role="alert"></p>
+          <button type="button" id="filmClose">关闭</button>
+        </dialog>
+      </section>
+      <section id="watch" hidden>
+        <button id="backVideo" class="quiet">← 返回视频库</button>
+        <h1 id="watchTitle"></h1>
+        <label id="watchEpisodeField" hidden>选集<select id="watchEpisode" aria-label="选集"></select></label>
+        <div id="screen"></div>
+        <div id="videoAudio" hidden>
+          <label>音轨 <select aria-label="音轨"></select></label>
+          <button type="button" class="quiet" id="cancelAudioSwitch" hidden>取消切换</button>
+          <output aria-live="polite"></output>
+        </div>
+        <div id="videoSubtitles" hidden></div>
+        <p id="watchProgress" role="status"></p>
+        <p id="videoError" role="alert"></p>
+      </section>
+      <section id="manage" hidden>
+        <h1>书库管理</h1>
+        <div class="panels">
+          <div id="manageUploader"><section id="bookUploadPanel">
+            <h2>上传书籍</h2><div id="bookUploadInputs">
+            <p>文件保存到书库的「上传」目录。TXT 与 EPUB 每本最多 32 MiB，无 DRM Kindle（MOBI、AZW、AZW3）和 PDF 每本最多 128 MiB，漫画 CBZ/ZIP 每本最多 1 GiB。</p>
+            <label
+              >选择一本或多本书<input
+                type="file"
+                id="files"
+                accept=".txt,.epub,.mobi,.azw,.azw3,.pdf,.cbz,.zip"
+                multiple /></label
+            ><button id="upload" class="primary">开始上传</button>
+            <label>同名书籍<select id="bookConflict"><option value="rename">保留两份</option><option value="skip">跳过同名书</option><option value="fail">遇到重名拒绝整批</option></select></label>
+            <button id="cancelUpload" hidden>暂停上传</button></div>
+            <input id="bookResumeFile" type="file" hidden />
+            <p id="uploadInfo" role="status"></p>
+            <ul id="uploads"></ul><ul id="bookTasks" aria-label="本账号未完成的书籍上传"></ul></section>
+          </div>
+          <div>
+            <h2>扫描目录</h2>
+            <p>将书籍放入已挂载的小说目录后，扫描可更新书库和文件位置。</p>
+            <button id="scan">扫描书库</button>
+            <p id="scanInfo"></p>
+            <ul id="scanErrors"></ul>
+          </div>
+          <div>
+            <h2>成员与权限</h2>
+            <label><input type="checkbox" id="memberUpload" /> 允许成员上传书籍</label>
+            <label><input type="checkbox" id="autoShelf" /> 新书自动加入所有账号的书架</label>
+            <small>开启后，新建账号的书架也会包含当时已入库的本地书。</small>
+            <label><input type="checkbox" id="readEmbeddedSubtitles" /> 读取 MKV 内嵌文字字幕</label>
+            <label>PDF 默认阅读方式<select id="pdfDefault"><option value="original">原版页面</option><option value="reflow">文字重排</option></select></label>
+            <details id="backupsPanel" class="readerDetail"><summary>备份与恢复</summary>
+              <p>备份包包含账号、书架、进度及私人 OPDS 原件。共享书籍、视频、音乐和有声书请另存对应卷。</p>
+              <button id="backupCreate">创建本地备份</button>
+              <p id="backupState" role="status"></p><button id="backupCancel" hidden>取消当前任务</button>
+              <details><summary>WebDAV 设置</summary><form id="davSettings">
+                <label>目录地址<input id="davUrl" type="url" required placeholder="https://"></label>
+                <label>用户名<input id="davUser" required autocomplete="off"></label>
+                <label>WebDAV 密码<input id="davPassword" type="password" autocomplete="new-password"></label>
+                <label>单个备份上限（MiB）<input id="davLimit" type="number" min="1" max="4095" value="2048" required></label>
+                <button>保存 WebDAV 设置</button></form></details>
+              <h3>本地备份包</h3><ul id="backupList"></ul>
+              <form id="davSend"><label>远端文件名<input id="davName" required placeholder="reader-backup.zip"></label><button>上传选中的备份</button></form>
+              <details><summary>从 WebDAV 取回</summary><form id="davFetch">
+                <label>远端文件名<input id="davFetchName" required></label><label>上传时的 SHA-256<input id="davHash" required minlength="64" maxlength="64"></label>
+                <button>取回并核验</button></form><p>取回成功后，用 restore-backup 将本地备份包恢复到新目录。</p></details>
+            </details>
+            <details id="registrationPanel"><summary>注册与邀请</summary>
+              <form id="configureRegistration"><label>注册策略<select id="registrationMode">
+                <option value="closed">关闭注册</option><option value="invite">仅凭邀请码注册</option><option value="open">开放注册</option>
+              </select></label><button>保存注册策略</button></form>
+              <form id="createInvite"><label>邀请备注<input id="inviteLabel" maxlength="80" placeholder="例如：家人"></label>
+                <label>可用名额<input id="inviteUses" type="number" min="1" max="1000" value="1" required></label>
+                <label>有效天数<input id="inviteDays" type="number" min="1" max="365" value="7" required></label>
+                <button>生成邀请码</button></form>
+              <section id="issuedInvite" hidden><label>新邀请码<input id="inviteSecret" readonly autocomplete="off"></label>
+                <small>请复制给受邀人。关闭面板后只能查看使用记录。</small></section>
+              <ul id="inviteList" aria-label="邀请记录"></ul>
+            </details>
+            <details id="memberAccess"><summary>成员访问状态</summary><ul id="memberAccessList"></ul></details>
+            <form id="member">
+              <label
+                >成员账号<input
+                  id="memberName"
+                  required
+                  autocomplete="off" /></label
+              ><label
+                >初始密码<input
+                  id="memberPass"
+                  required
+                  type="password"
+                  minlength="10"
+                  autocomplete="new-password" /></label
+              ><button>创建成员</button>
+            </form>
+          </div>
+        </div>
+      </section>
+      <section id="reader" hidden>
+        <button id="back" class="quiet">← 返回书房</button>
+        <div class="reading">
+          <p class="eyebrow" id="readBook"></p>
+          <h1 id="chapter"></h1>
+          <div class="readerTools">
+            <div id="tocGroup" class="catalogTools" hidden></div>
+            <label>目录<select id="toc"></select></label
+            ><label
+              >字号<select id="size">
+                <option value="normal">标准</option>
+                <option value="large">大字</option>
+              </select></label
+            >
+          </div>
+          <div id="bookNavigator" hidden></div>
+          <a id="downloadBook" href="/offline/">下载到本机</a>
+          <button id="openEdition" hidden>出版排版</button>
+          <div id="editionDialogs"></div>
+          <details id="speechTools" class="readerDetail">
+            <summary>朗读</summary>
+            <div class="readerTools">
+              <label>朗读方式<select id="speechEngine"></select></label>
+              <label>音色<select id="speechVoice"></select></label>
+              <label>语速<select id="speechRate">
+                <option value="0.75">0.75 倍</option><option value="1" selected>1 倍</option>
+                <option value="1.25">1.25 倍</option><option value="1.5">1.5 倍</option><option value="2">2 倍</option>
+              </select></label>
+              <label>定时停止<select id="speechTimer">
+                <option value="0">不限时</option><option value="5">5 分钟</option><option value="15">15 分钟</option>
+                <option value="30">30 分钟</option><option value="chapter">本章结束</option>
+              </select></label>
+            </div>
+            <p id="speechEndpointNote" class="meta" hidden>所读句子将发送到管理员配置的语音服务。</p>
+            <p id="speechStatus" role="status"></p>
+          </details>
+          <div id="speechTransport" role="group" aria-label="朗读控制" hidden>
+            <button id="speechStart" class="primary">从当前位置朗读</button>
+            <button id="speechSelection" disabled>从选区朗读</button>
+            <button id="speechPause" hidden>暂停朗读</button>
+            <button id="speechStop" hidden>停止朗读</button>
+          </div>
+          <details id="txtRules" class="readerDetail" hidden>
+            <summary>个人 TXT 目录</summary>
+            <p>把以指定文字开头、最多 80 字的一行作为标题。留空恢复默认目录。</p>
+            <label>常用模板<select id="txtTemplate"><option value="">自动识别</option><option value="第">中文章回</option><option value="Chapter ">英文 Chapter</option><option value="【">方括号标题</option><option value="custom">自定义前缀</option></select></label>
+            <label>标题开头<input id="txtPrefix" type="text" /></label>
+            <div class="readerTools"><button id="txtPreview">预览目录</button><button id="txtApply" disabled>应用目录</button><button id="txtUndo" disabled>撤销上一次修改</button></div>
+            <p id="txtReport" role="status"></p><ol id="txtSample"></ol>
+          </details>
+          <details id="findText" class="readerDetail">
+            <summary>书内查找</summary>
+            <label id="networkSearchScope" hidden>查找范围<select id="networkScope"><option value="cached">已缓存章节</option><option value="whole">全书（按目录联网读取）</option></select></label>
+            <form id="textQuery">
+              <label
+                >查找正文<input
+                  type="search"
+                  id="queryText"
+                  required
+                  placeholder="输入词句，查找时忽略空白"
+              /></label>
+              <button>查找</button>
+            </form>
+            <button type="button" id="findStop" hidden>停止查找</button>
+            <button type="button" id="findBack" hidden>返回搜索前的位置</button>
+            <p id="findStatus" role="status"></p>
+            <div id="matches" class="readerList"></div>
+            <button type="button" id="findMore" hidden>更多匹配</button>
+          </details>
+          <details id="textCorrections" class="readerDetail" hidden>
+            <summary>个人正文纠错</summary>
+            <span>选区原文</span><blockquote id="correctionQuote"></blockquote>
+            <label>替换文字（留空隐藏）<textarea id="correctionValue" rows="3"></textarea></label>
+            <div class="readerTools"><button id="correctionSave" disabled>保存修改</button><button id="correctionUndo" disabled>撤销上一次修改</button></div>
+            <div class="readerList" id="correctionList"></div>
+          </details>
+          <details id="pageNotes" class="readerDetail">
+            <summary>本页笔记</summary>
+            <button id="newNote" disabled>为选区写笔记</button>
+            <div id="pageNoteList" class="readerList" aria-live="polite"></div>
+          </details>
+          <details id="bookMarks" class="readerDetail">
+            <summary>本书书签</summary>
+            <small>选中正文可将书签定在选区开头。</small>
+            <p id="bookmarkPreview" class="meta"></p>
+            <button id="saveBookmark">在此处添加书签</button>
+            <div id="marks" class="readerList" aria-live="polite"></div>
+          </details>
+          <details id="history" class="readerDetail">
+            <summary>进度历史</summary>
+            <div id="visits" aria-live="polite"></div>
+          </details>
+          <section id="pdfControls" hidden aria-label="PDF 阅读">
+            <div class="pdfBar">
+              <label>阅读方式<select id="pdfMode"><option value="default">跟随全站</option><option value="original">原版页面</option><option value="reflow">文字重排</option></select></label>
+              <label id="pdfOutlineLabel">原书书签<select id="pdfOutline"></select></label>
+              <label>原书页码<input id="pdfPage" type="number" min="1" /></label><button id="pdfTurn">跳页</button>
+            </div>
+            <div id="pdfOriginalTools"><label>原页缩放<select id="pdfZoom"><option value="1">适合宽度</option><option value="1.5">150%</option><option value="2">200%</option><option value="0.75">75%</option></select></label></div>
+            <details id="pdfSearch"><summary>查找原页文字</summary><label>查找内容<input id="pdfQuery" type="search" maxlength="128" /></label><button id="pdfSearchGo">查找原页</button><button id="pdfSearchStop">停止查找</button><p id="pdfSearchStatus" role="status"></p><div id="pdfHits"></div></details>
+            <p id="pdfStatus" role="status"></p>
+          </section>
+          <div id="pdfScroll" hidden><div id="pdfCanvasArea"></div></div>
+          <section id="comicReader" aria-label="漫画阅读" hidden></section>
+          <article id="text" tabindex="-1"></article>
+          <div class="turn">
+            <button id="prev">上一页</button><span id="position"></span
+            ><button id="next" class="primary">下一页</button>
+          </div>
+        </div>
+      </section>
+      <noscript>此书房需要启用 JavaScript。</noscript>
+    </main>
+  </body>
+</html>

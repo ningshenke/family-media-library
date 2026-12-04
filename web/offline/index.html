@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>离线书房 · 家庭影视音乐小说库</title>
+    <link rel="stylesheet" href="/offline/style.css" />
+    <link rel="stylesheet" href="/offline/edition.css" />
+    <script src="/offline/device-session.js" defer></script>
+    <script src="/offline/activity-meter.js" defer></script>
+    <script src="/offline/sha256.js" defer></script>
+    <link rel="stylesheet" href="/offline/pdf-reader.css" />
+    <link rel="stylesheet" href="/offline/comic.css" />
+    <script src="/offline/comic.js" defer></script>
+    <script src="/offline/pdf-layout.js" defer></script>
+    <script src="/offline/pdf-figures.js" defer></script>
+    <script src="/offline/pdf-reader.js" defer></script>
+    <script src="/offline/pdf.js" defer></script>
+    <script src="/offline/mark-control.js" defer></script>
+    <script src="/offline/store.js" defer></script>
+    <script src="/offline/sync.js" defer></script>
+    <script src="/offline/edition-layout.js" defer></script>
+    <script src="/offline/edition-text.js" defer></script>
+    <script src="/offline/edition.js" defer></script>
+    <script src="/offline/publication.js" defer></script>
+    <script src="/offline/text-finder.js" defer></script>
+    <script src="/offline/text-projection.js" defer></script>
+    <script src="/offline/chapter-location.js" defer></script>
+    <script src="/offline/download-search.js" defer></script>
+    <script src="/offline/navigator.js" defer></script>
+    <link rel="stylesheet" href="/offline/navigator.css" />
+    <script src="/offline/reader.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <b>家庭影视音乐小说库</b><span id="account"></span><a href="/">在线书房</a
+      ><button id="signOut" hidden>退出本机</button>
+    </header>
+    <main>
+      <p id="message" role="status" aria-live="polite"></p>
+      <section id="shelf">
+        <h1>离线书房</h1>
+        <p id="disk"></p>
+        <p id="entryHint" hidden></p>
+        <div class="actions">
+          <button id="sync">同步进度与笔记</button
+          ><button id="catalog">下载书籍</button>
+        </div>
+        <div id="downloads"></div>
+        <div id="books"></div>
+      </section>
+      <section id="choose" hidden>
+        <button id="chooseBack">← 我的下载</button>
+        <h1>下载书籍</h1>
+        <label>书籍<select id="catalogBook"></select></label>
+        <p id="extent"></p>
+        <label id="layoutOption" hidden
+          ><span
+            ><input type="checkbox" id="withLayout" />
+            下载整本出版排版（含字体、插图与脚注）</span
+          ></label
+        >
+        <label id="pdfOption" hidden><span><input type="checkbox" id="withPdf" /> 下载整本 PDF 原件（含扫描图与排版）</span></label>
+        <div class="range">
+          <label>从<input type="number" id="first" min="1" value="1" /></label
+          ><label>到<input type="number" id="last" min="1" /></label>
+        </div>
+        <button id="download" class="primary">开始下载</button>
+      </section>
+      <section id="reader" hidden>
+        <button id="back">← 离线书房</button>
+        <h1 id="title"></h1>
+        <div id="bookNavigator" hidden></div>
+        <label>目录<select id="toc"></select></label>
+        <div class="actions">
+          <button id="prev">上一页</button><span id="position"></span
+          ><button id="next">下一页</button>
+        </div>
+        <button id="openEdition" hidden>出版排版</button>
+        <details id="findText">
+          <summary>查找已下载正文</summary>
+          <form id="textQuery"><label>查找正文<input type="search" id="queryText" required placeholder="输入词句，查找时忽略空白" /></label><button>查找</button></form>
+          <button type="button" id="findStop" hidden>停止查找</button>
+            <button type="button" id="findBack" hidden>返回搜索前的位置</button>
+            <p id="findStatus" role="status"></p>
+            <div id="matches" class="readerList"></div>
+            <button type="button" id="findMore" hidden>更多匹配</button>
+        </details>
+          <section id="pdfControls" hidden aria-label="PDF 阅读">
+            <div class="pdfBar">
+              <label>本机阅读方式<select id="pdfMode"><option value="default">跟随全站</option><option value="original">原版页面</option><option value="reflow">文字重排</option></select></label>
+              <label id="pdfOutlineLabel">原书书签<select id="pdfOutline"></select></label>
+              <label>原书页码<input id="pdfPage" type="number" min="1" /></label><button id="pdfTurn">跳页</button>
+            </div>
+            <div id="pdfOriginalTools"><label>原页缩放<select id="pdfZoom"><option value="1">适合宽度</option><option value="1.5">150%</option><option value="2">200%</option><option value="0.75">75%</option></select></label></div>
+            <details id="pdfSearch"><summary>查找原页文字</summary><label>查找内容<input id="pdfQuery" type="search" maxlength="128" /></label><button id="pdfSearchGo">查找原页</button><button id="pdfSearchStop">停止查找</button><p id="pdfSearchStatus" role="status"></p><div id="pdfHits"></div></details>
+            <p id="pdfStatus" role="status"></p>
+          </section>
+          <div id="pdfScroll" hidden><div id="pdfCanvasArea"></div></div>
+        <section id="comicReader" aria-label="漫画阅读" hidden></section>
+          <article id="text" tabindex="-1"></article>
+        <div class="actions">
+          <button id="write" disabled>为选区写笔记</button
+          ><button id="pin" disabled>记住选区位置</button>
+        </div>
+        <div id="notes"></div>
+      </section>
+      <section id="resolve" hidden>
+        <button id="resolveBack">← 离线书房</button>
+        <h1>处理同步冲突</h1>
+        <div id="conflicts"></div>
+      </section>
+      <div id="editionDialogs"></div>
+      <dialog id="editor">
+        <form id="noteForm">
+          <h2>阅读笔记</h2>
+          <blockquote id="quote"></blockquote>
+          <label
+            >颜色<select id="color">
+              <option value="amber">琥珀黄</option>
+              <option value="green">草绿</option>
+              <option value="blue">浅蓝</option>
+              <option value="pink">粉红</option>
+            </select></label
+          >
+          <label>批注<textarea id="note" rows="4"></textarea></label
+          ><label>标签<input id="tags" placeholder="用逗号分隔" /></label>
+          <div class="actions">
+            <button class="primary">保存笔记</button
+            ><button type="button" id="cancelNote">取消</button>
+          </div>
+        </form>
+      </dialog>
+    </main>
+  </body>
+</html>

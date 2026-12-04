@@ -1,0 +1,602 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const root = "/api/v1";
+let token = localStorage.getItem("reader.session");
+let user,
+  needsSetup,
+  collection = "shelf",
+  library = [],
+  reading,
+  busy = false;
+
+const bookNavigator=mountBookNavigator($("bookNavigator"),action,(...args)=>turn(...args),async(page,offset)=>{
+  const state=reading;
+  if(!state || state.page!==page)return;
+  await saveReadingPosition(state,page,offset);
+  if(reading===state && state.page===page){state.offset=offset;state.bookmarkOffset=offset;previewBookmark();}
+});
+
+function notice(message = "", error = false) {
+  $("status").textContent = message;
+  $("status").classList.toggle("error", error);
+}
+async function action(fn) {
+  if (busy) return;
+  busy = true;
+  notice();
+  document.body.setAttribute("aria-busy", "true");
+  try {
+    await fn();
+  } catch (e) {
+    notice(e.message || String(e), e.name !== "AbortError");
+  } finally {
+    busy = false;
+    document.body.removeAttribute("aria-busy");
+  }
+}
+async function api(path, method = "GET", body, signal) {
+  const headers = {};
+  const requestToken = token;
+  if (requestToken) headers.Authorization = "Bearer " + requestToken;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(root + path, {
+    method,
+    headers,
+    body: JSON.stringify(body),
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const wrongCurrentPassword = path === "/auth/password" && data.error?.code === "BAD_CREDENTIALS";
+    if (response.status === 401 && !wrongCurrentPassword && requestToken && token === requestToken && !signal?.aborted) {
+      await resetSession();
+      await showAccount();
+    }
+    throw Object.assign(
+      Error(data.error?.message || "请求失败 · HTTP " + response.status),
+      { status: response.status, code: data.error?.code },
+    );
+  }
+  return response.status === 204 ? null : response.json();
+}
+async function resetSession() {
+  activityMeter.reset();
+  statistics.close();
+  passwords.close();
+  await readerDeviceSession.signOut(token);
+  resetPdfControls();
+  discardEdition();
+  clearPrivateNotes();
+  resetSpeechSession();
+  listening.reset();
+  clearWatchHistory();
+  clearVideoUploads();
+  videoCatalog = [];
+  $("filmQuery").value = "";
+  clearBookTransfers();
+  libraryFolders.reset();
+  personalShelf.reset();
+  externalReaders.reset();
+  backupPanel.close();
+  registration.close();
+  opdsInput.reset();
+  bookMetadata.close();
+  bookCovers.clearCards(true);
+  discardPlayer();
+  clearTimeout(scanTimer);
+  $("videoList").replaceChildren();
+  $("videoScanErrors").replaceChildren();
+  token = null;
+  user = null;
+  reading = null;
+  library = [];
+  $("books").replaceChildren();
+  $("text").textContent = "";
+  delete $("text").readerProjection;
+  correctionEditor.page();
+  clearReadingTools();
+  $("personalMarks").replaceChildren();
+  $("member").reset();
+  $("uploads").replaceChildren();
+  $("files").value = "";
+  $("scanErrors").replaceChildren();
+  $("uploadInfo").textContent = $("scanInfo").textContent = "";
+}
+function panel(name) {
+  activityMeter.setBook(name==="reader" ? reading?.book.id : null);
+  if (name!=="statistics") statistics.close();
+  if (name !== "manage") {backupPanel.close(); registration.close();}
+  if (name !== "collection" || collection !== "shelf") externalReaders.close();
+  leaveHistoryPanels(name);
+  if (name !== "videos") {videoMetadata.close(); directoryRules.close();}
+  if (name !== "sources") opdsInput.close();
+  if (name !== "reader") {bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
+  document.title = name === "reader" ? "阅读 · Reader RS" : "家庭影视音乐小说库";
+  for (const id of [
+    "account",
+    "collection",
+    "statistics",
+    "bookmarkLibrary",
+    "noteLibrary",
+    "manage",
+    "reader",
+    "sources",
+    "videos",
+    "audioBooks",
+    "watch",
+  ])
+    $(id).hidden = id !== name;
+  $("navigation").hidden = $("logout").hidden = !user;
+  $("manageTab").hidden = !user?.admin;
+  for (const btn of $("navigation").children) {
+    btn.setAttribute(
+      "aria-current",
+      btn.dataset.view ===
+        (name === "collection"
+          ? collection
+          : name === "audioBooks" ? $("audioBooks").dataset.view : name === "watch"
+            ? "videos"
+            : name)
+        ? "page"
+        : "false",
+    );
+  }
+}
+async function showAccount() {
+  $("enter").disabled = true;
+  panel("account");
+  const status = await api("/auth/status");
+  needsSetup = status.needsSetup;
+  registration.entry(status);
+  $("enter").disabled = false;
+}
+async function loadCollection(view = collection) {
+  const section = $("collection");
+  section.inert = true;
+  try {
+    library = await api("/books");
+    collection = view;
+    reading = null;
+    $("owner").textContent = user.name;
+    $("collectionTitle").textContent = view === "shelf" ? "我的书架" : "全部书籍";
+    drawBooks();
+    await libraryFolders.display(view);
+    await updateBookTasks();
+    panel("collection");
+    if (view === "shelf") loadWatchHistory(true);
+    else $("watchShelf").hidden = true;
+  } finally {
+    section.inert = false;
+  }
+}
+function element(tag, text, cls) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+function button(text, handler, cls) {
+  const el = element("button", text, cls);
+  el.onclick = () => action(handler);
+  return el;
+}
+function drawBooks() {
+  bookCovers.clearCards();
+  const grid = $("books");
+  grid.replaceChildren();
+  const query = $("search").value.trim().toLocaleLowerCase();
+  const filtered = personalShelf.arrange(library.filter(
+    (b) =>
+      (collection === "library" || b.onShelf) &&
+      bookMetadata.matches(b,query),
+  ));
+  for (const b of filtered) {
+    const card = element("div", "", "book");
+    const meta = b.format === "network" ? "已缓存小说" :
+      (b.format === "comic-dir" ? "目录漫画" : b.format.toUpperCase()) +
+      " · " +
+      b.pages +
+      " 页" +
+      (b.page == null ? "" : " · 读到第 " + ((b.displayPage ?? b.page) + 1) + " 页");
+    card.append(
+      element("h2", b.title, "bookTitle"),
+      element("p", meta + personalShelf.describe(b), "meta"),
+    );
+    const description = bookMetadata.describe(b);
+    if (description) card.append(element("p", description, "bookMetadata"));
+    const foot = element("div", "", "bookFoot");
+    foot.append(
+      button(
+        b.page == null ? "阅读" : "继续阅读",
+        () => openBook(b),
+        "primary",
+      ),
+      button(b.onShelf ? "移出书架" : "加入书架", async () => {
+        await api("/books/" + b.id + "/shelf", "PUT", { on: !b.onShelf });
+        await loadCollection();
+      }),
+    );
+    if (b.metadata) foot.append(button(user.admin || b.format === "network" ? "编辑资料" : "查看资料", () => bookMetadata.open(b)));
+    if (b.onShelf && b.shelf) foot.append(personalShelf.control(b));
+    card.append(foot);
+    grid.append(card);
+    bookCovers.add(card,b);
+  }
+  if (!filtered.length) {
+    grid.append(
+      element(
+        "p",
+        query
+          ? "没有匹配的书籍。"
+          : collection === "shelf"
+            ? (personalShelf.filtered() ? "当前筛选条件下没有书。" : "书架还是空的。去书库选择想读的书。")
+            : "书库暂无书籍。管理员可上传书籍或扫描挂载目录。",
+        "empty",
+      ),
+    );
+  }
+}
+async function openBook(book, target = null) {
+  const path = "/books/" + book.id;
+  const detail = await api(path);
+  const state = {
+    book,
+    ...detail,
+    defaultToc: detail.toc,
+    toc: detail.txtLayout?.chapters ?? detail.toc,
+    returnToBookmarks: Boolean(target?.fromLibrary),
+    returnToNotes: Boolean(target?.fromNotes),
+  };
+  if (Number.isInteger(detail.correctionRevision)) {
+    state.corrections = detail.correctionRevision ? await api(path+"/corrections") : {revision:0,canUndo:false,items:[]};
+  }
+  const page = target?.page ?? state.page;
+  const offset = target?.offset ?? (page === state.page ? state.offset ?? 0 : 0);
+  state.showPdfQuote = Boolean(state.pdf?.reflow && target?.quote);
+  const result = await readAnnotatedPage(state, page);
+  checkBookmarkQuote(result.text, target);
+  if (!state.imagePublication && (state.revision === 0 || page !== state.page || offset !== state.offset)) {
+    const saved = await api(path + "/progress", "PUT", {
+      page,
+      offset,
+      revision: state.revision,
+    });
+    state.revision = saved.revision;
+  }
+  stopSpeech();
+  if(detail.pages!=null) book.pages=detail.pages;
+  state.savedPage = state.imagePublication ? (state.revision ? state.page : null) : page;
+  state.savedOffset = state.imagePublication ? state.offset : offset;
+  reading = state;
+  if (["txt","epub","kindle","network"].includes(book.format) && !state.imagePublication) bookNavigator.open(bookNavigation(book.format,state));
+  else bookNavigator.close();
+  clearReadingTools();
+  txtRules.openBook(state);
+  state.selectChapter = chapterPicker(state.toc, $("toc"), $("tocGroup"), page, false);
+  $("readBook").textContent = book.title;
+  panel("reader");
+  await drawPage(result, offset, target);
+  if(state.imagePublication) await openEdition({page,offset});
+  if (state.shelf) await api(path + "/opened", "POST", {at: Date.now()});
+}
+async function drawPage(result, offset, target) {
+  activityMeter.touch();
+  $("findText").open = false;
+  $("bookMarks").open = false;
+  $("history").open = false;
+  $("visits").replaceChildren();
+  const { book, toc } = reading;
+  $("downloadBook").href="/offline/?book="+encodeURIComponent(book.id);
+  $("openEdition").textContent=reading.imagePublication ? "打开图册" : "出版排版";
+  $("openEdition").hidden = !publicationFormat(book.format);
+  const online = book.format === "network";
+  const current = currentChapter(reading,result.page,offset);
+  const index = online ? toc.indexOf(current) : reading.imagePublication ? reading.pageOrder.indexOf(result.page) : result.page;
+  const count = online ? toc.length : book.pages;
+  $("findText").querySelector("summary").textContent = "书内搜索与跳转";
+  $("networkSearchScope").hidden = !online;
+  reading.page = result.page;
+  reading.offset = offset;
+  reading.text = result.text;
+  bookNavigator.update(result.page,offset,Array.from(result.text).length);
+  reading.projection = textProjection(result.text,reading.corrections?.items,result.page);
+  correctionEditor.page();
+  reading.bookmarkOffset = offset;
+  reading.selectionOffset = null;
+  reading.noteSelection = null;
+  reading.annotations = result.annotations || [];
+  $("newNote").disabled = true;
+  $("pageNotes").open = false;
+  showPageNotes();
+  $("speechSelection").disabled = true;
+  $("chapter").textContent = current?.title || book.title;
+  reading.selectChapter(current?.page ?? result.page, current?.offset);
+  $("position").textContent = index < 0 ? "已移出来源目录的缓存章节" : (index + 1) + " / " + count;
+  $("prev").disabled = index <= 0;
+  $("next").disabled = index < 0 || index + 1 >= count;
+  renderPassage(result, offset, target);
+  await displayPdf(reading,target);
+  if(reading.imagePublication && !result.text) {
+    $("text").hidden=$("findText").hidden=$("speechTools").hidden=$("textCorrections").hidden=$("pageNotes").hidden=$("size").closest("label").hidden=true;
+  }
+  if(result.picture){
+    $("text").hidden=$("textCorrections").hidden=$("findText").hidden=$("speechTools").hidden=$("pageNotes").hidden=$("size").closest("label").hidden=true;
+    comicReader.show(result.picture,result.page,1,book.pages,book.title);
+  }else comicReader.close();
+}
+let historyRequest = 0;
+$("history").ontoggle = async () => {
+  const number = ++historyRequest;
+  if (!$("history").open || !reading) return;
+  const state = reading;
+  $("visits").textContent = "正在读取…";
+  try {
+    const visits = await api("/books/" + state.book.id + "/progress/history");
+    if (number !== historyRequest || state !== reading || !$("history").open)
+      return;
+    $("visits").replaceChildren();
+    for (const visit of visits) {
+      const chapter = currentChapter(state, visit.page, visit.offset);
+      const when =
+        visit.savedAt == null
+          ? "升级前的位置"
+          : new Date(visit.savedAt * 1000).toLocaleString();
+      const label =
+        "第 " +
+        (displayPageIndex(visit.page,state.pageOrder) + 1) +
+        " 页 · " +
+        (chapter?.title || state.book.title) +
+        (visit.offset ? " · 第 " + (visit.offset + 1) + " 字" : "");
+      const restore = button(label, async () => {
+        await turn(visit.page, visit.offset ?? 0);
+        notice("已恢复到第 " + (displayPageIndex(visit.page,state.pageOrder) + 1) + " 页。");
+      });
+      restore.disabled =
+        visit.page === state.page && visit.offset === state.offset;
+      const row = element("div", "", "visit");
+      row.append(restore, element("small", when));
+      $("visits").append(row);
+    }
+    if (!visits.length) $("visits").textContent = "暂无已保存的位置。";
+  } catch (e) {
+    if (number === historyRequest && state === reading)
+      $("visits").textContent = e.message;
+  }
+};
+// Manual navigation and the current sentence share one optimistic revision sequence.
+function saveReadingPosition(state, page, offset) {
+  const account = token;
+  const write = async () => {
+    if (reading !== state || token !== account) return;
+    if (state.savedPage === page && state.savedOffset === offset) return;
+    const saved = await api("/books/" + state.book.id + "/progress", "PUT", {
+      page, offset, revision:state.revision,
+    });
+    state.revision = saved.revision;
+    state.savedPage = page;
+    state.savedOffset = offset;
+  };
+  state.progressWrite = (state.progressWrite || Promise.resolve()).catch(() => {}).then(write);
+  return state.progressWrite;
+}
+
+async function turn(page, offset = 0, target = null, narration = null) {
+  if (!narration) stopSpeech();
+  const state = reading;
+  if (!state || !Number.isInteger(page) || page < 0 || (state.book.format !== "network" && page >= state.book.pages)) return;
+  try {
+    if(state.imagePublication) return await openEdition({page,offset});
+    const result = await readAnnotatedPage(state, page);
+    if (target?.pageFraction != null) offset=Math.round(Math.max(0,Array.from(result.text).length-1)*target.pageFraction);
+    checkBookmarkQuote(result.text, target);
+    if (reading !== state || (narration && !speechActive(narration))) return;
+    await saveReadingPosition(state, page, offset);
+    if (reading !== state || (narration && !speechActive(narration))) return;
+    await drawPage(result, offset, target);
+  } catch (e) {
+    const ch = currentChapter(state,state.page,state.offset);
+    state.selectChapter(ch?.page ?? state.page, ch?.offset);
+    throw e;
+  }
+}
+$("credentials").onsubmit = (event) => {
+  event.preventDefault();
+  action(async () => {
+    const signup = registration.isSignup();
+    const credentials = {name: $("name").value.trim(), password: $("password").value};
+    if (needsSetup) credentials.code = $("code").value.trim();
+    if (signup) credentials.inviteCode = $("inviteCode").value.trim();
+    const route = needsSetup ? "/auth/setup" : signup ? "/auth/register" : "/auth/login";
+    let res;
+    try {
+      res = await api(route, "POST", credentials);
+    } catch (error) {
+      if (signup && [400,403].includes(error.status)) await registration.recheck();
+      throw error;
+    }
+    await readerDeviceSession.signIn(res.token);
+    token = res.token;
+    $("credentials").reset();
+    user = await api("/me");
+    connectActivity();
+    await loadCollection("shelf");
+    listening.signedIn();
+  });
+};
+$("logout").onclick = () =>
+  action(async () => {
+    await leaveVideo();
+    await listening.leave().catch(() => {});
+    activityMeter.sample(true); await activityMeter.flush(true);
+    await api("/auth/logout", "POST");
+    await resetSession();
+    await showAccount();
+  });
+$("navigation").onclick = (event) => {
+  const view = event.target.closest("button")?.dataset.view;
+  if (view)
+    action(async () => {
+      await leaveVideo();
+      clearTimeout(scanTimer);
+      await listening.leave();
+      if (view === "audioBooks" || view === "music") {
+        $("audioScanInfo").textContent = "";
+        return listening.show(view === "music");
+      }
+      if (view === "statistics") { reading=null; panel("statistics"); return statistics.open(); }
+      if (view === "sources") { reading = null; return panel("sources"); }
+      if (view === "videos") return showVideos();
+      $("search").value = "";
+      if (view === "manage") {
+        reading = null;
+        placeUploader(false);
+        const [, , pdf, media] = await Promise.all([updateBookTasks(), libraryFolders.loadSettings(), api("/settings/pdf"), api("/settings/media")]);
+        $("readEmbeddedSubtitles").checked = media.readEmbeddedSubtitles;
+        $("pdfDefault").value = pdf.mode;
+        panel("manage");
+      } else await loadCollection(view);
+    });
+};
+$("search").oninput = drawBooks;
+$("back").onclick = () =>
+  action(() =>
+    editionView ? editionBack() : reading?.returnToNotes ? openNoteLibrary() : reading?.returnToBookmarks ? openBookmarkLibrary() : loadCollection(),
+  );
+$("refresh").onclick = () => action(() => loadCollection());
+$("prev").onclick = () => action(() => turnAdjacent(-1));
+$("next").onclick = () => action(() => turnAdjacent(1));
+$("toc").onchange = () => action(() => {
+  const at = chapterPosition($("toc").value);
+  return turn(at.page, at.offset);
+});
+$("size").value =
+  localStorage.getItem("reader.size") === "large" ? "large" : "normal";
+function setSize() {
+  $("text").classList.toggle("large", $("size").value === "large");
+}
+setSize();
+$("size").onchange = () => {
+  localStorage.setItem("reader.size", $("size").value);
+  setSize();
+};
+document.addEventListener("keydown", (e) => {
+  if (
+    !reading ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    document.querySelector('dialog[open]') ||
+    e.target.closest("select,input,button")
+  )
+    return;
+  const step = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
+  if (step) {
+    e.preventDefault();
+    action(() => turnAdjacent(comicReader.keyboard(step,e.key)));
+  }
+});
+$("member").onsubmit = (event) => {
+  event.preventDefault();
+  action(async () => {
+    await api("/users", "POST", {
+      name: $("memberName").value.trim(),
+      password: $("memberPass").value,
+    });
+    $("member").reset();
+    if ($("memberAccess").open) await externalReaders.members();
+    notice("成员账号已创建。");
+  });
+};
+$("scan").onclick = () =>
+  action(async () => {
+    $("scanInfo").textContent = "正在扫描…";
+    $("scanErrors").replaceChildren();
+    try {
+      const r = await api("/books/scan", "POST");
+      $("scanInfo").textContent =
+        "已索引 " + r.indexed + " 个文件，失败 " + r.failed + " 个。";
+      for (const item of r.errors)
+        $("scanErrors").append(element("li", item.path + " · " + item.reason));
+    } catch (e) {
+      $("scanInfo").textContent = "扫描未完成，可重试。";
+      throw e;
+    }
+  });
+comicReader.init({go:n=>action(()=>turn(n)),step:n=>action(()=>turnAdjacent(n)),error:m=>notice(m,true)});
+initPdf({
+  state: () => reading, open: openOnlinePdf, run: action, turn, notice,
+  controls(original) {
+  $("textCorrections").hidden = original || !reading?.corrections;
+  $("findText").hidden =
+    $("speechTools").hidden =
+    $("pageNotes").hidden =
+      original;
+  $("size").closest("label").hidden = original;
+  },
+  async mode(state, mode) {
+    state.pdf=await api("/books/"+state.book.id+"/pdf/mode","PUT",{mode});
+  }
+});
+$("readEmbeddedSubtitles").onchange = async event => {
+  const input = event.currentTarget;
+  const requested = input.checked;
+  input.disabled = true;
+  try {
+    await api("/settings/media", "PUT", {readEmbeddedSubtitles:requested});
+    notice(requested ? "已允许读取 MKV 内嵌字幕" : "已关闭 MKV 内嵌字幕");
+  } catch (e) {
+    input.checked = !requested;
+    notice(e.message, true);
+  } finally {
+    input.disabled = false;
+  }
+};
+$("pdfDefault").onchange = () =>
+    action(async () => {
+      await api("/settings/pdf", "PUT", { mode: $("pdfDefault").value });
+      notice("已保存 PDF 默认阅读方式。");
+    });
+initVideoUploads();
+initBookUploads();
+libraryFolders.init();
+personalShelf.init();
+externalReaders.init();
+passwords.init();
+registration.init();
+backupPanel.init();
+opdsInput.init();
+bookMetadata.init();
+bookCovers.init();
+initVideos();
+initReadingTools();
+correctionEditor.init();
+txtRules.init();
+initNotes();
+initEdition();
+initSpeech();
+activityMeter.speaking(()=>!!narration && speechActive(narration));
+let activityRetry;
+async function connectActivity() {
+  const key=token;
+  clearTimeout(activityRetry);
+  if (!key) return;
+  try {
+    const identity=await api("/offline/identity", "GET", undefined, AbortSignal.timeout(10000));
+    if (key===token && identity.activityVersion>=1) activityMeter.connect(identity.instance+"/"+identity.account,key);
+  } catch (error) {
+    if (key===token && (!error.status || error.status>=500)) {
+      activityRetry=setTimeout(connectActivity,15000);
+    }
+  }
+}
+action(async () => {
+  token = await readerDeviceSession.restore();
+  if (!token) return showAccount();
+  user = await api("/me");
+  connectActivity();
+  await loadCollection("shelf");
+  listening.signedIn();
+});
+
+listening.init();

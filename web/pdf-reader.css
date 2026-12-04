@@ -1,0 +1,132 @@
+#pdfControls {
+  margin: 0.8rem 0;
+}
+#pdfOriginalTools,
+#pdfControls .pdfBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+#pdfPage {
+  width: 5.5rem;
+}
+#pdfScroll {
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  background: #dfe3df;
+  border: 1px solid #bcc7bc;
+}
+.pdfPaper {
+  position: relative;
+  box-sizing: content-box;
+  background: white;
+  color: black;
+  flex: none;
+  margin: auto;
+}
+.pdfPaper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pdfTextLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: initial;
+  transform-origin: 0 0;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdfTextLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+}
+.pdfTextLayer > :not(.markedContent),
+.pdfTextLayer .markedContent span:not(.markedContent) {
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1))
+    scale(var(--min-font-size-inv));
+}
+.pdfTextLayer .markedContent {
+  display: contents;
+}
+.pdfTextLayer ::selection {
+  background: #ffbc4466;
+}
+#pdfHits {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.4rem 0;
+}
+#pdfHits button {
+  text-align: left;
+}
+#pdfStatus:empty {
+  display: none;
+}
+
+.pdfCrop {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-inline-size: 100%;
+  padding: 0;
+  margin: 0.7em auto;
+  border: 1px solid #b8c6bf;
+  background: white;
+  color: #254237;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.pdfCrop canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pdfCrop::after {
+  content: attr(data-label);
+  display: block;
+  font: normal 0.8rem/1.5 system-ui;
+  text-align: right;
+  padding: 0.1rem 0.45rem;
+  background: #f1f5f2;
+}
+.pdfFigureDialog {
+  width: min(94vw, 72rem);
+  max-height: 92vh;
+  padding: 0.75rem;
+  border: 1px solid #8c9e93;
+}
+.pdfFigureDialog > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+.pdfFigureDialog strong {
+  flex: 1;
+}
+.pdfFigureViewport {
+  overflow: auto;
+  max-height: 75vh;
+  background: #e1e6e2;
+}
+.pdfFigureViewport canvas {
+  display: block;
+  max-width: none;
+  height: auto;
+  background: white;
+}

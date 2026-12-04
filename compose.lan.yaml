@@ -1,0 +1,4 @@
+services:
+  server:
+    ports:
+      - "${READER_RS_LAN_IP:?Set the host LAN IPv4 address}:${READER_RS_PORT:-5890}:5890"

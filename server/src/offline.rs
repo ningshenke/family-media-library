@@ -1,0 +1,194 @@
+use crate::{
+    auth::{digest, session, user},
+    db::{Error, Result, Store},
+    library::available,
+};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{Html, IntoResponse, Response},
+};
+use rusqlite::{OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+pub async fn identity(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            let account = user(db, &key)?;
+            let instance: String = db.query_row(
+                "SELECT value FROM instance_identity WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok(Json(
+                json!({"version":1,"activityVersion":1,"instance":instance,"account":account.id,"name":account.name}),
+            ))
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+pub struct Batch {
+    #[serde(default, rename = "comicImages")]
+    comic_images: bool,
+    #[serde(default, rename = "publicationImages")]
+    publication_images: bool,
+    pages: Vec<u32>,
+}
+
+pub async fn pages(
+    State(store): State<Store>,
+    Path(book): Path<String>,
+    headers: HeaderMap,
+    Json(batch): Json<Batch>,
+) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    let network = book.starts_with("net-");
+    let max = if network { 1 } else { 64 };
+    if batch.pages.is_empty()
+        || batch.pages.len() > max
+        || batch.pages.iter().collect::<HashSet<_>>().len() != batch.pages.len()
+    {
+        return Err(Error::bad("下载分页批次无效"));
+    }
+    store
+        .work(move |db| {
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            available(&tx, uid, &book)?;
+            if !batch.publication_images && crate::epub::image_publication(&tx, &book)? {
+                return Err(Error::bad("此图册需要下载出版图页，请更新客户端"));
+            }
+            if !batch.comic_images
+                && tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM comic_pages WHERE book=?)",
+                    [&book],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                return Err(Error::bad("请更新离线书房或 Android 应用后下载漫画图页"));
+            }
+            let mut q = tx.prepare("SELECT body FROM pages WHERE book=? AND number=?")?;
+            let mut items = Vec::with_capacity(batch.pages.len());
+            for page in batch.pages {
+                let text: String = q
+                    .query_row(params![book, page], |r| r.get(0))
+                    .optional()?
+                    .ok_or_else(|| {
+                        if network {
+                            Error::conflict("旧书的此章节尚未缓存")
+                        } else {
+                            Error(StatusCode::NOT_FOUND, "本页不可用，请更新下载范围".into())
+                        }
+                    })?;
+                items.push(json!({"page":page,"sha256":digest(text.as_bytes()),"text":text}));
+            }
+            Ok(Json(json!({"pages":items})))
+        })
+        .await
+}
+
+pub async fn shell() -> Response {
+    ([(header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; frame-src blob:; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")], Html(include_str!("../../web/offline/index.html"))).into_response()
+}
+pub async fn worker() -> Response {
+    crate::javascript(include_str!("../../web/offline/worker.js")).into_response()
+}
+pub async fn edition_style() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("../../web/offline/edition.css"),
+    )
+        .into_response()
+}
+pub async fn asset(Path(name): Path<String>) -> Response {
+    match name.as_str() {
+        "navigator.js" => {
+            crate::javascript(include_str!("../../web/offline/navigator.js")).into_response()
+        }
+        "navigator.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/offline/navigator.css"),
+        )
+            .into_response(),
+        "pdf-assets.json" => (
+            [(header::CONTENT_TYPE, "application/json")],
+            include_str!("../../web/offline/pdf-assets.json"),
+        )
+            .into_response(),
+        "pdf-layout.js" => {
+            crate::javascript(include_str!("../../web/pdf-layout.js")).into_response()
+        }
+        "pdf-figures.js" => {
+            crate::javascript(include_str!("../../web/pdf-figures.js")).into_response()
+        }
+        "comic.js" => crate::javascript(include_str!("../../web/comic.js")).into_response(),
+        "comic.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/comic.css"),
+        )
+            .into_response(),
+        "pdf-reader.js" => {
+            crate::javascript(include_str!("../../web/pdf-reader.js")).into_response()
+        }
+        "pdf-tab-worker.mjs" => {
+            crate::javascript(include_str!("../../web/offline/pdf-tab-worker.mjs")).into_response()
+        }
+        "pdf.js" => crate::javascript(include_str!("../../web/offline/pdf.js")).into_response(),
+        "pdf-reader.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/pdf-reader.css"),
+        )
+            .into_response(),
+        "edition.css" => edition_style().await,
+        "edition-layout.js" => {
+            crate::javascript(include_str!("../../web/offline/edition-layout.js")).into_response()
+        }
+        "edition-text.js" => {
+            crate::javascript(include_str!("../../web/offline/edition-text.js")).into_response()
+        }
+        "edition.js" => crate::javascript(include_str!("../../web/edition.js")).into_response(),
+        "publication.js" => {
+            crate::javascript(include_str!("../../web/offline/publication.js")).into_response()
+        }
+        "mark-control.js" => {
+            crate::javascript(include_str!("../../web/offline/mark-control.js")).into_response()
+        }
+        "text-finder.js" => {
+            crate::javascript(include_str!("../../web/offline/text-finder.js")).into_response()
+        }
+        "download-search.js" => {
+            crate::javascript(include_str!("../../web/offline/download-search.js")).into_response()
+        }
+        "text-projection.js" => {
+            crate::javascript(include_str!("../../web/offline/text-projection.js")).into_response()
+        }
+        "chapter-location.js" => {
+            crate::javascript(include_str!("../../web/offline/chapter-location.js")).into_response()
+        }
+        "device-session.js" => {
+            crate::javascript(include_str!("../../web/offline/device-session.js")).into_response()
+        }
+        "activity-meter.js" => {
+            crate::javascript(include_str!("../../web/offline/activity-meter.js")).into_response()
+        }
+        "store.js" => crate::javascript(include_str!("../../web/offline/store.js")).into_response(),
+        "sync.js" => crate::javascript(include_str!("../../web/offline/sync.js")).into_response(),
+        "reader.js" => {
+            crate::javascript(include_str!("../../web/offline/reader.js")).into_response()
+        }
+        "sha256.js" => {
+            crate::javascript(include_str!("../../web/vendor/js-sha256/sha256.js")).into_response()
+        }
+        "style.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/offline/style.css"),
+        )
+            .into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
