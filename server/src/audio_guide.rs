@@ -15,7 +15,7 @@ use std::{
 };
 use tokio::sync::Semaphore;
 
-const MAX_TEXT: usize = 65536;
+pub(crate) const MAX_TEXT: usize = 65536;
 static WORKERS: Semaphore = Semaphore::const_new(3);
 pub(crate) struct Source {
     pub file: File,
@@ -61,15 +61,28 @@ fn sidecar(source: &Source) -> Option<String> {
     if data.len() > MAX_TEXT {
         return None;
     }
-    let text = if let Some((encoding, skip)) = encoding_rs::Encoding::for_bom(&data) {
+    decode_lyric(&data)
+}
+
+pub(crate) fn lyric_document(bytes: &[u8]) -> Result<Value> {
+    let raw = decode_lyric(bytes).ok_or_else(|| Error::bad("歌词为空或编码无效"))?;
+    let (lines, text) = lyrics(&raw);
+    if lines.is_empty() && text.is_empty() {
+        return Err(Error::bad("未找到歌词正文"));
+    }
+    Ok(json!({"lines":lines,"text":text}))
+}
+
+fn decode_lyric(data: &[u8]) -> Option<String> {
+    let text = if let Some((encoding, skip)) = encoding_rs::Encoding::for_bom(data) {
         encoding
             .decode_without_bom_handling_and_without_replacement(&data[skip..])?
             .into_owned()
-    } else if let Ok(text) = std::str::from_utf8(&data) {
+    } else if let Ok(text) = std::str::from_utf8(data) {
         text.to_owned()
     } else {
         encoding_rs::GB18030
-            .decode_without_bom_handling_and_without_replacement(&data)?
+            .decode_without_bom_handling_and_without_replacement(data)?
             .into_owned()
     };
     (!text.trim().is_empty() && !text.contains('\0')).then_some(text)

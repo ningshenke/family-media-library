@@ -25,7 +25,7 @@ const nasLibrary = (() => {
     const p = player;
     if (!p) return;
     if (save) persist(p);
-    player = null; p.media.pause(); p.media.removeAttribute("src"); p.media.load();
+    player = null; p.closeSidecars?.(); p.media.pause(); p.media.removeAttribute("src"); p.media.load();
     $("nasPlayer").replaceChildren(); $("nasNow").hidden = true;
   }
   function leave() {
@@ -46,6 +46,7 @@ const nasLibrary = (() => {
     const p = {media,endpoint,work:grant.work,finished:!!grant.finished,revision:grant.revision,saved:grant.positionMs,session:token,ready:false,last:0,conflict:false};
     player=p; $("nasTitle").textContent=item.name; $("nasPlayStatus").textContent="";
     $("nasPlayer").replaceChildren(media,mediaTimeControl(media)); $("nasNow").hidden=false;
+    p.closeSidecars = mountNasSidecars(media, endpoint, grant.sidecars || [], $("nasPlayer"));
     $("nasQueue").hidden=!p.work;
     $("nasPrevPart").disabled=!p.work?.previous; $("nasNextPart").disabled=!p.work?.next;
     $("nasViewWork").textContent=p.work?.title ? "作品目录 · "+p.work.title : "作品目录";

@@ -252,6 +252,7 @@ impl Store {
             include_str!("video_ass.sql"),
             include_str!("openlist.sql"),
             include_str!("nas_works.sql"),
+            include_str!("nas_sidecars.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));
@@ -269,6 +270,14 @@ impl Store {
         } else {
             for (index, migration) in MIGRATIONS.iter().enumerate().skip(version as usize) {
                 tx.execute_batch(migration)?;
+                let applied: i64 =
+                    tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+                if applied != (index + 1) as i64 {
+                    return Err(Error::internal(format!(
+                        "迁移步骤 {} 完成后数据库版本为 {applied}",
+                        index + 1
+                    )));
+                }
                 if index + 1 == 54 {
                     crate::openlist::organize::migrate(&tx)?;
                 }

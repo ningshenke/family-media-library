@@ -12,8 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Default, Clone)]
-struct Nfo {
+#[derive(Default, Clone, serde::Serialize)]
+pub(crate) struct Nfo {
     kind: String,
     title: Option<String>,
     show: Option<String>,
@@ -24,7 +24,7 @@ struct Nfo {
     episode: Option<u16>,
     multiple: bool,
 }
-const LIMIT: u64 = 512 * 1024;
+pub(crate) const LIMIT: u64 = 512 * 1024;
 
 fn read_nfo(root: &Path, path: &Path) -> Result<Nfo> {
     let real = root.join(path).canonicalize()?;
@@ -41,6 +41,10 @@ fn read_nfo(root: &Path, path: &Path) -> Result<Nfo> {
     if body.len() as u64 > LIMIT {
         return Err(Error::bad("NFO 超出大小限制"));
     }
+    parse_nfo(&body)
+}
+
+pub(crate) fn parse_nfo(body: &str) -> Result<Nfo> {
     let tree = roxmltree::Document::parse_with_options(
         body.trim_start_matches('\u{feff}'),
         roxmltree::ParsingOptions {

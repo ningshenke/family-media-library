@@ -138,9 +138,10 @@ impl Network {
         self.api(c, "get", json!({"path":path,"password":c.password}))
             .await
     }
-    pub(super) async fn snapshot(&self, c: &Config) -> Result<Vec<File>> {
+    pub(super) async fn snapshot(&self, c: &Config) -> Result<(Vec<File>, Vec<File>)> {
         let mut dirs = VecDeque::from([(c.root.clone(), 0)]);
         let mut files = Vec::new();
+        let mut assets = Vec::new();
         let mut objects = 0;
         let mut path_bytes = 0;
         while let Some((dir, depth)) = dirs.pop_front() {
@@ -177,14 +178,20 @@ impl Network {
                     }
                     if item.is_dir {
                         dirs.push_back((path, depth + 1));
-                    } else if let Some(mime) = mime(&item.name)
+                    } else if let Some(mime) =
+                        mime(&item.name).or_else(|| sidecars::format(&item.name))
                         && item.size > 0
                     {
                         let id = auth::digest(
                             &serde_json::to_vec(&(&c.id, &path, item.size, &item.modified))
                                 .map_err(Error::internal)?,
                         );
-                        files.push(File {
+                        let output = if mime.contains('/') {
+                            &mut files
+                        } else {
+                            &mut assets
+                        };
+                        output.push(File {
                             id,
                             path,
                             name: item.name,
@@ -202,6 +209,6 @@ impl Network {
                 }
             }
         }
-        Ok(files)
+        Ok((files, assets))
     }
 }

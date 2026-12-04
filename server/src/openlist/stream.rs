@@ -37,6 +37,7 @@ pub(super) async fn issue(
             )
             .optional()?
             .unwrap_or_default();
+        let tracks = sidecars::tracks(&tx,&fid)?;
         let work = works::playback(&tx, &fid)?;
         let finished: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM nas_play_events WHERE file=? AND user_id=? AND revision=? AND finished)",params![fid,uid,revision],|r|r.get(0))?;
         let ticket = auth::token();
@@ -48,7 +49,7 @@ pub(super) async fn issue(
         tx.commit()?;
         Ok(Json(
             json!({"url":format!("/api/v1/nas/play/{ticket}"), "mime":f.mime,
-            "positionMs":position, "revision":revision, "finished":finished, "work":work}),
+            "positionMs":position, "revision":revision, "finished":finished, "work":work,"sidecars":tracks}),
         ))
     })
     .await
@@ -161,16 +162,7 @@ pub(super) async fn play(
         .clone()
         .try_acquire_owned()
         .map_err(|_| busy())?;
-    let resolved = s.nas.resolve(&c, &f.path).await?;
-    if resolved.file.is_dir
-        || resolved.file.name != f.name
-        || resolved.file.modified != f.modified
-        || resolved.file.size != f.size
-    {
-        return Err(changed());
-    }
-    let mut url = http_url(&resolved.raw_url).map_err(|_| remote::unavailable())?;
-    allowed(&c, &url)?;
+    let url = resolved_url(&s.nas, &c, &f).await?;
     let response = Response::builder()
         .header("cache-control", "private, no-store")
         .header("referrer-policy", "no-referrer")
@@ -209,10 +201,57 @@ pub(super) async fn play(
         }
     };
     response = response.header(header::CONTENT_LENGTH, length);
+    let res = download(&s.nas, &c, url, wanted).await?;
+    check_response(&res, wanted, size, length)?;
+    grant(&s, digest).await?;
+    let body = if method == Method::HEAD {
+        Body::empty()
+    } else {
+        let data = futures_util::stream::try_unfold(
+            (res, length, permit),
+            |(mut upstream, left, permit)| async move {
+                if left == 0 {
+                    return Ok(None);
+                }
+                let chunk = tokio::time::timeout(Duration::from_secs(15), upstream.chunk())
+                    .await
+                    .ok()
+                    .and_then(|v| v.ok())
+                    .flatten()
+                    .filter(|v| v.len() as u64 <= left)
+                    .ok_or_else(|| std::io::Error::other("远端文件传输中断"))?;
+                let remaining = left - chunk.len() as u64;
+                Ok::<_, std::io::Error>(Some((chunk, (upstream, remaining, permit))))
+            },
+        );
+        Body::from_stream(data)
+    };
+    response.body(body).map_err(Error::internal)
+}
+
+pub(super) async fn resolved_url(network: &Network, c: &Config, f: &File) -> Result<Url> {
+    let resolved = network.resolve(c, &f.path).await?;
+    if resolved.file.is_dir
+        || resolved.file.name != f.name
+        || resolved.file.modified != f.modified
+        || resolved.file.size != f.size
+    {
+        return Err(changed());
+    }
+    let url = http_url(&resolved.raw_url).map_err(|_| remote::unavailable())?;
+    allowed(c, &url)?;
+    Ok(url)
+}
+
+pub(super) async fn download(
+    network: &Network,
+    c: &Config,
+    mut url: Url,
+    wanted: Option<(u64, u64)>,
+) -> Result<reqwest::Response> {
     // The Local driver and many object stores issue URLs specifically for GET.
     for _ in 0..5 {
-        let mut req = s
-            .nas
+        let mut req = network
             .client
             .get(url.clone())
             .header(header::ACCEPT_ENCODING, "identity");
@@ -230,52 +269,38 @@ pub(super) async fn play(
                 .and_then(|v| v.to_str().ok())
                 .ok_or_else(remote::unavailable)?;
             url = url.join(value).map_err(|_| remote::unavailable())?;
-            allowed(&c, &url)?;
+            allowed(c, &url)?;
             continue;
         }
-        let correct = if let Some((a, b)) = wanted {
-            res.status() == 206
-                && res
-                    .headers()
-                    .get(header::CONTENT_RANGE)
-                    .and_then(|v| v.to_str().ok())
-                    == Some(&format!("bytes {a}-{b}/{size}"))
-        } else {
-            res.status() == 200
-        };
-        if !correct
-            || res.content_length().is_some_and(|n| n != length)
-            || res
-                .headers()
-                .get(header::CONTENT_ENCODING)
-                .is_some_and(|v| v != "identity")
-        {
-            return Err(remote::unavailable());
-        }
-        grant(&s, digest).await?;
-        let body = if method == Method::HEAD {
-            Body::empty()
-        } else {
-            let data = futures_util::stream::try_unfold(
-                (res, length, permit),
-                |(mut upstream, left, permit)| async move {
-                    if left == 0 {
-                        return Ok(None);
-                    }
-                    let chunk = tokio::time::timeout(Duration::from_secs(15), upstream.chunk())
-                        .await
-                        .ok()
-                        .and_then(|v| v.ok())
-                        .flatten()
-                        .filter(|v| v.len() as u64 <= left)
-                        .ok_or_else(|| std::io::Error::other("远端文件传输中断"))?;
-                    let remaining = left - chunk.len() as u64;
-                    Ok::<_, std::io::Error>(Some((chunk, (upstream, remaining, permit))))
-                },
-            );
-            Body::from_stream(data)
-        };
-        return response.body(body).map_err(Error::internal);
+        return Ok(res);
     }
     Err(remote::unavailable())
+}
+
+pub(super) fn check_response(
+    res: &reqwest::Response,
+    wanted: Option<(u64, u64)>,
+    size: u64,
+    length: u64,
+) -> Result<()> {
+    let correct = if let Some((a, b)) = wanted {
+        res.status() == 206
+            && res
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                == Some(&format!("bytes {a}-{b}/{size}"))
+    } else {
+        res.status() == 200
+    };
+    if !correct
+        || res.content_length().is_some_and(|n| n != length)
+        || res
+            .headers()
+            .get(header::CONTENT_ENCODING)
+            .is_some_and(|v| v != "identity")
+    {
+        return Err(remote::unavailable());
+    }
+    Ok(())
 }

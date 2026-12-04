@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 pub(crate) mod organize;
 mod remote;
+mod sidecars;
 mod stream;
 mod works;
 pub(crate) use remote::Network;
@@ -93,6 +94,10 @@ pub fn routes() -> Router<Store> {
             "/nas-works.js",
             get(|| async { crate::javascript(include_str!("../../../web/nas-works.js")) }),
         )
+        .route(
+            "/nas-sidecars.js",
+            get(|| async { crate::javascript(include_str!("../../../web/nas-sidecars.js")) }),
+        )
         .route("/api/v1/nas", get(list).post(create))
         .route("/api/v1/nas/{id}", put(update))
         .route("/api/v1/nas/{id}/scan", post(scan))
@@ -100,6 +105,10 @@ pub fn routes() -> Router<Store> {
         .route("/api/v1/nas/{id}/files", get(files))
         .route("/api/v1/nas/{id}/files/{file}/play", post(stream::issue))
         .route("/api/v1/nas/{id}/files/{file}/progress", put(stream::save))
+        .route(
+            "/api/v1/nas/{id}/files/{file}/sidecars/{asset}",
+            get(sidecars::read),
+        )
         .route("/api/v1/nas/play/{ticket}", get(stream::play))
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024))
         .layer(axum::middleware::map_response(
@@ -300,9 +309,10 @@ async fn scan(State(s): State<Store>, h: HeaderMap, Path(id): Path<String>) -> R
         })
         .await?;
     let _permit = s.nas.scans.try_acquire().map_err(|_| busy())?;
-    let snapshot = tokio::time::timeout(std::time::Duration::from_secs(600), s.nas.snapshot(&c))
-        .await
-        .map_err(|_| remote::unavailable())??;
+    let (snapshot, assets) =
+        tokio::time::timeout(std::time::Duration::from_secs(600), s.nas.snapshot(&c))
+            .await
+            .map_err(|_| remote::unavailable())??;
     s.work(move |db| {
         let tx = db.transaction()?;
         user(&tx, &key)?.require_admin()?;
@@ -322,6 +332,7 @@ async fn scan(State(s): State<Store>, h: HeaderMap, Path(id): Path<String>) -> R
                 ])?;
             }
         }
+        sidecars::index(&tx, &id, &snapshot, &assets)?;
         organize::rebuild(&tx, &id)?;
         tx.execute(
             "UPDATE nas_libraries SET scanned=unixepoch() WHERE id=?",
