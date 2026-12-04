@@ -50,3 +50,5 @@ SOFTWARE.
 电子书换版使用 Rust crate `aho-corasick` 同时查找多处正文锚点。该组件采用 Unlicense 或 MIT 双许可证，版本锁定在 `Cargo.lock`。[项目与许可证](https://github.com/BurntSushi/aho-corasick)
 
 视频兼容转换通过同一个受限子进程使用 Debian 的 FFmpeg libavcodec 解码，libswscale 缩放并转换像素格式，libx264 编码 H.264。Rust 服务负责选择播放方式、授权、队列和缓存。运行镜像包含相应 Debian 包的版权与许可文件。[FFmpeg 解码和编码接口](https://ffmpeg.org/doxygen/5.1/group__lavc__encdec.html) · [libswscale](https://ffmpeg.org/doxygen/5.1/group__libsws.html)
+
+影片资料使用 Wikidata 提供的 CC0 结构化数据。匹配界面标明资料提供方和对应条目，使用者自行选择采用的字段。[Wikidata 数据使用与接口说明](https://www.wikidata.org/wiki/Wikidata:Data_access)

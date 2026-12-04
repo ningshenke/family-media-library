@@ -14,15 +14,19 @@ pub fn http_url(raw: &str) -> Result<Url> {
     Ok(url)
 }
 pub(crate) fn opds_client() -> Result<Client> {
+    catalog_client(concat!(
+        "ReaderRS/",
+        env!("CARGO_PKG_VERSION"),
+        " (self-hosted reading client)"
+    ))
+}
+
+pub(crate) fn catalog_client(agent: &'static str) -> Result<Client> {
     let mut builder = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(6))
-        .user_agent(concat!(
-            "ReaderRS/",
-            env!("CARGO_PKG_VERSION"),
-            " (self-hosted reading client)"
-        ));
+        .user_agent(agent);
     if let Ok(p) = env::var("SOURCE_PROXY")
         && !p.trim().is_empty()
     {

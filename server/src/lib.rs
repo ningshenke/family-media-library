@@ -25,6 +25,7 @@ mod episode_names;
 mod epub;
 mod epub_fonts;
 mod family_search;
+mod film_lookup;
 mod format;
 mod kindle;
 mod kindle_html;
@@ -300,6 +301,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/books/{id}/pages/{num}", get(library::page))
         .route("/api/v1/books/{id}/opened", post(reading_status::opened))
         .route("/api/v1/books/{id}/cover",get(covers::get).put(covers::replace).delete(covers::restore))
+        .route("/api/v1/admin/films/lookup",post(film_lookup::search).layer(axum::extract::DefaultBodyLimit::max(2048)))
         .route("/api/v1/admin/books/metadata",get(metadata::batch::candidates))
         .route("/api/v1/admin/books/metadata/preview",post(metadata::batch::preview).layer(axum::extract::DefaultBodyLimit::max(131072)))
         .route("/api/v1/admin/books/metadata/apply",post(metadata::batch::apply).layer(axum::extract::DefaultBodyLimit::max(131072)))
@@ -429,6 +431,7 @@ async fn instance(
             "readingStatusVersion":1,
             "bookMetadataVersion":1,
             "batchBookMetadataVersion":1,
+            "filmMetadataLookupVersion":1,
             "bookCoverVersion":1,
             "txtLayoutVersion":1,
             "correctionsVersion":1

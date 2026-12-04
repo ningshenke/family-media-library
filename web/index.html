@@ -460,6 +460,21 @@
           <h2 id="filmHeading"></h2>
           <p id="filmOriginal" class="meta"></p>
           <div id="filmDetails"></div>
+          <details id="filmLookup" hidden>
+            <summary>在线匹配影片资料</summary>
+            <form id="filmLookupForm">
+              <label>公开片名<input id="filmLookupQuery" type="search" maxlength="120" required autocomplete="off"></label>
+              <small>点查询时，只向 Wikidata 发送上面填写的片名。</small>
+              <button type="submit" id="filmLookupSearch">查询 Wikidata</button>
+            </form>
+            <p id="filmLookupNotice" role="status"></p>
+            <ul id="filmCandidates" class="filmCandidates"></ul>
+            <fieldset id="filmCompare" hidden>
+              <legend id="filmCompareTitle">核对资料</legend>
+              <div id="filmCompareFields"></div>
+              <button type="button" id="filmCopyFields">带入勾选字段</button>
+            </fieldset>
+          </details>
           <form id="filmForm">
             <label>片名<input id="filmTitle" maxlength="480"></label>
             <small>留空的字段采用扫描识别值；没有识别片名时显示入库片名。</small>

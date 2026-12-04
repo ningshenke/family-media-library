@@ -545,3 +545,11 @@ article.large {
 #batchDiff { padding-left:1.55rem; }
 .batchChange { margin:.5rem 0; white-space:pre-wrap; }
 #batchNotice:empty { display:none; }
+
+#filmLookup { margin: .8rem 0; }
+#filmLookup > summary { cursor: pointer; font-weight: 600; }
+.filmCandidates { padding: 0; list-style: none; }
+.filmCandidates > li { display: grid; gap: .35rem; padding: .7rem 0; border-bottom: 1px solid currentColor; }
+#filmCompareFields label { display: flex; align-items: flex-start; gap: .6rem; padding-bottom: .65rem; }
+#filmCompareFields input { width: auto; flex: none; }
+#filmCompareFields label > span { display: grid; gap: .2rem; overflow-wrap: anywhere; }
