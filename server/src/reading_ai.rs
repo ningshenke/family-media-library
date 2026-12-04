@@ -17,12 +17,19 @@ use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::OwnedSemaphorePermit;
 
+pub(crate) mod chapter;
+
 pub(crate) fn routes() -> Router<Store> {
     Router::new()
         .route(
             "/reading-ai.js",
             get(|| async { crate::javascript(include_str!("../../web/reading-ai.js")) }),
         )
+        .route(
+            "/chapter-summary.js",
+            get(|| async { crate::javascript(include_str!("../../web/chapter-summary.js")) }),
+        )
+        .merge(chapter::routes())
         .route("/api/v1/reading-ai", get(capabilities))
         .route("/api/v1/settings/reading-ai", get(settings).put(configure))
         .route("/api/v1/books/{book}/assist", post(assist))
@@ -31,6 +38,7 @@ pub(crate) fn routes() -> Router<Store> {
 struct Config {
     revision: i64,
     enabled: bool,
+    allow_chapters: bool,
     endpoint: String,
     model: String,
     secret: String,
@@ -39,8 +47,8 @@ struct Config {
 }
 impl Config {
     fn load(db: &Connection) -> Result<Self> {
-        Ok(db.query_row("SELECT revision,enabled,endpoint,model,secret,member_limit,instance_limit FROM reading_ai_settings WHERE singleton=1",[],|r|
-            Ok(Self{revision:r.get(0)?,enabled:r.get(1)?,endpoint:r.get(2)?,model:r.get(3)?,secret:r.get(4)?,member_limit:r.get(5)?,instance_limit:r.get(6)?}))?)
+        Ok(db.query_row("SELECT revision,enabled,endpoint,model,secret,member_limit,instance_limit,allow_chapters FROM reading_ai_settings WHERE singleton=1",[],|r|
+            Ok(Self{revision:r.get(0)?,enabled:r.get(1)?,endpoint:r.get(2)?,model:r.get(3)?,secret:r.get(4)?,member_limit:r.get(5)?,instance_limit:r.get(6)?,allow_chapters:r.get(7)?}))?)
     }
     fn public(&self) -> Result<Value> {
         if !self.enabled {
@@ -48,12 +56,21 @@ impl Config {
         }
         Ok(
             json!({"enabled":true,"revision":self.revision,"origin":http_url(&self.endpoint)?.origin().ascii_serialization(),
-            "model":self.model,"memberLimit":self.member_limit}),
+            "model":self.model,"allowChapters":self.allow_chapters,"memberLimit":self.member_limit}),
         )
     }
     fn settings(&self) -> Value {
         json!({"revision":self.revision,"enabled":self.enabled,"endpoint":self.endpoint,"model":self.model,
-            "hasKey":!self.secret.is_empty(),"memberLimit":self.member_limit,"instanceLimit":self.instance_limit})
+            "allowChapters":self.allow_chapters,"hasKey":!self.secret.is_empty(),"memberLimit":self.member_limit,"instanceLimit":self.instance_limit})
+    }
+    fn check_chapters(&self) -> Result<()> {
+        if !self.allow_chapters {
+            return Err(Error(
+                StatusCode::FORBIDDEN,
+                "管理员尚未允许发送整章原文。".into(),
+            ));
+        }
+        Ok(())
     }
     fn check(&self, revision: i64) -> Result<()> {
         if !self.enabled {
@@ -91,6 +108,7 @@ async fn settings(State(s): State<Store>, h: HeaderMap) -> Result<Json<Value>> {
 struct Settings {
     revision: i64,
     enabled: bool,
+    allow_chapters: Option<bool>,
     endpoint: String,
     model: String,
     key: Option<String>,
@@ -115,13 +133,14 @@ async fn configure(
             let url=http_url(endpoint)?;
             if url.query().is_some() || url.fragment().is_some() {return Err(Error::bad("模型接口网址不能含查询参数或片段"));}
         }
+        let allow_chapters=input.allow_chapters.unwrap_or(old.allow_chapters && old.endpoint==endpoint);
         let secret=input.key.unwrap_or_else(||if old.endpoint==endpoint {old.secret} else {String::new()});
         if model.chars().count()>200 || model.chars().any(char::is_control) || secret.len()>4096 || !secret.bytes().all(|b|(33..=126).contains(&b))
             || !(1..=1000).contains(&input.member_limit) || !(1..=10000).contains(&input.instance_limit){
             return Err(Error::bad("请核对模型名、密钥或每日请求上限"));
         }
-        tx.execute("UPDATE reading_ai_settings SET revision=revision+1,enabled=?,endpoint=?,model=?,secret=?,member_limit=?,instance_limit=? WHERE singleton=1",
-            params![input.enabled,endpoint,model,secret,input.member_limit,input.instance_limit])?;
+        tx.execute("UPDATE reading_ai_settings SET revision=revision+1,enabled=?,endpoint=?,model=?,secret=?,member_limit=?,instance_limit=?,allow_chapters=? WHERE singleton=1",
+            params![input.enabled,endpoint,model,secret,input.member_limit,input.instance_limit,allow_chapters])?;
         let result=Config::load(&tx)?.settings();tx.commit()?;Ok(Json(result))
     }).await
 }
@@ -176,9 +195,7 @@ impl Selection {
         }
         Ok(())
     }
-    fn authorize(&self, db: &Connection, key: &str, book: &str) -> Result<i64> {
-        let uid = user(db, key)?.id;
-        available(db, uid, book)?;
+    fn check_quote(&self, db: &Connection, book: &str) -> Result<()> {
         let body = Locator {
             page: self.page,
             offset: self.offset,
@@ -192,7 +209,7 @@ impl Selection {
         {
             return Err(Error::conflict("此处正文已经变化，请重新选取原文。"));
         }
-        Ok(uid)
+        Ok(())
     }
     fn messages(&self) -> Value {
         let instruction = match self.action {
@@ -210,7 +227,45 @@ impl Selection {
             {"role":"user","content":content.to_string()}])
     }
 }
+#[derive(Clone)]
+enum Job {
+    Selection(Selection),
+    Chapter(chapter::Request),
+}
+impl Job {
+    fn check(&self, config: &Config) -> Result<()> {
+        if matches!(self, Self::Chapter(_)) {
+            config.check_chapters()?;
+        }
+        config.check(self.revision())
+    }
+    fn revision(&self) -> i64 {
+        match self {
+            Self::Selection(s) => s.revision,
+            Self::Chapter(c) => c.revision,
+        }
+    }
+    fn prepare(
+        &self,
+        db: &Connection,
+        uid: i64,
+        book: &str,
+        plans: &chapter::Plans,
+    ) -> Result<(String, Value)> {
+        match self {
+            Self::Selection(sel) => {
+                sel.check_quote(db, book)?;
+                let fingerprint =
+                    digest(&serde_json::to_vec(&(book, sel)).map_err(Error::internal)?);
+                Ok((fingerprint, sel.messages()))
+            }
+            Self::Chapter(c) => c.prepare(db, uid, book, plans),
+        }
+    }
+}
+
 struct Call {
+    messages: Value,
     id: i64,
     config: Config,
     _permit: OwnedSemaphorePermit,
@@ -228,16 +283,21 @@ async fn assist(
     h: HeaderMap,
     Json(selection): Json<Selection>,
 ) -> Result<Json<Value>> {
-    let key = session(&h)?;
     selection.validate()?;
+    run(s, book, h, Job::Selection(selection)).await
+}
+async fn run(s: Store, book: String, h: HeaderMap, job: Job) -> Result<Json<Value>> {
+    let key = session(&h)?;
+    let plans = Arc::clone(&s.ai_chapters);
     let prepared=s.work({
-        let (key,book,sel)=(key.clone(),book.clone(),selection.clone());
+        let (key,book,job,plans)=(key.clone(),book.clone(),job.clone(),Arc::clone(&plans));
         let slots=Arc::clone(&s.ai_requests);
         move|db|{
             let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let uid=sel.authorize(&tx,&key,&book)?;
-            let config=Config::load(&tx)?;config.check(sel.revision)?;
-            let fingerprint=digest(&serde_json::to_vec(&(&book,&sel)).map_err(Error::internal)?);
+            let uid=user(&tx,&key)?.id;
+            available(&tx,uid,&book)?;
+            let config=Config::load(&tx)?;job.check(&config)?;
+            let (fingerprint,messages)=job.prepare(&tx,uid,&book,&plans)?;
             let now:i64=tx.query_row("SELECT unixepoch()",[],|r|r.get(0))?;
             tx.execute("DELETE FROM reading_ai_calls WHERE created_at<?",[now-30*86400])?;
             let args=params![uid,fingerprint];
@@ -251,40 +311,61 @@ async fn assist(
             let permit=slots.try_acquire_owned().map_err(|_|limit("模型正在处理其他请求，请稍后再试。"))?;
             tx.execute("INSERT INTO reading_ai_calls(user_id,fingerprint,created_at,pending) VALUES(?,?,?,1)",params![uid,fingerprint,now])?;
             let id=tx.last_insert_rowid();tx.commit()?;
-            Ok(Prepared::Send(Call{id,config,_permit:permit}))
+            Ok(Prepared::Send(Call{id,config,messages,_permit:permit}))
         }
     }).await?;
     let call = match prepared {
         Prepared::Cached(answer) => return Ok(Json(json!({"answer":answer,"cached":true}))),
         Prepared::Send(c) => c,
     };
-    let result = generate(&call.config, &selection).await;
-    s.work(move |db| {
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let allowed = selection
-            .authorize(&tx, &key, &book)
-            .and_then(|_| Config::load(&tx)?.check(selection.revision));
-        let answer = if allowed.is_ok() {
-            result.as_ref().ok()
-        } else {
-            None
+    // Once reserved, finish this single call even if a mobile connection disappears.
+    // The client must explicitly request each subsequent part.
+    tokio::spawn(async move {
+        let _permit = call._permit;
+        let tokens = match &job {
+            Job::Selection(_) => 1024,
+            Job::Chapter(_) => 420,
         };
-        tx.execute(
-            "UPDATE reading_ai_calls SET pending=0,answer=? WHERE id=?",
-            params![answer, call.id],
-        )?;
-        tx.commit()?;
-        allowed?;
-        Ok(Json(json!({"answer":result?,"cached":false})))
+        let result = generate(&call.config, &call.messages, tokens).await;
+        s.work(move |db| {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let allowed = (|| {
+                let uid = user(&tx, &key)?.id;
+                available(&tx, uid, &book)?;
+                job.check(&Config::load(&tx)?)?;
+                job.prepare(&tx, uid, &book, &plans)?;
+                Ok::<(), Error>(())
+            })();
+            let answer = if allowed.is_ok() {
+                result.as_ref().ok()
+            } else {
+                None
+            };
+            tx.execute(
+                "UPDATE reading_ai_calls SET pending=0,answer=? WHERE id=?",
+                params![answer, call.id],
+            )?;
+            tx.commit()?;
+            allowed?;
+            Ok(Json(json!({"answer":result?,"cached":false})))
+        })
+        .await
     })
     .await
+    .map_err(Error::internal)?
 }
-async fn generate(config: &Config, sel: &Selection) -> Result<String> {
+async fn generate(config: &Config, messages: &Value, tokens: usize) -> Result<String> {
     let client = catalog_builder("FamilyMediaLibrary/reading-assist", "READING_AI_PROXY")?
         .build()
         .map_err(Error::internal)?;
-    let mut req=client.post(&config.endpoint).timeout(Duration::from_secs(75))
-        .header("content-type","application/json").body(json!({"model":config.model,"messages":sel.messages(),"stream":false,"max_tokens":1024}).to_string());
+    let mut req = client
+        .post(&config.endpoint)
+        .timeout(Duration::from_secs(75))
+        .header("content-type", "application/json")
+        .body(
+            json!({"model":config.model,"messages":messages,"stream":false,"max_tokens":tokens})
+                .to_string(),
+        );
     if !config.secret.is_empty() {
         req = req.bearer_auth(&config.secret);
     }

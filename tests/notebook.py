@@ -17,14 +17,14 @@ class Client:
     def __init__(self, base, token=None):
         self.base, self.token = base, token
 
-    def call(self, path, method="GET", body=None, status=200):
+    def call(self, path, method="GET", body=None, status=200, *, timeout=15):
         headers = {"Authorization": "Bearer "+self.token} if self.token else {}
         if body is not None and not isinstance(body, bytes):
             body = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         req = Request(self.base+"/api/v1"+path, body, headers, method=method)
         try:
-            result = HTTP.open(req, timeout=15)
+            result = HTTP.open(req, timeout=timeout)
         except HTTPError as error:
             result = error
         with result:

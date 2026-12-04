@@ -123,7 +123,7 @@ function panel(name) {
   if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close();}
   if (name !== "nasLibrary") nasLibrary.leave();
   if (name !== "sources") opdsInput.close();
-  if (name !== "reader") {readingAssist.close();readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
+  if (name !== "reader") {chapterSummary.close();readingAssist.close();readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
   document.title = name === "reader" ? "阅读 · Reader RS" : "家庭影视音乐小说库";
   for (const id of [
     "account",
@@ -619,7 +619,7 @@ async function connectActivity() {
     }
   }
 }
-readingAssist.init();
+readingAssist.init();chapterSummary.init();
 action(async () => {
   token = await readerDeviceSession.restore();
   if (!token) return showAccount();

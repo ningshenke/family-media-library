@@ -1,12 +1,13 @@
 """Exercise consent, exact book anchors, model limits, real inference, client notes and rollback."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import io
 import zipfile
 from pathlib import Path
 import secrets
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from openlist import docker
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"ops"))
 from rollback_to_0_93 import rollback
+from rollback_to_0_94 import rollback as to_094
 
 TEXT="𠮷在岸边停着一条小船。船上有一箱苹果。另有未选中的文字。"
 QUOTE="船上有一箱苹果。"
@@ -157,7 +159,11 @@ def exercise(root,args):
         assert admin.call("/reading-ai")["model"]=="sample"
         if args.browser:assert admin.call("/me/annotations")["items"][0]["quote"]==QUOTE
     prior=root/"rollback"
-    rollback(root/"data"/"reader.sqlite3",prior/"data")
+    source=root/"data"/"reader.sqlite3"
+    with closing(sqlite3.connect(source.as_uri()+"?mode=ro",uri=True)) as db:
+        schema=db.execute("PRAGMA user_version").fetchone()[0]
+    if schema==58: source=to_094(source,root/"intermediate")
+    rollback(source,prior/"data")
     copy = prior/"data"/"reader.sqlite3"
     assert secret.encode() not in copy.read_bytes()
     with instance(prior,args.old_image) as (guest,_):

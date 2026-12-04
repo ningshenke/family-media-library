@@ -7,6 +7,9 @@ const readingAssist=(()=>{
     const enabled=Boolean(capability?.enabled);
     $("assistSelection").hidden=!enabled || !reading || comicFormat(reading.book.format) || reading.imagePublication;
     $("assistSelection").disabled=!reading?.noteSelection;
+    const chapters=enabled && capability?.allowChapters && reading && !comicFormat(reading.book.format) && !reading.imagePublication && reading.book.format!=="network";
+    $("summaryChapter").hidden=!chapters;
+    const summary=$("editionSummary");if(summary)summary.hidden=!chapters || !editionView?.adapter.assist || !editionView.section?.starts.length;
     const edition=$("editionAi");
     if(edition){
       edition.hidden=!enabled || !editionView?.adapter.assist || $("editionNote").hidden;
@@ -31,7 +34,7 @@ const readingAssist=(()=>{
     $("assistQuote").textContent="";$("assistDestination").textContent="";$("assistQuestion").value="";
   }
   function reset(){
-    close();capability=null;editorRevision=null;
+    chapterSummary.close();close();capability=null;editorRevision=null;
     $("assistSettings").reset();$("assistSettingsBox").open=false;
     $("assistSettingsStatus").textContent="";buttons();
   }
@@ -87,23 +90,26 @@ const readingAssist=(()=>{
     const ctx=interaction;
     if(!ctx?.answer)return;
     const {anchor,answer,subject}=ctx;
+    await appendNote(anchor,subject+"\n"+answer,()=>interaction===ctx && ctx.answer===answer && reading===ctx.state && ctx.account===token,close,$("assistStatus"));
+  }
+  async function appendNote(anchor,addition,live,dismiss,status){
     try{
       const items=await pageAnnotations(anchor.book,anchor.page);
-      if(interaction!==ctx || ctx.answer!==answer || reading!==ctx.state || ctx.account!==token)return;
+      if(!live())return;
       const prior=items.find(m=>m.offset===anchor.offset && m.endOffset===anchor.endOffset && m.quote===anchor.quote);
-      const addition=subject+"\n"+answer,previous=prior?.note || "";
+      const previous=prior?.note || "";
       const full=previous.includes(addition)?previous:[previous,addition].filter(Boolean).join("\n\n");
       const chars=Array.from(full);
       if(previous && chars.length>4096){
-        $("assistStatus").textContent="原批注和回答合计超过 4096 字。可复制所需内容到原批注。";return;
+        status.textContent="原批注和回答合计超过 4096 字。可复制所需内容到原批注。";return;
       }
-      close();
+      dismiss();
       editNote({...anchor,...prior,note:chars.slice(0,4096).join(""),tags:prior?.tags || ["阅读辅助"]});
       if(chars.length>4096)$("noteError").textContent="已取回答的前 4096 字，请编辑后保存。";
-    }catch(e){if(interaction===ctx)$("assistStatus").textContent=e.message;}
+    }catch(e){if(live())status.textContent=e.message;}
   }
   function showSettings(d){
-    editorRevision=d.revision;
+    editorRevision=d.revision;$("assistAllowChapters").checked=Boolean(d.allowChapters);
     $("assistEnabled").checked=d.enabled;$("assistEndpoint").value=d.endpoint;$("assistModel").value=d.model;
     $("assistKey").value="";$("assistKey").placeholder=d.hasKey?"已保存，留空沿用":"本地服务可留空";
     $("assistClearKey").checked=false;$("assistMemberLimit").value=d.memberLimit;$("assistInstanceLimit").value=d.instanceLimit;
@@ -117,7 +123,7 @@ const readingAssist=(()=>{
   async function saveSettings(){
     if(editorRevision===null)return;
     const account=token,data={revision:editorRevision,enabled:$("assistEnabled").checked,endpoint:$("assistEndpoint").value.trim(),
-      model:$("assistModel").value.trim(),memberLimit:Number($("assistMemberLimit").value),instanceLimit:Number($("assistInstanceLimit").value)};
+      model:$("assistModel").value.trim(),allowChapters:$("assistAllowChapters").checked,memberLimit:Number($("assistMemberLimit").value),instanceLimit:Number($("assistInstanceLimit").value)};
     if($("assistClearKey").checked)data.key="";
     else if($("assistKey").value)data.key=$("assistKey").value;
     try{
@@ -135,5 +141,5 @@ const readingAssist=(()=>{
     $("assistSettingsBox").ontoggle=loadSettings;
     $("assistSettings").onsubmit=e=>{e.preventDefault();action(saveSettings);};
   }
-  return {init,refresh,buttons,open,close,reset};
+  return {init,refresh,buttons,open,close,reset,appendNote,chapter:at=>chapterSummary.open(at)};
 })();

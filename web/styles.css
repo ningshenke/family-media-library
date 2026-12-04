@@ -554,8 +554,9 @@ article.large {
 #filmCompareFields input, #trackCompareFields input { width: auto; flex: none; }
 #filmCompareFields label > span, #trackCompareFields label > span { display: grid; gap: .2rem; overflow-wrap: anywhere; }
 
-#assistDialog { width: min(36rem, 90vw); max-height: 84dvh; overflow: auto; }
-#assistDialog .assistText { white-space: pre-wrap; overflow-wrap: anywhere; }
+#assistDialog, #chapterSummaryDialog { width: min(36rem, 90vw); max-height: 84dvh; overflow: auto; }
+#assistDialog .assistText, #chapterSummaryDialog .assistText { white-space: pre-wrap; overflow-wrap: anywhere; }
 #assistQuote { margin: .5rem 0; max-height: 12rem; overflow: auto; }
+#summaryQuote { max-height: 32dvh; overflow-y: auto; }
 #assistDialog form, #assistSettings { display: grid; gap: .65rem; }
 #assistDialog form > button, #assistSettings > button { justify-self: start; }

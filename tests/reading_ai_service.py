@@ -35,13 +35,23 @@ class Handler(BaseHTTPRequestHandler):
         system,selected=body["messages"]
         assert (system["role"],selected["role"])==("system","user")
         content=json.loads(selected["content"])
-        assert set(content)<={"passage","targetLanguage","question"} and content["passage"]
+        if "summaries" in content:
+            assert set(content)=={"summaries"} and 2<=len(content["summaries"])<=4
+        else:
+            assert set(content)<={"passage","targetLanguage","question"} and content["passage"]
         with lock: calls.append(content)
         if content.get("question","").startswith("慢问题"): time.sleep(2)
         if self.path=="/limit":return self.answer(429,{})
         if self.path=="/oversize":return self.answer(200,{"padding":"x"*140000})
         if self.path!="/chat":return self.answer(502,{})
-        reply="模型回复 · "+content.get("question",content.get("targetLanguage","解释"))+" · "+content["passage"]
+        if "summaries" in content:
+            reply="全章概括："+"；".join(content["summaries"])
+        elif body["max_tokens"]==420:
+            passage=content["passage"]
+            if "慢总结" in passage: time.sleep(2)
+            reply="概括："+passage[:12]+"…"+passage[-18:]
+        else:
+            reply="模型回复 · "+content.get("question",content.get("targetLanguage","解释"))+" · "+content["passage"]
         self.answer(200,{"choices":[{"message":{"content":reply}}]})
 
 ThreadingHTTPServer(("127.0.0.1",5129),Handler).serve_forever()

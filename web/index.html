@@ -65,6 +65,7 @@
     <script src="/audiobooks.js" defer></script>
     <script src="/statistics.js" defer></script>
     <script src="/reading-ai.js" defer></script>
+    <script src="/chapter-summary.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -283,6 +284,17 @@
           <p id="metadataError" role="alert"></p>
           <div class="metadataActions"><button type="button" id="metadataCancel">关闭</button><button type="button" id="metadataReload" hidden>重新载入资料</button><button type="submit" class="primary">保存资料</button></div>
         </form>
+      </dialog>
+      <dialog id="chapterSummaryDialog" aria-labelledby="summaryHeading">
+        <h2 id="summaryHeading">章节总结</h2>
+        <p id="summaryTarget"></p><p id="summaryScope"></p>
+        <details id="summaryOriginal" open><summary>查看将发送的原文</summary>
+          <div id="summaryPaging" class="actions"><button id="summaryPrev">上一段</button><span id="summaryPart"></span><button id="summaryNext">下一段</button></div>
+          <blockquote id="summaryQuote" class="assistText"></blockquote>
+        </details>
+        <div class="actions"><button id="summarySubmit">发送本章并总结</button><button id="summaryStop" hidden>停止后续发送</button></div>
+        <p id="summaryMessage" role="status"></p><p id="summaryAnswer" class="assistText"></p>
+        <div class="actions"><button id="summarySave" hidden>存为章首批注</button><button id="summaryClose">关闭</button></div>
       </dialog>
       <dialog id="assistDialog" aria-labelledby="assistHeading">
         <h2 id="assistHeading">选区阅读辅助</h2>
@@ -590,6 +602,7 @@
         <details id="assistSettingsBox" class="readerDetail"><summary>AI 阅读辅助</summary>
           <form id="assistSettings">
             <label><input type="checkbox" id="assistEnabled"> 允许家庭成员向此模型发送选区</label>
+            <label><input type="checkbox" id="assistAllowChapters"> 同时允许成员确认后发送整章原文进行总结</label>
             <label>聊天接口完整地址<input id="assistEndpoint" type="url" placeholder="http://model:8080/v1/chat/completions"></label>
             <label>模型名<input id="assistModel" maxlength="200"></label>
             <label>服务密钥<input id="assistKey" type="password" autocomplete="new-password" maxlength="4096"></label>
@@ -781,6 +794,7 @@
           </details>
           <details id="pageNotes" class="readerDetail">
             <summary>本页笔记</summary>
+            <button id="summaryChapter" hidden>总结本章</button>
             <button id="assistSelection" hidden disabled>询问选区</button>
             <button id="newNote" disabled>为选区写笔记</button>
             <div id="pageNoteList" class="readerList" aria-live="polite"></div>
