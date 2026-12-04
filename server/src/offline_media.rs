@@ -28,7 +28,13 @@ pub async fn catalog(
 ) -> Result<Json<Value>> {
     let key = session(&headers)?;
     store.work(move|db|{
-        let uid=user(db,&key)?.id;
+        let tx=db.transaction()?;
+        let actor=user(&tx,&key)?;
+        let uid=actor.id;
+        if filter.q.chars().count()>160 {return Err(Error::bad("请输入较短的搜索词"))}
+        if filter.kind=="nas" {
+            return crate::openlist::offline::catalog(&tx,uid,actor.admin,filter.q.trim(),filter.id.as_deref(),filter.offset);
+        }
         let query=match filter.kind.as_str(){
             "video"=>"SELECT v.id,v.title,coalesce(v.group_title,v.series,''),v.id,v.mime,
                 coalesce(v.label,''),p.revision,p.position_ms,p.duration_ms,v.id,0
@@ -45,8 +51,7 @@ pub async fn catalog(
                 ORDER BY b.title,b.id,c.ordinal,c.id LIMIT 41 OFFSET ?4",
             _=>return Err(Error::bad("请选择影片、音乐或有声书")),
         };
-        if filter.q.chars().count()>160 {return Err(Error::bad("请输入较短的搜索词"))}
-        let mut stmt=db.prepare(query)?;
+        let mut stmt=tx.prepare(query)?;
         let common=params![uid,filter.id,filter.q.trim(),filter.offset];
         let audio=params![uid,filter.id,filter.q.trim(),filter.offset,filter.kind=="music"];
         let mut rows=stmt.query(if filter.kind=="video"{common}else{audio})?;
@@ -67,6 +72,7 @@ pub async fn catalog(
 pub struct Target {
     kind: String,
     work: String,
+    library: Option<String>,
 }
 
 pub async fn positions(
@@ -84,6 +90,21 @@ pub async fn positions(
             }
             let mut rows = Vec::new();
             for w in works {
+                if let Some(lib) = &w.library {
+                    let key_out = format!("nas/{}", w.work);
+                    rows.push(
+                        match crate::openlist::offline::read_position(&tx, &key, lib, &w.work) {
+                            Ok(progress) => json!({"key":key_out,"progress":progress}),
+                            Err(Error(status, _))
+                                if status == axum::http::StatusCode::NOT_FOUND =>
+                            {
+                                json!({"key":key_out,"unavailable":true})
+                            }
+                            Err(err) => return Err(err),
+                        },
+                    );
+                    continue;
+                }
                 let progress = match w.kind.as_str() {
                     "video" => {
                         let mut point =

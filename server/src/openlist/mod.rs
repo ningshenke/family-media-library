@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 pub(crate) mod listen;
 pub(crate) mod organize;
+pub(crate) mod offline;
 mod remote;
 mod sidecars;
 mod stream;
@@ -104,6 +105,7 @@ pub fn routes() -> Router<Store> {
         .route("/api/v1/nas/{id}/scan", post(scan))
         .merge(works::routes())
         .merge(listen::routes())
+        .merge(offline::routes())
         .route("/api/v1/nas/{id}/files", get(files))
         .route("/api/v1/nas/{id}/files/{file}/play", post(stream::issue))
         .route("/api/v1/nas/{id}/files/{file}/progress", put(stream::save))

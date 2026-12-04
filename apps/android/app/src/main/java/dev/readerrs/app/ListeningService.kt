@@ -95,9 +95,9 @@ class ListeningService : MediaSessionService() {
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 pausedAtEndId = null
-                val grant = active as? ListeningGrant
+                val grant = active
                 val previous = oldPosition.mediaItem?.mediaId
-                if (ready && writeEnabled && grant?.nas == true && previous != null &&
+                if (ready && writeEnabled && ((grant is ListeningGrant && grant.nas) || (grant is DownloadedAudio && grant.nas)) && previous != null &&
                     previous != newPosition.mediaItem?.mediaId && oldPosition.mediaItemIndex in 0 until player.currentTimeline.windowCount) {
                     val duration = player.currentTimeline.getWindow(oldPosition.mediaItemIndex, Timeline.Window()).durationMs
                     if (duration > 0) {
@@ -106,7 +106,7 @@ class ListeningService : MediaSessionService() {
                         // Keep the old chapter checkpoint ahead of the new chapter's first write.
                         pending = null
                         network.execute { runCatching { grant.save(last) }.onFailure { e ->
-                            if (e is ListeningError && e.status in listOf(400,401,403,404,409)) {
+                            if (grant is DownloadedAudio || e is ListeningError && e.status in listOf(400,401,403,404,409)) {
                                 main.post { if (active === grant) fail(e) }
                             }
                         } }

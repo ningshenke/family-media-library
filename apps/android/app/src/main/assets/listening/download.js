@@ -12,8 +12,8 @@ window.addEventListener("message",event=>{
       expected=plan.point;byId=new Map(plan.tracks.map(m=>[m.id,m]));
       const selected=plan.first;
       let ms=expected.chapter===selected.id?expected.positionMs:selected.positionMs||0;
-      if(expected.chapter===selected.id && ms>=expected.durationMs)ms=0;
-      return {title:selected.collection || selected.title,kind:selected.kind,
+      if(expected.chapter===selected.id && (expected.finished || (expected.durationMs>0 && ms>=expected.durationMs)))ms=0;
+      return {nas:Boolean(selected.library),title:selected.collection || selected.title,kind:selected.kind,
         chapters:plan.tracks.map(m=>({id:m.id,title:m.title,artist:m.detail,album:m.collection,size:m.size})),
         playFrom:{chapter:selected.id,positionMs:ms},
         ratePercent:await readerDeviceSession.readPreference("audioRate:"+scope.owner+":"+scope.kind) || 100};
@@ -32,13 +32,15 @@ window.addEventListener("message",event=>{
       return {bytes:btoa(binary)};
     }
     if(op==="save"){
-      await mediaStore.checkpoint(m,input.positionMs,input.durationMs,expected);
+      if(m.library)expected=plan.byTrack[m.id];
+      await mediaStore.checkpoint(m,input.positionMs,input.durationMs,expected,Boolean(input.finished));
       expected={chapter:m.id,positionMs:input.positionMs,durationMs:input.durationMs};
+      if(m.library)plan.byTrack[m.id]=expected;
       await readerDeviceSession.writePreference("lastAudio:"+scope.owner,{key:m.key,generation:m.generation});
       return {};
     }
     if(op==="time"){
-      await activityMeter.recordDownloaded(scope.owner,m.kind,m.work,input.spans);return {};
+      if(!m.library)await activityMeter.recordDownloaded(scope.owner,m.kind,m.work,input.spans);return {};
     }
     throw Error("不支持的离线音频操作");
   }

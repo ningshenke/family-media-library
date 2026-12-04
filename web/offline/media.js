@@ -9,6 +9,8 @@ const offlineMedia=(()=>{
   let pending=[],lastSave=Promise.resolve(),chosen=new Map(),syncAgain=false;
   const live=who=>who && who===owner && sameLogin();
   const status=text=>{$("mediaStatus").textContent=text;};
+  const nativeFor=m=>nativeAudio && m.kind!=="video" && (!m.library || navigator.userAgent.includes("FamilyNasOffline/1"));
+  const nasPath=m=>"/nas/"+encodeURIComponent(m.library)+"/files/"+encodeURIComponent(m.id || m.work);
   function control(label,fn){
     const b=node("button",label);
     b.onclick=()=>Promise.resolve().then(fn).catch(e=>status(e.message));
@@ -20,6 +22,7 @@ const offlineMedia=(()=>{
     if(save)storePosition();
     playing=null;
     player.el.pause();player.el.removeAttribute("src");player.el.load();URL.revokeObjectURL(player.url);
+    for(const url of player.subtitleUrls)URL.revokeObjectURL(url);
     $("mediaNow").replaceChildren();
   }
   function reset(){
@@ -38,29 +41,31 @@ const offlineMedia=(()=>{
     if(!force && (p.el.paused || Date.now()-p.last<4000))return lastSave;
     p.last=Date.now();
     const duration=Math.round(p.el.duration*1000),pos=Math.min(duration,Math.max(0,Math.round(p.el.currentTime*1000)));
-    if(p.lastPosition===pos)return lastSave;
+    const finished=p.el.ended;
+    if(p.lastPosition===pos && (!p.m.library || p.finished===finished))return lastSave;
+    p.finished=finished;
     p.lastPosition=pos;
-    lastSave=lastSave.catch(()=>{}).then(()=>mediaStore.checkpoint(p.m,pos,duration)).catch(e=>{p.lastPosition=null;status(e.message);});
+    lastSave=lastSave.catch(()=>{}).then(()=>mediaStore.checkpoint(p.m,pos,duration,undefined,finished)).catch(e=>{p.lastPosition=null;status(e.message);});
     return lastSave;
   }
   async function background(m){
     if(!nativeAudio || !live(m.owner))return;
     playerStop();await lastSave;
     if(!live(m.owner))return;
-    nativePort.postMessage(JSON.stringify({type:"open",scope:{id:m.id,gen:m.generation,owner:m.owner,tag:sha256(sessionToken),kind:m.kind}}));
+    nativePort.postMessage(JSON.stringify({type:"open",scope:{id:m.id,gen:m.generation,owner:m.owner,tag:sha256(sessionToken),kind:m.kind,nas:Boolean(m.library)}}));
   }
   async function play(m){
-    if(nativeAudio && m.kind!=="video")return background(m);
+    if(nativeFor(m))return background(m);
     nativePort?.postMessage('{"type":"stop"}');
     const who=owner;playerStop();await lastSave;
     const ticket=++generation;
     const data=await mediaStore.playback(who,m.key);
-    const album=m.kind==="video"?[]:(await mediaStore.rows("items",who)).filter(v=>v.kind===m.kind && v.work===m.work && v.size===v.bytes)
+    const album=m.kind==="video"?[]:(await mediaStore.rows("items",who)).filter(v=>!v.unavailable && mediaStore.sameAlbum(v,m) && v.size===v.bytes)
       .sort((a,b)=>a.ordinal-b.ordinal || a.title.localeCompare(b.title,"zh-CN",{numeric:true}) || a.id.localeCompare(b.id));
     const at=album.findIndex(v=>v.id===m.id);
     if(!live(who) || generation!==ticket || viewName!=="media")return;
     const el=document.createElement(m.kind==="video"?"video":"audio"),url=URL.createObjectURL(data.blob);
-    const p={m:data.m,el,url,last:0,ready:false,lastPosition:null};playing=p;
+    const p={m:data.m,el,url,subtitleUrls:[],last:0,ready:false,finished:false,lastPosition:null};playing=p;
     el.controls=true;el.preload="auto";el.playsInline=true;
     el.onloadedmetadata=()=>{
       if(playing!==p)return;
@@ -77,14 +82,20 @@ const offlineMedia=(()=>{
       await storePosition();
       if(playing===p && album[at+1])play(album[at+1]).catch(e=>status(e.message));
     };
-    el.onerror=()=>{if(playing===p)status(m.kind==="video"?"设备无法解码此下载。可移除后勾选「下载兼容影片」重新下载。":"设备无法解码此音频。");};
+    el.onerror=()=>{if(playing===p)status(m.library?"设备无法解码家庭存储中的这个原件。":m.kind==="video"?"设备无法解码此下载。可移除后勾选「下载兼容影片」重新下载。":"设备无法解码此音频。");};
     $("mediaNow").replaceChildren(node("h2",m.title),el,control("关闭播放",async()=>{playerStop();await lastSave;await render();}));
     if(at>0)$("mediaNow").append(control("上一首或章",()=>play(album[at-1])));
     if(at>=0 && album[at+1])$("mediaNow").append(control("下一首或章",()=>play(album[at+1])));
-    if(m.kind!=="video"){
+    if(m.kind!=="video" || m.library){
       const guide=await mediaStore.guide(m).catch(()=>null);
       if(playing!==p)return;
-      if(guide)$("mediaNow").append(audioGuide(el,guide));
+      if(guide && m.kind!=="video")$("mediaNow").append(audioGuide(el,guide));
+      for(const sub of guide?.subtitles || []){
+        const track=document.createElement("track");
+        track.kind="subtitles";track.label=sub.name;track.srclang="und";
+        track.src=URL.createObjectURL(new Blob([sub.vtt],{type:"text/vtt"}));p.subtitleUrls.push(track.src);el.append(track);
+        if(el.textTracks.length===1)track.default=true;
+      }
     }
     el.src=url;
   }
@@ -96,6 +107,7 @@ const offlineMedia=(()=>{
     const who=owner,request=++searchRequest;
     if(!live(who) || (more && next===null))return;
     const kind=$("mediaKind").value,q=$("mediaQuery").value.trim();
+    $("mediaCompatible").disabled=kind==="nas";
     if(!more){next=null;$("mediaMatches").replaceChildren();$("mediaMore").hidden=true;}
     const result=await call("/offline/media?"+new URLSearchParams({kind,q,offset:String(more?next:0)}));
     if(!live(who)||request!==searchRequest || viewName!=="media")return;
@@ -110,6 +122,7 @@ const offlineMedia=(()=>{
     next=result.next;$("mediaMore").hidden=next===null;
   }
   async function stream(m,compatible,signal){
+    if(m.library)return {url:"/api/v1"+nasPath(m)+"/download"};
     if(m.kind!=="video")return {url:"/api/v1/offline/media/audio/"+m.id};
     const grant=await call("/videos/"+m.id+"/play"+(compatible?"?compatible=true&picture=selected&styled=true":"?picture=selected&styled=true"),"POST",undefined,signal);
     if(!/^\/api\/v1\/play\/video\/[a-f0-9]{64}$/.test(grant.src))throw Error("服务端返回的影片地址无效。");
@@ -120,7 +133,7 @@ const offlineMedia=(()=>{
     const check=()=>{if(signal.aborted || !live(who))throw new DOMException("下载已暂停","AbortError");};
     status("正在准备「"+m.title+"」…");
     const {url,pictureLabel}=await stream(m,m.compatible,signal);
-    const headers=m.kind==="video"?{}:{Authorization:"Bearer "+sessionToken};
+    const headers=m.kind==="video" && !m.library?{}:{Authorization:"Bearer "+sessionToken};
     const fetchFile=async(method,extra={})=>{
       check();
       const r=await fetch(url,{method,headers:{...headers,...extra},signal,cache:"no-store",redirect:"error"});
@@ -133,7 +146,7 @@ const offlineMedia=(()=>{
     let row=await mediaStore.begin(m,{etag,size,type,pictureLabel});
     while(row.bytes<size){
       const end=Math.min(row.bytes+2*1024*1024,size)-1;
-      const r=await fetchFile("GET",{Range:"bytes="+row.bytes+"-"+end,"If-Range":etag});
+      const r=await fetchFile("GET",{Range:"bytes="+row.bytes+"-"+end,...(m.library?{"If-Match":etag}:{"If-Range":etag})});
       if(r.status!==206 || r.headers.get("etag")!==etag || r.headers.get("content-range")!=="bytes "+row.bytes+"-"+end+"/"+size){
         await r.body?.cancel();throw Error("服务端媒体或分片范围发生变化，已暂停下载。");
       }
@@ -142,15 +155,35 @@ const offlineMedia=(()=>{
       row=await mediaStore.append(row,data);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
     }
-    if(row.kind!=="video")await refreshGuide(row,signal).catch(()=>{});
+    if(row.library || row.kind!=="video"){
+      try{await refreshGuide(row,signal);}catch(e){
+        if(row.library && e.name!=="AbortError")task.guides.push(row.title);
+      }
+    }
   }
   async function refreshGuide(row,signal){
-    const result=await call("/offline/media/audio/"+row.id+"/guide","GET",undefined,signal);
+    let result;
+    if(row.library){
+      const base=nasPath(row), manifest=await call(base+"/download-guide","GET",undefined,signal);
+      result={etag:row.etag,subtitles:[]};
+      let chars=0;
+      for(const asset of manifest.sidecars){
+        const lyrics=row.kind!=="video" && asset.format==="LRC" && !result.lines;
+        if(!lyrics && !(row.kind==="video" && ["SRT","WebVTT"].includes(asset.format)))continue;
+        const data=await call(base+"/sidecars/"+encodeURIComponent(asset.id),"GET",undefined,signal);
+        if(lyrics){Object.assign(result,{lines:data.lines || [],text:data.text || ""});}
+        else if(data.vtt){
+          chars+=data.vtt.length;
+          if(chars>4*1024*1024)throw Error("该影片的外挂字幕总量超过本机下载上限。");
+          result.subtitles.push({name:asset.name,vtt:data.vtt});
+        }
+      }
+    }else result=await call("/offline/media/audio/"+row.id+"/guide","GET",undefined,signal);
     if(live(row.owner))await mediaStore.guide(row,result);
   }
   async function queue(items,compatible){
     if(transfer || !items.length || !live(owner))return;
-    const task={who:owner,controller:new AbortController()};transfer=task;pending=[];
+    const task={who:owner,controller:new AbortController(),guides:[]};transfer=task;pending=[];
     chosen.clear();for(const cb of $("mediaMatches").querySelectorAll("input"))cb.checked=false;
     $("mediaPause").hidden=false;updateSelection();
     let failed=0,reason="";
@@ -165,16 +198,16 @@ const offlineMedia=(()=>{
       }
     }catch(e){failed++;reason=e.message;}finally{
       if(transfer===task){transfer=null;pending=[];$("mediaPause").hidden=true;updateSelection();
-        if(live(task.who)){status(task.controller.signal.aborted?"已暂停。本机已保存收到的完整分片。":failed?failed+" 项未完成："+reason:"所选影音已下载，可断网播放。");await render();}
+        if(live(task.who)){status(task.controller.signal.aborted?"已暂停。本机已保存收到的完整分片。":failed?failed+" 项未完成："+reason:task.guides.length?"影音已下载，以下播放资料需要重试："+task.guides.join("、"):"所选影音已下载，可断网播放。");await render();}
       }
     }
   }
   async function currentRemote(p){
-    const result=await call("/offline/media?"+new URLSearchParams({kind:p.kind,id:p.chapter}));
+    const result=await call("/offline/media?"+new URLSearchParams({kind:p.library?"nas":p.kind,id:p.chapter}));
     if(!result.items.length)throw Error("对应原件暂不可用，收看位置保存在本机。");
     return result.items[0].progress;
   }
-  function samePoint(p,r){return p.chapter===r.chapter && p.positionMs===r.positionMs && p.durationMs===r.durationMs;}
+  function samePoint(p,r){return p.chapter===r.chapter && p.positionMs===r.positionMs && (p.library?Boolean(p.finished)===Boolean(r.finished):p.durationMs===r.durationMs);}
   async function sync(){
     if(syncingMedia){syncAgain=true;return syncingMedia;}
     const who=owner;
@@ -182,32 +215,50 @@ const offlineMedia=(()=>{
     async function pass(){
       await lastSave;
       const points=await mediaStore.rows("points",who);
+      points.sort((a,b)=>Number(a.dirty)-Number(b.dirty) || (a.changedAt || 0)-(b.changedAt || 0));
       let issue="";
       const remotePoints=new Map();
       for(let offset=0;offset<points.length;offset+=100){
         if(!live(who))return;
-        const group=points.slice(offset,offset+100).map(({kind,work})=>({kind,work}));
+        const group=points.slice(offset,offset+100).map(({kind,work,library})=>({kind,work,library}));
         const response=await call("/offline/media/positions","POST",group);
-        for(const entry of response)remotePoints.set(entry.key,entry.progress);
+        for(const entry of response){
+          if(entry.key.startsWith("nas/")){
+            await mediaStore.availability(who,entry.key,Boolean(entry.unavailable));
+            if(entry.unavailable && playing?.m.owner===who && playing.m.key===entry.key)playerStop(false);
+          }
+          remotePoints.set(entry.key,entry.progress);
+        }
       }
-      for(const p of points){
+      for(const initial of points){
+        let p=initial;
         if(!live(who))break;
         const remote=remotePoints.get(p.key);
         if(!remote || p.conflict)continue;
         if(!p.dirty){
-          if(remote.revision!==p.revision)await mediaStore.acknowledge(p,remote,"pull");
+          if(remote.revision!==p.revision || remote.workRevision!==p.workRevision || remote.collectionId!==p.collectionId)await mediaStore.acknowledge(p,remote,"pull");
           continue;
         }
         try{
           if(!live(who))return;
+          if(p.library && (remote.workRevision!==p.workRevision || remote.collectionId!==p.collectionId)){
+            await mediaStore.acknowledge(p,remote,"conflict");continue;
+          }
           if(samePoint(p,remote)){await mediaStore.acknowledge(p,remote,"saved");continue;}
           if(remote.revision!==p.revision){await mediaStore.acknowledge(p,remote,"conflict");continue;}
+          if(p.library){
+            p=await mediaStore.point(who,p.key);
+            if(!p || p.conflict || !p.dirty || p.stamp!==initial.stamp)continue;
+            const saved=await call(nasPath(p)+"/download-progress","PUT",{positionMs:p.positionMs,
+              revision:p.revision,workRevision:p.workRevision,collectionId:p.collectionId,finished:Boolean(p.finished)});
+            await mediaStore.acknowledge(p,saved,"written");continue;
+          }
           const path=p.kind==="video"?"/videos/"+p.chapter+"/progress":"/offline/media/audio-progress";
           const saved=await call(path,"PUT",{chapter:p.chapter,positionMs:p.positionMs,durationMs:p.durationMs,revision:p.revision});
           await mediaStore.acknowledge(p,{...saved,chapter:saved.chapter ?? p.chapter},"saved");
         }catch(e){
           if(!live(who))return;
-          if(e.status===409){const remote=await currentRemote(p);await mediaStore.acknowledge(p,remote,samePoint(p,remote)?"saved":"conflict");}
+          if(e.status===409){const remote=await currentRemote(p);await mediaStore.acknowledge(p,remote,!p.library && samePoint(p,remote)?"saved":"conflict");}
           else issue=e.message;
         }
       }
@@ -226,10 +277,11 @@ const offlineMedia=(()=>{
     for(const m of rows.sort((a,b)=>a.title.localeCompare(b.title,"zh-CN",{numeric:true}))){
       bytes+=m.bytes;
       const li=node("li");li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.pictureLabel,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
-      if(m.bytes===m.size)li.append(control(nativeAudio && m.kind!=="video"?"后台收听":"离线播放",()=>play(m)));
+      if(m.unavailable)li.append(node("p","此帐号目前无法访问原件。下载保留在本机，恢复授权后可用。"));
+      else if(m.bytes===m.size)li.append(control(nativeFor(m)?"后台收听":"离线播放",()=>play(m)));
       else li.append(control("继续下载",()=>queue([m],m.compatible)));
-      if(m.bytes===m.size && m.kind!=="video" && navigator.onLine)
-        li.append(control("更新歌词与章节",async()=>{await refreshGuide(m);status("已更新「"+m.title+"」的本机播放资料。");}));
+      if(!m.unavailable && m.bytes===m.size && (m.library || m.kind!=="video") && navigator.onLine)
+        li.append(control(m.library?"更新播放资料":"更新歌词与章节",async()=>{await refreshGuide(m);status("已更新「"+m.title+"」的本机播放资料。");}));
       li.append(control("移除下载",async()=>{
         if(!confirm("从这台设备移除「"+m.title+"」的下载？待同步进度会保留。"))return;
         if(transfer)throw Error("请先暂停当前下载。");
@@ -239,10 +291,10 @@ const offlineMedia=(()=>{
     }
     const last=nativeAudio?await readerDeviceSession.readPreference("lastAudio:"+who):null;
     if(!live(who) || viewName!=="media")return;
-    const recent=last && rows.find(m=>m.key===last.key && m.generation===last.generation);
+    const recent=last && rows.find(m=>!m.unavailable && nativeFor(m) && m.key===last.key && m.generation===last.generation);
     const resumeListening=$("mediaResumeListening");resumeListening.hidden=!recent;
     if(recent){resumeListening.textContent="继续上次后台收听 · "+recent.title;resumeListening.onclick=()=>background(recent).catch(e=>status(e.message));}
-    const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>m.size!==m.bytes);
+    const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>!m.unavailable && m.size!==m.bytes);
     resume.hidden=!unfinished.length;resume.disabled=Boolean(transfer);resume.onclick=()=>queue(unfinished,false).catch(e=>status(e.message));
     const dirty=points.filter(p=>p.dirty);
     $("mediaSpace").textContent=rows.length+" 项下载 · "+mb(bytes)+(dirty.length?" · "+dirty.length+" 项进度待同步":"");
@@ -251,7 +303,7 @@ const offlineMedia=(()=>{
       const box=node("div"),r=p.conflict;
       const remoteItem=rows.find(m=>m.kind===p.kind && m.id===r.chapter);
       const where=remoteItem?.title || (r.chapter===p.chapter?p.title:"另一章节或曲目");
-      box.append(node("p","进度冲突 · 本机「"+p.title+"」"+stamp(p.positionMs)+"，服务器「"+where+"」"+stamp(r.positionMs)),
+      box.append(node("p",(p.library && p.workRevision!==r.workRevision?"作品在其他设备上有新进度 · 本机":"进度冲突 · 本机")+"「"+p.title+"」"+stamp(p.positionMs)+"，服务器「"+where+"」"+stamp(r.positionMs)),
         control("采用服务器位置",async()=>{await mediaStore.acknowledge(p,r,"saved");await render();}),
         control("保留本机位置",async()=>{await mediaStore.acknowledge(p,r,"device");await sync();}));
       conflicts.append(box);
@@ -284,5 +336,5 @@ const offlineMedia=(()=>{
     document.addEventListener("visibilitychange",()=>{if(document.hidden)storePosition();});
     window.addEventListener("pagehide",()=>storePosition());
   }
-  return {init,open,reset,sync};
+  return {init,open,reset,sync,search};
 })();

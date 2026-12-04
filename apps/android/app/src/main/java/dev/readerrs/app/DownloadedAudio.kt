@@ -16,11 +16,14 @@ internal class DownloadedAudio private constructor(override val server:String,sc
         "offline/store.js","offline/media-store.js","offline/activity-meter.js","listening/download.js"))
     override var ratePercent=100
         private set
-    override val supportsActivity=true
+    var nas=false
+        private set
+    override val supportsActivity get()=!nas
     private var sizes:Map<String,Long> = emptyMap()
     fun open(service:Service)=bridge.open(service)
     fun close()=bridge.close()
     override fun load():JSONObject=bridge.request("plan",JSONObject()).also{ plan->
+        nas=plan.optBoolean("nas")
         ratePercent=plan.optInt("ratePercent",100).takeIf{it in ListeningGrant.rates} ?: 100
         val chapters=plan.getJSONArray("chapters")
         sizes=(0 until chapters.length()).associate{ n->
@@ -34,7 +37,7 @@ internal class DownloadedAudio private constructor(override val server:String,sc
         return Uri.parse("family-download://audio/$id")
     }
     override fun save(point:ListeningPoint){
-        bridge.request("save",JSONObject().put("chapter",point.chapter).put("positionMs",point.position).put("durationMs",point.duration))
+        bridge.request("save",JSONObject().put("chapter",point.chapter).put("positionMs",point.position).put("durationMs",point.duration).put("finished",point.finished))
     }
     fun check(chapter:String){bridge.request("check",JSONObject().put("chapter",chapter))}
     override fun saveRate(percent:Int){bridge.request("rate",JSONObject().put("percent",percent))}

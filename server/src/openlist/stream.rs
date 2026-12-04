@@ -116,12 +116,34 @@ pub(super) fn write_position(
     }
     Ok(())
 }
-async fn grant(s: &Store, digest: String, audio_file: Option<String>) -> Result<(Config, File)> {
+#[derive(Clone)]
+pub(super) enum Access {
+    Ticket(String),
+    Audio(String, String),
+    Download {
+        session: String,
+        library: String,
+        file: String,
+    },
+}
+async fn grant(s: &Store, permission: Access) -> Result<(Config, File)> {
     s.work(move |db| {
-        if let Some(fid) = audio_file {
-            let tx = db.transaction()?;
-            return listen::stream_grant(&tx, &digest, &fid);
-        }
+        let digest = match permission {
+            Access::Audio(digest, fid) => {
+                let tx = db.transaction()?;
+                return listen::stream_grant(&tx, &digest, &fid);
+            }
+            Access::Download {
+                session,
+                library,
+                file: fid,
+            } => {
+                let tx = db.transaction()?;
+                access(&tx, &session, &library)?;
+                return Ok((config(&tx, &library)?, file(&tx, &library, &fid)?));
+            }
+            Access::Ticket(digest) => digest,
+        };
         let (key, id, fid, rev) = db
             .query_row(
                 "SELECT t.session,f.library,t.file,t.revision FROM nas_tickets t JOIN nas_files f
@@ -169,16 +191,21 @@ pub(super) async fn play(
     if ticket.len() != 64 {
         return Err(missing());
     }
-    serve(s, auth::digest(ticket.as_bytes()), None, method, h).await
+    serve(
+        s,
+        Access::Ticket(auth::digest(ticket.as_bytes())),
+        method,
+        h,
+    )
+    .await
 }
 pub(super) async fn serve(
     s: Store,
-    digest: String,
-    audio_file: Option<String>,
+    permission: Access,
     method: Method,
     h: HeaderMap,
 ) -> Result<Response> {
-    let (c, f) = grant(&s, digest.clone(), audio_file.clone()).await?;
+    let (c, f) = grant(&s, permission.clone()).await?;
     let permit = s
         .nas
         .transfers
@@ -190,8 +217,9 @@ pub(super) async fn serve(
         .header("cache-control", "private, no-store")
         .header("referrer-policy", "no-referrer")
         .header("x-content-type-options", "nosniff");
-    if c.direct {
-        grant(&s, digest, audio_file).await?;
+    let offline = matches!(permission, Access::Download { .. });
+    if c.direct && !offline {
+        grant(&s, permission).await?;
         return response
             .status(StatusCode::TEMPORARY_REDIRECT)
             .header(header::LOCATION, url.as_str())
@@ -226,7 +254,32 @@ pub(super) async fn serve(
     response = response.header(header::CONTENT_LENGTH, length);
     let res = download(&s.nas, &c, url, wanted).await?;
     check_response(&res, wanted, size, length)?;
-    grant(&s, digest, audio_file).await?;
+    let (current, _) = grant(&s, permission).await?;
+    if current.revision != c.revision {
+        return Err(changed());
+    }
+    if offline {
+        // Some drivers omit validators. OpenList's indexed identity also includes path, size and modification time.
+        let upstream = res
+            .headers()
+            .get(header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .filter(|v| v.starts_with('"'))
+            .unwrap_or("");
+        let etag = format!(
+            "\"{}\"",
+            auth::digest(format!("{}:{upstream}", f.id).as_bytes())
+        );
+        if h.get(header::IF_MATCH)
+            .is_some_and(|v| v.as_bytes() != etag.as_bytes())
+        {
+            return Err(Error(
+                StatusCode::PRECONDITION_FAILED,
+                "原件版本已变化，请重新选择下载。".into(),
+            ));
+        }
+        response = response.header(header::ETAG, etag);
+    }
     let body = if method == Method::HEAD {
         Body::empty()
     } else {

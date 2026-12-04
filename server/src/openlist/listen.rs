@@ -60,7 +60,7 @@ fn find(db: &Connection, token: &str, credential: Credential) -> Result<Option<G
 }
 // This cursor covers all chapters of one account's work, including writes from older web clients.
 // The first unused position is 1, which is also a valid cold-recovery revision.
-fn latest(db: &Connection, uid: i64, work: &str) -> Result<i64> {
+pub(super) fn latest(db: &Connection, uid: i64, work: &str) -> Result<i64> {
     let sql = "SELECT coalesce(max(e.seq),0)+1 FROM nas_work_items i
                JOIN nas_play_events e ON e.file=i.file WHERE i.work=? AND e.user_id=?";
     Ok(db.query_row(sql, params![work, uid], |row| row.get(0))?)
@@ -163,7 +163,7 @@ pub(crate) fn recover(db: &Connection, key: &str, id: &str) -> Result<Option<Val
     )?;
     Ok(Some(credentials(&control, &stream, id, g.cursor)))
 }
-fn position(db: &Connection, uid: i64, fid: &str) -> Result<(i64, i64, bool)> {
+pub(super) fn position(db: &Connection, uid: i64, fid: &str) -> Result<(i64, i64, bool)> {
     let sql = "SELECT p.position_ms,p.revision,coalesce(e.finished,0) FROM nas_progress p
                LEFT JOIN nas_play_events e ON e.file=p.file AND e.user_id=p.user_id AND e.revision=p.revision
                WHERE p.user_id=? AND p.file=?";
@@ -305,7 +305,13 @@ async fn play(
     if token.len() != 64 {
         return Err(missing());
     }
-    stream::serve(s, auth::digest(token.as_bytes()), Some(fid), method, h).await
+    stream::serve(
+        s,
+        stream::Access::Audio(auth::digest(token.as_bytes()), fid),
+        method,
+        h,
+    )
+    .await
 }
 async fn guide(
     State(s): State<Store>,
