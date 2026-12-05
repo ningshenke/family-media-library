@@ -66,12 +66,11 @@ pub(super) fn index(db: &Connection, library: &str, media: &[File], assets: &[Fi
             stem = shorter;
         }
     }
-    db.execute("DELETE FROM nas_sidecar_files WHERE library=? AND NOT EXISTS (SELECT 1 FROM nas_sidecar_links WHERE sidecar=nas_sidecar_files.id)",[library])?;
     Ok(())
 }
 
 pub(super) fn tracks(db: &Connection, fid: &str) -> Result<Vec<Value>> {
-    let mut q = db.prepare("SELECT a.id,a.name,a.format FROM nas_sidecar_links j JOIN nas_sidecar_files a ON a.id=j.sidecar WHERE j.file=? ORDER BY a.name COLLATE NOCASE,a.name")?;
+    let mut q = db.prepare("SELECT a.id,a.name,a.format FROM nas_sidecar_links j JOIN nas_sidecar_files a ON a.id=j.sidecar WHERE j.file=? ORDER BY CASE lower(a.name) WHEN 'tvshow.nfo' THEN 2 WHEN 'season.nfo' THEN 1 ELSE 0 END,a.name COLLATE NOCASE,a.name")?;
     Ok(q.query_map([fid], |r| Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"format":r.get::<_,String>(2)?})))?.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -131,6 +130,26 @@ pub(super) async fn read_as(
     if let Some(info) = info {
         return Ok(Json(serde_json::from_str(&info).map_err(Error::internal)?));
     }
+    let body = fetch(s, &c, &a).await?;
+    s.work(move |db| {
+        let tx = db.transaction()?;
+        let (current, _) = lookup(&tx, &key, &ids)?;
+        if current.revision != c.revision {
+            return Err(changed());
+        }
+        if a.mime == "NFO" {
+            tx.execute(
+                "UPDATE nas_sidecar_files SET info=? WHERE id=?",
+                params![body.to_string(), a.id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(Json(body))
+    })
+    .await
+}
+
+pub(super) async fn fetch(s: &Store, c: &Config, a: &File) -> Result<Value> {
     let max = match a.mime.as_str() {
         "LRC" => crate::audio_guide::MAX_TEXT,
         "NFO" => crate::video_recognition::LIMIT as usize,
@@ -141,8 +160,8 @@ pub(super) async fn read_as(
     }
     let _permit = s.nas.transfers.try_acquire().map_err(|_| busy())?;
     let bytes = tokio::time::timeout(Duration::from_secs(25), async {
-        let url = stream::resolved_url(&s.nas, &c, &a).await?;
-        let mut reply = stream::download(&s.nas, &c, url, None).await?;
+        let url = stream::resolved_url(&s.nas, c, a).await?;
+        let mut reply = stream::download(&s.nas, c, url, None).await?;
         stream::check_response(&reply, None, a.size as u64, a.size as u64)?;
         let mut data = Vec::with_capacity(a.size as usize);
         while let Some(chunk) = reply.chunk().await.map_err(|_| remote::unavailable())? {
@@ -165,20 +184,5 @@ pub(super) async fn read_as(
         }
         _ => json!({"vtt":crate::subtitle_text::normalize(&bytes,&a.mime)?}),
     };
-    s.work(move |db| {
-        let tx = db.transaction()?;
-        let (current, _) = lookup(&tx, &key, &ids)?;
-        if current.revision != c.revision {
-            return Err(changed());
-        }
-        if a.mime == "NFO" {
-            tx.execute(
-                "UPDATE nas_sidecar_files SET info=? WHERE id=?",
-                params![body.to_string(), a.id],
-            )?;
-        }
-        tx.commit()?;
-        Ok(Json(body))
-    })
-    .await
+    Ok(body)
 }

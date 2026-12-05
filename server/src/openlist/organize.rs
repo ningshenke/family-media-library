@@ -15,12 +15,12 @@ struct Part {
     season: Option<u16>,
     episode: Option<u16>,
 }
-struct Group {
-    key: String,
-    kind: &'static str,
+pub(super) struct Group {
+    pub(super) key: String,
+    pub(super) kind: &'static str,
     title: String,
-    folder: String,
-    season: Option<u16>,
+    pub(super) folder: String,
+    pub(super) season: Option<u16>,
     episode: Option<u16>,
 }
 
@@ -51,7 +51,7 @@ fn track_number(name: &str) -> u32 {
     let digits = name.bytes().take_while(u8::is_ascii_digit).count();
     name[..digits].parse().unwrap_or(u32::MAX)
 }
-fn group(path: &str, mime: &str, library: &str, root: &str) -> Group {
+pub(super) fn group(path: &str, mime: &str, library: &str, root: &str) -> Group {
     let (dir, name) = parent(path);
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
     let (outer, leaf) = parent(dir);

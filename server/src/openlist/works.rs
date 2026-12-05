@@ -196,6 +196,9 @@ async fn detail(
         let tx=db.transaction()?;
         let uid=access(&tx,&key,&lib)?;
         let mut header=work(&tx,&id,&lib,uid)?;
+        if matches!(header["kind"].as_str(), Some("film"|"series")) {
+            header["directoryInfo"]=directory_nfo::detail(&tx,&id,f.season)?;
+        }
         let (target,replay)=resume(&tx,&id,uid)?;
         let mut seasons=tx.prepare("SELECT DISTINCT season FROM nas_work_items WHERE work=? AND season IS NOT NULL ORDER BY season")?;
         header["seasons"]=json!(seasons.query_map([&id],|r|r.get::<_,u16>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);

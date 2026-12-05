@@ -168,7 +168,7 @@ const nasLibrary = (() => {
       $("nasScan").disabled=true; notice("正在扫描家庭存储…");
       try {
         const r=await api(base+"/"+lib.id+"/scan","POST");
-        if (turn===serial) {await load(lib.id); notice("已扫描 "+r.count+" 个影音文件。");}
+        if (turn===serial) {await load(lib.id); notice("已扫描 "+r.count+" 个影音文件。"+(r.unreadDirectoryInfo ? "有 "+r.unreadDirectoryInfo+" 份目录资料未采用，请核对 NFO 类型、季号和存储连接后重扫。":""));}
       } catch(e) {if(turn===serial) notice(e.message);throw e;}
       finally {if (turn===serial) $("nasScan").disabled=false;}
     });

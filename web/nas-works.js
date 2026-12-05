@@ -47,6 +47,15 @@ const nasWorks = (() => {
       if(active.signal.aborted)return;
       work=data; fields().open=true; $("nasWorkIndex").hidden=true;$("nasWorkDetail").hidden=false;
       $("nasWorkTitle").textContent=data.title;
+      const folderInfo=data.directoryInfo, infoBox=$("nasWorkInfo");
+      infoBox.replaceChildren();
+      for(const info of [folderInfo?.work,folderInfo?.season]){
+        if(!info)continue;
+        if(info.kind==="season" && info.title)infoBox.append(element("strong",info.title));
+        const facts=[info.year,info.genre].filter(Boolean).join(" · ");
+        if(facts)infoBox.append(element("p",facts));
+        if(info.synopsis)infoBox.append(element("p",info.synopsis));
+      }
       $("nasWorkStatus").textContent=[names[data.kind],data.folder].filter(Boolean).join(" · ");
       $("nasFavorite").textContent=data.favorite?"取消收藏":"收藏作品";
       $("nasResumeWork").textContent=(data.replay?"从头播放":"播放 / 继续")+" · "+data.resume.name;
@@ -55,7 +64,10 @@ const nasWorks = (() => {
       const selector=$("nasSeason");
       if (!more || previous!==id) {
         selector.replaceChildren(new Option("全部季",""));
-        for (const n of data.seasons) selector.add(new Option(n===0?"特别篇":"第 "+n+" 季",String(n)));
+        for (const n of data.seasons) {
+          const name=folderInfo?.seasonNames?.[n], label=n===0?"特别篇":"第 "+n+" 季";
+          selector.add(new Option(name && name!==label ? label+" · "+name : label,String(n)));
+        }
         selector.value=season; $("nasSeasonBox").hidden=!data.seasons.length;
       }
       for (const part of data.items){
