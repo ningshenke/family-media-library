@@ -214,7 +214,12 @@ class ReadingActivity : Activity() {
         layout.fitsSystemWindows = true
         layout.addView(web)
         setContentView(layout)
-        val path = if (intent.getBooleanExtra("offline", false)) "/offline/" else "/"
+        val resume = intent.getStringExtra("movedDownload")
+        val path = when {
+            !intent.getBooleanExtra("offline", false) -> "/"
+            !localOnly && resume != null && Regex("[0-9a-f]{32}").matches(resume) -> "/offline/?media=1&resume=$resume"
+            else -> "/offline/"
+        }
         web.loadUrl(origin.toString() + path)
     }
 

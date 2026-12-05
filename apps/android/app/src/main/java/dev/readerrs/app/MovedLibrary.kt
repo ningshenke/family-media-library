@@ -27,18 +27,20 @@ internal class MovedLibrary(private val address: String, private val old: Instal
                                   private val pair: String) {
     private var token = ""
     private var owner = ""
+    private var destinationTag = ""
 
     private fun currentLogin() = current.request("session", JSONObject()).getString("token")
 
-    private fun <T> response(path: String, payload: JSONObject?, method: String, read: (InputStream) -> T): T {
+    private fun <T> connected(path: String, payload: JSONObject?, method: String, read: (HttpURLConnection) -> T): T {
         val connection = URL("$address/api/v1$path").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.connectTimeout = 7000
-            connection.readTimeout = 15000
+            connection.readTimeout = if (method == "HEAD") 120000 else 15000
             connection.requestMethod = method
-            connection.setRequestProperty("Authorization", "Bearer $token")
+            if (!path.startsWith("/play/video/")) connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Accept-Encoding", "identity")
             if (payload != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
@@ -53,8 +55,22 @@ internal class MovedLibrary(private val address: String, private val old: Instal
                 409 -> "记录已变化，请重新核对。"
                 else -> "新书房返回 HTTP $status。"
             })
-            return connection.inputStream.use(read)
+            return read(connection)
         } finally { connection.disconnect() }
+    }
+
+    private fun <T> response(path: String, payload: JSONObject?, method: String, read: (InputStream) -> T): T =
+        connected(path, payload, method) { it.inputStream.use(read) }
+
+    fun mediaHeader(path: String): JSONObject {
+        check(owner.isNotEmpty() && currentLogin() == token) { "新地址登录已变化，请重新核对。" }
+        return connected(path, null, "HEAD") { c ->
+            val etag = c.getHeaderField("ETag").orEmpty()
+            val type = c.contentType.orEmpty()
+            check(c.contentLengthLong > 0 && etag.startsWith('"') && etag.endsWith('"') &&
+                (type.startsWith("video/") || type.startsWith("audio/"))) { "新书房未返回可核对的影音版本。" }
+            JSONObject().put("size", c.contentLengthLong).put("etag", etag).put("type", type)
+        }
     }
 
     private fun <T> request(path: String, payload: JSONObject?, method: String, read: (JsonReader) -> T): T =
@@ -110,6 +126,7 @@ internal class MovedLibrary(private val address: String, private val old: Instal
         val binding = proof(profile, login.getString("tag"))
         check(currentLogin() == token) { "新地址的账号已切换，请重新核对。" }
         check(matches.edit().putString(pair, binding).commit()) { "手机未能保存换址确认，请重试。" }
+        destinationTag = login.getString("tag")
         owner = expected
         return profile.getString("name")
     }
@@ -117,6 +134,11 @@ internal class MovedLibrary(private val address: String, private val old: Instal
     fun source(op: String, input: JSONObject = JSONObject()): JSONObject {
         check(owner.isNotEmpty() && currentLogin() == token) { "新地址的账号已切换，请重新核对。" }
         return old.request(op, input.put("owner", owner))
+    }
+
+    fun destination(op: String, input: JSONObject): JSONObject {
+        check(owner.isNotEmpty())
+        return current.request(op, input.put("owner", owner).put("tag", destinationTag))
     }
 
     fun pending(): JSONArray = source("list").getJSONArray("items")

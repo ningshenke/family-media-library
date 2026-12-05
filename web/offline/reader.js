@@ -766,6 +766,8 @@ async function start() {
   if(mediaKind!==null){
     if(["video","music","audiobook","nas"].includes(mediaKind))$("mediaKind").value=mediaKind;
     await offlineMedia.open(id.online);
+    const resume=new URLSearchParams(location.search).get("resume");
+    if(resume && id.online)offlineMedia.resumeMoved(resume).catch(e=>{$("mediaStatus").textContent=e.message;});
     if(id.online && mediaKind==="nas")await offlineMedia.search().catch(e=>{$("mediaStatus").textContent=e.message;});
   }
   else if (id.online && wanted) await choose(wanted);

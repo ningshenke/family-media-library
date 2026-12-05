@@ -90,7 +90,7 @@ class AddressRecoveryActivity : Activity() {
         val prefs = getSharedPreferences("server", MODE_PRIVATE)
         fun vault(url: String, side: String): InstalledDownloadBridge {
             val scripts = listOf("offline/sha256.js", "offline/device-session.js", "offline/store.js", "offline/media-store.js",
-                "relocation/media.js", "relocation/notes.js", "relocation/positions.js")
+                "relocation/media.js", "relocation/transfers.js", "relocation/notes.js", "relocation/positions.js")
             return InstalledDownloadBridge(url, prefs.getLong("loginGeneration:$url", 0),
                 JSONObject().put("side", side), scripts).also { it.open(this) }
         }
@@ -118,6 +118,7 @@ class AddressRecoveryActivity : Activity() {
         button("核对待同步的阅读位置") { refresh() }
         button("核对待同步的批注") { showNotes() }
         button("核对待同步的影音进度") { showMedia() }
+        button("接续未完成的影音下载") { showDownloads() }
     }
 
     private fun refresh(prefix: String = "") {
@@ -148,6 +149,56 @@ class AddressRecoveryActivity : Activity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun showDownloads(after: String? = null, previous: List<String?> = emptyList()) {
+        val room = positions ?: return
+        val downloads = MovedDownloads(room)
+        actions()
+        work("正在核对书房和下载任务…", { room.identify() to downloads.list(after) }) { (name, page) ->
+            val items = page.getJSONArray("items")
+            status.text = if (items.length() == 0 && after == null) "「$name」在旧地址没有未完成的影音下载。"
+                else "「$name」旧地址的未完成下载 · 第 ${previous.size + 1} 组"
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val title = item.getString("title")
+                val prefix = android.text.format.Formatter.formatShortFileSize(this,item.getLong("bytes"))
+                button("$title · 已下载 $prefix") {
+                    AlertDialog.Builder(this).setTitle(title)
+                        .setMessage("核对新书房的版本后，把手机已有的 $prefix 复制到新地址，再下载剩余部分。旧副本继续保留。")
+                        .setPositiveButton("接到新地址") { _, _ -> transfer(downloads, item) }
+                        .setNegativeButton("稍后", null).show()
+                }
+            }
+            if (previous.isNotEmpty()) button("上一组下载") { showDownloads(previous.last(), previous.dropLast(1)) }
+            if (!page.isNull("after")) button("下一组下载") { showDownloads(page.getString("after"), previous + listOf(after)) }
+        }
+    }
+
+    private fun transfer(downloads: MovedDownloads, item: JSONObject) {
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        rows.removeAllViews()
+        rows.addView(Button(this).apply {
+            text = "暂停接续"
+            setOnClickListener { running.set(false); isEnabled = false; status.text = "正在暂停…" }
+        })
+        work("正在核对原件和播放版本…", {
+            try {
+                var lastPercent = -1
+                downloads.transfer(item.getString("key"),item.getString("generation"),running::get) { copied, total ->
+                    val percent = if (total == 0L) 100 else (100.0 * copied / total).toInt()
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        runOnUiThread { if (!isDestroyed && running.get()) status.text = "正在复制手机已有分片 · $percent%" }
+                    }
+                }
+            } finally { runOnUiThread { if (!isDestroyed) actions() } }
+        }) { nonce ->
+            status.text = "已将下载任务接到新地址。"
+            startActivity(Intent(this, ReadingActivity::class.java).putExtra("server", current)
+                .putExtra("loginGeneration",getSharedPreferences("server", MODE_PRIVATE).getLong("loginGeneration:$current",0))
+                .putExtra("offline",true).putExtra("movedDownload",nonce))
         }
     }
 

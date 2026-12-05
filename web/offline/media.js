@@ -314,6 +314,18 @@ const offlineMedia=(()=>{
     panel("media");await render();
     if(refresh && navigator.onLine)sync().catch(e=>status(e.message));
   }
+  async function resumeMoved(nonce){
+    const who=owner, pref="movedDownload:"+who;
+    if(!/^[a-f0-9]{32}$/.test(nonce) || !live(who))return;
+    const handoff=await readerDeviceSession.readPreference(pref);
+    if(handoff?.nonce!==nonce || handoff.tag!==sha256(sessionToken))return;
+    const job=await mediaStore.item(who,handoff.key);
+    if(!job || job.unavailable || job.generation!==handoff.generation)throw Error("下载已移除或更换，请重新选择。");
+    // Consume only this handoff. A newer recovery on the same account may have selected another item.
+    if(!await readerDeviceSession.consumePreference(pref,"nonce",nonce) || !live(who))return;
+    if(job.bytes===job.size){status("新地址已有完整下载，可断网播放。");return;}
+    await queue([job],job.compatible);
+  }
   function init(){
     window.addEventListener("message",e=>{
       if(e.source || e.data!=="family-downloaded-audio-v1" || !e.ports[0])return;
@@ -343,5 +355,5 @@ const offlineMedia=(()=>{
     document.addEventListener("visibilitychange",()=>{if(document.hidden)storePosition();});
     window.addEventListener("pagehide",()=>storePosition());
   }
-  return {init,open,reset,sync,search};
+  return {init,open,reset,sync,search,resumeMoved};
 })();

@@ -28,23 +28,28 @@ const mediaStore=(()=>{
   const sameAlbum=(a,b)=>a.kind===b.kind && (a.library || b.library?
     a.library===b.library && a.collectionId===b.collectionId:a.work===b.work);
   const rows=(table,owner)=>tx([table],false,s=>read(s.getAll(prefix(owner))));
-  function pendingPage(owner,after,limit){
+  function page(table,owner,after,limit,select){
     const range=after ? IDBKeyRange.bound([owner,after],[owner,[]],true) : prefix(owner);
-    return tx(["points"],false,points=>new Promise((resolve,reject)=>{
-      const items=[], request=points.openCursor(range);
+    return tx([table],false,store=>new Promise((resolve,reject)=>{
+      const items=[], request=store.openCursor(range);
       request.onerror=()=>reject(request.error);
       request.onsuccess=()=>{
         const cursor=request.result;
         if(!cursor){resolve({items,after:null});return;}
-        const {dirty,key,kind,title}=cursor.value;
-        if(dirty){
+        const item=select(cursor.value);
+        if(item){
           if(items.length===limit){resolve({items,after:items[limit-1].key});return;}
-          items.push({key,kind,title});
+          items.push(item);
         }
         cursor.continue();
       };
     }));
   }
+  const pendingPage=(owner,after,limit)=>page("points",owner,after,limit,p=>
+    p.dirty && {key:p.key,kind:p.kind,title:p.title});
+  const partialPage=(owner,after,limit)=>page("items",owner,after,limit,m=>
+    m.size!==m.bytes && {key:m.key,title:m.title,bytes:m.bytes,size:m.size,generation:m.generation});
+  const item=(owner,key)=>tx(["items"],false,items=>read(items.get([owner,key])));
   function initial(owner,m){
     return {owner,key:work(m),kind:m.kind,work:m.work,library:m.library,title:m.title,...m.progress,dirty:false};
   }
@@ -202,18 +207,19 @@ const mediaStore=(()=>{
       return {first,tracks,point,byTrack};
     });
   }
-  async function audioSlice(m,offset,count){
+  async function storedSlice(m,offset,count,partial=false){
     const part=await tx(["items","parts"],false,async(items,parts)=>{
       const current=await read(items.get([m.owner,m.key]));
-      if(current?.generation!==m.generation || current.unavailable || current.bytes!==current.size)throw Error("音频下载已更改");
+      if(current?.generation!==m.generation || current.unavailable || (!partial && current.bytes!==current.size) ||
+          offset<0 || offset>current.bytes || (partial && count>current.bytes-offset))throw Error("设备下载已变化，请重新核对。");
       if(!count)return null;
       const range=IDBKeyRange.bound([m.owner,m.key,0],[m.owner,m.key,offset]);
       return (await read(parts.openCursor(range,"prev")))?.value;
     });
     if(!count)return null;
     const start=offset-(part?.offset??0);
-    if(!part || start<0 || start>=part.blob.size)throw Error("设备上的音频分片不完整");
+    if(!part || start<0 || start>=part.blob.size)throw Error("设备上的影音分片不完整");
     return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
   }
-  return {guide,audioPlan,audioSlice,rows,pendingPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum};
+  return {guide,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum};
 })();

@@ -9,12 +9,17 @@ addEventListener("message", event => {
     if (!token) throw Error("请先在此地址登录原账号。");
     if (scope.side === "destination" && op === "session") return {token, tag:sha256(token)};
     if (scope.side === "destination" && op === "tag") return {tag:sha256(token)};
+    if (scope.side === "destination" && ["transferBegin","transferAppend","transferReady"].includes(op)) {
+      if (sha256(token) !== input.tag) throw Error("新书房账号已切换，请重新确认。");
+      return receiveTransfer(op,input);
+    }
     if (scope.side !== "source") throw Error("不支持此操作。");
     const profile = JSON.parse(localStorage.getItem("reader.offline.identity.v1"));
     if (!profile || !await readerDeviceSession.permitsDownload(profile.owner, profile.tag))
       throw Error("旧地址没有当前账号可用的离线登录记录。");
     if (op === "identity") return {owner:profile.owner, name:profile.name, tag:profile.tag};
     if (input.owner !== profile.owner) throw Error("旧地址的账号已切换。");
+    if (["partialList","partialJob","partialRead","partialAccess"].includes(op)) return readTransfer(op, profile.owner, input);
     if (["mediaList", "mediaPoint", "mediaFinish", "mediaAccess"].includes(op)) return movedMedia(op, profile.owner, input);
     if (["noteList", "noteDraft", "noteFinish"].includes(op)) return movedNotes(op, profile.owner, input);
     if (op === "list") {
