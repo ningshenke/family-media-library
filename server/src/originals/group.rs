@@ -15,7 +15,7 @@ type Roots = HashSet<PathBuf>;
 pub(crate) fn scan_roots(db: &Connection, root: &Path) -> Result<(Roots, Roots)> {
     let mut separate = Roots::new();
     let mut pending = Roots::new();
-    let mut stmt=db.prepare("SELECT path,0 FROM comic_managed_roots UNION ALL SELECT source,1 FROM comic_group_jobs WHERE state='pending' UNION ALL SELECT target,1 FROM comic_group_jobs WHERE state='pending' AND target<>''")?;
+    let mut stmt=db.prepare("SELECT path,0 FROM comic_managed_roots UNION ALL SELECT path,0 FROM shared_locations WHERE book LIKE 'dir-%' UNION ALL SELECT source,1 FROM comic_group_jobs WHERE state='pending' UNION ALL SELECT target,1 FROM comic_group_jobs WHERE state='pending' AND target<>''")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))? {
         let (path, active) = row?;
         let path = root.join(path);

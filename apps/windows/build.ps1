@@ -1,0 +1,39 @@
+param(
+    [string]$ToolCache = (Join-Path $PSScriptRoot '../../.runtime/windows-tools'),
+    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.110.0')
+)
+$ErrorActionPreference = 'Stop'
+$ToolCache = [IO.Path]::GetFullPath($ToolCache)
+$OutDir = [IO.Path]::GetFullPath($OutDir)
+$payload = Join-Path $ToolCache 'desktop-payload'
+foreach ($dir in @($ToolCache, $OutDir, $payload)) {
+    [IO.Directory]::CreateDirectory($dir) | Out-Null
+}
+function Expand-Verified($name, $uri, $hash) {
+    $archive = Join-Path $ToolCache ($name + '.zip')
+    if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+        Invoke-WebRequest $uri -OutFile $archive
+    }
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $hash) { throw ("Incorrect archive digest: " + $name) }
+    $destination = Join-Path $ToolCache ($name + '-sdk')
+    Expand-Archive -LiteralPath $archive -DestinationPath $destination -Force
+    return $destination
+}
+$web = Expand-Verified 'webview' 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4370.26/microsoft.web.webview2.1.0.4370.26.nupkg' '1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4'
+$wix = Expand-Verified 'wix-verified' 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' '6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31'
+$core = 'Microsoft.Web.WebView2.Core.dll'
+$forms = 'Microsoft.Web.WebView2.WinForms.dll'
+foreach ($assembly in @($core, $forms)) { Copy-Item -LiteralPath (Join-Path $web "lib/net462/$assembly") -Destination $payload }
+Copy-Item -LiteralPath (Join-Path $web 'runtimes/win-x64/native/WebView2Loader.dll') -Destination $payload
+Copy-Item -LiteralPath (Join-Path $web 'LICENSE.txt') -Destination (Join-Path $payload 'WebView2-LICENSE.txt')
+$csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+$app = Join-Path $payload 'FamilyMediaLibrary.exe'
+& $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/out:$app" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/reference:$payload\$core" "/reference:$payload\$forms" (Join-Path $PSScriptRoot 'LibraryWindow.cs')
+if ($LASTEXITCODE) { throw 'Desktop compilation failed' }
+$obj = Join-Path $ToolCache 'family-desktop.wixobj'
+& (Join-Path $wix 'candle.exe') -nologo "-dPayload=$payload" -out $obj (Join-Path $PSScriptRoot 'installer.wxs')
+if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.110.0-windows-x64.msi'
+& (Join-Path $wix 'light.exe') -nologo -spdb -out $msi $obj
+if ($LASTEXITCODE) { throw 'MSI linking failed' }
+Get-FileHash -LiteralPath $msi

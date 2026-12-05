@@ -321,19 +321,30 @@ fn read_limited_book(root: &FsPath, path: &FsPath, limit: usize) -> Result<Vec<u
     Ok(bytes)
 }
 pub async fn scan(State(store): State<Store>, h: HeaderMap) -> Result<Json<Value>> {
-    let key = session(&h)?;
+    scan_mounted(store, Some(session(&h)?)).await
+}
+
+/// The maintenance CLI runs with the service stopped and the production mounts attached.
+pub async fn scan_offline(store: Store) -> Result<Value> {
+    Ok(scan_mounted(store, None).await?.0)
+}
+
+async fn scan_mounted(store: Store, key: Option<String>) -> Result<Json<Value>> {
     let root = store.books.clone();
     let gate = store.ingest.clone();
     store
         .work(move |db| {
-            user(db, &key)?.require_admin()?;
+            if let Some(key) = key { user(db, &key)?.require_admin()?; }
             let _permit = gate.try_acquire_owned().map_err(|_| ingest_busy())?;
             db.execute_batch("CREATE TEMP TABLE seen(path TEXT PRIMARY KEY)")?;
             let mut files = 0;
             let mut failures = Vec::new();
             let mut failed = 0;
             let mut claimed = std::collections::HashSet::new();
-            let (separate,pending)=crate::originals::scan_roots(db,&root)?;
+            let (mut separate,pending)=crate::originals::scan_roots(db,&root)?;
+            let known = db.prepare("SELECT id FROM books WHERE format='comic-dir'")?
+                .query_map([], |row| row.get::<_,String>(0))?
+                .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
             db.execute("INSERT OR IGNORE INTO seen SELECT l.path FROM locations l JOIN comic_group_jobs j ON j.state='pending'
                 AND (l.path=j.source OR substr(l.path,1,length(j.source)+1)=j.source||'/' OR l.path=j.target OR substr(l.path,1,length(j.target)+1)=j.target||'/')",[])?;
             for item in WalkDir::new(&root)
@@ -362,7 +373,7 @@ pub async fn scan(State(store): State<Store>, h: HeaderMap) -> Result<Json<Value
                 let result = (|| -> Result<bool> {
                     let (id, book) = if directory {
                         let Some((id, book, children)) =
-                            crate::comic::directory(&root, item.path(),&separate)?
+                            crate::comic::scan_directory(&root, item.path(), &mut separate, &known)?
                         else {
                             return Ok(false);
                         };

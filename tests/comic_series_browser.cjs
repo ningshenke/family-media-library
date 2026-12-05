@@ -1,0 +1,58 @@
+async page => {
+  let stage = "opening the library";
+  try {
+    const el = id => page.locator("#"+id);
+    const idle = () => page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
+    await page.setViewportSize({width:440,height:880});
+    await el("name").fill("馆员");
+    await el("password").fill(FIXTURE_PASSWORD);
+    await el("enter").click();
+    await page.locator('button[data-view="library"]').click();
+    const card = page.locator("#books .book").filter({hasText:"漫画合集"}).first();
+    await card.waitFor();
+    const picker = card.locator("select");
+    const options = await picker.locator("option").allTextContents();
+    if(!options[0].includes("封面") || !options[1].includes("第001话") || !options[2].includes("第002话")) throw Error("Chapter order");
+    await picker.selectOption({index:1});
+    await card.getByRole("button",{name:/^(继续阅读|阅读)$/}).click();
+    await el("comicIssueBar").waitFor();
+    const drawn = () => page.waitForFunction(() => {
+      const canvas=document.querySelector("#pdfScroll canvas");
+      if(!canvas || canvas.width < 2 || canvas.height < 2)return false;
+      const ctx=canvas.getContext("2d");
+      if(!ctx)return false;
+      const {data}=ctx.getImageData(0,0,canvas.width,canvas.height);
+      for(let i=0;i<data.length;i+=256)if(data[i+3] && Math.min(data[i],data[i+1],data[i+2])<230)return true;
+      return false;
+    });
+    stage="rendering the first issue";
+    await drawn();
+    const last=await el("pdfPage").getAttribute("max");
+    await el("pdfPage").fill(last);
+    stage="jumping to the final page";
+    await idle();
+    await el("pdfTurn").click();
+    await page.waitForFunction(n=>document.querySelector("#position").textContent.startsWith(n+" / "),last);
+    stage="crossing a page boundary";
+    await idle();
+    await el("next").click();
+    await page.waitForFunction(()=>document.querySelector("#readBook").textContent.includes("第002话") && document.querySelector("#position").textContent.startsWith("1 / "));
+    await drawn();
+    await idle();
+    await el("next").click();
+    await page.waitForFunction(()=>document.querySelector("#position").textContent.startsWith("2 / "));
+    stage="reopening the saved chapter";
+    await idle();
+    await page.reload();
+    await page.locator('button[data-view="library"]').click();
+    await card.getByRole("button",{name:"继续阅读",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#readBook").textContent.includes("第002话") && document.querySelector("#position").textContent.startsWith("2 / "));
+    await drawn();
+    return {resumed:true,chapters:options.length};
+  } catch (error) {
+    const state = await page.evaluate(()=>[...["readBook","position","pdfStatus","status","comicIssue"]].map(id=> {
+      const el=document.getElementById(id);return id+"="+(el?.value??el?.textContent??"").slice(0,100);
+    }).join(", "));
+    throw Error(stage+": "+state+"; "+error.message);
+  }
+}

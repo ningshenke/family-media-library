@@ -137,7 +137,7 @@ function adjacentPage(state, step) {
 function turnAdjacent(step) {
   if (editionView) return moveEdition(step);
   const page = adjacentPage(reading, step);
-  if (page == null) return;
+  if (page == null) return comicSeries.cross(reading, step);
   const hit = reading.activeHit;
   if (hit && hit.start.page <= page && page <= hit.end.page) {
     return turn(page, page === hit.start.page ? hit.start.offset : 0, hit);

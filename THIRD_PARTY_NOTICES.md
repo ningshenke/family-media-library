@@ -32,3 +32,5 @@ Docker 镜像使用 Debian 的 libass 0.17.1 绘制 ASS / SSA，使用 Noto Sans
 影片资料使用 Wikidata 提供的 CC0 结构化数据。匹配界面标明资料提供方和对应条目，使用者自行选择采用的字段。[Wikidata 数据使用与接口说明](https://www.wikidata.org/wiki/Wikidata:Data_access)
 
 音乐匹配使用 MusicBrainz 的录音、艺人署名、发行名称、地区、日期与公开标识。匹配页链接到相应录音与发行，家庭实例按需调用查询接口。[MusicBrainz 数据许可](https://musicbrainz.org/doc/About/Data_License) · [接口使用与限流](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)
+
+Windows 桌面客户端通过 Microsoft WebView2 SDK 连接本机的 WebView2 运行时。MSI 随附 SDK 的加载器、.NET 控件及原始许可。WiX 3.14.1 用于构建安装包。组件版本及下载摘要见 `apps/windows/build.ps1`。[Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) · [WiX 工具集](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm)

@@ -1,6 +1,10 @@
 # 家庭影视音乐小说库
 
-在自己的电脑、NAS 或 Linux 主机上保存书籍和影音，用浏览器或 Android 手机阅读、观看和收听。Rust 服务管理原件、账号、个人书架、笔记及进度。
+在自己的电脑、NAS 或 Linux 主机上保存书籍和影音，用浏览器、Windows 桌面客户端或 Android 手机阅读、观看和收听。Rust 服务管理原件、账号、个人书架、笔记及进度。
+
+## 安装客户端
+
+在 [GitHub Releases](https://github.com/ningshenke/family-media-library/releases/latest) 下载 Windows x64 的 MSI 或 Android 的 APK。同一发布页提供 SHA-256 校验文件。Windows 安装后，从开始菜单打开「家庭影视音乐小说库」，填写家庭服务器地址；桌面版使用 Microsoft Edge WebView2 运行时。手机与服务器在同一局域网时，在 Android 客户端填写服务器的局域网地址。两端登录同一账号即可接着读。
 
 ## 启动书房
 
@@ -20,6 +24,7 @@ docker compose exec server reader-rs-server setup-code
 ## 使用
 
 - **搜索家庭库**　在书架或书库顶部输入关键词，按回车或点「搜索」，同一页会列出书籍、影视、音乐和有声书。可以组合书名与作者、剧名与集数、歌名与艺人，或直接搜有声书的章节名。点结果即可阅读或播放；「返回搜索结果」会保留查询和已展开的列表。
+- **读分话漫画**　把同一部作品的分话 PDF 或 CBZ 放在同一个书籍子目录，以 `第1话.pdf`、`第2话.pdf`、`第10话.pdf` 等方式命名，可另加 `封面.pdf`。扫描后，至少有两话的目录会显示为一张漫画合集卡片。可以选话、整套加入书架，或在一话末页继续翻到下一话。整套目录改名或挪动后重新扫描，同内容分话沿用原书签和阅读位置。
 - **读书**　在「书库」上传中文 TXT、EPUB、无 DRM Kindle、PDF 或 CBZ/ZIP 漫画，或放入书籍目录后扫描。加入「我的书架」后，在另一台设备登录同一账号可接续阅读。阅读页提供按页、章节和全书百分比跳转、搜索定位、主题及朗读。支持下载到离线书房。
 - **恢复自己的笔记**　打开「我的笔记 → 从 JSON 恢复」，选取以前从书房导出的 JSON 文件，也可粘贴导出内容。预览列出书名、位置和摘录。书名有变化时可核对当前书名和旧书名。勾选要恢复的书签、高亮、批注或书评，再点「恢复本组所选」。已有相同内容会跳过；冲突行同时显示两份内容，要采用文件中的版本需单独勾选。每次确认只写入当前账号。原书暂缺时，可以先重新入库同一原件再预览。
 - **向选中的原文提问**　管理员在「管理 → AI 阅读辅助与影音分类设置」填写书房容器可访问的完整 Chat Completions 地址（例如同一 Docker 网络中的 `http://model:8080/v1/chat/completions`）、模型名及服务需要的密钥，勾选启用后保存。阅读文字页时选中一段原文，在「本页笔记」点「询问选区」。支持映射到正文的出版排版也有这个按钮。核对发送目的地、模型和原文后，可以选择翻译、解释或输入自己的问题，点「发送选区」。收到回答后点「存为原文批注」，可以编辑并保存到当前账号。
@@ -115,7 +120,7 @@ cd apps/android
 ./gradlew :app:assembleDebug
 ```
 
-Windows 使用 `gradlew.bat`。安装 `app/build/outputs/apk/debug/app-debug.apk` 后输入书房根地址。最低支持 Android API 26。包名 `dev.readerrs.app` 和既有客户端协议兼容。签名材料由构建者在本机管理。
+Windows x64 桌面安装包可用 PowerShell 运行 `./apps/windows/build.ps1` 构建。Android 在 Windows 上使用 `gradlew.bat`。安装 `app/build/outputs/apk/debug/app-debug.apk` 后输入书房根地址。最低支持 Android API 26。包名 `dev.readerrs.app` 和既有客户端协议兼容。签名材料由构建者在本机管理。
 
 ## 开发
 

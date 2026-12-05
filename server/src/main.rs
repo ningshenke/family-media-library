@@ -27,6 +27,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return healthcheck(port);
     }
     let store = reader_rs_server::db::Store::configured().map_err(|e| e.1)?;
+    if args.as_slice() == ["scan-books-offline"] {
+        let stats = reader_rs_server::scan_offline(store)
+            .await
+            .map_err(|e| e.1)?;
+        println!("{stats}");
+        if stats["failed"].as_u64() != Some(0) {
+            return Err("Some books could not be indexed".into());
+        }
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("setup-code") {
         println!(
             "{}",

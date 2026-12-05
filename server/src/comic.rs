@@ -244,6 +244,58 @@ fn contents(path: &FsPath) -> Result<Contents> {
     Ok(found)
 }
 type DirectoryBook = (String, Book, Vec<PathBuf>);
+
+fn directory_id<'a>(pages: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    let mut identity = Sha256::new();
+    identity.update(b"reader-rs:comic-directory:v1\0");
+    for (relative, sha) in pages {
+        identity.update((relative.len() as u64).to_be_bytes());
+        identity.update(relative.as_bytes());
+        identity.update(sha.as_bytes());
+    }
+    format!("dir-{}", hex::encode(identity.finalize()))
+}
+
+// Two previously independent image books can look like volumes of a new book
+// after a household member moves them into one directory outside the service.
+pub(crate) fn scan_directory(
+    root: &FsPath,
+    path: &FsPath,
+    separate: &mut std::collections::HashSet<PathBuf>,
+    known: &std::collections::HashSet<String>,
+) -> Result<Option<DirectoryBook>> {
+    let parsed = directory(root, path, separate)?;
+    let Some((id, book, children)) = &parsed else {
+        return Ok(None);
+    };
+    if known.is_empty() || children.is_empty() || known.contains(id) {
+        return Ok(parsed);
+    }
+    let mut recovered = false;
+    for volume in book
+        .comic
+        .chunk_by(|a, b| a.file.split_once('/').map(|p| p.0) == b.file.split_once('/').map(|p| p.0))
+    {
+        let Some((name, _)) = volume[0].file.split_once('/') else {
+            continue;
+        };
+        if volume.len() < 2 || volume.iter().any(|page| page.entry.is_some()) {
+            continue;
+        }
+        let digest = directory_id(volume.iter().filter_map(|page| {
+            let (_, file) = page.file.split_once('/')?;
+            Some((file, page.sha.as_str()))
+        }));
+        if known.contains(&digest) {
+            recovered |= separate.insert(path.join(name));
+        }
+    }
+    if recovered {
+        directory(root, path, separate)
+    } else {
+        Ok(parsed)
+    }
+}
 pub fn directory(
     root: &FsPath,
     path: &FsPath,
@@ -278,8 +330,6 @@ pub fn directory(
     if !local.pages.is_empty() {
         volumes.insert(0, (String::new(), local.pages))
     }
-    let mut identity = Sha256::new();
-    identity.update(b"reader-rs:comic-directory:v1\0");
     for (volume, pages) in volumes {
         if !volume.is_empty() {
             claimed.push(path.join(&volume))
@@ -306,9 +356,6 @@ pub fn directory(
                 (Some(entry), mime, bytes)
             };
             let sha = digest(&bytes);
-            identity.update((relative.len() as u64).to_be_bytes());
-            identity.update(relative.as_bytes());
-            identity.update(sha.as_bytes());
             let heading = (number == 0).then(|| {
                 if volume.is_empty() {
                     "正文".into()
@@ -329,7 +376,11 @@ pub fn directory(
         }
     }
     Ok(Some((
-        format!("dir-{}", hex::encode(identity.finalize())),
+        directory_id(
+            book.comic
+                .iter()
+                .map(|page| (page.file.as_str(), page.sha.as_str())),
+        ),
         book,
         claimed,
     )))

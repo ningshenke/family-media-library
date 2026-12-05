@@ -101,6 +101,7 @@ async function resetSession() {
   user = null;
   reading = null;
   library = [];
+  comicSeries.reset();
   $("books").replaceChildren();
   $("text").textContent = "";
   delete $("text").readerProjection;
@@ -169,7 +170,9 @@ async function loadCollection(view = collection) {
   const section = $("collection");
   section.inert = true;
   try {
-    library = await api("/books");
+    const [books, series] = await Promise.all([api("/books"), api("/comic-series")]);
+    library = books;
+    comicSeries.load(series, books);
     collection = view;
     reading = null;
     $("owner").textContent = user.name;
@@ -206,7 +209,9 @@ function drawBooks() {
       (collection === "library" || b.onShelf) &&
       bookMetadata.matches(b,query),
   ));
+  const grouped = comicSeries.cards(grid, query, collection, filtered);
   for (const b of filtered) {
+    if (grouped.has(b.id)) continue;
     const card = element("div", "", "book");
     const meta = b.format === "network" ? "已缓存小说" :
       (b.format === "comic-dir" ? "目录漫画" : b.format.toUpperCase()) +
@@ -238,7 +243,7 @@ function drawBooks() {
     grid.append(card);
     bookCovers.add(card,b);
   }
-  if (!filtered.length) {
+  if (!grid.childElementCount) {
     grid.append(
       element(
         "p",
@@ -258,6 +263,7 @@ async function openBook(book, target = null) {
   const state = {
     book,
     ...detail,
+    issue: comicSeries.context(book, target),
     defaultToc: detail.toc,
     toc: readingToc(detail),
     returnToSearch: Boolean(target?.fromSearch),
@@ -292,6 +298,7 @@ async function openBook(book, target = null) {
   txtRules.openBook(state);
   state.selectChapter = chapterPicker(state.toc, $("toc"), $("tocGroup"), page, false);
   $("readBook").textContent = book.title;
+  comicSeries.show(state);
   $("back").textContent = state.returnToSearch ? "← 返回搜索结果" : "← 返回书房";
   panel("reader");
   await drawPage(result, offset, target);
@@ -332,8 +339,8 @@ async function drawPage(result, offset, target) {
   $("chapter").textContent = current?.title || book.title;
   reading.selectChapter(current?.page ?? result.page, current?.offset);
   $("position").textContent = index < 0 ? "已移出来源目录的缓存章节" : (index + 1) + " / " + count;
-  $("prev").disabled = index <= 0;
-  $("next").disabled = index < 0 || index + 1 >= count;
+  $("prev").disabled = index <= 0 && !comicSeries.neighbor(reading, -1);
+  $("next").disabled = index < 0 || (index + 1 >= count && !comicSeries.neighbor(reading, 1));
   renderPassage(result, offset, target);
   await displayPdf(reading,target);
   if(reading.imagePublication && !result.text) {

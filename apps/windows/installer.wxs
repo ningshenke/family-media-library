@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="家庭影视音乐小说库" Language="2052" Codepage="936" Version="0.110.0" Manufacturer="Family Media Library" UpgradeCode="5E693EA8-328C-494F-B217-C1ED33115B30">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" SummaryCodepage="936"/>
+    <MajorUpgrade DowngradeErrorMessage="此电脑已经安装较新版本。"/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder"><Directory Id="AppHome" Name="FamilyMediaLibrary"><Directory Id="INSTALLDIR" Name="Desktop">
+        <Component Id="DesktopApp" Guid="67453490-DB68-472B-BA96-D06631E4D34D" Win64="yes">
+          <File Id="AppExe" Source="$(var.Payload)\FamilyMediaLibrary.exe"/>
+          <File Source="$(var.Payload)\Microsoft.Web.WebView2.Core.dll"/>
+          <File Source="$(var.Payload)\Microsoft.Web.WebView2.WinForms.dll"/>
+          <File Source="$(var.Payload)\WebView2Loader.dll"/>
+          <File Source="$(var.Payload)\WebView2-LICENSE.txt"/>
+          <RegistryValue Root="HKCU" Key="Software\FamilyMediaLibrary\Desktop" Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+          <RemoveFolder Id="RemoveDesktopFolder" Directory="INSTALLDIR" On="uninstall"/>
+          <RemoveFolder Id="RemoveEmptyAppHome" Directory="AppHome" On="uninstall"/>
+          <Shortcut Id="LibraryShortcut" Directory="ProgramMenuFolder" Name="家庭影视音乐小说库" Target="[#AppExe]" WorkingDirectory="INSTALLDIR"/>
+        </Component>
+      </Directory></Directory></Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="Client" Title="家庭影视音乐小说库" Level="1"><ComponentRef Id="DesktopApp"/></Feature>
+  </Product>
+</Wix>

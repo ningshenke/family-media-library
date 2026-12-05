@@ -14,6 +14,7 @@ mod book_upload;
 mod bookmarks;
 mod browse;
 mod comic;
+mod comic_series;
 mod corrections;
 mod covers;
 pub mod db;
@@ -82,6 +83,7 @@ use axum::{
     response::Html,
     routing::{delete, get, post, put},
 };
+pub use library::scan_offline;
 use serde_json::{Value, json};
 
 fn javascript(source: &'static str) -> ([(header::HeaderName, &'static str); 1], &'static str) {
@@ -263,6 +265,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/settings/media",get(media_settings::get).put(media_settings::update))
         .route("/api/v1/settings/pdf", get(pdf::default_mode).put(pdf::set_default))
         .route("/pdfjs/6.5.438/{*path}", get(pdf::asset))
+        .route("/comic-series.js",get(||async{javascript(include_str!("../../web/comic-series.js"))}))
         .route("/comic.js",get(||async{javascript(include_str!("../../web/comic.js"))}))
         .route("/comic.css",get(||async{ ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/comic.css")) }))
         .route("/pdf-layout.js", get(|| async {javascript(include_str!("../../web/pdf-layout.js"))}))
@@ -298,6 +301,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/backups.js",get(||async {javascript(include_str!("../../web/backups.js"))}))
         .route("/opds-input.js",get(||async {javascript(include_str!("../../web/opds-input.js"))}))
         .route("/api/v1/books", get(reading_status::list).post(library::upload))
+        .route("/api/v1/comic-series", get(comic_series::list))
         .route("/api/v1/books/scan", post(library::scan))
         .route("/api/v1/books/{id}", get(library::detail))
         .route("/api/v1/books/{id}/corrections",get(corrections::list).put(corrections::change))
