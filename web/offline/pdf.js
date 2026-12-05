@@ -101,8 +101,8 @@ async function installPdfRuntime(signal) {
     signal?.removeEventListener("abort", cancel);
   }
 }
-async function pdfDownloadInfo(id) {
-  return call(route(id) + "/content", "HEAD", undefined, undefined, (res) => {
+async function pdfDownloadInfo(id,signal) {
+  return call(route(id) + "/content", "HEAD", undefined, signal, (res) => {
     const length = Number(res.headers.get("content-length"));
     if (
       res.headers.get("accept-ranges") !== "bytes" ||
@@ -120,7 +120,8 @@ async function downloadPdfChunks(job, signal) {
   for (let i = job.assetCursor; i < job.assetCount; i++) {
     const begin = i * chunk,
       end = Math.min(begin + chunk, length);
-    const bytes = await call(
+    const existing=await bookTransfer.asset(job,i,null,"application/pdf",signal,end-begin);
+    const bytes = existing?.bytes ?? await call(
       route(job.id) + "/content",
       "GET",
       undefined,
@@ -185,6 +186,7 @@ async function verifyPdfDownload(job, signal) {
     await read(s.assets.delete(prefix(...key, job.gen)));
     live.bytes -= live.assetBytes;
     live.assetCursor = live.assetBytes = 0;
+    live.ignoreMovedPdf = true;
     await read(s.jobs.put(live));
   });
   throw Error("原件完整性校验失败，已保留文字页。继续下载会重新获取原件。");

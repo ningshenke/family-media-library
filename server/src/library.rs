@@ -496,8 +496,9 @@ pub async fn detail(
                 extensions = q.query_map([&id], |row| Ok(json!({"page":row.get::<_,u32>(0)?,"sha256":row.get::<_,String>(1)?})))?
                     .collect::<rusqlite::Result<_>>()?;
             }
+            let (pages, format): (u32, String) = db.query_row("SELECT pages,format FROM books WHERE id=?",[&id],|r| Ok((r.get(0)?,r.get(1)?)))?;
             Ok(Json(
-                json!({"networkEdition":Value::Null,"pageUnits":page_units,"chapterExtensions":extensions, "imagePublication":artwork, "pageOrder":page_order, "pages":db.query_row("SELECT pages FROM books WHERE id=?",[&id],|r|r.get::<_,u32>(0))?, "correctionRevision":crate::corrections::revision(db,uid,&id)?, "txtLayout":crate::txt_layout::for_book(db,uid,&id)?, "cover":crate::covers::state(db,uid,&id)?, "title":crate::metadata::effective_title(db,uid,&id)?, "page":page, "offset":offset, "revision":revision, "toc":toc,"publicationToc":publication_toc, "pdf":crate::pdf::settings(db,uid,&id)?, "shelf":crate::reading_status::snapshot(db,uid,&id)?}),
+                json!({"format":format,"networkEdition":Value::Null,"pageUnits":page_units,"chapterExtensions":extensions, "imagePublication":artwork, "pageOrder":page_order, "pages":pages, "correctionRevision":crate::corrections::revision(db,uid,&id)?, "txtLayout":crate::txt_layout::for_book(db,uid,&id)?, "cover":crate::covers::state(db,uid,&id)?, "title":crate::metadata::effective_title(db,uid,&id)?, "page":page, "offset":offset, "revision":revision, "toc":toc,"publicationToc":publication_toc, "pdf":crate::pdf::settings(db,uid,&id)?, "shelf":crate::reading_status::snapshot(db,uid,&id)?}),
             ))
         })
         .await

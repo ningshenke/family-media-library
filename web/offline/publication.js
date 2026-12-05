@@ -23,10 +23,13 @@ async function editionManifest(id, signal, version=3, fonts=true) {
   return { root: root.slice("/api/v1".length), manifest };
 }
 
-async function publicationFile(root, manifest, file, signal) {
+function publicationPath(root, manifest, file) {
   const path = file.path.split("/").map(encodeURIComponent).join("/");
   const fonts = Array.isArray(manifest.embeddedFonts) ? "&fonts=1" : "";
-  const data = await call(root + path + "?mode=offline-v" + manifest.version + fonts, "GET", undefined, signal, true);
+  return root + path + "?mode=offline-v" + manifest.version + fonts;
+}
+async function publicationFile(root, manifest, file, signal) {
+  const data = await call(publicationPath(root,manifest,file), "GET", undefined, signal, true);
   if (data.type !== file.type) throw Error("出版资源类型与清单不符。");
   return data;
 }
@@ -86,7 +89,8 @@ async function downloadEdition(job, signal) {
     throw Error("出版资源清单已改变，请放弃此次任务后重新下载。");
   for (let i = job.assetCursor; i < job.assetCount; i++) {
     const file = manifest.files[i];
-    const { bytes, checksum, type } = await publicationFile(root, manifest, file, signal);
+    const { bytes, checksum, type } = await bookTransfer.asset(job,i,publicationPath(root,manifest,file),file.type,signal)
+      ?? await publicationFile(root, manifest, file, signal);
     if (signal.aborted || owner !== job.owner || !sameLogin())
       throw Error("下载已暂停。");
     const advanced = await stageAsset(job, i, bytes, checksum, type);

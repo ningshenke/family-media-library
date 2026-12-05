@@ -1,0 +1,44 @@
+const {run}=require("./webview_session.cjs");
+const action=process.argv[6],kind=process.argv[7];
+run(async({evaluate,until,credentials})=>{
+  const q=JSON.stringify, click=id=>evaluate("document.getElementById("+q(id)+").click()");
+  if(action==="partial")await evaluate('document.querySelector(\'a[href="/offline/"]\').click()');
+  await until('typeof owner!=="undefined" && owner && !document.body.hasAttribute("aria-busy")',"offline account");
+  if(action==="partial"){
+    for(const [format,id] of Object.entries(credentials.ids)){
+      await click("catalog");
+      await until('document.querySelector("#catalogBook")?.options.length===4 && !document.body.hasAttribute("aria-busy")',"catalog");
+      await evaluate('{const s=document.querySelector("#catalogBook");s.value='+q(id)+';s.dispatchEvent(new Event("change"));}');
+      await until('selectedBook?.id==='+q(id)+' && !document.body.hasAttribute("aria-busy")',"selected book");
+      if(format==="txt")await evaluate('document.querySelector("#first").value=3;document.querySelector("#last").value=82');
+      if(format==="epub")await click("withLayout");
+      await click("download");
+      await until('(async()=>{const j=await one("jobs",owner,'+q(id)+');return j && !transfers.has(j.id) && '+(format==="txt"?'j.cursor===64':'j.assetCursor===1')+';})()',"interrupted "+format);
+    }
+    return;
+  }
+  const id=credentials.ids[kind];
+  if(["paused","damaged","resume"].includes(action)){
+    await until('(async()=>{const j=await one("jobs",owner,'+q(id)+');return j && !transfers.has(j.id) && '+(kind==="txt"?'j.cursor===64':'j.assetCursor===1')+';})()',"interrupted at new address");
+    if(action==="damaged"){
+      await evaluate('(async()=>{const j=await one("jobs",owner,'+q(id)+');await transaction(["assets"],"readwrite",async({assets})=>{const row=await read(assets.get([owner,j.id,j.gen,0]));row.blob=new Blob(["damaged image"],{type:row.blob.type});await read(assets.put(row));});})()');
+    }
+    if(action==="resume")await evaluate('[...document.querySelectorAll("#downloads button")].find(b=>b.textContent==="继续下载").click()');
+    return;
+  }
+  if(action==="done"){
+    await until('(async()=>!!await one("books",owner,'+q(id)+'))()',"published "+kind);
+    return;
+  }
+  await evaluate('(async()=>await openBook(await one("books",owner,'+q(id)+')))()');
+  if(kind==="txt")await until('document.querySelector("#text").textContent.includes("再次校正")',"updated page in original range");
+  if(kind==="cbz")await until('[...document.images].some(i=>i.currentSrc.startsWith("blob:") && i.naturalWidth>0)',"offline comic decoded");
+  if(kind==="epub"){
+    await click("openEdition");
+    await until('!!editionView && document.querySelector("#editionDialog")?.open',"offline publication layout");
+  }
+  if(kind==="pdf"){
+    await evaluate('if(pdfMode(offlinePdf)!=="original"){let s=document.querySelector("#pdfMode");s.value="original";s.dispatchEvent(new Event("change"));}');
+    await until('[...document.querySelectorAll("canvas")].some(c=>c.getBoundingClientRect().width>0 && c.width>1)',"offline PDF page rendered");
+  }
+},{openVideos:false,login:action==="partial",path:action==="partial"?"/":"/offline/"}).catch(e=>{console.error(e.message);process.exitCode=1});

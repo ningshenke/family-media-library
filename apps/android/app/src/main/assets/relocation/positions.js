@@ -19,6 +19,7 @@ addEventListener("message", event => {
       throw Error("旧地址没有当前账号可用的离线登录记录。");
     if (op === "identity") return {owner:profile.owner, name:profile.name, tag:profile.tag};
     if (input.owner !== profile.owner) throw Error("旧地址的账号已切换。");
+    if (["bookTasks","bookTask","bookPages","bookAsset","bookSlice"].includes(op)) return readBookTask(op,profile.owner,input);
     if (["partialList","partialJob","partialRead","partialAccess"].includes(op)) return readTransfer(op, profile.owner, input);
     if (["mediaList", "mediaPoint", "mediaFinish", "mediaAccess"].includes(op)) return movedMedia(op, profile.owner, input);
     if (["noteList", "noteDraft", "noteFinish"].includes(op)) return movedNotes(op, profile.owner, input);

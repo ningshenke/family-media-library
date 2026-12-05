@@ -16,6 +16,7 @@ import android.widget.Toast
 
 class ReadingActivity : Activity() {
     private lateinit var web: WebView
+    private var bookTransfer: BookTransferPort? = null
     private lateinit var speech: ReaderSpeech
     private var audioPort: android.webkit.WebMessagePort? = null
     private fun attachAudio(view: WebView, origin: Uri) {
@@ -101,6 +102,11 @@ class ReadingActivity : Activity() {
         super.onCreate(savedInstanceState)
         val origin = Uri.parse(intent.getStringExtra("server") ?: run { finish(); return })
         val localOnly = intent.getBooleanExtra("storedDownloadsOnly", false)
+        val prefs = getSharedPreferences("server",MODE_PRIVATE)
+        val bookSource = intent.getStringExtra("bookSource")?.takeIf {
+            !localOnly && prefs.getString("baseUrl",null) == origin.toString() &&
+                it in AddressRecoveryActivity.oldAddresses(prefs,origin.toString())
+        }
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
@@ -125,7 +131,7 @@ class ReadingActivity : Activity() {
                     "/offline/" -> "index.html" to "text/html"
                     "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/style.css" -> "style.css" to "text/css"
-                    "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/narration.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
+                    "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/book-transfer.js", "/offline/narration.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {
                         if (!pdfRuntimePath.matches(path)) return null
@@ -144,6 +150,8 @@ class ReadingActivity : Activity() {
                 ), body)
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                bookTransfer?.close()
+                bookTransfer = null
                 audioPort?.close()
                 audioPort = null
                 speech.detach()
@@ -153,6 +161,10 @@ class ReadingActivity : Activity() {
                 if (url == view.url && current.scheme == origin.scheme && current.encodedAuthority == origin.encodedAuthority) {
                     speech.attach(view, origin)
                     if(current.encodedPath=="/offline/")attachDownloadedAudio(view,origin)
+                    if (bookSource != null && bookTransfer == null && url == "$origin/offline/?recoverBook=1") {
+                        bookTransfer = BookTransferPort(this@ReadingActivity,view,origin,bookSource,
+                            intent.getStringExtra("transferBook") ?: return,intent.getStringExtra("transferGen") ?: return)
+                    }
                     if (current.encodedPath == "/") {
                         attachAudio(view, origin)
                         val generation = intent.getLongExtra("loginGeneration", 0L)
@@ -217,6 +229,7 @@ class ReadingActivity : Activity() {
         val resume = intent.getStringExtra("movedDownload")
         val path = when {
             !intent.getBooleanExtra("offline", false) -> "/"
+            bookSource != null -> "/offline/?recoverBook=1"
             !localOnly && resume != null && Regex("[0-9a-f]{32}").matches(resume) -> "/offline/?media=1&resume=$resume"
             else -> "/offline/"
         }
@@ -283,6 +296,7 @@ class ReadingActivity : Activity() {
     }
 
     override fun onDestroy() {
+        bookTransfer?.close()
         audioPort?.close()
         if (::speech.isInitialized) speech.destroy()
         selection?.onReceiveValue(null)

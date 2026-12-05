@@ -57,6 +57,9 @@ def endpoint(upstream, traffic, port=0):
             try:
                 headers = {k:v for k,v in self.headers.items() if k.lower() not in ("host","connection","proxy-connection")}
                 body = self.rfile.read(int(self.headers.get("Content-Length",0)))
+                if hasattr(traffic,"interrupt") and traffic.interrupt(self.command,self.path,headers,body):
+                    self.send_error(503)
+                    return
                 server.request(self.command,self.path,body=body,headers=headers)
                 reply = server.getresponse()
                 self.send_response(reply.status)
@@ -65,7 +68,13 @@ def endpoint(upstream, traffic, port=0):
                         if media and traffic.changed and k.lower()=="etag": v='"changed-rendition"'
                         self.send_header(k,v)
                 self.end_headers()
-                if self.command!="HEAD": shutil.copyfileobj(reply,self.wfile)
+                if self.command!="HEAD":
+                    if hasattr(traffic,"page_batch") and self.path.endswith("/offline/pages") and reply.status==200:
+                        payload=reply.read()
+                        traffic.page_batch(body,payload)
+                        self.wfile.write(payload)
+                    else:
+                        shutil.copyfileobj(reply,self.wfile)
             except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):
                 pass
             finally:

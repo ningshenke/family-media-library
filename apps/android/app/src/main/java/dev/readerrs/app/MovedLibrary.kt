@@ -141,6 +141,8 @@ internal class MovedLibrary(private val address: String, private val old: Instal
         return current.request(op, input.put("owner", owner).put("tag", destinationTag))
     }
 
+    fun matchesLogin(account: String, tag: String) = owner.isNotEmpty() && owner == account && destinationTag == tag
+
     fun pending(): JSONArray = source("list").getJSONArray("items")
 
     private fun book(id: String) = "/books/" + Uri.encode(id)

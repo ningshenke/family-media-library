@@ -38,6 +38,8 @@ pub struct Batch {
     #[serde(default, rename = "publicationImages")]
     publication_images: bool,
     pages: Vec<u32>,
+    #[serde(default)]
+    known: Vec<Option<String>>,
 }
 
 pub async fn pages(
@@ -51,6 +53,7 @@ pub async fn pages(
     let max = if network { 1 } else { 64 };
     if batch.pages.is_empty()
         || batch.pages.len() > max
+        || (!batch.known.is_empty() && batch.known.len() != batch.pages.len())
         || batch.pages.iter().collect::<HashSet<_>>().len() != batch.pages.len()
     {
         return Err(Error::bad("下载分页批次无效"));
@@ -74,7 +77,7 @@ pub async fn pages(
             }
             let mut q = tx.prepare("SELECT body FROM pages WHERE book=? AND number=?")?;
             let mut items = Vec::with_capacity(batch.pages.len());
-            for page in batch.pages {
+            for (index, page) in batch.pages.into_iter().enumerate() {
                 let text: String = q
                     .query_row(params![book, page], |r| r.get(0))
                     .optional()?
@@ -85,7 +88,12 @@ pub async fn pages(
                             Error(StatusCode::NOT_FOUND, "本页不可用，请更新下载范围".into())
                         }
                     })?;
-                items.push(json!({"page":page,"sha256":digest(text.as_bytes()),"text":text}));
+                let hash = digest(text.as_bytes());
+                let mut item = json!({"page":page,"sha256":hash});
+                if batch.known.get(index).and_then(Option::as_ref) != Some(&hash) {
+                    item["text"] = Value::String(text);
+                }
+                items.push(item);
             }
             Ok(Json(json!({"pages":items})))
         })
@@ -181,6 +189,9 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "sync.js" => crate::javascript(include_str!("../../web/offline/sync.js")).into_response(),
         "narration.js" => {
             crate::javascript(include_str!("../../web/offline/narration.js")).into_response()
+        }
+        "book-transfer.js" => {
+            crate::javascript(include_str!("../../web/offline/book-transfer.js")).into_response()
         }
         "media-store.js" => {
             crate::javascript(include_str!("../../web/offline/media-store.js")).into_response()

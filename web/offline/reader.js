@@ -354,9 +354,33 @@ function launchDownload(job) {
       renderShelf().catch((e) => tell(e.message, true));
     });
 }
+async function verifiedPages(job, numbers, cached, signal) {
+  const known=cached.size?numbers.map(n=>cached.get(n)?.sha256 ?? null):undefined;
+  const { pages } = await call(
+    route(job.id) + "/offline/pages",
+    "POST",
+    { pages: numbers, known, comicImages:comicFormat(job.format), publicationImages: Boolean(job.imagePublication && job.assetCount) },
+    signal,
+  );
+  if (pages.length !== numbers.length) throw Error("服务返回的页数不符。");
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i];
+    if (p.text===undefined && cached.get(p.page)?.sha256===p.sha256) p.text=cached.get(p.page).text;
+    if (
+      p.page !== numbers[i] ||
+      typeof p.text !== "string" ||
+      sha256(p.text) !== p.sha256
+    )
+      throw Error("正文校验失败，已保留上个完整批次。");
+    p.bytes = new TextEncoder().encode(p.text).length;
+  }
+  return pages;
+}
+
 async function download(initial, signal) {
   const who = await identify();
   if (who.owner !== initial.owner) throw Error("当前账号与下载任务不符。");
+  if (initial.movedDownload && initial.cursor) await bookTransfer.verifyDestination(initial,signal);
   if (initial.pdfSource) await preparePdfRuntime(signal);
   for (;;) {
     if (signal.aborted || !sameLogin() || owner !== initial.owner)
@@ -367,7 +391,9 @@ async function download(initial, signal) {
       if (job.assetCursor < job.assetCount) {
         if(comicFormat(job.format)){
           const n=numberAt(job.plan,job.assetCursor);
-          const {bytes,checksum,type}=await call(route(job.id)+"/comic/"+n,"GET",undefined,signal,true);
+          const path=route(job.id)+"/comic/"+n;
+          const {bytes,checksum,type}=await bookTransfer.asset(job,job.assetCursor,path,null,signal)
+            ?? await call(path,"GET",undefined,signal,true);
           if(signal.aborted || owner!==job.owner || !sameLogin())throw Error("下载已暂停。");
           if(!await stageAsset(job,job.assetCursor,bytes,checksum,type))return;
           await renderShelf();
@@ -401,23 +427,8 @@ async function download(initial, signal) {
     const numbers = Array.from({ length: count }, (_, i) =>
       numberAt(job.plan, job.cursor + i),
     );
-    const { pages } = await call(
-      route(job.id) + "/offline/pages",
-      "POST",
-      { pages: numbers, comicImages:comicFormat(job.format), publicationImages: Boolean(job.imagePublication && job.assetCount) },
-      signal,
-    );
-    if (pages.length !== count) throw Error("服务返回的页数不符。");
-    for (let i = 0; i < pages.length; i++) {
-      const p = pages[i];
-      if (
-        p.page !== numbers[i] ||
-        typeof p.text !== "string" ||
-        sha256(p.text) !== p.sha256
-      )
-        throw Error("正文校验失败，已保留上个完整批次。");
-      p.bytes = new TextEncoder().encode(p.text).length;
-    }
+    const cached=await bookTransfer.pages(job,numbers,signal);
+    const pages=await verifiedPages(job,numbers,cached,signal);
     if (signal.aborted) throw Error("下载已暂停。");
     await stagePages(job, pages);
     await renderShelf();
@@ -763,6 +774,11 @@ async function start() {
   }
   const wanted = new URLSearchParams(location.search).get("book");
   const mediaKind=new URLSearchParams(location.search).get("media");
+  if(new URLSearchParams(location.search).get("recoverBook")==="1"){
+    if(!id.online)throw Error("请连上新书房后再接续下载。");
+    await bookTransfer.start();
+    return;
+  }
   if(mediaKind!==null){
     if(["video","music","audiobook","nas"].includes(mediaKind))$("mediaKind").value=mediaKind;
     await offlineMedia.open(id.online);

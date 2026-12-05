@@ -20,8 +20,7 @@ class AddressRecoveryActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var current: String
     private var source = ""
-    private var oldVault: InstalledDownloadBridge? = null
-    private var newVault: InstalledDownloadBridge? = null
+    private var storage: RecoveryStorage? = null
     private var positions: MovedLibrary? = null
     private var busy = false
 
@@ -84,22 +83,10 @@ class AddressRecoveryActivity : Activity() {
     }
 
     private fun select(address: String) {
-        oldVault?.close()
-        newVault?.close()
+        storage?.close()
         source = address
-        val prefs = getSharedPreferences("server", MODE_PRIVATE)
-        fun vault(url: String, side: String): InstalledDownloadBridge {
-            val scripts = listOf("offline/sha256.js", "offline/device-session.js", "offline/store.js", "offline/media-store.js",
-                "relocation/media.js", "relocation/transfers.js", "relocation/notes.js", "relocation/positions.js")
-            return InstalledDownloadBridge(url, prefs.getLong("loginGeneration:$url", 0),
-                JSONObject().put("side", side), scripts).also { it.open(this) }
-        }
-        val old = vault(source, "source")
-        val dest = vault(current, "destination")
-        oldVault = old
-        newVault = dest
-        positions = MovedLibrary(current, old, dest, getSharedPreferences("matchedOfflineAddresses", MODE_PRIVATE),
-            org.json.JSONArray().put(source).put(current).toString())
+        storage = RecoveryStorage(this,source,current)
+        positions = storage!!.room
         actions()
         status.text = "旧地址　$source"
     }
@@ -119,6 +106,7 @@ class AddressRecoveryActivity : Activity() {
         button("核对待同步的批注") { showNotes() }
         button("核对待同步的影音进度") { showMedia() }
         button("接续未完成的影音下载") { showDownloads() }
+        button("接续未完成的电子书下载") { showBookDownloads() }
     }
 
     private fun refresh(prefix: String = "") {
@@ -149,6 +137,30 @@ class AddressRecoveryActivity : Activity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun showBookDownloads(after: String? = null, previous: List<String?> = emptyList()) {
+        val room = positions ?: return
+        actions()
+        work("正在核对电子书下载…", { room.identify(); room.source("bookTasks",JSONObject().put("after",after)) }) { page ->
+            val items = page.getJSONArray("items")
+            status.text = if (items.length() == 0) "此组没有未完成的电子书。"
+                else "选择要接到新地址的电子书 · 第 ${previous.size + 1} 组"
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                button(item.getString("title") + " · 已存正文 " + item.getInt("cursor") + " / " + item.getInt("count")) {
+                    AlertDialog.Builder(this).setTitle(item.getString("title"))
+                        .setMessage("在新书房继续原下载范围。手机会核对已存正文和资源，下载缺少或变化的部分。旧副本继续占用原存储空间。")
+                        .setNegativeButton("稍后",null).setPositiveButton("接到新地址") { _, _ ->
+                            startActivity(Intent(this,ReadingActivity::class.java).putExtra("server",current).putExtra("offline",true)
+                                .putExtra("loginGeneration",getSharedPreferences("server",MODE_PRIVATE).getLong("loginGeneration:$current",0))
+                                .putExtra("bookSource",source).putExtra("transferBook",item.getString("id")).putExtra("transferGen",item.getString("gen")))
+                        }.show()
+                }
+            }
+            if (previous.isNotEmpty()) button("上一组电子书") { showBookDownloads(previous.last(),previous.dropLast(1)) }
+            if (!page.isNull("after")) button("下一组电子书") { showBookDownloads(page.getString("after"),previous+listOf(after)) }
         }
     }
 
@@ -339,8 +351,7 @@ class AddressRecoveryActivity : Activity() {
     }
 
     override fun onDestroy() {
-        oldVault?.close()
-        newVault?.close()
+        storage?.close()
         worker.shutdownNow()
         super.onDestroy()
     }
