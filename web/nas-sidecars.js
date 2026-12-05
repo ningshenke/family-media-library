@@ -1,22 +1,49 @@
 "use strict";
 
 // Mounted beside a single player. Changing file or track releases downloaded text.
-function mountNasSidecars(media, endpoint, assets, host, switchSubtitleVideo) {
+function mountNasSidecars(media, endpoint, assets, host, switchSubtitleVideo, canReadEmbedded) {
   const disposers = [];
   for (const [kind, label] of [["subtitle", "字幕"], ["lyrics", "歌词"], ["info", "影视资料"]]) {
     const list = assets.filter(a => kind === "lyrics" ? a.format === "LRC"
       : kind === "info" ? a.format === "NFO" : ["SRT","WebVTT","ASS"].includes(a.format));
-    if (!list.length) continue;
+    const discover = kind === "subtitle" && canReadEmbedded;
+    if (!list.length && !discover) continue;
     const section = document.createElement("section");
     const field = element("label", label + " "), select = document.createElement("select");
     select.add(new Option("关闭", ""));
     for (const asset of list) select.add(new Option(asset.format === "ASS" ? asset.name + " · 原排版" : asset.name, asset.id));
     const output = document.createElement("div");
     field.append(select); section.append(field, output); host.append(section);
+    if (discover) {
+      let probe;
+      const info = element("span", "");
+      const read = element("button", "读取片内字幕");
+      read.onclick = async () => {
+        if (probe) { probe.abort(); return; }
+        probe = new AbortController();
+        read.textContent = "取消读取";
+        info.textContent = " 正在从家庭存储读取影片轨道…";
+        try {
+          const data = await api(endpoint + "/embedded-subtitles", "POST", undefined, probe.signal);
+          if (probe.signal.aborted) return;
+          for (const track of data.tracks) {
+            list.push(track); select.add(new Option(track.name, track.id));
+          }
+          info.textContent = data.tracks.length ? "" : " 影片没有可用的片内字幕。";
+          read.remove();
+        } catch (e) {
+          info.textContent = probe.signal.aborted ? "" : " " + e.message;
+        } finally {
+          probe = null; read.textContent = "读取片内字幕";
+        }
+      };
+      section.append(read, info);
+      disposers.push(() => probe?.abort());
+    }
     let request, cleanup, active = "", downloadControl;
     function updateDownload(asset) {
       downloadControl?.remove(); downloadControl = null;
-      if (asset?.format !== "ASS") return;
+      if (!["ASS","Embedded"].includes(asset?.format)) return;
       if (navigator.userAgent.includes("ReaderRSOfflinePDF/") && !navigator.userAgent.includes("FamilyNasStyledDownload/1")) {
         downloadControl = element("span", "下载此字幕版需要 Android 0.103.0 或更新版本。");
       } else {
@@ -41,7 +68,7 @@ function mountNasSidecars(media, endpoint, assets, host, switchSubtitleVideo) {
       output.textContent = "正在读取" + label + "…";
       try {
         const path = endpoint + "/sidecars/" + encodeURIComponent(asset.id);
-        if (asset.format === "ASS") {
+        if (["ASS","Embedded"].includes(asset.format)) {
           output.replaceChildren(element("span", "正在准备带字幕的影片，首次需要读取原件并转码。 "),
             button("取消准备", () => { controller.abort(); select.value = active; output.replaceChildren(); }));
           await api(path + "/prepare", "POST", undefined, controller.signal);

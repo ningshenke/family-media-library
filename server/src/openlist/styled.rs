@@ -26,24 +26,39 @@ pub(super) fn routes() -> Router<Store> {
 struct Selection {
     config: Config,
     film: File,
-    subtitle: File,
+    sidecar: Option<File>,
     cache_id: String,
     profile: Profile,
 }
 
+pub(super) fn cache_id(config: &Config, film: &File) -> String {
+    auth::digest(
+        format!(
+            "nas-styled-v1:{}:{}:{}",
+            config.id, config.revision, film.id
+        )
+        .as_bytes(),
+    )
+}
+
 async fn selection(s: &Store, access: stream::Access, sid: &str) -> Result<Selection> {
     let asset = sid.to_owned();
-    let (config, film, subtitle) = s
+    let (config, film, sidecar, profile) = s
         .work(move |db| {
             let tx = db.transaction()?;
             let (config, film) = stream::authorized_file(&tx, access)?;
+            if let Some(profile) = embedded::profile(&film, &asset) {
+                crate::media_settings::require_subtitles(&tx)?;
+                return Ok((config, film, None, profile));
+            }
             let subtitle = sidecars::linked_asset(&tx, &config.id, &film.id, &asset)?;
-            Ok((config, film, subtitle))
+            if subtitle.mime != "ASS" {
+                return Err(missing());
+            }
+            let profile = Profile::ass(&film.id, &subtitle.id)?;
+            Ok((config, film, Some(subtitle), profile))
         })
         .await?;
-    if subtitle.mime != "ASS" {
-        return Err(missing());
-    }
     if !matches!(
         film.mime.as_str(),
         "video/mp4" | "video/quicktime" | "video/x-matroska" | "video/webm"
@@ -53,28 +68,38 @@ async fn selection(s: &Store, access: stream::Access, sid: &str) -> Result<Selec
             "当前支持为 MP4、MOV、MKV 和 WebM 影片绘制 ASS 字幕".into(),
         ));
     }
-    let cache_id = auth::digest(
-        format!(
-            "nas-styled-v1:{}:{}:{}",
-            config.id, config.revision, film.id
-        )
-        .as_bytes(),
-    );
-    let profile = Profile::ass(&film.id, &subtitle.id)?;
+    let cache_id = cache_id(&config, &film);
     Ok(Selection {
         config,
         film,
-        subtitle,
+        sidecar,
         cache_id,
         profile,
     })
 }
 
-async fn stage(s: &Store, pick: &Selection, mut file: tokio::fs::File) -> Result<Original> {
-    let size = pick.film.size as u64;
+pub(super) async fn stage<'a>(
+    s: &'a Store,
+    config: &Config,
+    film: &File,
+) -> Result<(Original, crate::video_remux::InputReservation<'a>)> {
+    let (file, reservation) = s.video_remux.stage_input(film.size as u64).await?;
+    let source = tokio::time::timeout(Duration::from_secs(1800), copy_input(s, config, film, file))
+        .await
+        .map_err(|_| Error(StatusCode::GATEWAY_TIMEOUT, "读取家庭存储影片超时".into()))??;
+    Ok((source, reservation))
+}
+
+async fn copy_input(
+    s: &Store,
+    config: &Config,
+    film: &File,
+    mut file: tokio::fs::File,
+) -> Result<Original> {
+    let size = film.size as u64;
     let _permit = s.nas.transfers.try_acquire().map_err(|_| busy())?;
-    let url = stream::resolved_url(&s.nas, &pick.config, &pick.film).await?;
-    let mut reply = stream::download(&s.nas, &pick.config, url, None).await?;
+    let url = stream::resolved_url(&s.nas, config, film).await?;
+    let mut reply = stream::download(&s.nas, config, url, None).await?;
     stream::check_response(&reply, None, size, size)?;
     let mut left = size;
     loop {
@@ -94,19 +119,21 @@ async fn stage(s: &Store, pick: &Selection, mut file: tokio::fs::File) -> Result
     }
     file.flush().await?;
     file.rewind().await?;
-    let mime = if pick.film.mime == "video/quicktime" {
+    let mime = if film.mime == "video/quicktime" {
         "video/mp4"
     } else {
-        &pick.film.mime
+        &film.mime
     };
     Original::staged(file.into_std().await, mime.to_owned(), size)
 }
 
-async fn verify(s: &Store, pick: &Selection, access: stream::Access) -> Result<()> {
+async fn verify(s: &Store, pick: &Selection, access: stream::Access, sid: &str) -> Result<()> {
     let _permit = s.nas.transfers.try_acquire().map_err(|_| busy())?;
     stream::resolved_url(&s.nas, &pick.config, &pick.film).await?;
-    stream::resolved_url(&s.nas, &pick.config, &pick.subtitle).await?;
-    if selection(s, access, &pick.subtitle.id).await?.cache_id != pick.cache_id {
+    if let Some(sidecar) = &pick.sidecar {
+        stream::resolved_url(&s.nas, &pick.config, sidecar).await?;
+    }
+    if selection(s, access, sid).await?.cache_id != pick.cache_id {
         return Err(changed());
     }
     Ok(())
@@ -123,16 +150,31 @@ async fn prepare(
         file,
     };
     let pick = selection(&s, access.clone(), &sid).await?;
+    let embedded_name = |tracks: Vec<crate::video_subtitle::Track>| {
+        tracks.into_iter().find_map(|t| {
+            let slot = crate::matroska_tracks::index(&pick.cache_id, &t.id)?;
+            let p = if t.picture {
+                Profile::Picture(slot)
+            } else {
+                Profile::Ass(slot)
+            };
+            (p == pick.profile).then_some(t.label)
+        })
+    };
     if s.video_remux
         .lookup(&pick.cache_id, None, pick.profile)
         .await?
         .is_none()
     {
-        let script = sidecars::fetch(&s, &pick.config, &pick.subtitle).await?;
-        let (file, _reservation) = s.video_remux.stage_input(pick.film.size as u64).await?;
-        let source = tokio::time::timeout(Duration::from_secs(1800), stage(&s, &pick, file))
-            .await
-            .map_err(|_| Error(StatusCode::GATEWAY_TIMEOUT, "读取家庭存储影片超时".into()))??;
+        let script = match &pick.sidecar {
+            Some(sidecar) => sidecars::fetch(&s, &pick.config, sidecar).await?,
+            None => Value::Null,
+        };
+        let (source, _reservation) = stage(&s, &pick.config, &pick.film).await?;
+        if pick.sidecar.is_none() {
+            let tracks = s.matroska_tracks.tracks(&pick.cache_id, &source).await?;
+            embedded_name(tracks).ok_or_else(missing)?;
+        }
         let current = selection(&s, access.clone(), &sid).await?;
         if current.cache_id != pick.cache_id {
             return Err(changed());
@@ -148,8 +190,17 @@ async fn prepare(
             .await?;
     }
     // Resolve both again after a long transfer/encode, including on a warm hit.
-    verify(&s, &pick, access).await?;
-    Ok(Json(json!({"ready":true, "name":pick.subtitle.name})))
+    verify(&s, &pick, access, &sid).await?;
+    let name = match (pick.sidecar, pick.profile) {
+        (Some(sidecar), _) => sidecar.name,
+        (None, Profile::Picture(slot) | Profile::Ass(slot)) => s
+            .matroska_tracks
+            .cached_tracks(&pick.cache_id)?
+            .and_then(embedded_name)
+            .unwrap_or_else(|| format!("片内字幕 · 轨道 {}", slot + 1)),
+        _ => return Err(missing()),
+    };
+    Ok(Json(json!({"ready":true, "name":name})))
 }
 
 async fn play(
@@ -200,7 +251,7 @@ async fn serve(
     } else {
         crate::video_remux::tag(&pick.cache_id, None, pick.profile, &cached.file)?
     };
-    verify(&s, &pick, permission).await?;
+    verify(&s, &pick, permission, &sid).await?;
     if offline
         && headers
             .get(header::IF_MATCH)

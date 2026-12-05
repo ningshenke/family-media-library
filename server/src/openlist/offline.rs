@@ -25,6 +25,7 @@ pub(crate) fn catalog(
         AND instr(lower(l.name||' '||w.title||' '||f.name),lower(?4))>0
         ORDER BY l.name,l.id,w.title,w.id,i.ordinal,f.id LIMIT 41 OFFSET ?5"
     );
+    let embedded = crate::matroska_tracks::supported() && crate::media_settings::enabled(db)?;
     let mut stmt = db.prepare(&sql)?;
     let mut rows = stmt.query(params![uid, admin, id, query, offset])?;
     let mut items = Vec::new();
@@ -41,6 +42,7 @@ pub(crate) fn catalog(
         };
         items.push(json!({"id":fid,"library":row.get::<_,String>(1)?,"detail":row.get::<_,String>(2)?,
             "title":row.get::<_,String>(3)?,"mime":mime,"collectionId":work,"collection":row.get::<_,String>(6)?,
+            "canReadEmbedded":embedded && matches!(mime.as_str(),"video/x-matroska" | "video/webm"),
             "kind":kind,"ordinal":row.get::<_,i64>(8)?,"hasStyledSubtitles":matches!(mime.as_str(),
             "video/mp4" | "video/quicktime" | "video/x-matroska" | "video/webm") && row.get::<_,bool>(9)?,"work":fid,"progress":point(db,uid,&work,&fid)?}));
     }

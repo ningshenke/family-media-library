@@ -4,6 +4,7 @@
 #include "matroska_input.h"
 #include "subtitle_color.h"
 #include <ass/ass.h>
+#include <libavcodec/avcodec.h>
 #include <stdio.h>
 
 enum { SCRIPT_LIMIT = 4*1024*1024, FONT_LIMIT = 32*1024*1024, EVENT_LIMIT = 100000 };
@@ -48,11 +49,22 @@ static int read_events(StyledSubtitle *s, int fd, unsigned slot) {
     if (!input || slot>=input->nb_streams) return -1;
     AVStream *st=input->streams[slot];
     AVCodecParameters *par=st->codecpar;
-    if ((par->codec_id!=AV_CODEC_ID_ASS && par->codec_id!=AV_CODEC_ID_SSA) ||
-        !par->extradata || par->extradata_size<=0 || par->extradata_size>SCRIPT_LIMIT) return -1;
+    AVCodecContext *decoder=NULL;
+    const uint8_t *header=par->extradata;
+    int header_size=par->extradata_size;
+    if (par->codec_id==AV_CODEC_ID_SUBRIP || par->codec_id==AV_CODEC_ID_WEBVTT) {
+        const AVCodec *codec=avcodec_find_decoder(par->codec_id);
+        if (!codec || !(decoder=avcodec_alloc_context3(codec)) ||
+            avcodec_parameters_to_context(decoder,par)<0) return -1;
+        decoder->pkt_timebase=st->time_base;
+        if (avcodec_open2(decoder,codec,NULL)<0) return -1;
+        header=decoder->subtitle_header;
+        header_size=decoder->subtitle_header_size;
+    } else if (par->codec_id!=AV_CODEC_ID_ASS && par->codec_id!=AV_CODEC_ID_SSA) return -1;
+    if (!header || header_size<=0 || header_size>SCRIPT_LIMIT) return -1;
     s->track=ass_new_track(s->library);
     if (!s->track) return -1;
-    ass_process_codec_private(s->track,(char*)par->extradata,par->extradata_size);
+    ass_process_codec_private(s->track,(char*)header,header_size);
     for (unsigned i=0;i<input->nb_streams;i++) if (i!=slot) input->streams[i]->discard=AVDISCARD_ALL;
     AVPacket *pkt=av_packet_alloc();
     if (!pkt) return -1;
@@ -64,11 +76,33 @@ static int read_events(StyledSubtitle *s, int fd, unsigned slot) {
             int64_t pts=av_rescale_q(pkt->pts,st->time_base,(AVRational){1,1000});
             int64_t duration=av_rescale_q(pkt->duration,st->time_base,(AVRational){1,1000});
             if (pts < -3600000000000LL || pts > 3600000000000LL || duration<=0 || duration>3600000000000LL) return -1;
-            ass_process_chunk(s->track,(char*)pkt->data,pkt->size,pts,duration);
+            if (decoder) {
+                AVSubtitle sub={0}; int got=0;
+                if (avcodec_decode_subtitle2(decoder,&sub,&got,pkt)<0) return -1;
+                if (got) {
+                    int64_t end=sub.end_display_time;
+                    if (end==UINT32_MAX || end<=sub.start_display_time) end=duration;
+                    if (end>sub.start_display_time) {
+                        for (unsigned i=0;i<sub.num_rects;i++) {
+                            const char *line=sub.rects[i]->ass;
+                            if (!line) return -1;
+                            size_t bytes=strlen(line);
+                            if ((total+=bytes)>16*1024*1024 || s->track->n_events>=EVENT_LIMIT) return -1;
+                            ass_process_chunk(s->track,(char*)line,(int)bytes,
+                                pts+sub.start_display_time,end-sub.start_display_time);
+                        }
+                    }
+                }
+                avsubtitle_free(&sub);
+            } else {
+                ass_process_chunk(s->track,(char*)pkt->data,pkt->size,pts,duration);
+            }
         }
         av_packet_unref(pkt);
     }
     av_packet_free(&pkt);
+    avcodec_free_context(&decoder);
+    avformat_close_input(&input);
     return ret==AVERROR_EOF ? 0 : -1;
 }
 

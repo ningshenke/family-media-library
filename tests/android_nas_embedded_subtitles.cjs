@@ -1,0 +1,23 @@
+const {run}=require("./webview_session.cjs");
+run(async({evaluate,until})=>{
+  const idle='!document.body.hasAttribute("aria-busy")';
+  await until('!document.querySelector("#videos").hidden && '+idle,"video library");
+  await evaluate('document.querySelector("#videos .nasOpen").click()');
+  await until('document.querySelector("#nasChoice option") && '+idle,"NAS catalog");
+  await evaluate('document.querySelector("#nasQuery").value="内嵌短片.mkv";document.querySelector("#nasFilter").requestSubmit()');
+  await until('document.querySelector("#nasFiles button")?.textContent==="内嵌短片.mkv" && '+idle,"NAS film");
+  await evaluate('document.querySelector("#nasFiles button").click()');
+  const discover='[...document.querySelectorAll("#nasPlayer button")].find(b=>b.textContent==="读取片内字幕")';
+  await until(discover,"embedded discovery button");await evaluate(discover+'.click()');
+  const select='document.querySelector("#nasPlayer section select")';
+  await until(select+'?.options.length===4',"three tracks");
+  await evaluate('{const s='+select+';s.value=[...s.options].find(o=>o.text.includes("PGS")).value;s.dispatchEvent(new Event("change"))}');
+  const video='document.querySelector("#nasPlayer video")';
+  await until(video+'.currentSrc.includes("/styled/") && '+video+'.readyState>=2',"rendition");
+  await evaluate('{const v='+video+';v.pause();v.currentTime=.9}');
+  const sample='(()=>{const v='+video+';if(v.seeking || v.readyState<2)return -1;const c=document.createElement("canvas");c.width=128;c.height=72;const x=c.getContext("2d");x.drawImage(v,0,0);return x.getImageData(52,22,1,1).data[0]})()';
+  await until(sample+'>160',"visible PGS bitmap");
+  await evaluate(video+'.currentTime=2.2');
+  await until(sample+'>=0 && '+sample+'<40',"subtitle cleared after seek");
+  console.log("PASS installed Android app discovered three tracks, displayed PGS and cleared it after seeking");
+},{login:true,openVideos:true}).catch(e=>{console.error(e.message);process.exitCode=1});

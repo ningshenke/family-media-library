@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod directory_nfo;
+mod embedded;
 pub(crate) mod listen;
 pub(crate) mod offline;
 pub(crate) mod organize;
@@ -112,6 +113,10 @@ pub fn routes() -> Router<Store> {
         .merge(listen::routes())
         .merge(offline::routes())
         .merge(styled::routes())
+        .route(
+            "/api/v1/nas/{id}/files/{file}/embedded-subtitles",
+            post(embedded::discover),
+        )
         .route("/api/v1/nas/{id}/files", get(files))
         .route("/api/v1/nas/{id}/files/{file}/play", post(stream::issue))
         .route("/api/v1/nas/{id}/files/{file}/progress", put(stream::save))

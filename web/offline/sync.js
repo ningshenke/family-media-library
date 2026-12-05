@@ -16,7 +16,7 @@ async function call(path, method = "GET", body, signal, binary = false, extraHea
   const timerControl = new AbortController();
   const abort = () => timerControl.abort();
   // Preparing a NAS download can include fetching and encoding an entire film.
-  const rendering = method === "POST" && path.startsWith("/nas/") && path.endsWith("/download");
+  const rendering = method === "POST" && path.startsWith("/nas/") && (path.endsWith("/download") || path.endsWith("/embedded-subtitles"));
   const timeout = setTimeout(abort, rendering ? 3 * 60 * 60 * 1000 : 45000);
   if (signal?.aborted) abort();
   else signal?.addEventListener("abort", abort, { once: true });

@@ -71,7 +71,7 @@ const nasLibrary = (() => {
       $("nasPlayStatus").textContent = "";
       media.src = url;
     }
-    p.closeSidecars = mountNasSidecars(media, endpoint, grant.sidecars || [], $("nasPlayer"), switchSubtitleVideo);
+    p.closeSidecars = mountNasSidecars(media, endpoint, grant.sidecars || [], $("nasPlayer"), switchSubtitleVideo, grant.canReadEmbedded);
     $("nasQueue").hidden=!p.work;
     $("nasPrevPart").disabled=!p.work?.previous; $("nasNextPart").disabled=!p.work?.next;
     $("nasViewWork").textContent=p.work?.title ? "作品目录 · "+p.work.title : "作品目录";

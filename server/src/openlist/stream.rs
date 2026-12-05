@@ -38,6 +38,7 @@ pub(super) async fn issue(
             .optional()?
             .unwrap_or_default();
         let tracks = sidecars::tracks(&tx,&fid)?;
+        let embedded = embedded::supported(&f) && crate::media_settings::enabled(&tx)?;
         let work = works::playback(&tx, &fid)?;
         let finished: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM nas_play_events WHERE file=? AND user_id=? AND revision=? AND finished)",params![fid,uid,revision],|r|r.get(0))?;
         let ticket = auth::token();
@@ -49,7 +50,7 @@ pub(super) async fn issue(
         tx.commit()?;
         Ok(Json(
             json!({"url":format!("/api/v1/nas/play/{ticket}"), "mime":f.mime,
-            "positionMs":position, "revision":revision, "finished":finished, "work":work,"sidecars":tracks}),
+            "positionMs":position, "revision":revision, "finished":finished, "work":work,"sidecars":tracks,"canReadEmbedded":embedded}),
         ))
     })
     .await

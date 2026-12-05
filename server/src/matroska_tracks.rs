@@ -184,8 +184,18 @@ impl Cache {
         Ok(self.directory(video, source).await?.subtitles)
     }
 
+    pub fn cached_tracks(&self, video: &str) -> Result<Option<Vec<Track>>> {
+        self.cached(video, None)?
+            .map(|data| Self::parse(video, &data).map(|d| d.subtitles))
+            .transpose()
+    }
+
     pub async fn directory(&self, video: &str, source: &Original) -> Result<Directory> {
         let data = self.load(video, source, None).await?;
+        Self::parse(video, &data)
+    }
+
+    fn parse(video: &str, data: &[u8]) -> Result<Directory> {
         let mut tracks = Directory::default();
         if data.is_empty() {
             return Ok(tracks);

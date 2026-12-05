@@ -25,7 +25,10 @@ const offlineMedia=(()=>{
     for(const url of player.subtitleUrls)URL.revokeObjectURL(url);
     $("mediaNow").replaceChildren();
   }
+  const probes=new Set();
+  function cancelProbes(){for(const probe of probes)probe.abort();}
   function reset(){
+    cancelProbes();
     nativePort?.postMessage('{"type":"logout"}');
     generation++;searchRequest++;
     if(transfer)transfer.controller.abort();
@@ -110,20 +113,43 @@ const offlineMedia=(()=>{
     select.add(new Option("原片",""));
     for(const asset of manifest.sidecars.filter(a=>a.format==="ASS"))
       select.add(new Option(asset.name+" · 原排版",asset.id));
-    select.value=prefer || selected.subtitle || "";
-    if(select.selectedIndex<0)throw Error("原来选择的字幕已变化，请重新选择下载版本。");
+    const wanted=prefer || selected.subtitle || "";
     const update=()=>{
       selected.subtitle=select.value || null;
       selected.pictureLabel=select.value?select.selectedOptions[0].text:null;
     };
-    select.onchange=update; update(); label.append(select); li.append(label);
+    select.onchange=update; label.append(select); li.append(label);
+    if(m.canReadEmbedded){
+      let probe;
+      const button=control("读取片内字幕",()=>probe ? probe.abort() : read());
+      const message=node("span","");
+      async function read(){
+        probe=new AbortController();probes.add(probe);
+        button.textContent="取消读取";message.textContent=" 正在读取影片轨道…";
+        try{
+          const data=await call(nasPath(m)+"/embedded-subtitles","POST",undefined,probe.signal);
+          if(probe.signal.aborted)return;
+          for(const a of data.tracks)select.add(new Option(a.name,a.id));
+          message.textContent=data.tracks.length?"":" 影片没有可用的片内字幕。";
+          button.remove();
+        }catch(e){
+          message.textContent=probe.signal.aborted?"":" "+e.message;
+          if(wanted)throw e;
+        }finally{probes.delete(probe);probe=null;button.textContent="读取片内字幕";}
+      }
+      li.append(button,message);
+      if(wanted && !Array.from(select.options).some(o=>o.value===wanted))await read();
+    }
+    select.value=wanted;
+    if(select.selectedIndex<0)throw Error("原来选择的字幕已变化，请重新选择下载版本。");
+    update();
   }
   async function search(more=false, target){
     const who=owner,request=++searchRequest;
     if(!live(who) || (more && next===null))return;
     const kind=$("mediaKind").value,q=$("mediaQuery").value.trim();
     $("mediaCompatible").disabled=kind==="nas";
-    if(!more){next=null;$("mediaMatches").replaceChildren();$("mediaMore").hidden=true;}
+    if(!more){cancelProbes();next=null;$("mediaMatches").replaceChildren();$("mediaMore").hidden=true;}
     const params=new URLSearchParams({kind,q,offset:String(more?next:0)});
     if(target)params.set("id",target.file);
     const result=await call("/offline/media?"+params);
@@ -135,7 +161,7 @@ const offlineMedia=(()=>{
       input.onchange=()=>{if(input.checked)chosen.set(key,selected);else chosen.delete(key);updateSelection();};
       label.append(input,document.createTextNode(" "+[m.title,m.collection,m.detail].filter(Boolean).join(" · ")));
       li.append(label);$("mediaMatches").append(li);
-      if(m.hasStyledSubtitles){
+      if(m.hasStyledSubtitles || m.canReadEmbedded){
         if(target || selected.subtitle){
           await subtitleOptions(m,li,selected,target?.subtitle);
           if(!live(who) || request!==searchRequest || viewName!=="media")return;
@@ -158,7 +184,7 @@ const offlineMedia=(()=>{
       if(!m.subtitle)return {url:"/api/v1"+path+"/download"};
       const track=path+"/sidecars/"+encodeURIComponent(m.subtitle);
       const ready=await call(track+"/download","POST",undefined,signal);
-      return {url:"/api/v1"+track+"/download",pictureLabel:ready.name+" · 原排版"};
+      return {url:"/api/v1"+track+"/download",pictureLabel:m.pictureLabel || ready.name+" · 原排版"};
     }
     if(m.kind!=="video")return {url:"/api/v1/offline/media/audio/"+m.id};
     const grant=await call("/videos/"+m.id+"/play"+(compatible?"?compatible=true&picture=selected&styled=true":"?picture=selected&styled=true"),"POST",undefined,signal);
