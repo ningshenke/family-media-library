@@ -19,6 +19,7 @@
     <script src="/edition-text.js" defer></script>
     <script src="/edition.js" defer></script>
     <script src="/annotations.js" defer></script>
+    <script src="/notebook-restore.js" defer></script>
     <script src="/text-finder.js" defer></script>
     <script src="/text-projection.js" defer></script>
     <script src="/corrections.js" defer></script>
@@ -228,9 +229,22 @@
         <section id="bookReview" hidden>
           <h2>我的书评</h2><p id="reviewExcerpt"></p><button id="editReview" class="quiet">写书评</button>
         </section>
-        <div class="noteActions"><button id="exportNotes">导出当前结果</button></div>
+        <div class="noteActions"><button id="exportNotes">导出当前结果</button><button id="restoreNotes">从 JSON 恢复</button></div>
         <div id="personalNotes" class="readerList" aria-live="polite"></div>
       </section>
+      <dialog id="restoreDialog" aria-labelledby="restoreHeading">
+        <h2 id="restoreHeading">恢复我的笔记</h2>
+        <label>选择书房导出的 JSON 文件<input id="restoreFile" type="file" accept="application/json,.json"></label>
+        <details><summary>从剪贴板粘贴 JSON</summary>
+          <label>导出内容<textarea id="restorePaste" rows="4"></textarea></label><button id="restoreRead">预览粘贴内容</button>
+        </details>
+        <p id="restoreSummary" role="status"></p>
+        <div id="restoreRows"></div>
+        <div class="noteActions"><button id="restorePrev">上一组</button><button id="restoreNext">下一组</button>
+          <button id="restoreRefresh">重新预览</button><button id="restoreApply" class="primary">恢复本组所选</button>
+          <button id="restoreClose">关闭</button></div>
+        <p id="restoreMessage" role="status"></p>
+      </dialog>
       <dialog id="passwordDialog" aria-labelledby="passwordHeading">
         <form id="passwordForm"><h2 id="passwordHeading">修改密码</h2>
           <p id="passwordAccount"></p>

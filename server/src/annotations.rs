@@ -13,17 +13,17 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Style {
-    color: String,
+    pub(crate) color: String,
     #[serde(default)]
-    note: String,
+    pub(crate) note: String,
     #[serde(default)]
-    tags: Vec<String>,
+    pub(crate) tags: Vec<String>,
 }
 
 impl Style {
-    fn checked_tags(&self) -> Result<String> {
+    pub(crate) fn normalized_tags(&self) -> Result<Vec<String>> {
         if !matches!(self.color.as_str(), "amber" | "green" | "blue" | "pink") {
             return Err(Error::bad("请选择有效的高亮颜色"));
         }
@@ -44,7 +44,11 @@ impl Style {
                 tags.push(tag.trim());
             }
         }
-        serde_json::to_string(&tags).map_err(Error::internal)
+        Ok(tags.into_iter().map(str::to_owned).collect())
+    }
+
+    fn checked_tags(&self) -> Result<String> {
+        serde_json::to_string(&self.normalized_tags()?).map_err(Error::internal)
     }
 }
 

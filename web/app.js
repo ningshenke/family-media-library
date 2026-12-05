@@ -71,7 +71,7 @@ async function resetSession() {
   await readerDeviceSession.signOut(token);
   resetPdfControls();
   discardEdition();
-  clearPrivateNotes();
+  clearPrivateNotes();notebookRestore.close();
   resetSpeechSession();
   listening.reset();
   clearWatchHistory();
@@ -619,7 +619,7 @@ async function connectActivity() {
     }
   }
 }
-readingAssist.init();chapterSummary.init();mediaClasses.init();
+notebookRestore.init();readingAssist.init();chapterSummary.init();mediaClasses.init();
 action(async () => {
   token = await readerDeviceSession.restore();
   if (!token) return showAccount();

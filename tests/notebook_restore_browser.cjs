@@ -1,0 +1,30 @@
+async page=>{
+  const el=id=>page.locator("#"+id);
+  await page.setViewportSize({width:390,height:844});
+  await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
+  await el("showNotes").click();await el("restoreNotes").click();
+  await el("restoreFile").setInputFiles(FIXTURE_DIRECTORY+"/FamilyNotesFixture.json");
+  const rows=el("restoreRows").locator("section");
+  await rows.nth(2).waitFor();
+  await rows.nth(0).getByText("导出时书名：渡口",{exact:true}).waitFor();
+  const original=await el("restoreFile").evaluate(async input=>JSON.parse((await input.files[0].text()).replace(/^\uFEFF/,"")));
+  const many={...original,books:[],bookmarks:[],items:Array.from({length:21},(_,i)=>({...original.items[0],id:10+i,note:i===20?"长段".repeat(480):"样例 "+i}))};
+  await el("restoreDialog").getByText("从剪贴板粘贴 JSON",{exact:true}).click();
+  await el("restorePaste").fill(JSON.stringify(many));await el("restoreRead").click();
+  await rows.nth(19).waitFor();
+  await rows.nth(0).locator("input").check();await el("restoreNext").click();
+  await el("restoreSummary").getByText(/第 2 \/ 2 组/).waitFor();
+  await rows.nth(0).locator("details summary").click();
+  await el("restorePrev").click();await rows.nth(19).waitFor();
+  if(!await rows.nth(0).locator("input").isChecked())throw Error("Page selection lost");
+  await el("restorePaste").fill(JSON.stringify(original));await el("restoreRead").click();
+  await el("restoreSummary").getByText(/第 1 \/ 1 组/).waitFor();
+  if(await el("restoreDialog").evaluate(node=>node.scrollWidth>node.clientWidth+1))throw Error("Restore dialog exceeds narrow viewport");
+  if(await rows.locator("input:checked").count()!==0)throw Error("Overwrite selected by default");
+  await rows.nth(0).getByText("当前账号：设备上的笔记", {exact:false}).waitFor();
+  await rows.nth(0).locator("input").check();
+  await rows.nth(1).locator("input").check();await el("restoreApply").click();
+  await el("restoreMessage").getByText(/已恢复 2 条/).waitFor();await el("restoreClose").click();
+  await el("personalNotes").getByText("江岸初读",{exact:false}).first().waitFor();
+  return {selectedRestore:true};
+}

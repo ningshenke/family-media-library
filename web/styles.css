@@ -396,10 +396,10 @@ article.large {
 .noteRow { border-bottom: 1px solid #d4d8ce; padding: .55rem 0; overflow-wrap: anywhere; }
 .noteRow .resultButton { width: 100%; }
 .noteRow .resultButton:disabled { opacity: .85; }
-#reviewDialog, #noteEditor, #noteExport { width: min(34rem, 92vw); max-height: 90dvh; overflow: auto; box-sizing: border-box; border: 1px solid #9aa99c; border-radius: .7rem; padding: 1.25rem; }
+#restoreDialog, #reviewDialog, #noteEditor, #noteExport { width: min(34rem, 92vw); max-height: 90dvh; overflow: auto; box-sizing: border-box; border: 1px solid #9aa99c; border-radius: .7rem; padding: 1.25rem; }
 #passwordDialog { width: min(25rem, calc(100% - 2rem)); max-height: 90vh; overflow: auto; }
 #passwordMessage { color: var(--error, #962d23); }
-#videoMetadata::backdrop, #passwordDialog::backdrop, #reviewDialog::backdrop, #noteEditor::backdrop, #noteExport::backdrop { background: #12221988; }
+#videoMetadata::backdrop, #passwordDialog::backdrop, #restoreDialog::backdrop, #reviewDialog::backdrop, #noteEditor::backdrop, #noteExport::backdrop { background: #12221988; }
 #noteQuote { margin: .5rem 0 1rem; padding-inline-start: .8rem; border-inline-start: 3px solid #998350; max-height: 9rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 #reviewDialog label, #noteEditor label, #noteExport label { display: grid; gap: .3rem; margin-bottom: .75rem; }
 #noteBody, #exportText { width: 100%; box-sizing: border-box; font: inherit; }
@@ -565,3 +565,7 @@ article.large {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+#restoreRows section { border-top: 1px solid #d4d8ce; padding: .65rem 0; overflow-wrap: anywhere; }
+#restoreRows p, #restoreRows blockquote { white-space: pre-wrap; margin: .4rem 0; }
+#restoreRows blockquote { border-inline-start: 3px solid #998350; padding-inline-start: .65rem; }

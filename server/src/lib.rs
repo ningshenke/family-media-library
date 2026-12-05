@@ -40,6 +40,7 @@ mod music_lists;
 mod music_lookup;
 mod narration;
 mod notebook;
+mod notebook_restore;
 mod offline;
 mod offline_media;
 mod opds;
@@ -247,6 +248,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/me/notebook", get(notebook::list))
         .route("/api/v1/me/notebook/books", get(notebook::books))
         .route("/api/v1/me/notebook/export", get(notebook::export))
+        .merge(notebook_restore::routes())
         .route("/api/v1/books/{id}/review", get(notebook::get_review).put(notebook::save_review).layer(axum::extract::DefaultBodyLimit::max(262144)))
         .route("/api/v1/me/annotations", get(annotations::list))
         .route("/api/v1/me/annotations/export", get(annotations::export))
@@ -402,6 +404,7 @@ async fn instance(
             "readingAssistVersion": 3,
             "mediaClassificationVersion": 1,
             "notebookVersion": 1,
+            "notebookRestoreVersion": 1,
             "audiobookVersion": 1,
             "audioRecoveryVersion": 1,
             "audioControlsVersion": 1,
