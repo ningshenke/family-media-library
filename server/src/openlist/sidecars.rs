@@ -5,6 +5,7 @@ pub(super) fn format(name: &str) -> Option<&'static str> {
     match name.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
         "srt" => Some("SRT"),
         "vtt" => Some("WebVTT"),
+        "ass" | "ssa" => Some("ASS"),
         "lrc" => Some("LRC"),
         "nfo" => Some("NFO"),
         _ => None,
@@ -77,26 +78,28 @@ pub(super) fn tracks(db: &Connection, fid: &str) -> Result<Vec<Value>> {
 fn lookup(db: &Connection, key: &str, ids: &(String, String, String)) -> Result<(Config, File)> {
     let (lib, fid, sid) = ids;
     access(db, key, lib)?;
-    let asset = db
-        .query_row(
-            "SELECT a.id,a.path,a.name,a.format,a.size,a.modified FROM nas_sidecar_links j
+    Ok((config(db, lib)?, linked_asset(db, lib, fid, sid)?))
+}
+
+pub(super) fn linked_asset(db: &Connection, lib: &str, fid: &str, sid: &str) -> Result<File> {
+    db.query_row(
+        "SELECT a.id,a.path,a.name,a.format,a.size,a.modified FROM nas_sidecar_links j
         JOIN nas_sidecar_files a ON a.id=j.sidecar JOIN nas_files f ON f.id=j.file
         WHERE f.library=?1 AND a.library=?1 AND f.available AND f.id=?2 AND a.id=?3",
-            params![lib, fid, sid],
-            |r| {
-                Ok(File {
-                    id: r.get(0)?,
-                    path: r.get(1)?,
-                    name: r.get(2)?,
-                    mime: r.get(3)?,
-                    size: r.get(4)?,
-                    modified: r.get(5)?,
-                })
-            },
-        )
-        .optional()?
-        .ok_or_else(missing)?;
-    Ok((config(db, lib)?, asset))
+        params![lib, fid, sid],
+        |r| {
+            Ok(File {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                name: r.get(2)?,
+                mime: r.get(3)?,
+                size: r.get(4)?,
+                modified: r.get(5)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(missing)
 }
 
 pub(super) async fn read(
@@ -182,6 +185,7 @@ pub(super) async fn fetch(s: &Store, c: &Config, a: &File) -> Result<Value> {
         "NFO" => {
             json!({"info":crate::video_recognition::parse_nfo(std::str::from_utf8(&bytes).map_err(|_|Error::bad("NFO 需要 UTF-8 编码"))?)?})
         }
+        "ASS" => json!({"ass":crate::subtitle_text::normalize(&bytes, "ASS")?}),
         _ => json!({"vtt":crate::subtitle_text::normalize(&bytes,&a.mime)?}),
     };
     Ok(body)

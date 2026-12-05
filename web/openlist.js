@@ -42,7 +42,7 @@ const nasLibrary = (() => {
     const grant = await api(endpoint+"/play","POST");
     if (turn !== serial || $("nasLibrary").hidden || lib !== selected()) return;
     const media = document.createElement(item.mime.startsWith("audio/")?"audio":"video");
-    media.controls = true; media.playsInline = true; media.style.maxWidth = "100%";
+    media.controls = true; media.playsInline = true; media.preload = "auto"; media.style.maxWidth = "100%";
     const p = {media,endpoint,work:grant.work,finished:!!grant.finished,revision:grant.revision,saved:grant.positionMs,session:token,ready:false,last:0,conflict:false};
     if(grant.work){
       const kind=media.tagName==="VIDEO"?"video":grant.work.kind==="album"?"music":"audiobook";
@@ -60,15 +60,28 @@ const nasLibrary = (() => {
         listening.openNas(native); stop(false);
       }));
     }
-    p.closeSidecars = mountNasSidecars(media, endpoint, grant.sidecars || [], $("nasPlayer"));
+    let currentSource = grant.url;
+    let resume = {time:grant.finished ? 0 : grant.positionMs / 1000, playing:true, speed:1};
+    function switchSubtitleVideo(id) {
+      const url = id ? grant.url + "/styled/" + encodeURIComponent(id) : grant.url;
+      if (currentSource === url) return;
+      if (p.ready) resume = {time:media.currentTime, playing:!media.paused && !media.ended, speed:media.playbackRate};
+      p.ready = false;
+      currentSource = url;
+      $("nasPlayStatus").textContent = "";
+      media.src = url;
+    }
+    p.closeSidecars = mountNasSidecars(media, endpoint, grant.sidecars || [], $("nasPlayer"), switchSubtitleVideo);
     $("nasQueue").hidden=!p.work;
     $("nasPrevPart").disabled=!p.work?.previous; $("nasNextPart").disabled=!p.work?.next;
     $("nasViewWork").textContent=p.work?.title ? "作品目录 · "+p.work.title : "作品目录";
     media.addEventListener("loadedmetadata",() => {
       if (p !== player) return;
-      if (!grant.finished && grant.positionMs > 0 && Number.isFinite(media.duration)) media.currentTime=Math.min(grant.positionMs/1000,media.duration);
+      if (resume.time > 0 && Number.isFinite(media.duration)) media.currentTime=Math.min(resume.time,media.duration);
+      media.playbackRate = resume.speed;
       p.ready=true;
-    },{once:true});
+      if (resume.playing) media.play().catch(() => {});
+    });
     for (const ev of ["pause","seeked"]) media.addEventListener(ev,() => { if (p===player) persist(p); });
     media.onended=async()=>{
       if(p!==player)return;
@@ -77,8 +90,13 @@ const nasLibrary = (() => {
       try { await adjacent(p,"next"); } catch(e){ notice(e.message); $("nasPlayStatus").textContent=e.message; }
     };
     media.ontimeupdate=() => { if (p===player && Date.now()-p.last>7000) { p.last=Date.now(); persist(p); } };
-    media.onerror=() => { if (p===player) $("nasPlayStatus").textContent="设备未能播放此文件。请核对网络、目录授权和设备支持的编码。"; };
-    media.src = grant.url; media.play().catch(() => {});
+    media.onerror=() => {
+      if (p !== player) return;
+      $("nasPlayStatus").textContent = currentSource === grant.url
+        ? "设备未能播放此文件。请核对网络、目录授权和设备支持的编码。"
+        : "带字幕的副本暂时无法播放。可关闭字幕回到原片，或重新选择字幕。";
+    };
+    media.src = grant.url;
     $("nasNow").scrollIntoView({block:"nearest"});
   }
   async function adjacent(p,direction) {

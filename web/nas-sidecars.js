@@ -1,33 +1,49 @@
 "use strict";
 
 // Mounted beside a single player. Changing file or track releases downloaded text.
-function mountNasSidecars(media, endpoint, assets, host) {
+function mountNasSidecars(media, endpoint, assets, host, switchSubtitleVideo) {
   const disposers = [];
   for (const [kind, label] of [["subtitle", "字幕"], ["lyrics", "歌词"], ["info", "影视资料"]]) {
     const list = assets.filter(a => kind === "lyrics" ? a.format === "LRC"
-      : kind === "info" ? a.format === "NFO" : ["SRT","WebVTT"].includes(a.format));
+      : kind === "info" ? a.format === "NFO" : ["SRT","WebVTT","ASS"].includes(a.format));
     if (!list.length) continue;
     const section = document.createElement("section");
     const field = element("label", label + " "), select = document.createElement("select");
     select.add(new Option("关闭", ""));
-    for (const asset of list) select.add(new Option(asset.name, asset.id));
+    for (const asset of list) select.add(new Option(asset.format === "ASS" ? asset.name + " · 原排版" : asset.name, asset.id));
     const output = document.createElement("div");
     field.append(select); section.append(field, output); host.append(section);
-    let request, cleanup;
+    let request, cleanup, active = "";
     function clear() {
       request?.abort(); cleanup?.(); cleanup = undefined; output.replaceChildren();
     }
     async function show() {
-      clear();
-      if (!select.value) return;
+      request?.abort(); output.replaceChildren();
+      const asset = list.find(item => item.id === select.value);
+      if (!asset) {
+        clear(); active = "";
+        if (kind === "subtitle") switchSubtitleVideo(null);
+        return;
+      }
       const controller = new AbortController();
       request = controller;
       output.textContent = "正在读取" + label + "…";
       try {
-        const body = await api(endpoint + "/sidecars/" + select.value, "GET", undefined, controller.signal);
+        const path = endpoint + "/sidecars/" + encodeURIComponent(asset.id);
+        if (asset.format === "ASS") {
+          output.replaceChildren(element("span", "正在准备带字幕的影片，首次需要读取原件并转码。 "),
+            button("取消准备", () => { controller.abort(); select.value = active; output.replaceChildren(); }));
+          await api(path + "/prepare", "POST", undefined, controller.signal);
+          if (controller.signal.aborted) return;
+          cleanup?.(); cleanup = undefined; output.replaceChildren();
+          switchSubtitleVideo(asset.id); active = asset.id;
+          return;
+        }
+        const body = await api(path, "GET", undefined, controller.signal);
         if (controller.signal.aborted) return;
-        output.replaceChildren();
+        cleanup?.(); cleanup = undefined; output.replaceChildren(); active = asset.id;
         if (kind === "subtitle") {
+          switchSubtitleVideo(null);
           const track = document.createElement("track");
           const url = URL.createObjectURL(new Blob([body.vtt], {type:"text/vtt"}));
           track.kind = "subtitles"; track.label = select.selectedOptions[0].text;
@@ -47,7 +63,12 @@ function mountNasSidecars(media, endpoint, assets, host) {
           if (!output.childElementCount) output.textContent = "资料文件中没有可显示的字段。";
         }
       } catch (error) {
-        if (!controller.signal.aborted) output.replaceChildren(element("span", error.message + " "), button("重试", show));
+        if (!controller.signal.aborted) {
+          select.value = active;
+          output.replaceChildren(element("span", asset.name + "：" + error.message + " "), button("重试", () => {
+            select.value = asset.id; return show();
+          }));
+        }
       }
     }
     select.onchange = show;

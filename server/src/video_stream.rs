@@ -73,6 +73,19 @@ pub(crate) struct Original {
 }
 
 impl Original {
+    pub fn staged(file: File, mime: String, size: u64) -> Result<Self> {
+        let metadata = file.metadata()?;
+        if metadata.len() != size {
+            return Err(Error::conflict("家庭存储影片传输不完整"));
+        }
+        Ok(Self {
+            file,
+            mime,
+            size,
+            stamp: modified_ns(&metadata)?,
+        })
+    }
+
     pub fn check_metadata(&self) -> Result<()> {
         let current = self.file.metadata()?;
         if current.len() != self.size || modified_ns(&current)? != self.stamp {

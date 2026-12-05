@@ -1,0 +1,20 @@
+const {run}=require("./webview_session.cjs");
+run(async({evaluate,until})=>{
+  const idle='!document.body.hasAttribute("aria-busy")';
+  await until('!document.querySelector("#videos").hidden && '+idle,"video library");
+  await evaluate('document.querySelector("#videos .nasOpen").click()');
+  await until('document.querySelector("#nasChoice option") && '+idle,"NAS catalog");
+  await evaluate('document.querySelector("#nasQuery").value="家庭短片.mp4";document.querySelector("#nasFilter").requestSubmit()');
+  await until('document.querySelector("#nasFiles button")?.textContent==="家庭短片.mp4" && '+idle,"NAS video");
+  await evaluate('document.querySelector("#nasFiles button").click()');
+  await until('document.querySelector("#nasPlayer video")?.videoWidth===160',"original decoded");
+  await evaluate('{const v=document.querySelector("#nasPlayer video");v.pause();v.currentTime=1.1}');
+  const select='document.querySelector("#nasPlayer section select")';
+  await until(select+'?.options.length>2 && !document.querySelector("#nasPlayer video").seeking',"subtitle choices");
+  await evaluate('{const s='+select+';s.value=[...s.options].find(o=>o.text.includes("特效.ass")).value;s.dispatchEvent(new Event("change"))}');
+  const sample='(()=>{const v=document.querySelector("#nasPlayer video");if(!v.paused || v.readyState<2 || v.seeking || Math.abs(v.currentTime-1.1)>.1)return -1;const c=document.createElement("canvas");c.width=160;c.height=96;const x=c.getContext("2d");x.drawImage(v,0,0);return x.getImageData(18,16,1,1).data[2]})()';
+  await until(sample+'>155',"styled frame at original position");
+  await evaluate('{const s='+select+';s.value="";s.dispatchEvent(new Event("change"))}');
+  await until(sample+'>=0 && '+sample+'<40',"original frame at same position");
+  console.log("PASS Android selected and disabled styled NAS subtitles at the same playback position");
+},{login:true,openVideos:true}).catch(e=>{console.error(e.message);process.exitCode=1});

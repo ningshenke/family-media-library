@@ -128,46 +128,49 @@ pub(super) enum Access {
 }
 async fn grant(s: &Store, permission: Access) -> Result<(Config, File)> {
     s.work(move |db| {
-        let digest = match permission {
-            Access::Audio(digest, fid) => {
-                let tx = db.transaction()?;
-                return listen::stream_grant(&tx, &digest, &fid);
-            }
-            Access::Download {
-                session,
-                library,
-                file: fid,
-            } => {
-                let tx = db.transaction()?;
-                access(&tx, &session, &library)?;
-                return Ok((config(&tx, &library)?, file(&tx, &library, &fid)?));
-            }
-            Access::Ticket(digest) => digest,
-        };
-        let (key, id, fid, rev) = db
-            .query_row(
-                "SELECT t.session,f.library,t.file,t.revision FROM nas_tickets t JOIN nas_files f
-             ON t.file=f.id WHERE t.digest=? AND t.expires>unixepoch()",
-                [digest],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, i64>(3)?,
-                    ))
-                },
-            )
-            .optional()?
-            .ok_or_else(missing)?;
-        access(db, &key, &id)?;
-        let c = config(db, &id)?;
-        if c.revision != rev {
-            return Err(changed());
-        }
-        Ok((c, file(db, &id, &fid)?))
+        let tx = db.transaction()?;
+        authorized_file(&tx, permission)
     })
     .await
+}
+
+pub(super) fn authorized_file(db: &Connection, permission: Access) -> Result<(Config, File)> {
+    let digest = match permission {
+        Access::Audio(digest, fid) => {
+            return listen::stream_grant(db, &digest, &fid);
+        }
+        Access::Download {
+            session,
+            library,
+            file: fid,
+        } => {
+            access(db, &session, &library)?;
+            return Ok((config(db, &library)?, file(db, &library, &fid)?));
+        }
+        Access::Ticket(digest) => digest,
+    };
+    let (key, id, fid, rev) = db
+        .query_row(
+            "SELECT t.session,f.library,t.file,t.revision FROM nas_tickets t JOIN nas_files f
+             ON t.file=f.id WHERE t.digest=? AND t.expires>unixepoch()",
+            [digest],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(missing)?;
+    access(db, &key, &id)?;
+    let c = config(db, &id)?;
+    if c.revision != rev {
+        return Err(changed());
+    }
+    Ok((c, file(db, &id, &fid)?))
 }
 fn allowed(c: &Config, url: &Url) -> Result<()> {
     http_url(url.as_str())?;

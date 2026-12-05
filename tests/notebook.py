@@ -33,8 +33,8 @@ class Client:
             return json.loads(raw) if raw.startswith((b"{", b"[")) else None
 
 @contextmanager
-def instance(directory, image, *, audio=False, videos=False):
-    mounts = []
+def instance(directory, image, *, audio=False, videos=False, video_cache_mib=None):
+    mounts = [] if video_cache_mib is None else ["-e", f"VIDEO_CACHE_MIB={video_cache_mib}"]
     for name in ("books", "data"):
         mount = directory/name
         mount.mkdir(exist_ok=True)

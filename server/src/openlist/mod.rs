@@ -21,6 +21,7 @@ mod remote;
 mod season_index;
 mod sidecars;
 mod stream;
+mod styled;
 mod works;
 pub(crate) use remote::Network;
 pub(crate) use works::activity_work;
@@ -110,6 +111,7 @@ pub fn routes() -> Router<Store> {
         .merge(works::routes())
         .merge(listen::routes())
         .merge(offline::routes())
+        .merge(styled::routes())
         .route("/api/v1/nas/{id}/files", get(files))
         .route("/api/v1/nas/{id}/files/{file}/play", post(stream::issue))
         .route("/api/v1/nas/{id}/files/{file}/progress", put(stream::save))

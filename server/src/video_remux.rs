@@ -11,7 +11,10 @@ use std::{
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Arc, Weak},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -109,6 +112,16 @@ impl OpenFiles {
     }
 }
 
+pub(crate) struct InputReservation<'a> {
+    bytes: &'a AtomicU64,
+    _slot: tokio::sync::SemaphorePermit<'a>,
+}
+impl Drop for InputReservation<'_> {
+    fn drop(&mut self) {
+        self.bytes.store(0, Ordering::Release);
+    }
+}
+
 pub(crate) struct Cache {
     root: PathBuf,
     limit: u64,
@@ -117,6 +130,8 @@ pub(crate) struct Cache {
     worker: Arc<Mutex<()>>,
     open_files: Arc<OpenFiles>,
     requests: Semaphore,
+    nas_staging: Semaphore,
+    staged_bytes: AtomicU64,
 }
 
 impl Cache {
@@ -143,8 +158,47 @@ impl Cache {
             cache_checked: Default::default(),
             worker: Arc::new(Mutex::new(())),
             requests: Semaphore::new(8),
+            nas_staging: Semaphore::new(1),
+            staged_bytes: AtomicU64::new(0),
             open_files: Default::default(),
         })
+    }
+
+    // Keep the single seekable NAS input anonymous on the configured video cache volume.
+    pub(crate) async fn stage_input(
+        &self,
+        size: u64,
+    ) -> Result<(tokio::fs::File, InputReservation<'_>)> {
+        if size >= self.limit {
+            return Err(Error(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "原件和带字幕的副本需要同时放入视频缓存，请提高配额后重试".into(),
+            ));
+        }
+        let slot = self.nas_staging.try_acquire().map_err(|_| {
+            Error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "正在准备另一部家庭存储影片，请稍后重试".into(),
+            )
+        })?;
+        let worker = self.worker.clone().lock_owned().await;
+        let root = self.root.clone();
+        let open = self.open_files.clone();
+        let capacity = self.limit;
+        let (file, _worker) = tokio::task::spawn_blocking(move || {
+            free_space(&root, capacity, size, &open, false)?;
+            Ok::<_, Error>((tempfile::tempfile_in(root)?, worker))
+        })
+        .await
+        .map_err(Error::internal)??;
+        self.staged_bytes.store(size, Ordering::Release);
+        Ok((
+            tokio::fs::File::from_std(file),
+            InputReservation {
+                bytes: &self.staged_bytes,
+                _slot: slot,
+            },
+        ))
     }
 
     pub async fn lookup(
@@ -201,14 +255,12 @@ impl Cache {
             None
         };
         let may_expand = audio.is_some() || profile.encodes();
-        let mut reserve = self
-            .limit
-            .min(source.size.saturating_add((source.size / 8).max(4 * MIB)));
+        let capacity = self.limit - self.staged_bytes.load(Ordering::Acquire);
+        let mut reserve = capacity.min(source.size.saturating_add((source.size / 8).max(4 * MIB)));
         let mut previous_budget = 0;
         let mut worker = worker;
         let staged = loop {
             let root = self.root.clone();
-            let capacity = self.limit;
             let open_files = self.open_files.clone();
             let (staged, budget, guard) = tokio::task::spawn_blocking(move || {
                 let (file, available) =
