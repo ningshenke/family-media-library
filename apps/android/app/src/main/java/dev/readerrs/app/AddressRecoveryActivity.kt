@@ -9,6 +9,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -20,7 +22,7 @@ class AddressRecoveryActivity : Activity() {
     private var source = ""
     private var oldVault: InstalledDownloadBridge? = null
     private var newVault: InstalledDownloadBridge? = null
-    private var positions: MovedBookPositions? = null
+    private var positions: MovedLibrary? = null
     private var busy = false
 
     companion object {
@@ -83,7 +85,7 @@ class AddressRecoveryActivity : Activity() {
         source = address
         val prefs = getSharedPreferences("server", MODE_PRIVATE)
         fun vault(url: String, side: String): InstalledDownloadBridge {
-            val scripts = listOf("offline/sha256.js", "offline/device-session.js", "offline/store.js", "relocation/positions.js")
+            val scripts = listOf("offline/sha256.js", "offline/device-session.js", "offline/store.js", "relocation/notes.js", "relocation/positions.js")
             return InstalledDownloadBridge(url, prefs.getLong("loginGeneration:$url", 0),
                 JSONObject().put("side", side), scripts).also { it.open(this) }
         }
@@ -91,7 +93,7 @@ class AddressRecoveryActivity : Activity() {
         val dest = vault(current, "destination")
         oldVault = old
         newVault = dest
-        positions = MovedBookPositions(current, old, dest, getSharedPreferences("matchedOfflineAddresses", MODE_PRIVATE),
+        positions = MovedLibrary(current, old, dest, getSharedPreferences("matchedOfflineAddresses", MODE_PRIVATE),
             org.json.JSONArray().put(source).put(current).toString())
         actions()
         status.text = "旧地址　$source"
@@ -109,6 +111,7 @@ class AddressRecoveryActivity : Activity() {
             }
         }
         button("核对待同步的阅读位置") { refresh() }
+        button("核对待同步的批注") { showNotes() }
     }
 
     private fun refresh(prefix: String = "") {
@@ -139,6 +142,102 @@ class AddressRecoveryActivity : Activity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun showNotes(after: JSONArray? = null, previous: List<JSONArray?> = emptyList(), notice: String = "") {
+        val room = positions ?: return
+        val notes = MovedAnnotations(room)
+        actions()
+        work("正在核对书房和账号…", { room.identify() to notes.list(after) }) { (name, page) ->
+            val items = page.getJSONArray("items")
+            status.text = notice + if (items.length() == 0 && after == null) "「$name」没有待同步的批注。"
+                else "「$name」待同步批注 · 第 ${previous.size + 1} 组"
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val label = item.getString("title") + " · 第 " + (item.getInt("page") + 1) + " 页 · " + item.getString("excerpt")
+                button(label) {
+                    work("正在核对原文与新书房批注…", { notes.preview(item.getString("id"), item.getString("key")) }) { at ->
+                        status.text = "已核对摘录。"
+                        reviewNote(notes, at, item.getString("title")) { showNotes(after, previous, "已处理。") }
+                    }
+                }
+            }
+            if (previous.isNotEmpty()) button("上一组批注") { showNotes(previous.last(), previous.dropLast(1)) }
+            page.optJSONArray("after")?.let { next -> button("下一组批注") { showNotes(next, previous + listOf(after)) } }
+        }
+    }
+
+    private fun reviewNote(notes: MovedAnnotations, at: MovedAnnotation, title: String, done: () -> Unit) {
+        if (at.status == "changed") {
+            val dialog = AlertDialog.Builder(this).setTitle(title)
+                .setMessage("原位置与摘录不符。旧草稿仍保存在手机。\n\n" + at.record.getString("quote"))
+                .setNegativeButton("返回", null)
+            if (!at.deleting) dialog.setPositiveButton("在原书中重找摘录") { _, _ -> findNote(notes, at, title, null, done) }
+            dialog.show()
+            return
+        }
+        fun apply(usePhone: Boolean) {
+            work("正在确认批注…", { notes.finish(at, usePhone) }) { separateCopy ->
+                if (separateCopy) Toast.makeText(this, "两端的编号重复，手机已分别保留两条记录。", Toast.LENGTH_LONG).show()
+                done()
+            }
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(title)
+            .setMessage(noteComparison(at)).setNegativeButton("稍后", null)
+        when {
+            at.alreadyApplied -> dialog.setPositiveButton("确认已同步") { _, _ -> apply(false) }
+            at.deleting && !at.canDelete -> dialog.setPositiveButton("保留新书房批注") { _, _ -> apply(false) }
+            else -> {
+                dialog.setPositiveButton(if (at.deleting) "删除新书房批注" else "采用手机批注") { _, _ -> apply(true) }
+                if (!at.relocated) dialog.setNeutralButton(if (at.current == null) "仅保留本机草稿" else "保留新书房批注") { _, _ -> apply(false) }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun findNote(notes: MovedAnnotations, at: MovedAnnotation, title: String, cursor: JSONObject?, done: () -> Unit) {
+        work("正在查找摘录…", { notes.search(at, cursor) }) { batch ->
+            val items = batch.getJSONArray("items")
+            val next = batch.optJSONObject("next")
+            val labels = (0 until items.length()).map {
+                val hit = items.getJSONObject(it)
+                "第 ${hit.getInt("page") + 1} 页 · 字符 ${hit.getInt("offset")}\n${hit.getString("excerpt")}"
+            }
+            val dialog = AlertDialog.Builder(this).setTitle("选择摘录的新位置").setNegativeButton("返回", null)
+            if (labels.isEmpty()) dialog.setMessage("此组没有可选位置。旧草稿仍保存在手机。")
+            else dialog.setItems(labels.toTypedArray()) { _, index ->
+                work("正在核对完整摘录…", { notes.preview(at.book, at.key, items.getJSONObject(index), at.stamp) }) { found ->
+                    if (found.status == "changed") {
+                        Toast.makeText(this, "这个位置与完整摘录不符，请选择其他命中。", Toast.LENGTH_LONG).show()
+                        findNote(notes, at, title, cursor, done)
+                    } else reviewNote(notes, found, title, done)
+                }
+            }
+            if (next != null) dialog.setPositiveButton("更多位置") { _, _ -> findNote(notes, at, title, next, done) }
+            status.text = "请选择与原意相符的上下文。"
+            dialog.show()
+        }
+    }
+
+    private fun noteComparison(at: MovedAnnotation): String {
+        fun style(row: JSONObject): String {
+            val color = when (row.getString("color")) {
+                "amber" -> "琥珀"; "green" -> "绿色"; "blue" -> "蓝色"; "pink" -> "粉色"; else -> "高亮"
+            }
+            val tags = row.getJSONArray("tags")
+            return listOf(color, (0 until tags.length()).joinToString(" ") { "#" + tags.getString(it) },
+                row.getString("note")).filter(String::isNotEmpty).joinToString(" · ")
+        }
+        return buildString {
+            if (at.relocated) append("新位置：第 ").append(at.record.getInt("page") + 1).append(" 页 · 字符 ").append(at.record.getInt("offset")).append("\n手机保留旧摘录的本机草稿。\n\n")
+            append("摘录：").append(at.record.getString("quote"))
+            append("\n\n手机：").append(if (at.deleting) "待删除" else style(at.record))
+            append("\n\n新书房：").append(at.current?.let(::style) ?: "此处没有批注")
+            if (at.deleting && at.current != null && !at.canDelete)
+                append("\n同一摘录已另建批注，原删除操作只适用于旧记录。")
+            else if (at.current != null && at.current!!.getLong("revision") != at.draft.getLong("revision"))
+                append("\n新书房已有其他修改。")
         }
     }
 

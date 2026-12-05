@@ -6,6 +6,7 @@ import android.util.JsonReader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -21,7 +22,7 @@ internal data class BookPoint(val page: Int, val offset: Int, val revision: Long
 internal data class MovedPoint(val id: String, val stamp: String, val pageHash: String,
                               val local: BookPoint, val remote: BookPoint)
 
-internal class MovedBookPositions(private val address: String, private val old: InstalledDownloadBridge,
+internal class MovedLibrary(private val address: String, private val old: InstalledDownloadBridge,
                                   private val current: InstalledDownloadBridge, private val matches: SharedPreferences,
                                   private val pair: String) {
     private var token = ""
@@ -29,7 +30,7 @@ internal class MovedBookPositions(private val address: String, private val old: 
 
     private fun currentLogin() = current.request("session", JSONObject()).getString("token")
 
-    private fun <T> request(path: String, payload: JSONObject?, method: String, read: (JsonReader) -> T): T {
+    private fun <T> response(path: String, payload: JSONObject?, method: String, read: (InputStream) -> T): T {
         val connection = URL("$address/api/v1$path").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -46,12 +47,34 @@ internal class MovedBookPositions(private val address: String, private val old: 
             val status = connection.responseCode
             if (status !in 200..299) throw IOException(when (status) {
                 401 -> "新地址登录已失效，请重新登录。"
-                403, 404 -> "此账号无法使用这项内容。"
-                409 -> "其他设备刚刚保存了新位置，请重新核对。"
+                403 -> "此账号无法使用这项内容。"
+                404 -> if (path.startsWith("/me/notebook/restore/")) "批注换址恢复需要 0.98.0 或更新的服务端。"
+                    else "此账号无法使用这项内容。"
+                409 -> "记录已变化，请重新核对。"
                 else -> "新书房返回 HTTP $status。"
             })
-            return JsonReader(connection.inputStream.bufferedReader(Charsets.UTF_8)).use(read)
+            return connection.inputStream.use(read)
         } finally { connection.disconnect() }
+    }
+
+    private fun <T> request(path: String, payload: JSONObject?, method: String, read: (JsonReader) -> T): T =
+        response(path, payload, method) { stream -> JsonReader(stream.bufferedReader(Charsets.UTF_8)).use(read) }
+
+    // A note preview contains a single excerpt and two field sets, never an entire book.
+    fun noteRequest(path: String, payload: JSONObject? = null, method: String = "POST"): JSONObject {
+        check(owner.isNotEmpty() && currentLogin() == token) { "新地址的账号已切换，请重新核对。" }
+        return response(path, payload, method) { stream ->
+            val text = StringBuilder()
+            val reader = stream.bufferedReader(Charsets.UTF_8)
+            val block = CharArray(4096)
+            while (true) {
+                val count = reader.read(block)
+                if (count < 0) break
+                check(text.length + count <= 256 * 1024) { "批注核对回复过大。" }
+                text.append(block, 0, count)
+            }
+            if (method == "DELETE" && text.isEmpty()) JSONObject() else JSONObject(text.toString())
+        }
     }
 
     // Read only the requested scalar fields. A full title may have a very large table of contents.
@@ -76,6 +99,7 @@ internal class MovedBookPositions(private val address: String, private val old: 
     }
 
     fun identify(): String {
+        owner = ""
         val profile = old.request("identity", JSONObject())
         val login = current.request("session", JSONObject())
         token = login.getString("token")
@@ -91,7 +115,7 @@ internal class MovedBookPositions(private val address: String, private val old: 
         return profile.getString("name")
     }
 
-    private fun source(op: String, input: JSONObject = JSONObject()): JSONObject {
+    fun source(op: String, input: JSONObject = JSONObject()): JSONObject {
         check(owner.isNotEmpty() && currentLogin() == token) { "新地址的账号已切换，请重新核对。" }
         return old.request(op, input.put("owner", owner))
     }

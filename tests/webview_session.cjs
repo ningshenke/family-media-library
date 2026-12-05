@@ -13,13 +13,7 @@ async function wait(check,label) {
   throw Error("Android did not reach "+label);
 }
 
-async function run(scenario, {openVideos=true,login=true,path=null}={}) {
-  const tab = await wait(async()=>{
-    try {
-      const response=await fetch("http://127.0.0.1:"+port+"/json/list");
-      return (await response.json()).find(t=>t.url.startsWith(origin+"/") && (!path || new URL(t.url).pathname===path));
-    } catch {return null;}
-  },"the fixture WebView");
+async function connect(tab) {
   const socket=new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail;});
   let next=0;
@@ -35,6 +29,28 @@ async function run(scenario, {openVideos=true,login=true,path=null}={}) {
       socket.send(JSON.stringify({id,method:"Runtime.evaluate",params:{expression,returnByValue:true,awaitPromise:true,userGesture:true}}));
     });
   }
+  return {socket,evaluate};
+}
+
+async function run(scenario, {openVideos=true,login=true,path=null,installedRecovery=false}={}) {
+  const {socket,evaluate} = await wait(async()=>{
+    try {
+      const response=await fetch("http://127.0.0.1:"+port+"/json/list");
+      for (const tab of await response.json()) {
+        if (installedRecovery && tab.url==="about:blank") {
+          // WebView reports loadDataWithBaseURL documents as blank in the debug inventory.
+          const candidate=await connect(tab);
+          let matches=false;
+          try {
+            matches=await candidate.evaluate('document.baseURI==='+JSON.stringify(origin+"/")+' && typeof movedNotes==="function"');
+          } finally { if (!matches) candidate.socket.close(); }
+          if (matches) return candidate;
+        } else if (!installedRecovery && tab.url.startsWith(origin+"/") && (!path || new URL(tab.url).pathname===path)) {
+          return await connect(tab);
+        }
+      }
+    } catch {return null;}
+  },"the fixture WebView");
   const until=(expr,label)=>wait(()=>evaluate(expr),label);
   try {
     if (login) {
