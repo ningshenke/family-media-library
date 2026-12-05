@@ -15,7 +15,9 @@ async function call(path, method = "GET", body, signal, binary = false, extraHea
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const timerControl = new AbortController();
   const abort = () => timerControl.abort();
-  const timeout = setTimeout(abort, 45000);
+  // Preparing a NAS download can include fetching and encoding an entire film.
+  const rendering = method === "POST" && path.startsWith("/nas/") && path.endsWith("/download");
+  const timeout = setTimeout(abort, rendering ? 3 * 60 * 60 * 1000 : 45000);
   if (signal?.aborted) abort();
   else signal?.addEventListener("abort", abort, { once: true });
   try {
@@ -48,6 +50,9 @@ async function call(path, method = "GET", body, signal, binary = false, extraHea
       return { bytes, checksum, type: res.headers.get("content-type") };
     }
     return res.status === 204 ? null : await res.json();
+  } catch (error) {
+    if (timerControl.signal.aborted && !signal?.aborted) throw Error("等待书房超时，请检查连接后继续。");
+    throw error;
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener("abort", abort);

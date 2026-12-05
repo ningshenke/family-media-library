@@ -17,6 +17,10 @@ pub(super) fn routes() -> Router<Store> {
             post(prepare),
         )
         .route("/api/v1/nas/play/{ticket}/styled/{asset}", get(play))
+        .route(
+            "/api/v1/nas/{id}/files/{file}/sidecars/{asset}/download",
+            get(download).post(prepare),
+        )
 }
 
 struct Selection {
@@ -145,7 +149,7 @@ async fn prepare(
     }
     // Resolve both again after a long transfer/encode, including on a warm hit.
     verify(&s, &pick, access).await?;
-    Ok(Json(json!({"ready":true})))
+    Ok(Json(json!({"ready":true, "name":pick.subtitle.name})))
 }
 
 async fn play(
@@ -158,15 +162,55 @@ async fn play(
         return Err(missing());
     }
     let permission = stream::Access::Ticket(auth::digest(ticket.as_bytes()));
+    serve(s, permission, sid, method, headers).await
+}
+
+async fn download(
+    State(s): State<Store>,
+    h: HeaderMap,
+    Path((library, file, sid)): Path<(String, String, String)>,
+    method: Method,
+) -> Result<Response> {
+    let access = stream::Access::Download {
+        session: session(&h)?,
+        library,
+        file,
+    };
+    serve(s, access, sid, method, h).await
+}
+
+async fn serve(
+    s: Store,
+    permission: stream::Access,
+    sid: String,
+    method: Method,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let offline = matches!(permission, stream::Access::Download { .. });
     let pick = selection(&s, permission.clone(), &sid).await?;
-    verify(&s, &pick, permission).await?;
     let cached = s
         .video_remux
         .lookup(&pick.cache_id, None, pick.profile)
         .await?
         .ok_or_else(|| Error::conflict("带字幕的副本已腾出，请重新选择字幕"))?;
     let size = cached.file.metadata()?.len();
-    let tag = crate::video_remux::tag(&pick.cache_id, None, pick.profile, &cached.file)?;
+    let tag = if offline {
+        let _permit = s.nas.transfers.try_acquire().map_err(|_| busy())?;
+        cached.download_tag().await?.to_owned()
+    } else {
+        crate::video_remux::tag(&pick.cache_id, None, pick.profile, &cached.file)?
+    };
+    verify(&s, &pick, permission).await?;
+    if offline
+        && headers
+            .get(header::IF_MATCH)
+            .is_some_and(|v| v.as_bytes() != format!("\"{tag}\"").as_bytes())
+    {
+        return Err(Error(
+            StatusCode::PRECONDITION_FAILED,
+            "字幕下载版本已经变化，已有分片仍保存在设备上".into(),
+        ));
+    }
     let mut response = serve_file(
         cached.file,
         &tag,

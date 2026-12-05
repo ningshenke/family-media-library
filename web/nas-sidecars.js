@@ -13,7 +13,18 @@ function mountNasSidecars(media, endpoint, assets, host, switchSubtitleVideo) {
     for (const asset of list) select.add(new Option(asset.format === "ASS" ? asset.name + " · 原排版" : asset.name, asset.id));
     const output = document.createElement("div");
     field.append(select); section.append(field, output); host.append(section);
-    let request, cleanup, active = "";
+    let request, cleanup, active = "", downloadControl;
+    function updateDownload(asset) {
+      downloadControl?.remove(); downloadControl = null;
+      if (asset?.format !== "ASS") return;
+      if (navigator.userAgent.includes("ReaderRSOfflinePDF/") && !navigator.userAgent.includes("FamilyNasStyledDownload/1")) {
+        downloadControl = element("span", "下载此字幕版需要 Android 0.103.0 或更新版本。");
+      } else {
+        downloadControl = element("a", "下载带此字幕的影片");
+        downloadControl.href = "/offline/?" + new URLSearchParams({media:"nas",file:endpoint.split("/").pop(),subtitle:asset.id});
+      }
+      section.append(downloadControl);
+    }
     function clear() {
       request?.abort(); cleanup?.(); cleanup = undefined; output.replaceChildren();
     }
@@ -21,7 +32,7 @@ function mountNasSidecars(media, endpoint, assets, host, switchSubtitleVideo) {
       request?.abort(); output.replaceChildren();
       const asset = list.find(item => item.id === select.value);
       if (!asset) {
-        clear(); active = "";
+        clear(); active = ""; updateDownload(null);
         if (kind === "subtitle") switchSubtitleVideo(null);
         return;
       }
@@ -37,13 +48,14 @@ function mountNasSidecars(media, endpoint, assets, host, switchSubtitleVideo) {
           if (controller.signal.aborted) return;
           cleanup?.(); cleanup = undefined; output.replaceChildren();
           switchSubtitleVideo(asset.id); active = asset.id;
+          updateDownload(asset);
           return;
         }
         const body = await api(path, "GET", undefined, controller.signal);
         if (controller.signal.aborted) return;
         cleanup?.(); cleanup = undefined; output.replaceChildren(); active = asset.id;
         if (kind === "subtitle") {
-          switchSubtitleVideo(null);
+          switchSubtitleVideo(null); updateDownload(null);
           const track = document.createElement("track");
           const url = URL.createObjectURL(new Blob([body.vtt], {type:"text/vtt"}));
           track.kind = "subtitles"; track.label = select.selectedOptions[0].text;

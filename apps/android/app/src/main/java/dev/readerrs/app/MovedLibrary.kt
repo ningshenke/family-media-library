@@ -28,16 +28,40 @@ internal class MovedLibrary(private val address: String, private val old: Instal
     private var token = ""
     private var owner = ""
     private var destinationTag = ""
+    private var transferRunning: (() -> Boolean)? = null
+    @Volatile private var activeTransfer: HttpURLConnection? = null
+
+    fun <T> duringTransfer(running: () -> Boolean, work: () -> T): T {
+        transferRunning = running
+        try { return work() }
+        catch (e: Exception) {
+            if (!running()) throw IOException("已暂停。已复制到新地址的分片可以继续使用。", e)
+            throw e
+        } finally { transferRunning = null }
+    }
+
+    fun cancelTransfer() {
+        val connection = activeTransfer ?: return
+        Thread { connection.disconnect() }.start()
+    }
 
     private fun currentLogin() = current.request("session", JSONObject()).getString("token")
 
     private fun <T> connected(path: String, payload: JSONObject?, method: String, read: (HttpURLConnection) -> T): T {
         val connection = URL("$address/api/v1$path").openConnection() as HttpURLConnection
         try {
+            transferRunning?.let { running ->
+                activeTransfer = connection
+                if (!running() || Thread.currentThread().isInterrupted) throw IOException("已暂停接续。")
+            }
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.connectTimeout = 7000
-            connection.readTimeout = if (method == "HEAD") 120000 else 15000
+            connection.readTimeout = when {
+                method == "POST" && path.endsWith("/download") && path.startsWith("/nas/") -> 3 * 60 * 60 * 1000
+                method == "HEAD" -> 120000
+                else -> 15000
+            }
             connection.requestMethod = method
             if (!path.startsWith("/play/video/")) connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Accept-Encoding", "identity")
@@ -56,7 +80,7 @@ internal class MovedLibrary(private val address: String, private val old: Instal
                 else -> "新书房返回 HTTP $status。"
             })
             return read(connection)
-        } finally { connection.disconnect() }
+        } finally { activeTransfer = null; connection.disconnect() }
     }
 
     private fun <T> response(path: String, payload: JSONObject?, method: String, read: (InputStream) -> T): T =

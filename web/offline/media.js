@@ -104,26 +104,62 @@ const offlineMedia=(()=>{
     $("mediaDownload").disabled=!chosen.size || Boolean(transfer);
     $("mediaDownload").textContent="下载所选"+(chosen.size?"（"+chosen.size+"）":"");
   }
-  async function search(more=false){
+  async function subtitleOptions(m, li, selected, prefer) {
+    const manifest=await call(nasPath(m)+"/download-guide");
+    const select=document.createElement("select"), label=node("label","下载版本 ");
+    select.add(new Option("原片",""));
+    for(const asset of manifest.sidecars.filter(a=>a.format==="ASS"))
+      select.add(new Option(asset.name+" · 原排版",asset.id));
+    select.value=prefer || selected.subtitle || "";
+    if(select.selectedIndex<0)throw Error("原来选择的字幕已变化，请重新选择下载版本。");
+    const update=()=>{
+      selected.subtitle=select.value || null;
+      selected.pictureLabel=select.value?select.selectedOptions[0].text:null;
+    };
+    select.onchange=update; update(); label.append(select); li.append(label);
+  }
+  async function search(more=false, target){
     const who=owner,request=++searchRequest;
     if(!live(who) || (more && next===null))return;
     const kind=$("mediaKind").value,q=$("mediaQuery").value.trim();
     $("mediaCompatible").disabled=kind==="nas";
     if(!more){next=null;$("mediaMatches").replaceChildren();$("mediaMore").hidden=true;}
-    const result=await call("/offline/media?"+new URLSearchParams({kind,q,offset:String(more?next:0)}));
+    const params=new URLSearchParams({kind,q,offset:String(more?next:0)});
+    if(target)params.set("id",target.file);
+    const result=await call("/offline/media?"+params);
     if(!live(who)||request!==searchRequest || viewName!=="media")return;
     for(const m of result.items){
       const key=mediaStore.key(m),li=node("li"),label=node("label"),input=document.createElement("input");
+      const selected=chosen.get(key) || m;
       input.type="checkbox";input.checked=chosen.has(key);
-      input.onchange=()=>{if(input.checked)chosen.set(key,m);else chosen.delete(key);updateSelection();};
+      input.onchange=()=>{if(input.checked)chosen.set(key,selected);else chosen.delete(key);updateSelection();};
       label.append(input,document.createTextNode(" "+[m.title,m.collection,m.detail].filter(Boolean).join(" · ")));
       li.append(label);$("mediaMatches").append(li);
+      if(m.hasStyledSubtitles){
+        if(target || selected.subtitle){
+          await subtitleOptions(m,li,selected,target?.subtitle);
+          if(!live(who) || request!==searchRequest || viewName!=="media")return;
+          if(target){input.checked=true;chosen.set(key,selected);updateSelection();}
+        }else{
+          const choose=control("选择下载字幕",async()=>{
+            choose.disabled=true;
+            try{await subtitleOptions(m,li,selected);choose.remove();}finally{choose.disabled=false;}
+          });
+          li.append(choose);
+        }
+      }else if(target)throw Error("指定的字幕已不可用，请重新扫描后选择。");
     }
     if(!more && !result.items.length)$("mediaMatches").append(node("li","没有匹配的可下载内容。"));
     next=result.next;$("mediaMore").hidden=next===null;
   }
   async function stream(m,compatible,signal){
-    if(m.library)return {url:"/api/v1"+nasPath(m)+"/download"};
+    if(m.library){
+      const path=nasPath(m);
+      if(!m.subtitle)return {url:"/api/v1"+path+"/download"};
+      const track=path+"/sidecars/"+encodeURIComponent(m.subtitle);
+      const ready=await call(track+"/download","POST",undefined,signal);
+      return {url:"/api/v1"+track+"/download",pictureLabel:ready.name+" · 原排版"};
+    }
     if(m.kind!=="video")return {url:"/api/v1/offline/media/audio/"+m.id};
     const grant=await call("/videos/"+m.id+"/play"+(compatible?"?compatible=true&picture=selected&styled=true":"?picture=selected&styled=true"),"POST",undefined,signal);
     if(!/^\/api\/v1\/play\/video\/[a-f0-9]{64}$/.test(grant.src))throw Error("服务端返回的影片地址无效。");
@@ -156,7 +192,7 @@ const offlineMedia=(()=>{
       row=await mediaStore.append(row,data);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
     }
-    if(row.library || row.kind!=="video"){
+    if(!row.subtitle && (row.library || row.kind!=="video")){
       try{await refreshGuide(row,signal);}catch(e){
         if(row.library && e.name!=="AbortError")task.guides.push(row.title);
       }
@@ -281,7 +317,7 @@ const offlineMedia=(()=>{
       if(m.unavailable)li.append(node("p","此帐号目前无法访问原件。下载保留在本机，恢复授权后可用。"));
       else if(m.bytes===m.size)li.append(control(nativeFor(m)?"后台收听":"离线播放",()=>play(m)));
       else li.append(control("继续下载",()=>queue([m],m.compatible)));
-      if(!m.unavailable && m.bytes===m.size && (m.library || m.kind!=="video") && navigator.onLine)
+      if(!m.unavailable && !m.subtitle && m.bytes===m.size && (m.library || m.kind!=="video") && navigator.onLine)
         li.append(control(m.library?"更新播放资料":"更新歌词与章节",async()=>{await refreshGuide(m);status("已更新「"+m.title+"」的本机播放资料。");}));
       li.append(control("移除下载",async()=>{
         if(!confirm("从这台设备移除「"+m.title+"」的下载？待同步进度会保留。"))return;

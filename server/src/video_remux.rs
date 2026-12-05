@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
-        Arc, Weak,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -72,11 +72,42 @@ const MIB: u64 = 1024 * 1024;
 
 pub(crate) struct Prepared {
     pub file: File,
-    pub lease: Arc<()>,
+    pub lease: Arc<CacheLease>,
+}
+
+pub(crate) struct CacheLease {
+    generation: (u64, i64),
+    digest: tokio::sync::OnceCell<String>,
+}
+
+impl Prepared {
+    pub async fn download_tag(&self) -> Result<&str> {
+        use sha2::{Digest, Sha256};
+        use tokio::io::AsyncReadExt;
+        let digest = self
+            .lease
+            .digest
+            .get_or_try_init(|| async {
+                let mut file = tokio::fs::File::from_std(self.file.try_clone()?);
+                tokio::io::AsyncSeekExt::rewind(&mut file).await?;
+                let mut hash = Sha256::new();
+                let mut buffer = vec![0_u8; 256 * 1024];
+                loop {
+                    let count = file.read(&mut buffer).await?;
+                    if count == 0 {
+                        break;
+                    }
+                    hash.update(&buffer[..count]);
+                }
+                Ok::<_, Error>(format!("sha256-{}", hex::encode(hash.finalize())))
+            })
+            .await?;
+        Ok(digest.as_str())
+    }
 }
 
 #[derive(Default)]
-struct OpenFiles(std::sync::Mutex<HashMap<PathBuf, Weak<()>>>);
+struct OpenFiles(std::sync::Mutex<HashMap<PathBuf, Arc<CacheLease>>>);
 
 impl OpenFiles {
     fn open(&self, path: &Path) -> Result<Option<Prepared>> {
@@ -87,9 +118,24 @@ impl OpenFiles {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(e) => return Err(e.into()),
             };
-            leases.retain(|_, holders| holders.strong_count() > 0);
-            let lease = leases.get(path).and_then(Weak::upgrade).unwrap_or_default();
-            leases.insert(path.to_owned(), Arc::downgrade(&lease));
+            let metadata = file.metadata()?;
+            let generation = (metadata.len(), modified_ns(&metadata)?);
+            if leases.len() >= 256 && !leases.contains_key(path) {
+                leases.retain(|_, lease| Arc::strong_count(lease) > 1);
+            }
+            let lease = leases.entry(path.to_owned()).or_insert_with(|| {
+                Arc::new(CacheLease {
+                    generation,
+                    digest: Default::default(),
+                })
+            });
+            if lease.generation != generation {
+                *lease = Arc::new(CacheLease {
+                    generation,
+                    digest: Default::default(),
+                });
+            }
+            let lease = lease.clone();
             (file, lease)
         };
         if !complete_mp4(&mut file)? {
@@ -100,14 +146,15 @@ impl OpenFiles {
     }
 
     fn evict(&self, path: &Path) -> Result<bool> {
-        let leases = self.0.lock().map_err(Error::internal)?;
+        let mut leases = self.0.lock().map_err(Error::internal)?;
         if leases
             .get(path)
-            .is_some_and(|lease| lease.strong_count() > 0)
+            .is_some_and(|lease| Arc::strong_count(lease) > 1)
         {
             return Ok(false);
         }
         fs::remove_file(path)?;
+        leases.remove(path);
         Ok(true)
     }
 }

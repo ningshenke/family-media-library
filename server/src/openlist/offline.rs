@@ -17,7 +17,8 @@ pub(crate) fn catalog(
     offset: u32,
 ) -> Result<Json<Value>> {
     let sql = format!(
-        "SELECT f.id,l.id,l.name,f.name,f.mime,w.id,w.title,coalesce(w.audio_kind,w.kind),i.ordinal
+        "SELECT f.id,l.id,l.name,f.name,f.mime,w.id,w.title,coalesce(w.audio_kind,w.kind),i.ordinal,
+        EXISTS(SELECT 1 FROM nas_sidecar_links j JOIN nas_sidecar_files a ON a.id=j.sidecar WHERE j.file=f.id AND a.format='ASS')
         FROM nas_files f JOIN nas_libraries l ON l.id=f.library
         JOIN nas_work_items i ON i.file=f.id JOIN nas_works w ON w.id=i.work
         WHERE {ACCESS} AND f.available AND (?3 IS NULL OR f.id=?3)
@@ -40,7 +41,8 @@ pub(crate) fn catalog(
         };
         items.push(json!({"id":fid,"library":row.get::<_,String>(1)?,"detail":row.get::<_,String>(2)?,
             "title":row.get::<_,String>(3)?,"mime":mime,"collectionId":work,"collection":row.get::<_,String>(6)?,
-            "kind":kind,"ordinal":row.get::<_,i64>(8)?,"work":fid,"progress":point(db,uid,&work,&fid)?}));
+            "kind":kind,"ordinal":row.get::<_,i64>(8)?,"hasStyledSubtitles":matches!(mime.as_str(),
+            "video/mp4" | "video/quicktime" | "video/x-matroska" | "video/webm") && row.get::<_,bool>(9)?,"work":fid,"progress":point(db,uid,&work,&fid)?}));
     }
     let more = items.len() > 40;
     items.truncate(40);

@@ -6,7 +6,7 @@ import org.json.JSONObject
 internal class MovedDownloads(private val room: MovedLibrary) {
     fun list(after: String?) = room.source("partialList", JSONObject().put("after", after))
 
-    fun transfer(key: String, generation: String, running: () -> Boolean, report: (Long, Long) -> Unit): String {
+    fun transfer(key: String, generation: String, running: () -> Boolean, report: (Long, Long) -> Unit): String = room.duringTransfer(running) {
         fun source() = JSONObject().put("key", key).put("generation", generation)
         fun active() = check(running() && !Thread.currentThread().isInterrupted) { "已暂停。已复制到新地址的分片可继续使用。" }
         active()
@@ -24,7 +24,18 @@ internal class MovedDownloads(private val room: MovedLibrary) {
         val compatible = job.optBoolean("compatible")
         var picture: String? = null
         val path = when {
-            nas -> "/nas/" + Uri.encode(job.getString("library")) + "/files/$id/download"
+            nas -> {
+                val base = "/nas/" + Uri.encode(job.getString("library")) + "/files/$id"
+                if (job.isNull("subtitle")) "$base/download" else {
+                    val subtitle = job.getString("subtitle")
+                    check(kind == "video" && Regex("[a-f0-9]{64}").matches(subtitle)) { "旧地址的字幕标识无效。" }
+                    val track = "$base/sidecars/$subtitle"
+                    val ready = room.jsonRequest("$track/download")
+                    picture = ready.getString("name") + " · 原排版"
+                    file.put("subtitle", subtitle).put("pictureLabel", picture)
+                    "$track/download"
+                }
+            }
             kind != "video" -> "/offline/media/audio/$id"
             else -> {
                 val query = if (compatible) "?compatible=true&picture=selected&styled=true" else "?picture=selected&styled=true"
@@ -59,6 +70,6 @@ internal class MovedDownloads(private val room: MovedLibrary) {
             report(offset,prefix)
         }
         active()
-        return room.destination("transferReady",position()).getString("nonce")
+        room.destination("transferReady",position()).getString("nonce")
     }
 }

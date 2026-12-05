@@ -10,8 +10,8 @@ async function readTransfer(op, owner, input) {
   }
   if (op === "partialJob") {
     if (m.size === m.bytes) throw Error("旧地址的这份下载已经完成。");
-    const {key,generation,id,kind,work,library,collectionId,title,compatible,bytes,size,etag,type} = m;
-    return {key,generation,id,kind,work,library,collectionId,title,compatible,bytes,size,etag,type};
+    const {key,generation,id,kind,work,library,collectionId,title,compatible,subtitle,bytes,size,etag,type} = m;
+    return {key,generation,id,kind,work,library,collectionId,title,compatible,subtitle,bytes,size,etag,type};
   }
   if (op !== "partialRead" || !Number.isSafeInteger(input.offset) || !Number.isSafeInteger(input.count) ||
       input.count < 1 || input.count > 256*1024) throw Error("分片范围无效。");
@@ -27,7 +27,7 @@ async function receiveTransfer(op,input) {
     const prior = await mediaStore.item(owner,key);
     if (op === "transferBegin") {
       const {file,head,compatible} = input;
-      if (mediaStore.key(file)!==key || (prior && (prior.work!==file.work || prior.compatible!==compatible ||
+      if (mediaStore.key(file)!==key || (prior && (prior.work!==file.work || prior.compatible!==compatible || (prior.subtitle || null)!==(file.subtitle || null) ||
           (prior.size!==null && (prior.size!==head.size || prior.etag!==head.etag || prior.type!==head.type)))))
         throw Error("新地址已有其他版本的下载，请先在新地址的离线影音中核对。");
       const jobs = await mediaStore.schedule(owner,[file],compatible);

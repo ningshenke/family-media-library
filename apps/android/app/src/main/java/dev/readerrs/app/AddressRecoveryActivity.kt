@@ -193,7 +193,7 @@ class AddressRecoveryActivity : Activity() {
         rows.removeAllViews()
         rows.addView(Button(this).apply {
             text = "暂停接续"
-            setOnClickListener { running.set(false); isEnabled = false; status.text = "正在暂停…" }
+            setOnClickListener { running.set(false); positions?.cancelTransfer(); isEnabled = false; status.text = "正在暂停…" }
         })
         work("正在核对原件和播放版本…", {
             try {
@@ -353,6 +353,7 @@ class AddressRecoveryActivity : Activity() {
     override fun onDestroy() {
         storage?.close()
         worker.shutdownNow()
+        positions?.cancelTransfer()
         super.onDestroy()
     }
 }

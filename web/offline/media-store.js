@@ -62,8 +62,10 @@ const mediaStore=(()=>{
         if(!row){
           if(!m.progress)throw Error("下载任务已被移除，请重新选择。");
           row={owner,key:k,id:m.id,kind:m.kind,work:m.work,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal,
-            library:m.library,collectionId:m.collectionId,compatible:!m.library && m.kind==="video" && compatible,bytes:0,size:null,generation:uid()};
+            library:m.library,collectionId:m.collectionId,subtitle:m.subtitle || null,pictureLabel:m.pictureLabel,compatible:!m.library && m.kind==="video" && compatible,bytes:0,size:null,generation:uid()};
           await read(items.add(row));
+        }else if(m.library && m.progress && (row.subtitle || null)!==(m.subtitle || null)){
+          throw Error("「"+m.title+"」在设备上已有另一种下载版本。如要更换字幕，请先移除这份本机下载。");
         }else if((m.library || m.kind==="music") && m.progress && row.work===m.work){
           Object.assign(row,{collectionId:m.collectionId,kind:m.kind,unavailable:false,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal});
           await read(items.put(row));

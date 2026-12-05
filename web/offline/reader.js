@@ -784,7 +784,12 @@ async function start() {
     await offlineMedia.open(id.online);
     const resume=new URLSearchParams(location.search).get("resume");
     if(resume && id.online)offlineMedia.resumeMoved(resume).catch(e=>{$("mediaStatus").textContent=e.message;});
-    if(id.online && mediaKind==="nas")await offlineMedia.search().catch(e=>{$("mediaStatus").textContent=e.message;});
+    if(id.online && mediaKind==="nas"){
+      const params=new URLSearchParams(location.search);
+      const target=params.has("subtitle")?{file:params.get("file"),subtitle:params.get("subtitle")}:null;
+      if(target && ![target.file,target.subtitle].every(v=>/^[a-f0-9]{64}$/.test(v)))throw Error("字幕下载链接无效。");
+      await offlineMedia.search(false,target).catch(e=>{$("mediaStatus").textContent=e.message;});
+    }
   }
   else if (id.online && wanted) await choose(wanted);
   else if (id.online) await synchronize();
