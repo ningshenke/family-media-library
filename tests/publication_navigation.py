@@ -20,6 +20,7 @@ from reading_ai import model
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"ops"))
 from rollback_to_0_95 import rollback
+from rollback_to_0_96 import rollback as to_096
 
 LABELS=["航海篇","进港","清点","分账","返航篇"]
 TARGETS=["voyage.xhtml#dock","voyage.xhtml#dock","voyage.xhtml#"+quote("果篮"),"voyage.xhtml#accounts","home.xhtml"]
@@ -158,7 +159,7 @@ def exercise(root,args):
         admin.base=g.base
         assert [e["title"] for e in admin.call(path)["publicationToc"]]==["目录前正文",*LABELS[1:]]
     prior=root/"rollback"
-    rollback(root/"data"/"reader.sqlite3",prior/"data")
+    rollback(to_096(root/"data"/"reader.sqlite3",root/"schema59"),prior/"data")
     with instance(prior,args.old_image) as (g,_):
         admin.base=g.base
         assert "publicationToc" not in admin.call(path)

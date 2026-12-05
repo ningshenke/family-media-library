@@ -64,7 +64,7 @@ async function api(path, method = "GET", body, signal) {
 }
 async function resetSession() {
   activityMeter.reset();
-  readingAssist.reset();
+  readingAssist.reset();mediaClasses.reset();
   statistics.close();
   familySearch.reset();
   passwords.close();
@@ -619,7 +619,7 @@ async function connectActivity() {
     }
   }
 }
-readingAssist.init();chapterSummary.init();
+readingAssist.init();chapterSummary.init();mediaClasses.init();
 action(async () => {
   token = await readerDeviceSession.restore();
   if (!token) return showAccount();

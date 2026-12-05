@@ -37,6 +37,8 @@ class Handler(BaseHTTPRequestHandler):
         content=json.loads(selected["content"])
         if "summaries" in content:
             assert set(content)=={"summaries"} and 2<=len(content["summaries"])<=4
+        elif "paths" in content:
+            assert set(content)=={"paths"} and 1<=len(content["paths"])<=8
         else:
             assert set(content)<={"passage","targetLanguage","question"} and content["passage"]
         with lock: calls.append(content)
@@ -44,7 +46,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/limit":return self.answer(429,{})
         if self.path=="/oversize":return self.answer(200,{"padding":"x"*140000})
         if self.path!="/chat":return self.answer(502,{})
-        if "summaries" in content:
+        if "paths" in content:
+            rows=[{"path":p,"category":"music" if p.endswith(".wav") else "series"} for p in content["paths"]]
+            if body["model"]=="slow": time.sleep(2)
+            if body["model"]=="retry-once" and sum(c==content for c in calls)==1:
+                rows[0]["path"]="unrequested-file.mkv"
+            reply=json.dumps(rows,ensure_ascii=False)
+        elif "summaries" in content:
             reply="全章概括："+"；".join(content["summaries"])
         elif body["max_tokens"]==420:
             passage=content["passage"]

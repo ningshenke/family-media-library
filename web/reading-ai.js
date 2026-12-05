@@ -109,7 +109,7 @@ const readingAssist=(()=>{
     }catch(e){if(live())status.textContent=e.message;}
   }
   function showSettings(d){
-    editorRevision=d.revision;$("assistAllowChapters").checked=Boolean(d.allowChapters);
+    editorRevision=d.revision;$("assistAllowMedia").checked=Boolean(d.allowMedia);$("assistAllowChapters").checked=Boolean(d.allowChapters);
     $("assistEnabled").checked=d.enabled;$("assistEndpoint").value=d.endpoint;$("assistModel").value=d.model;
     $("assistKey").value="";$("assistKey").placeholder=d.hasKey?"已保存，留空沿用":"本地服务可留空";
     $("assistClearKey").checked=false;$("assistMemberLimit").value=d.memberLimit;$("assistInstanceLimit").value=d.instanceLimit;
@@ -123,13 +123,13 @@ const readingAssist=(()=>{
   async function saveSettings(){
     if(editorRevision===null)return;
     const account=token,data={revision:editorRevision,enabled:$("assistEnabled").checked,endpoint:$("assistEndpoint").value.trim(),
-      model:$("assistModel").value.trim(),allowChapters:$("assistAllowChapters").checked,memberLimit:Number($("assistMemberLimit").value),instanceLimit:Number($("assistInstanceLimit").value)};
+      model:$("assistModel").value.trim(),allowChapters:$("assistAllowChapters").checked,allowMedia:$("assistAllowMedia").checked,memberLimit:Number($("assistMemberLimit").value),instanceLimit:Number($("assistInstanceLimit").value)};
     if($("assistClearKey").checked)data.key="";
     else if($("assistKey").value)data.key=$("assistKey").value;
     try{
       const d=await api("/settings/reading-ai","PUT",data);
       if(account!==token)return;
-      showSettings(d);$("assistSettingsStatus").textContent="阅读辅助设置已保存。";await refresh();
+      showSettings(d);$("assistSettingsStatus").textContent="模型设置已保存。";await refresh();
     }catch(e){if(account===token)$("assistSettingsStatus").textContent=e.message;}
   }
   function init(){

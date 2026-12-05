@@ -69,17 +69,19 @@ SELECT b.id,b.title,'album' AS type,a.artist AS detail,'' AS format,NULL AS pare
 FROM music_albums a JOIN audio_books b ON b.id=a.book
 WHERE EXISTS(SELECT 1 FROM audio_chapters c WHERE c.book=b.id AND c.available=1)
 UNION ALL
-SELECT c.id,c.title,'track',trim(c.artist||' · '||c.album),'',c.book,
-       c.title||' '||c.album||' '||b.title||' '||a.artist||' '||c.artist||' '||c.date,1
+SELECT c.id,c.title,'track',trim(c.artist||' · '||c.album)||coalesce(' · '||k.label,''),'',c.book,
+       c.title||' '||c.album||' '||b.title||' '||a.artist||' '||c.artist||' '||c.date||' '||coalesce(k.label,''),1
 FROM audio_display c JOIN music_albums a ON a.book=c.book JOIN audio_books b ON b.id=c.book
+JOIN audio_chapters file ON file.id=c.id
+LEFT JOIN media_class_labels k ON k.kind='music' AND k.item=file.id AND k.digest=file.digest
 WHERE c.is_music=1 AND c.available=1";
 
 const AUDIOBOOKS: &str = "
 SELECT b.id,b.title,'audiobook' AS type,'' AS detail,'' AS format,NULL AS parent,b.title AS keywords,0 AS secondary
 FROM audio_books b WHERE EXISTS(SELECT 1 FROM audio_chapters c WHERE c.book=b.id AND c.is_music=0 AND c.available=1)
 UNION ALL
-SELECT c.id,c.title,'chapter',b.title,'',b.id,c.title||' '||b.title,1
-FROM audio_chapters c JOIN audio_books b ON b.id=c.book WHERE c.is_music=0 AND c.available=1";
+SELECT c.id,c.title,'chapter',b.title||coalesce(' · '||k.label,''),'',b.id,c.title||' '||b.title||' '||coalesce(k.label,''),1
+FROM audio_chapters c JOIN audio_books b ON b.id=c.book LEFT JOIN media_class_labels k ON k.kind='audiobooks' AND k.item=c.id AND k.digest=c.digest WHERE c.is_music=0 AND c.available=1";
 
 // A series-name search opens the most recently watched available episode (otherwise the first).
 // More specific queries list individual matching episodes with their season and episode number.
@@ -106,12 +108,12 @@ UNION ALL
 SELECT v.id,v.title,CASE WHEN v.series_key IS NULL OR v.group_id IS NOT NULL THEN 'film' ELSE 'episode' END,
        CASE WHEN v.group_id IS NOT NULL THEN v.group_title||' · '||coalesce(nullif(v.label,''),v.edition,v.title)
          WHEN v.series_key IS NULL THEN trim(coalesce(cast(v.year AS text),'')||' '||coalesce(v.edition,'')||' '||v.genre)
-         ELSE v.series||' · '||coalesce(v.season_name,'第'||v.season||'季')||' 第'||v.episode||'集' END,
+         ELSE v.series||' · '||coalesce(v.season_name,'第'||v.season||'季')||' 第'||v.episode||'集' END||coalesce(' · '||k.label,''),
        '',NULL,v.title||' '||v.file_title||' '||v.genre||' '||coalesce(v.year,'')||' '||coalesce(v.edition,'')||
-       ' '||coalesce(v.group_title,'')||' '||coalesce(v.label,'')||
+       ' '||coalesce(k.label,'')||' '||coalesce(v.group_title,'')||' '||coalesce(v.label,'')||
        ' '||coalesce(v.series||' '||coalesce(v.season_name,'第'||v.season||'季')||' 第'||v.episode||'集 '||printf('S%02dE%02d',v.season,v.episode),''),
        0
-FROM matches v WHERE NOT v.family_match";
+FROM matches v LEFT JOIN media_class_labels k ON k.kind='videos' AND k.item=v.id AND k.digest=v.id WHERE NOT v.family_match";
 
 impl Kind {
     fn key(self) -> &'static str {

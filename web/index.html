@@ -66,6 +66,7 @@
     <script src="/statistics.js" defer></script>
     <script src="/reading-ai.js" defer></script>
     <script src="/chapter-summary.js" defer></script>
+    <script src="/media-classes.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -599,10 +600,11 @@
       </section>
       <section id="manage" hidden>
         <h1>书库管理</h1>
-        <details id="assistSettingsBox" class="readerDetail"><summary>AI 阅读辅助</summary>
+        <details id="assistSettingsBox" class="readerDetail"><summary>AI 阅读辅助与影音分类设置</summary>
           <form id="assistSettings">
             <label><input type="checkbox" id="assistEnabled"> 允许家庭成员向此模型发送选区</label>
             <label><input type="checkbox" id="assistAllowChapters"> 同时允许成员确认后发送整章原文进行总结</label>
+            <label><input type="checkbox" id="assistAllowMedia"> 允许管理员预览后发送影音相对路径，取得分类建议</label>
             <label>聊天接口完整地址<input id="assistEndpoint" type="url" placeholder="http://model:8080/v1/chat/completions"></label>
             <label>模型名<input id="assistModel" maxlength="200"></label>
             <label>服务密钥<input id="assistKey" type="password" autocomplete="new-password" maxlength="4096"></label>
@@ -611,10 +613,20 @@
             <label>每位成员每日请求上限<input id="assistMemberLimit" type="number" min="1" max="1000" required></label>
             <label>全库每日请求上限<input id="assistInstanceLimit" type="number" min="1" max="10000" required></label>
             <small>按 UTC 日期计算。读取已缓存回答不占次数，已发出的失败请求也计入上限。</small>
-            <button>保存阅读辅助设置</button>
+            <button>保存模型设置</button>
           </form><p id="assistSettingsStatus" role="status"></p>
         </details>
         <div class="panels">
+          <details class="readerDetail" id="mediaClassBox">
+            <summary>影音分类建议</summary>
+            <form id="mediaClassScope">
+              <label>媒体库<select id="mediaClassKind"><option value="videos">影片</option><option value="music">音乐</option><option value="audiobooks">有声书</option></select></label>
+              <label>库内目录<input id="mediaClassFolder" placeholder="留空查看整个库" maxlength="1024"></label>
+              <button>预览文件名</button>
+            </form>
+            <div id="mediaClassHistory"></div><div id="mediaClassPlan"></div>
+            <p id="mediaClassStatus" role="status"></p>
+          </details>
           <details class="readerDetail" id="missingMedia">
             <summary>失效影音整理</summary>
             <p>显示最近一次扫描或原件整理后找不到的影片、音乐和有声书章节。原件已放回时，请先在对应媒体库重新扫描。</p>

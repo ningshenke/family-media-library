@@ -18,6 +18,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::OwnedSemaphorePermit;
 
 pub(crate) mod chapter;
+mod media;
 
 pub(crate) fn routes() -> Router<Store> {
     Router::new()
@@ -30,6 +31,7 @@ pub(crate) fn routes() -> Router<Store> {
             get(|| async { crate::javascript(include_str!("../../web/chapter-summary.js")) }),
         )
         .merge(chapter::routes())
+        .merge(media::routes())
         .route("/api/v1/reading-ai", get(capabilities))
         .route("/api/v1/settings/reading-ai", get(settings).put(configure))
         .route("/api/v1/books/{book}/assist", post(assist))
@@ -39,6 +41,7 @@ struct Config {
     revision: i64,
     enabled: bool,
     allow_chapters: bool,
+    allow_media: bool,
     endpoint: String,
     model: String,
     secret: String,
@@ -47,8 +50,8 @@ struct Config {
 }
 impl Config {
     fn load(db: &Connection) -> Result<Self> {
-        Ok(db.query_row("SELECT revision,enabled,endpoint,model,secret,member_limit,instance_limit,allow_chapters FROM reading_ai_settings WHERE singleton=1",[],|r|
-            Ok(Self{revision:r.get(0)?,enabled:r.get(1)?,endpoint:r.get(2)?,model:r.get(3)?,secret:r.get(4)?,member_limit:r.get(5)?,instance_limit:r.get(6)?,allow_chapters:r.get(7)?}))?)
+        Ok(db.query_row("SELECT revision,enabled,endpoint,model,secret,member_limit,instance_limit,allow_chapters,allow_media FROM reading_ai_settings WHERE singleton=1",[],|r|
+            Ok(Self{revision:r.get(0)?,enabled:r.get(1)?,endpoint:r.get(2)?,model:r.get(3)?,secret:r.get(4)?,member_limit:r.get(5)?,instance_limit:r.get(6)?,allow_chapters:r.get(7)?,allow_media:r.get(8)?}))?)
     }
     fn public(&self) -> Result<Value> {
         if !self.enabled {
@@ -61,7 +64,7 @@ impl Config {
     }
     fn settings(&self) -> Value {
         json!({"revision":self.revision,"enabled":self.enabled,"endpoint":self.endpoint,"model":self.model,
-            "allowChapters":self.allow_chapters,"hasKey":!self.secret.is_empty(),"memberLimit":self.member_limit,"instanceLimit":self.instance_limit})
+            "allowChapters":self.allow_chapters,"allowMedia":self.allow_media,"hasKey":!self.secret.is_empty(),"memberLimit":self.member_limit,"instanceLimit":self.instance_limit})
     }
     fn check_chapters(&self) -> Result<()> {
         if !self.allow_chapters {
@@ -109,6 +112,7 @@ struct Settings {
     revision: i64,
     enabled: bool,
     allow_chapters: Option<bool>,
+    allow_media: Option<bool>,
     endpoint: String,
     model: String,
     key: Option<String>,
@@ -128,7 +132,8 @@ async fn configure(
         if old.revision!=input.revision{return Err(Error::conflict("配置已更新，请重新打开设置。"));}
         let endpoint=input.endpoint.trim();
         let model=input.model.trim();
-        if input.enabled && (model.is_empty() || endpoint.is_empty()) {return Err(Error::bad("启用前请填写完整的聊天接口地址和模型名"));}
+        let allow_media=input.allow_media.unwrap_or(old.allow_media && old.endpoint==endpoint);
+        if (input.enabled || allow_media) && (model.is_empty() || endpoint.is_empty()) {return Err(Error::bad("启用前请填写完整的聊天接口地址和模型名"));}
         if !endpoint.is_empty(){
             let url=http_url(endpoint)?;
             if url.query().is_some() || url.fragment().is_some() {return Err(Error::bad("模型接口网址不能含查询参数或片段"));}
@@ -139,8 +144,8 @@ async fn configure(
             || !(1..=1000).contains(&input.member_limit) || !(1..=10000).contains(&input.instance_limit){
             return Err(Error::bad("请核对模型名、密钥或每日请求上限"));
         }
-        tx.execute("UPDATE reading_ai_settings SET revision=revision+1,enabled=?,endpoint=?,model=?,secret=?,member_limit=?,instance_limit=?,allow_chapters=? WHERE singleton=1",
-            params![input.enabled,endpoint,model,secret,input.member_limit,input.instance_limit,allow_chapters])?;
+        tx.execute("UPDATE reading_ai_settings SET revision=revision+1,enabled=?,endpoint=?,model=?,secret=?,member_limit=?,instance_limit=?,allow_chapters=?,allow_media=? WHERE singleton=1",
+            params![input.enabled,endpoint,model,secret,input.member_limit,input.instance_limit,allow_chapters,allow_media])?;
         let result=Config::load(&tx)?.settings();tx.commit()?;Ok(Json(result))
     }).await
 }
@@ -277,6 +282,28 @@ enum Prepared {
 fn limit(message: &str) -> Error {
     Error(StatusCode::TOO_MANY_REQUESTS, message.into())
 }
+fn reserve(
+    tx: &Connection,
+    uid: i64,
+    fingerprint: &str,
+    now: i64,
+    config: &Config,
+    slots: Arc<tokio::sync::Semaphore>,
+) -> Result<(i64, OwnedSemaphorePermit)> {
+    let (count,personal):(i64,i64)=tx.query_row("SELECT count(*),count(CASE WHEN user_id=? THEN 1 END) FROM reading_ai_calls WHERE created_at>=?",
+                params![uid,now-now.rem_euclid(86400)],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    if count >= config.instance_limit || personal >= config.member_limit {
+        return Err(limit("今天的模型请求已达上限，UTC 零时重置。"));
+    }
+    let permit = slots
+        .try_acquire_owned()
+        .map_err(|_| limit("模型正在处理其他请求，请稍后再试。"))?;
+    tx.execute(
+        "INSERT INTO reading_ai_calls(user_id,fingerprint,created_at,pending) VALUES(?,?,?,1)",
+        params![uid, fingerprint, now],
+    )?;
+    Ok((tx.last_insert_rowid(), permit))
+}
 async fn assist(
     State(s): State<Store>,
     Path(book): Path<String>,
@@ -305,12 +332,8 @@ async fn run(s: Store, book: String, h: HeaderMap, job: Job) -> Result<Json<Valu
             if let Some(text)=cached {tx.commit()?;return Ok(Prepared::Cached(text));}
             if tx.query_row("SELECT EXISTS(SELECT 1 FROM reading_ai_calls WHERE user_id=? AND fingerprint=? AND pending AND created_at>=?)",
                 params![uid,fingerprint,now-120],|r|r.get(0))?{return Err(limit("同一选区的请求正在处理，请稍后重试。"));}
-            let (count,personal):(i64,i64)=tx.query_row("SELECT count(*),count(CASE WHEN user_id=? THEN 1 END) FROM reading_ai_calls WHERE created_at>=?",
-                params![uid,now-now.rem_euclid(86400)],|r|Ok((r.get(0)?,r.get(1)?)))?;
-            if count>=config.instance_limit || personal>=config.member_limit{return Err(limit("今天的模型请求已达上限，UTC 零时重置。"));}
-            let permit=slots.try_acquire_owned().map_err(|_|limit("模型正在处理其他请求，请稍后再试。"))?;
-            tx.execute("INSERT INTO reading_ai_calls(user_id,fingerprint,created_at,pending) VALUES(?,?,?,1)",params![uid,fingerprint,now])?;
-            let id=tx.last_insert_rowid();tx.commit()?;
+            let (id,permit)=reserve(&tx,uid,&fingerprint,now,&config,slots)?;
+            tx.commit()?;
             Ok(Prepared::Send(Call{id,config,messages,_permit:permit}))
         }
     }).await?;

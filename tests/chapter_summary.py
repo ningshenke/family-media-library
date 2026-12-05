@@ -21,6 +21,7 @@ from reading_ai import model
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ops"))
 from rollback_to_0_94 import rollback
 from rollback_to_0_95 import rollback as to_095
+from rollback_to_0_96 import rollback as to_096
 
 FIRST = "段名·启航"
 LAST = "灯塔亮起，小船抵达月湾。"
@@ -185,6 +186,8 @@ def exercise(root, args):
     source=root/"data"/"reader.sqlite3"
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro",uri=True)) as db:
         version=db.execute("PRAGMA user_version").fetchone()[0]
+    if version==60:
+        source=to_096(source,root/"schema59"); version=59
     if version==59: source=to_095(source,root/"intermediate")
     rollback(source,old/"data")
     with instance(old,args.old_image) as (guest,_):

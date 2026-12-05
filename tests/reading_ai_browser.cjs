@@ -8,7 +8,7 @@ async page=>{
   await page.waitForFunction(()=>document.querySelector("#assistModel").value==="sample");
   if(await el("assistKey").inputValue())throw Error("Saved key visible");
   await el("assistMemberLimit").fill("81");await el("assistSettings").getByRole("button").click();
-  await el("assistSettingsStatus").getByText("阅读辅助设置已保存。").waitFor();await idle();
+  await el("assistSettingsStatus").getByText("模型设置已保存。").waitFor();await idle();
   await page.locator('button[data-view="shelf"]').click();await idle();
   async function book(title){
     await el("books").locator(".book").filter({has:page.getByRole("heading",{name:title,exact:true})})

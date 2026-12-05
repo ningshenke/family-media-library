@@ -3,9 +3,9 @@
 mod activity;
 mod annotations;
 
+mod audio_guide;
 mod audio_upload;
 mod audiobook_scan;
-mod audio_guide;
 mod audiobooks;
 mod auth;
 pub mod backup;
@@ -37,6 +37,7 @@ mod metadata;
 mod missing_media;
 mod music;
 mod music_lists;
+mod music_lookup;
 mod narration;
 mod notebook;
 mod offline;
@@ -48,15 +49,14 @@ mod originals;
 mod outbound;
 mod pdf;
 mod progress;
-mod queue_player;
-mod reading_status;
 mod publication_nav;
+mod queue_player;
 mod reading_ai;
+mod reading_status;
 mod search;
 mod speech;
 mod subtitle_text;
 mod track_metadata;
-mod music_lookup;
 mod txt_layout;
 mod upload_directory;
 mod upload_io;
@@ -400,6 +400,7 @@ async fn instance(
             "activityVersion": 1,
             "nasActivityVersion": 1,
             "readingAssistVersion": 3,
+            "mediaClassificationVersion": 1,
             "notebookVersion": 1,
             "audiobookVersion": 1,
             "audioRecoveryVersion": 1,

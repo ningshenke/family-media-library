@@ -560,3 +560,8 @@ article.large {
 #summaryQuote { max-height: 32dvh; overflow-y: auto; }
 #assistDialog form, #assistSettings { display: grid; gap: .65rem; }
 #assistDialog form > button, #assistSettings > button { justify-self: start; }
+
+#mediaClassPlan pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

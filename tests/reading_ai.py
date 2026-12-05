@@ -23,6 +23,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"ops"))
 from rollback_to_0_93 import rollback
 from rollback_to_0_94 import rollback as to_094
 from rollback_to_0_95 import rollback as to_095
+from rollback_to_0_96 import rollback as to_096
 
 TEXT="𠮷在岸边停着一条小船。船上有一箱苹果。另有未选中的文字。"
 QUOTE="船上有一箱苹果。"
@@ -163,6 +164,8 @@ def exercise(root,args):
     source=root/"data"/"reader.sqlite3"
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro",uri=True)) as db:
         schema=db.execute("PRAGMA user_version").fetchone()[0]
+    if schema==60:
+        source=to_096(source,root/"schema59"); schema=59
     if schema==59: source=to_095(source,root/"schema58")
     if schema in (58,59): source=to_094(source,root/"intermediate")
     rollback(source,prior/"data")
