@@ -24,7 +24,7 @@ internal class MovedAnnotations(private val room: MovedLibrary) {
         .put("items", JSONArray().put(record))
 
     private fun inspect(record: JSONObject): JSONObject {
-        val check = room.noteRequest("/me/notebook/restore/preview", archive(record)).getJSONArray("items").getJSONObject(0)
+        val check = room.jsonRequest("/me/notebook/restore/preview", archive(record)).getJSONArray("items").getJSONObject(0)
         check(check.getString("status") in listOf("new", "same", "conflict", "changed")) {
             check.optString("reason", "此摘录无法在新书房定位。") + " 旧草稿仍保存在手机。"
         }
@@ -58,7 +58,7 @@ internal class MovedAnnotations(private val room: MovedLibrary) {
             pos += Character.charCount(cp)
         }
         check(letters > 0) { "摘录只有空白字符，无法按文字查找。" }
-        val batch = room.noteRequest("/books/" + Uri.encode(shown.book) + "/search",
+        val batch = room.jsonRequest("/books/" + Uri.encode(shown.book) + "/search",
             JSONObject().put("query", start.toString()).put("cursor", cursor))
         val choices = JSONArray()
         val hits = batch.getJSONArray("items")
@@ -82,10 +82,10 @@ internal class MovedAnnotations(private val room: MovedLibrary) {
             if (live.deleting) {
                 check(live.canDelete) { "该摘录已关联另一条批注，请保留新书房记录。" }
                 val row = requireNotNull(remote)
-                room.noteRequest("/me/annotations/" + row.getLong("id") + "?revision=" + row.getLong("revision"), method = "DELETE")
+                room.jsonRequest("/me/annotations/" + row.getLong("id") + "?revision=" + row.getLong("revision"), method = "DELETE")
             } else {
                 val choice = JSONObject().put("index", 0).put("replace", live.status == "conflict").put("expected", live.expected)
-                room.noteRequest("/me/notebook/restore/apply", JSONObject().put("archive", archive(live.record))
+                room.jsonRequest("/me/notebook/restore/apply", JSONObject().put("archive", archive(live.record))
                     .put("choices", JSONArray().put(choice)))
             }
             // A lost reply is safe to retry. The exact anchor, content and current revision are read back.

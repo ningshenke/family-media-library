@@ -28,6 +28,23 @@ const mediaStore=(()=>{
   const sameAlbum=(a,b)=>a.kind===b.kind && (a.library || b.library?
     a.library===b.library && a.collectionId===b.collectionId:a.work===b.work);
   const rows=(table,owner)=>tx([table],false,s=>read(s.getAll(prefix(owner))));
+  function pendingPage(owner,after,limit){
+    const range=after ? IDBKeyRange.bound([owner,after],[owner,[]],true) : prefix(owner);
+    return tx(["points"],false,points=>new Promise((resolve,reject)=>{
+      const items=[], request=points.openCursor(range);
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const cursor=request.result;
+        if(!cursor){resolve({items,after:null});return;}
+        const {dirty,key,kind,title}=cursor.value;
+        if(dirty){
+          if(items.length===limit){resolve({items,after:items[limit-1].key});return;}
+          items.push({key,kind,title});
+        }
+        cursor.continue();
+      };
+    }));
+  }
   function initial(owner,m){
     return {owner,key:work(m),kind:m.kind,work:m.work,library:m.library,title:m.title,...m.progress,dirty:false};
   }
@@ -136,9 +153,11 @@ const mediaStore=(()=>{
       }
     });
   }
-  async function acknowledge(sent,remote,choice){
+  async function acknowledge(sent,remote,choice,requireCurrent=false){
     await tx(["points"],true,async(points)=>{
       const p=await read(points.get([sent.owner,sent.key]));
+      if(requireCurrent && (!p?.dirty || !sent.stamp || p.stamp!==sent.stamp || p.revision!==sent.revision || p.workRevision!==sent.workRevision))
+        throw Error("手机上的播放位置已变化，请重新核对。");
       if(!p || p.revision!==sent.revision || p.workRevision!==sent.workRevision)return;
       if(p.library && !remote.durationMs)remote={...remote,durationMs:p.durationMs};
       if(choice==="written" && p.library){
@@ -196,5 +215,5 @@ const mediaStore=(()=>{
     if(!part || start<0 || start>=part.blob.size)throw Error("设备上的音频分片不完整");
     return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
   }
-  return {guide,audioPlan,audioSlice,rows,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum};
+  return {guide,audioPlan,audioSlice,rows,pendingPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum};
 })();

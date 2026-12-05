@@ -60,8 +60,7 @@ internal class MovedLibrary(private val address: String, private val old: Instal
     private fun <T> request(path: String, payload: JSONObject?, method: String, read: (JsonReader) -> T): T =
         response(path, payload, method) { stream -> JsonReader(stream.bufferedReader(Charsets.UTF_8)).use(read) }
 
-    // A note preview contains a single excerpt and two field sets, never an entire book.
-    fun noteRequest(path: String, payload: JSONObject? = null, method: String = "POST"): JSONObject {
+    fun jsonRequest(path: String, payload: JSONObject? = null, method: String = "POST"): JSONObject {
         check(owner.isNotEmpty() && currentLogin() == token) { "新地址的账号已切换，请重新核对。" }
         return response(path, payload, method) { stream ->
             val text = StringBuilder()
@@ -70,7 +69,7 @@ internal class MovedLibrary(private val address: String, private val old: Instal
             while (true) {
                 val count = reader.read(block)
                 if (count < 0) break
-                check(text.length + count <= 256 * 1024) { "批注核对回复过大。" }
+                check(text.length + count <= 256 * 1024) { "核对回复过大。" }
                 text.append(block, 0, count)
             }
             if (method == "DELETE" && text.isEmpty()) JSONObject() else JSONObject(text.toString())

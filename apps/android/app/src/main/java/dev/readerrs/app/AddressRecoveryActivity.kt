@@ -61,7 +61,11 @@ class AddressRecoveryActivity : Activity() {
     }
 
     private fun button(title: String, action: () -> Unit) {
-        rows.addView(Button(this).apply { text = title; setOnClickListener { if (!busy) action() } })
+        rows.addView(Button(this).apply {
+            isAllCaps = false
+            text = title
+            setOnClickListener { if (!busy) action() }
+        })
     }
 
     private fun <T> work(message: String, task: () -> T, success: (T) -> Unit) {
@@ -85,7 +89,8 @@ class AddressRecoveryActivity : Activity() {
         source = address
         val prefs = getSharedPreferences("server", MODE_PRIVATE)
         fun vault(url: String, side: String): InstalledDownloadBridge {
-            val scripts = listOf("offline/sha256.js", "offline/device-session.js", "offline/store.js", "relocation/notes.js", "relocation/positions.js")
+            val scripts = listOf("offline/sha256.js", "offline/device-session.js", "offline/store.js", "offline/media-store.js",
+                "relocation/media.js", "relocation/notes.js", "relocation/positions.js")
             return InstalledDownloadBridge(url, prefs.getLong("loginGeneration:$url", 0),
                 JSONObject().put("side", side), scripts).also { it.open(this) }
         }
@@ -112,6 +117,7 @@ class AddressRecoveryActivity : Activity() {
         }
         button("核对待同步的阅读位置") { refresh() }
         button("核对待同步的批注") { showNotes() }
+        button("核对待同步的影音进度") { showMedia() }
     }
 
     private fun refresh(prefix: String = "") {
@@ -142,6 +148,46 @@ class AddressRecoveryActivity : Activity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun showMedia(after: String? = null, previous: List<String?> = emptyList(), notice: String = "") {
+        val room = positions ?: return
+        val media = MovedMedia(room)
+        actions()
+        work("正在核对书房和账号…", { room.identify() to media.list(after) }) { (name, page) ->
+            val items = page.getJSONArray("items")
+            status.text = notice + if (items.length() == 0 && after == null) "「$name」没有待同步的影音进度。"
+                else "「$name」待同步影音 · 第 ${previous.size + 1} 组"
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val type = when (item.getString("kind")) { "video" -> "影片"; "music" -> "音乐"; else -> "有声书" }
+                button(type + " · " + item.getString("title")) {
+                    work("正在核对文件和播放位置…", { media.preview(item.getString("key")) }) { at ->
+                        val message = buildString {
+                            append("手机：").append(at.local.label(at.title))
+                            append("\n新书房：").append(at.remote.label(at.remoteTitle))
+                            at.resumeTitle?.let { append(if (at.replay) "\n作品已播完，再次播放：" else "\n作品续播：").append(it) }
+                            if (!at.matches && (at.local.revision != at.remote.revision || at.local.workRevision != at.remote.workRevision))
+                                append("\n新书房也有播放记录，请选择要继续的位置。")
+                        }
+                        fun save(phone: Boolean) {
+                            work("正在确认播放位置…", { media.finish(at, phone) }) { showMedia(after, previous, "已确认。") }
+                        }
+                        val dialog = AlertDialog.Builder(this).setTitle(at.collection.ifBlank { at.title })
+                            .setMessage(message).setNegativeButton("稍后", null)
+                        if (at.matches) dialog.setPositiveButton("确认已同步") { _, _ -> save(false) }
+                        else {
+                            dialog.setPositiveButton("采用手机位置") { _, _ -> save(true) }
+                            dialog.setNeutralButton("保留新书房位置") { _, _ -> save(false) }
+                        }
+                        status.text = "已核对影音文件。"
+                        dialog.show()
+                    }
+                }
+            }
+            if (previous.isNotEmpty()) button("上一组影音") { showMedia(previous.last(), previous.dropLast(1)) }
+            if (!page.isNull("after")) button("下一组影音") { showMedia(page.getString("after"), previous + listOf(after)) }
         }
     }
 

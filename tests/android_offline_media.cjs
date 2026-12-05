@@ -18,7 +18,7 @@ run(async({evaluate,until})=>{
     await until(el("mediaStatus")+".textContent.includes('可断网播放')","视频已缓存");
   }else if(mode==="offline" || mode==="resume"){
     await until(el("mediaSaved")+".textContent.includes('星港')","离线冷启动的下载");
-    await evaluate(el("mediaSaved")+".querySelector('button').click()");
+    await evaluate("[..."+el("mediaSaved")+".querySelectorAll('li')].find(li=>li.textContent.includes('星港')).querySelector('button').click()");
     const v="document.querySelector('#mediaNow video')";
     await until(v+"?.videoWidth>0 && "+v+".currentSrc.startsWith('blob:')","断网解码");
     if(mode==="resume"){
