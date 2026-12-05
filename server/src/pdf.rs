@@ -45,7 +45,7 @@ struct Extraction {
 fn component() -> PathBuf {
     std::env::var_os("READER_RS_PDF_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../components/pdf"))
+        .unwrap_or_else(|| FsPath::new("components").join("pdf"))
 }
 
 pub fn extract(bytes: &[u8], book: &mut Book) -> Result<()> {

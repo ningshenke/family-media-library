@@ -8,8 +8,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("家庭影视音乐小说库")]
 [assembly: AssemblyProduct("家庭影视音乐小说库")]
-[assembly: AssemblyVersion("0.110.0.0")]
-[assembly: AssemblyFileVersion("0.110.0.0")]
+[assembly: AssemblyVersion("0.111.0.0")]
+[assembly: AssemblyFileVersion("0.111.0.0")]
 
 internal sealed class LibraryWindow : Form
 {
@@ -18,10 +18,16 @@ internal sealed class LibraryWindow : Form
     private readonly Button connect = new Button();
     private readonly WebView2 browser = new WebView2();
     private Uri server;
+    private LocalServer host;
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--background") {
+            try { LocalServer.Ensure(); }
+            catch (Exception e) { Directory.CreateDirectory(LocalServer.Profile); File.WriteAllText(Path.Combine(LocalServer.Profile,"startup-error.txt"),e.Message); }
+            return;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new LibraryWindow());
@@ -33,7 +39,7 @@ internal sealed class LibraryWindow : Form
         MinimumSize = new Size(640, 460);
         Size = new Size(1120, 800);
         StartPosition = FormStartPosition.CenterScreen;
-        var bar = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, AutoSize = true, Padding = new Padding(6) };
+        var bar = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 4, AutoSize = true, Padding = new Padding(6) };
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -45,6 +51,19 @@ internal sealed class LibraryWindow : Form
         connect.Text = "连接";
         connect.AutoSize = true;
         bar.Controls.Add(connect, 2, 0);
+        var room = new Button { Text="本机家庭库", AutoSize=true };
+        bar.Controls.Add(room,3,0);
+        room.Click += delegate {
+            try {
+                host=LocalServer.Ensure();
+                string phone=host.Lan==null ? "请先连接家庭 Wi-Fi。" : "手机地址：http://"+host.Lan+":5890";
+                string info="内容目录："+host.Content+"\n"+phone+"\n\n首次创建管理员时，选择「是」将初始化码复制到剪贴板。";
+                if(MessageBox.Show(this,info,Text,MessageBoxButtons.YesNo)==DialogResult.Yes) {
+                    Clipboard.SetText(host.SetupCode());
+                    MessageBox.Show(this,"初始化码已复制，有效期 15 分钟。",Text);
+                }
+            }catch(Exception error){MessageBox.Show(this,error.Message,Text);}
+        };
         Controls.Add(browser);
         browser.Dock = DockStyle.Fill;
         Controls.Add(bar);
@@ -62,10 +81,24 @@ internal sealed class LibraryWindow : Form
             Directory.CreateDirectory(home);
             var config = Path.Combine(home, "server.txt");
             if (File.Exists(config)) address.Text = File.ReadAllText(config).Trim();
+            if (address.Text.TrimEnd('/') == LocalServer.Local) {
+                try { host=await System.Threading.Tasks.Task.Run(()=>LocalServer.Ensure()); }
+                catch(Exception startupError) { MessageBox.Show(this,startupError.Message,Text); }
+            }
             var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(home, "WebView2"));
             await browser.EnsureCoreWebView2Async(environment);
             browser.CoreWebView2.Settings.AreHostObjectsAllowed = false;
             browser.CoreWebView2.Settings.IsWebMessageEnabled = false;
+            browser.CoreWebView2.NavigationCompleted += async delegate {
+                if(host==null || browser.Source==null || browser.Source.AbsoluteUri!=LocalServer.Local+"/" || !host.Running()) return;
+                try {
+                    if(!host.NeedsSetup() || browser.Source.AbsoluteUri!=LocalServer.Local+"/") return;
+                    string code=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(host.SetupCode());
+                    await browser.ExecuteScriptAsync("if(location.origin==="+
+                        new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(LocalServer.Local)+
+                        " && location.pathname==='/' && document.getElementById('code')) document.getElementById('code').value="+code);
+                } catch(Exception) { /* The local initialization button remains available. */ }
+            };
             browser.CoreWebView2.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs request) {
                 request.Handled = true;
                 if (SameServer(request.Uri)) browser.CoreWebView2.Navigate(request.Uri);
@@ -76,7 +109,9 @@ internal sealed class LibraryWindow : Form
             connect.Enabled = true;
             Navigate();
         } catch (Exception error) {
-            MessageBox.Show(this, "无法启动桌面阅读器。请确认已安装 Microsoft Edge WebView2 运行时。\n" + error.Message, Text);
+            if (host != null && host.Running()) {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(LocalServer.Local) { UseShellExecute=true });
+            } else MessageBox.Show(this, "无法启动桌面阅读器。"+error.Message, Text);
         }
     }
 

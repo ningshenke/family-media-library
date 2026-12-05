@@ -53,9 +53,33 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "Reader RS {} listening on http://{address}",
         env!("CARGO_PKG_VERSION")
     );
-    axum::serve(listener, reader_rs_server::router(store))
-        .with_graceful_shutdown(shutdown())
+    let app = reader_rs_server::router(store);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let extra = if let Ok(ip) = env::var("FAMILY_DESKTOP_LAN") {
+        let ip: std::net::Ipv4Addr = ip.parse()?;
+        if !address.ip().is_loopback() || !ip.is_private() {
+            return Err("Desktop LAN binding requires a private LAN address and a loopback primary listener".into());
+        }
+        let lan = tokio::net::TcpListener::bind((ip, port)).await?;
+        let lan_app = app.clone();
+        let done = stop.clone().cancelled_owned();
+        Some(tokio::spawn(async move {
+            axum::serve(lan, lan_app).with_graceful_shutdown(done).await
+        }))
+    } else {
+        None
+    };
+    let signal = stop.clone();
+    tokio::spawn(async move {
+        shutdown().await;
+        signal.cancel();
+    });
+    axum::serve(listener, app)
+        .with_graceful_shutdown(stop.cancelled_owned())
         .await?;
+    if let Some(extra) = extra {
+        extra.await??;
+    }
     Ok(())
 }
 

@@ -335,6 +335,7 @@ async fn scan_mounted(store: Store, key: Option<String>) -> Result<Json<Value>> 
     store
         .work(move |db| {
             if let Some(key) = key { user(db, &key)?.require_admin()?; }
+            crate::db::desktop_volume()?;
             let _permit = gate.try_acquire_owned().map_err(|_| ingest_busy())?;
             db.execute_batch("CREATE TEMP TABLE seen(path TEXT PRIMARY KEY)")?;
             let mut files = 0;
@@ -400,6 +401,7 @@ async fn scan_mounted(store: Store, key: Option<String>) -> Result<Json<Value>> 
                     Err(e) => return Err(e),
                 }
             }
+            crate::db::desktop_volume()?;
             db.execute(
                 "DELETE FROM locations WHERE path IN (SELECT path FROM shared_locations) AND path NOT IN (SELECT path FROM seen)",
                 [],

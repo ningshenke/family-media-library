@@ -183,6 +183,7 @@ fn retain_moved_tracks(db: &Connection, catalog: Catalog, old: &History) -> Resu
 fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Result<usize> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     user(&tx, key)?.require_admin()?;
+    crate::db::desktop_volume()?;
     let old = history(&tx, music)?;
     let catalog = retain_moved_tracks(&tx, catalog, &old)?;
     let mut books = book_ids(&catalog, &old);

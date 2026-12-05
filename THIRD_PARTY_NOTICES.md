@@ -34,3 +34,5 @@ Docker 镜像使用 Debian 的 libass 0.17.1 绘制 ASS / SSA，使用 Noto Sans
 音乐匹配使用 MusicBrainz 的录音、艺人署名、发行名称、地区、日期与公开标识。匹配页链接到相应录音与发行，家庭实例按需调用查询接口。[MusicBrainz 数据许可](https://musicbrainz.org/doc/About/Data_License) · [接口使用与限流](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)
 
 Windows 桌面客户端通过 Microsoft WebView2 SDK 连接本机的 WebView2 运行时。MSI 随附 SDK 的加载器、.NET 控件及原始许可。WiX 3.14.1 用于构建安装包。组件版本及下载摘要见 `apps/windows/build.ps1`。[Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) · [WiX 工具集](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm)
+
+Windows 主机随包提供 Node.js 24.13.0 x64、锁定版本的 PDF.js 及其 Windows 画布组件。Node.js 及其所用组件的许可保存在安装目录 Host/Node-LICENSE.txt，PDF.js 的 Apache-2.0 许可随 PDF 运行资源提供。[Node.js 许可](https://github.com/nodejs/node/blob/v24.13.0/LICENSE) · [PDF.js](https://github.com/mozilla/pdf.js)

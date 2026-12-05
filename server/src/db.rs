@@ -94,8 +94,23 @@ pub struct Store {
     pub attempts: Arc<Mutex<Vec<Instant>>>,
     pub(crate) signup_attempts: Arc<Mutex<Vec<Instant>>>,
 }
+pub(crate) fn desktop_volume() -> Result<()> {
+    if let Some(marker) = env::var_os("FAMILY_VOLUME_MARKER") {
+        let expected = env::var("FAMILY_DESKTOP_INSTANCE").unwrap_or_default();
+        if expected.is_empty() || std::fs::read_to_string(marker).ok().as_deref() != Some(&expected)
+        {
+            return Err(Error(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "家庭内容盘未连接，请接回原盘后再操作".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn configured() -> Result<Self> {
+        desktop_volume()?;
         fn dir(key: &str, default: &str) -> PathBuf {
             env::var_os(key)
                 .map(PathBuf::from)

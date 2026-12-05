@@ -4,9 +4,11 @@
 
 ## 安装客户端
 
-在 [GitHub Releases](https://github.com/ningshenke/family-media-library/releases/latest) 下载 Windows x64 的 MSI 或 Android 的 APK。同一发布页提供 SHA-256 校验文件。Windows 安装后，从开始菜单打开「家庭影视音乐小说库」，填写家庭服务器地址；桌面版使用 Microsoft Edge WebView2 运行时。手机与服务器在同一局域网时，在 Android 客户端填写服务器的局域网地址。两端登录同一账号即可接着读。
+在 [GitHub Releases](https://github.com/ningshenke/family-media-library/releases/latest) 下载 Windows x64 的 MSI 或 Android 的 APK。同一发布页提供 SHA-256 校验文件。Windows 安装包包含 Rust 服务端、SQLite、Node.js 和 PDF.js。打开开始菜单中的应用就会启动本机家庭库，登录 Windows 后也会在后台启动。首次使用请设置自己的管理员账号密码，桌面程序会为本机初始化填写一次性码。「本机家庭库」显示内容目录以及手机连接地址。桌面窗口使用 Microsoft Edge WebView2；缺少运行时可用默认浏览器访问本机服务。手机与服务器在同一局域网时，在 Android 客户端填写服务器的局域网地址。两端登录同一账号即可接着读。
 
-## 启动书房
+Windows 默认在当前用户的文档目录建立专用的「家庭影视音乐小说库」，其中分设书籍、影片、音乐和有声书目录。数据库和运行缓存保存在用户的本地应用数据目录。手机连接同一 Wi-Fi，填入桌面程序显示的地址和端口 5890。Windows 防火墙提示时，请按家庭网络的实际范围允许内置服务接收入站连接。如果要拔下内容盘，请先注销 Windows 或关机。关闭桌面窗口后，手机仍可访问后台服务。Windows 自带服务支持本地书库、分话 PDF 漫画、音乐和可由设备直接播放的影片。当前 Windows 包尚缺 Linux 版的 Kindle 解包、FFmpeg 转码与高级字幕辅助程序。
+
+## Docker 启动书房
 
 在装有 Docker Compose 的机器上进入项目目录，运行以下命令。
 

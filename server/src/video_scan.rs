@@ -419,6 +419,7 @@ fn scan_directory(db: &mut Connection, root: &Path, scanner: &Scanner) -> Result
     }
     scanner.publish()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    crate::db::desktop_volume()?;
     tx.execute("DELETE FROM video_files", [])?;
     tx.execute("DELETE FROM video_subtitle_files", [])?;
     for file in &catalog {

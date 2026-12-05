@@ -1,6 +1,6 @@
 param(
     [string]$ToolCache = (Join-Path $PSScriptRoot '../../.runtime/windows-tools'),
-    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.110.0')
+    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.111.0')
 )
 $ErrorActionPreference = 'Stop'
 $ToolCache = [IO.Path]::GetFullPath($ToolCache)
@@ -28,12 +28,35 @@ Copy-Item -LiteralPath (Join-Path $web 'runtimes/win-x64/native/WebView2Loader.d
 Copy-Item -LiteralPath (Join-Path $web 'LICENSE.txt') -Destination (Join-Path $payload 'WebView2-LICENSE.txt')
 $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $app = Join-Path $payload 'FamilyMediaLibrary.exe'
-& $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/out:$app" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/reference:$payload\$core" "/reference:$payload\$forms" (Join-Path $PSScriptRoot 'LibraryWindow.cs')
+$native = Join-Path $payload 'Host'
+[IO.Directory]::CreateDirectory($native) | Out-Null
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$env:CARGO_TARGET_DIR = Join-Path $repo '.runtime/win-native-target'
+$env:CARGO_ENCODED_RUSTFLAGS = ('--remap-path-prefix='+$repo+'=/src'+[char]31+'--remap-path-prefix='+$env:USERPROFILE+'=/build-user'+[char]31+'-Ctarget-feature=+crt-static')
+Push-Location $repo
+try {
+    cargo build --release --locked -p reader-rs-server
+    if ($LASTEXITCODE) { throw 'Native Rust server build failed' }
+    foreach ($exe in 'reader-rs-server.exe','reader-music-inspect.exe') {
+        Copy-Item (Join-Path $env:CARGO_TARGET_DIR "release/$exe") $native
+    }
+    $node = (Get-Command node.exe).Source
+    if ((Get-FileHash $node).Hash -ne 'D14BA95CDCE1EF7DC9AD3AC74949CA5DB38B27378EE30F30A23CF26F9E875A11') { throw 'Use the official x64 Node.js 24.13.0 binary' }
+    Copy-Item $node (Join-Path $native 'node.exe')
+    $license = Join-Path $ToolCache 'node-license-24.13.0.txt'
+    if (!(Test-Path -LiteralPath $license)) { Invoke-WebRequest 'https://raw.githubusercontent.com/nodejs/node/v24.13.0/LICENSE' -OutFile $license }
+    if ((Get-FileHash $license).Hash -ne '537308465103A306D0E3EECF42632B4FF1B48AAAEC044E9FC10A78C81FD00B34') { throw 'Node.js license digest differs' }
+    Copy-Item $license (Join-Path $native 'Node-LICENSE.txt')
+    Copy-Item THIRD_PARTY_NOTICES.md $native
+    python (Join-Path $PSScriptRoot 'bundle_pdf.py') (Join-Path $native 'pdf-runtime.zip')
+    if ($LASTEXITCODE) { throw 'PDF runtime packaging failed' }
+} finally { Pop-Location }
+& $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/out:$app" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.Linq.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$payload\$core" "/reference:$payload\$forms" (Join-Path $PSScriptRoot 'LibraryWindow.cs') (Join-Path $PSScriptRoot 'LocalServer.cs')
 if ($LASTEXITCODE) { throw 'Desktop compilation failed' }
 $obj = Join-Path $ToolCache 'family-desktop.wixobj'
 & (Join-Path $wix 'candle.exe') -nologo "-dPayload=$payload" -out $obj (Join-Path $PSScriptRoot 'installer.wxs')
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.110.0-windows-x64.msi'
+$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.111.0-windows-x64.msi'
 & (Join-Path $wix 'light.exe') -nologo -spdb -out $msi $obj
 if ($LASTEXITCODE) { throw 'MSI linking failed' }
 Get-FileHash -LiteralPath $msi

@@ -388,6 +388,7 @@ async fn instance(
         "name": "Reader RS",
         "version": env!("CARGO_PKG_VERSION"),
         "apiVersion": 1,
+        "desktopInstance": std::env::var("FAMILY_DESKTOP_INSTANCE").ok(),
         "stage": "local-library-and-media",
         "displayName": "家庭影视音乐小说库",
         "message": "本地阅读、观影与收听",
