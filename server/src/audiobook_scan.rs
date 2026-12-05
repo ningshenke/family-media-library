@@ -30,6 +30,7 @@ struct Previous {
     path: String,
     logical: String,
     digest: String,
+    pinned: bool,
 }
 type History = HashMap<String, Vec<Previous>>;
 struct Placement {
@@ -40,7 +41,7 @@ struct Placement {
 
 fn placements(db: &Connection, music: bool) -> Result<HashMap<String, Vec<Placement>>> {
     let mut result = HashMap::<String, Vec<Placement>>::new();
-    let mut q=db.prepare("SELECT c.path,c.digest,json_extract(t.tags,'$.fingerprint'),p.logical FROM audio_managed_paths p JOIN audio_chapters c ON c.id=p.chapter LEFT JOIN music_tags t ON t.chapter=c.id WHERE c.is_music=? ORDER BY c.available DESC,c.id")?;
+    let mut q=db.prepare("SELECT c.path,c.digest,json_extract(t.tags,'$.fingerprint'),p.logical FROM audio_managed_paths p JOIN audio_chapters c ON c.id=p.chapter LEFT JOIN music_tags t ON t.chapter=c.id LEFT JOIN audio_pair_decisions d ON d.chapter=c.id WHERE c.is_music=? AND coalesce(d.chosen,1) ORDER BY d.revision DESC,c.available DESC,c.id")?;
     let rows = q.query_map([music], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -80,7 +81,10 @@ type Catalog = BTreeMap<String, Vec<Entry>>;
 
 fn history(db: &Connection, music: bool) -> Result<History> {
     let mut old = History::new();
-    let mut q = db.prepare("SELECT coalesce(json_extract(t.tags,'$.fingerprint'),c.digest),c.book,b.folder,c.id,c.path,coalesce(p.logical,c.path),c.digest FROM audio_chapters c JOIN audio_books b ON b.id=c.book LEFT JOIN music_tags t ON t.chapter=c.id LEFT JOIN audio_managed_paths p ON p.chapter=c.id WHERE c.is_music=? AND NOT EXISTS(SELECT 1 FROM original_jobs j WHERE j.item=c.id AND j.kind=CASE WHEN c.is_music THEN 'music' ELSE 'audiobooks' END AND j.state='trashed') ORDER BY c.available DESC,(p.chapter IS NOT NULL) DESC,c.id")?;
+    let mut q = db.prepare("SELECT coalesce(json_extract(t.tags,'$.fingerprint'),c.digest),c.book,b.folder,c.id,c.path,coalesce(p.logical,c.path),c.digest,coalesce(d.chosen,0) FROM audio_chapters c JOIN audio_books b ON b.id=c.book LEFT JOIN music_tags t ON t.chapter=c.id LEFT JOIN audio_managed_paths p ON p.chapter=c.id LEFT JOIN audio_pair_decisions d ON d.chapter=c.id
+        WHERE c.is_music=?1 AND coalesce(d.chosen,1) AND c.id NOT IN
+        (SELECT item FROM original_jobs WHERE kind=CASE WHEN ?1 THEN 'music' ELSE 'audiobooks' END AND state='trashed')
+        ORDER BY d.revision DESC,c.available DESC,(p.chapter IS NOT NULL) DESC,c.id")?;
     for row in q.query_map([music], |r| {
         Ok((
             r.get(0)?,
@@ -91,6 +95,7 @@ fn history(db: &Connection, music: bool) -> Result<History> {
                 path: r.get(4)?,
                 logical: r.get(5)?,
                 digest: r.get(6)?,
+                pinned: r.get(7)?,
             },
         ))
     })? {
@@ -181,6 +186,18 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
     let old = history(&tx, music)?;
     let catalog = retain_moved_tracks(&tx, catalog, &old)?;
     let mut books = book_ids(&catalog, &old);
+    // An inferred match in another collection cannot take an explicitly selected ID.
+    let mut pinned = HashMap::new();
+    let mut reserved = HashSet::new();
+    for track in catalog.values().flatten() {
+        if let Some(prior) = old.get(track.identity()).and_then(|rows| {
+            rows.iter()
+                .find(|p| p.pinned && p.path == track.file.path && p.digest == track.file.id)
+        }) {
+            pinned.insert(track.file.path.clone(), prior);
+            reserved.insert(&prior.chapter);
+        }
+    }
     tx.execute(
         "UPDATE audio_chapters SET available=0 WHERE available=1 AND is_music=?",
         [music],
@@ -219,10 +236,12 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
         let mut repeats = HashMap::new();
         for track in &tracks {
             *repeats.entry(track.identity().clone()).or_insert(0) += 1;
-            if let Some(prior) = old.get(track.identity()).and_then(|rows| {
-                rows.iter()
+            let prior = pinned.get(&track.file.path).copied().or_else(|| {
+                old.get(track.identity())?
+                    .iter()
                     .find(|p| p.book == book && p.path == track.file.path)
-            }) {
+            });
+            if let Some(prior) = prior {
                 exact.insert(track.file.path.clone(), prior.chapter.clone());
             }
         }
@@ -234,10 +253,11 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
                     if repeats[track.identity()] != 1 {
                         return None;
                     }
-                    let mut candidates = old
-                        .get(track.identity())?
-                        .iter()
-                        .filter(|p| p.book == book && !taken.contains(&p.chapter));
+                    let mut candidates = old.get(track.identity())?.iter().filter(|p| {
+                        p.book == book
+                            && !taken.contains(&p.chapter)
+                            && !reserved.contains(&p.chapter)
+                    });
                     let prior = candidates.next()?;
                     candidates.next().is_none().then(|| prior.chapter.clone())
                 })

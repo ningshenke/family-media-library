@@ -164,7 +164,7 @@ def exercise(root,args):
     source=root/"data"/"reader.sqlite3"
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro",uri=True)) as db:
         schema=db.execute("PRAGMA user_version").fetchone()[0]
-    if schema==60:
+    if schema in (60,61):
         source=to_096(source,root/"schema59"); schema=59
     if schema==59: source=to_095(source,root/"schema58")
     if schema in (58,59): source=to_094(source,root/"intermediate")

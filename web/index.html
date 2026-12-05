@@ -861,9 +861,15 @@
     <h2 id="fileIdentityHeading">核对文件配对</h2>
     <p id="fileIdentityPath" class="meta"></p>
     <label>家庭库条目 ID<input id="fileIdentityId" readonly></label>
+    <section id="pairMatches" hidden>
+      <button type="button" id="pairFind">查找内容相同的原件</button>
+      <ul id="pairChoices"></ul><button type="button" id="pairMore" hidden>更多匹配原件</button>
+      <p id="pairNotice" class="meta" role="status"></p>
+    </section>
     <form id="fileIdentityForm">
       <label><span id="fileIdentityLabel">当前库内相对路径</span><input id="fileIdentityTarget" required maxlength="2300" autocomplete="off"></label>
       <p id="fileIdentityHint" class="meta"></p>
+      <p id="pairReview" role="status" style="overflow-wrap:anywhere" hidden></p>
       <button id="fileIdentityConfirm" type="submit" class="primary">核对并配对</button>
     </form>
     <p id="fileIdentityResult" role="status" style="overflow-wrap:anywhere"></p>

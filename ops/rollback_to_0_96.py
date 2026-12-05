@@ -12,11 +12,13 @@ def rollback(source, destination):
     copy = destination / "reader.sqlite3"
     if version == 59:
         return copy
-    if version != 60:
-        raise ValueError("Expected schema 59 or 60")
+    if version not in (60, 61):
+        raise ValueError("Expected schema 59, 60 or 61")
     with closing(sqlite3.connect(copy)) as db:
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
+        db.execute("DROP TABLE IF EXISTS audio_pair_decisions")
+        db.execute("DROP INDEX IF EXISTS available_audio_digest")
         db.execute("DROP VIEW media_class_labels")
         db.execute("DROP VIEW classification_files")
         for table in ("media_class_items", "media_class_batches", "media_class_jobs", "media_classes"):

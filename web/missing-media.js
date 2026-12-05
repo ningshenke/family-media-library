@@ -36,7 +36,7 @@ const missingMedia=(()=>{
     const description=[names[item.kind],item.collection,item.path || "旧索引未记录原路径",
       (item.size/1048576).toFixed(1)+" MiB",item.trashed?"原件已移入回收站，可到「原文件与回收站」恢复":""];
     li.append(label,element("p",description.filter(Boolean).join(" · "),"meta"));
-    if(item.path && !item.trashed)li.append(button("核对文件配对",()=>originalManager.openIdentity(item.kind,item)));
+    if(item.path && !item.trashed)li.append(button("核对文件配对",()=>originalManager.openIdentity(item.kind,item,false,true)));
     return li;
   }
   async function load(more=false){

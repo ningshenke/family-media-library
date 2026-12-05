@@ -186,7 +186,7 @@ def exercise(root, args):
     source=root/"data"/"reader.sqlite3"
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro",uri=True)) as db:
         version=db.execute("PRAGMA user_version").fetchone()[0]
-    if version==60:
+    if version in (60,61):
         source=to_096(source,root/"schema59"); version=59
     if version==59: source=to_095(source,root/"intermediate")
     rollback(source,old/"data")

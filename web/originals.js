@@ -6,8 +6,14 @@ const originalManager=(()=>{
   const base=()=>"/originals/"+kind();
   const parent=path=>path.split("/").slice(0,-1).join("/");
   let selection=null;
-  function openIdentity(mediaKind, file, rename=false){
-    selection={mediaKind,file,rename};
+  function openIdentity(mediaKind, file, rename=false, missing=false){
+    selection={mediaKind,file,rename,replace:null,after:"",loading:false,saving:false};
+    $("fileIdentityTarget").readOnly=false;
+    $("pairMatches").inert=false;
+    $("pairMatches").hidden=!(missing && ["music","audiobooks"].includes(mediaKind));
+    $("pairChoices").replaceChildren();$("pairMore").hidden=true;
+    $("pairNotice").textContent="";$("pairReview").hidden=true;
+    $("pairFind").disabled=$("pairMore").disabled=false;
     $("fileIdentityHeading").textContent=rename?"重命名原件":"核对文件配对";
     $("fileIdentityPath").textContent="入库位置 · "+file.path;
     $("fileIdentityId").value=file.id;
@@ -22,9 +28,49 @@ const originalManager=(()=>{
     $("fileIdentityResult").textContent="";
     $("fileIdentity").showModal();
   }
+  function clearChoice(){
+    if(!selection?.replace)return;
+    selection.replace=null;
+    $("pairReview").hidden=true;
+    $("fileIdentityConfirm").textContent="核对并配对";
+  }
+  async function findChoices(more){
+    const active=selection;
+    if(!active || active.loading || active.saving)return;
+    active.loading=true;
+    $("fileIdentityConfirm").disabled=true;
+    if(!more){clearChoice();active.after="";$("pairChoices").replaceChildren();$("pairMore").hidden=true;}
+    $("pairFind").disabled=$("pairMore").disabled=true;
+    $("pairNotice").textContent="正在查找扫描时内容相同的原件…";
+    try{
+      const query=new URLSearchParams({id:active.file.id,path:active.file.path,after:active.after});
+      const data=await api("/originals/"+active.mediaKind+"/pair-candidates?"+query);
+      if(selection!==active)return;
+      for(const item of data.items){
+        const row=element("li","");
+        row.append(element("strong",item.title),element("p",item.collection+" · "+item.path,"meta"),
+          element("p","当前条目 ID · "+item.id,"meta"),button("选择这份原件",()=>{
+            active.replace={id:item.id,revision:item.revision,sourceRevision:data.sourceRevision};
+            $("fileIdentityTarget").value=item.path;
+            $("pairReview").textContent="将 "+item.path+" 配给 "+active.file.id+"。当前条目 "+item.id+" 会进入「失效影音整理」，再次配对后可播放。两边分别保留原有的收藏、歌单和续听位置。";
+            $("pairReview").hidden=false;
+            $("fileIdentityConfirm").disabled=false;
+            $("fileIdentityConfirm").textContent="确认改配给旧条目";
+          }));
+        $("pairChoices").append(row);
+      }
+      active.after=data.items.at(-1)?.path||"";
+      $("pairMore").hidden=!data.more;
+      $("pairNotice").textContent=$("pairChoices").childElementCount?"请按路径、专辑或书名选择原件。":"当前库中没有已扫描且内容相同的原件，可直接填写新路径。";
+    }catch(e){if(selection===active)$("pairNotice").textContent=e.message;}
+    finally{if(selection===active){active.loading=false;$("fileIdentityConfirm").disabled=false;$("pairFind").disabled=$("pairMore").disabled=false;}}
+  }
   async function submitIdentity(){
     const active=selection;
-    if(!active || $("fileIdentityConfirm").disabled)return;
+    if(!active || active.loading || active.saving || $("fileIdentityConfirm").disabled)return;
+    active.saving=true;
+    $("fileIdentityTarget").readOnly=true;
+    $("pairMatches").inert=true;
     const {mediaKind,file,rename}=active;
     const target=$("fileIdentityTarget").value;
     const body={id:file.id,path:file.path};
@@ -33,12 +79,16 @@ const originalManager=(()=>{
     $("fileIdentityResult").textContent=rename?"正在更新文件位置…":"正在核对原件内容…";
     try{
       const result=rename?await api(root,"POST",{...body,operation:"rename",name:target})
-        :await api(root+"/pair","POST",{...body,target});
+        :await api(root+"/pair","POST",{...body,target,replace:active.replace});
       if(selection!==active)return;
       $("fileIdentityResult").textContent=rename?"原件已改名。":"文件配对已核实。SHA-256 · "+result.sha256;
+      $("pairMatches").hidden=$("pairReview").hidden=true;
       await Promise.all([load(),missingMedia.load()]);
     }catch(e){
       if(selection===active){
+        active.saving=false;
+        $("fileIdentityTarget").readOnly=false;
+        $("pairMatches").inert=false;
         $("fileIdentityResult").textContent=e.message;
         $("fileIdentityConfirm").disabled=false;
       }
@@ -131,6 +181,9 @@ const originalManager=(()=>{
     }catch(e){if(turn===generation)$("originalMessage").textContent=e.message;}
   }
   function init(){
+    $("pairFind").onclick=()=>findChoices(false);
+    $("pairMore").onclick=()=>findChoices(true);
+    $("fileIdentityTarget").oninput=clearChoice;
     $("fileIdentityClose").onclick=()=>$("fileIdentity").close();
     $("fileIdentity").onclose=()=>{selection=null;};
     $("fileIdentityForm").onsubmit=e=>{e.preventDefault();submitIdentity();};
