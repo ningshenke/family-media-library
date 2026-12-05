@@ -14,6 +14,8 @@ const originalManager=(()=>{
     $("pairChoices").replaceChildren();$("pairMore").hidden=true;
     $("pairNotice").textContent="";$("pairReview").hidden=true;
     $("pairFind").disabled=$("pairMore").disabled=false;
+    $("fileIdentityBrowse").hidden=rename;
+    $("fileIdentityBrowse").disabled=false;
     $("fileIdentityHeading").textContent=rename?"重命名原件":"核对文件配对";
     $("fileIdentityPath").textContent="入库位置 · "+file.path;
     $("fileIdentityId").value=file.id;
@@ -34,6 +36,24 @@ const originalManager=(()=>{
     $("pairReview").hidden=true;
     $("fileIdentityConfirm").textContent="核对并配对";
   }
+  function selectTarget(active,path,replace){
+    if(selection!==active || active.saving)return;
+    clearChoice();
+    $("fileIdentityTarget").value=path;
+    $("fileIdentityResult").textContent="";
+    if(replace){
+      active.replace=replace;
+      $("pairReview").textContent="将 "+path+" 配给 "+active.file.id+"。当前条目 "+replace.id+" 会进入「失效影音整理」，再次配对后可播放。两边分别保留原有的收藏、歌单和续听位置。";
+      $("pairReview").hidden=false;
+      $("fileIdentityConfirm").textContent="确认改配给旧条目";
+    }
+  }
+  async function browseTarget(){
+    const active=selection;
+    if(!active || active.rename || active.saving || active.loading)return;
+    await uploadDirectories.open(active.mediaKind,parent($("fileIdentityTarget").value),
+      (path,entry)=>selectTarget(active,path,entry.replace),active.file);
+  }
   async function findChoices(more){
     const active=selection;
     if(!active || active.loading || active.saving)return;
@@ -50,12 +70,7 @@ const originalManager=(()=>{
         const row=element("li","");
         row.append(element("strong",item.title),element("p",item.collection+" · "+item.path,"meta"),
           element("p","当前条目 ID · "+item.id,"meta"),button("选择这份原件",()=>{
-            active.replace={id:item.id,revision:item.revision,sourceRevision:data.sourceRevision};
-            $("fileIdentityTarget").value=item.path;
-            $("pairReview").textContent="将 "+item.path+" 配给 "+active.file.id+"。当前条目 "+item.id+" 会进入「失效影音整理」，再次配对后可播放。两边分别保留原有的收藏、歌单和续听位置。";
-            $("pairReview").hidden=false;
-            $("fileIdentityConfirm").disabled=false;
-            $("fileIdentityConfirm").textContent="确认改配给旧条目";
+            selectTarget(active,item.path,{id:item.id,revision:item.revision,sourceRevision:data.sourceRevision});
           }));
         $("pairChoices").append(row);
       }
@@ -69,6 +84,7 @@ const originalManager=(()=>{
     const active=selection;
     if(!active || active.loading || active.saving || $("fileIdentityConfirm").disabled)return;
     active.saving=true;
+    $("fileIdentityBrowse").disabled=true;
     $("fileIdentityTarget").readOnly=true;
     $("pairMatches").inert=true;
     const {mediaKind,file,rename}=active;
@@ -87,6 +103,7 @@ const originalManager=(()=>{
     }catch(e){
       if(selection===active){
         active.saving=false;
+        $("fileIdentityBrowse").disabled=false;
         $("fileIdentityTarget").readOnly=false;
         $("pairMatches").inert=false;
         $("fileIdentityResult").textContent=e.message;
@@ -181,6 +198,7 @@ const originalManager=(()=>{
     }catch(e){if(turn===generation)$("originalMessage").textContent=e.message;}
   }
   function init(){
+    $("fileIdentityBrowse").onclick=()=>action(browseTarget);
     $("pairFind").onclick=()=>findChoices(false);
     $("pairMore").onclick=()=>findChoices(true);
     $("fileIdentityTarget").oninput=clearChoice;

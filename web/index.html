@@ -868,6 +868,7 @@
     </section>
     <form id="fileIdentityForm">
       <label><span id="fileIdentityLabel">当前库内相对路径</span><input id="fileIdentityTarget" required maxlength="2300" autocomplete="off"></label>
+      <button type="button" id="fileIdentityBrowse">浏览库内文件</button>
       <p id="fileIdentityHint" class="meta"></p>
       <p id="pairReview" role="status" style="overflow-wrap:anywhere" hidden></p>
       <button id="fileIdentityConfirm" type="submit" class="primary">核对并配对</button>
@@ -900,6 +901,7 @@
       <h2 id="directoryTitle">选择保存目录</h2>
       <p id="directoryLocation"></p>
       <button id="directoryUp">上一级</button>
+      <form id="diskFilter" hidden><label>筛选本目录<input id="diskNameQuery" type="search" maxlength="160"></label><button>筛选</button></form>
       <ul id="directoryChildren"></ul><button id="directoryMore" hidden>更多目录</button>
       <div id="directoryCreate"><label>新目录名称<input id="directoryName" maxlength="220"></label><button id="directoryAdd">创建并进入</button></div>
       <p id="directoryError" role="status"></p>

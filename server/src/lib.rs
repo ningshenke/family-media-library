@@ -165,6 +165,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/book-replacements/apply",post(book_replacements::apply))
         .route("/api/v1/book-replacements/archive",post(book_replacements::archive))
         .route("/api/v1/originals/{kind}",get(originals::catalog).post(originals::start))
+        .route("/api/v1/originals/{kind}/disk-files",get(originals::pairing::disk::browse))
         .route("/api/v1/originals/{kind}/pair-candidates",get(originals::pairing::candidates))
         .route("/api/v1/originals/{kind}/pair",post(originals::pairing::pair))
         .route("/api/v1/originals/{kind}/jobs",get(originals::jobs))

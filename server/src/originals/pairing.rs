@@ -1,3 +1,5 @@
+pub mod disk;
+
 use super::*;
 
 #[derive(Deserialize)]
@@ -146,6 +148,23 @@ fn claim(db: &Connection, kind: Kind, input: &Pair, owner: &str, hash: &str) -> 
     decision(db, &input.id, true)
 }
 
+fn content_id(db: &Connection, kind: Kind, id: &str, path: &str) -> Result<String> {
+    let sql = match kind {
+        Kind::Videos => {
+            "SELECT video FROM video_files WHERE video=?1 AND path=?2
+            UNION SELECT video FROM video_last_paths WHERE video=?1 AND path=?2 AND NOT EXISTS
+            (SELECT 1 FROM video_files WHERE video=?1)"
+        }
+        Kind::Books if !id.starts_with("dir-") => {
+            "SELECT book FROM shared_locations WHERE book=?1 AND path=?2"
+        }
+        _ => return Err(Error::bad("请选择单文件原件")),
+    };
+    db.query_row(sql, params![id, path], |row| row.get(0))
+        .optional()?
+        .ok_or_else(unavailable)
+}
+
 pub(super) fn same_extension(old: &str, new: &str) -> Result<()> {
     let ext = |name: &str| {
         Path::new(name)
@@ -197,11 +216,7 @@ pub async fn pair(
                 a.digest.clone()
             } else {
                 if input.replace.is_some(){return Err(Error::bad("只有音频条目支持此操作"));}
-                let sql=if kind==Kind::Videos {"SELECT video FROM video_files WHERE video=?1 AND path=?2
-                    UNION SELECT video FROM video_last_paths WHERE video=?1 AND path=?2 AND NOT EXISTS
-                    (SELECT 1 FROM video_files WHERE video=?1)"} else {
-                    "SELECT book FROM shared_locations WHERE book=?1 AND path=?2"};
-                db.query_row(sql,params![input.id,input.path],|r|r.get(0)).optional()?.ok_or_else(unavailable)?
+                content_id(db,kind,&input.id,&input.path)?
             };
             same_extension(name_for(&input.path), name)?;
             if hash.len() != 64 {
