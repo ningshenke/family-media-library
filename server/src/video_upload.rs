@@ -99,7 +99,7 @@ pub async fn start(
         let uid=admin(&tx,&key)?;
         portable_name(&input.name)?;
         let directory=input.directory.as_deref().map(|d|Directory::open(&root,d)).transpose()?;
-        if mime(Path::new(&input.name)).is_none() { return Err(Error::bad("请选择 MP4、M4V、WebM 或 MKV 视频")); }
+        if mime(Path::new(&input.name)).is_none() { return Err(Error::bad("请选择 MP4、M4V、MOV、WebM 或 MKV 视频")); }
         if !(12..=9_007_199_254_740_991).contains(&input.size) || input.sha256.len()!=64 ||
             !input.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
             return Err(Error::bad("视频长度或 SHA-256 无效"));

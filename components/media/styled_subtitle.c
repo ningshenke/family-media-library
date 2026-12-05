@@ -44,15 +44,15 @@ StyledSubtitle *styled_resources(const char *script_path) {
     return s;
 }
 
-static int read_events(StyledSubtitle *s, int fd, unsigned slot) {
-    AVFormatContext *input=open_media(&fd,"matroska");
+static int read_events(StyledSubtitle *s, int fd, unsigned slot, const char *demuxer) {
+    AVFormatContext *input=open_media(&fd,demuxer);
     if (!input || slot>=input->nb_streams) return -1;
     AVStream *st=input->streams[slot];
     AVCodecParameters *par=st->codecpar;
     AVCodecContext *decoder=NULL;
     const uint8_t *header=par->extradata;
     int header_size=par->extradata_size;
-    if (par->codec_id==AV_CODEC_ID_SUBRIP || par->codec_id==AV_CODEC_ID_WEBVTT) {
+    if (par->codec_id==AV_CODEC_ID_SUBRIP || par->codec_id==AV_CODEC_ID_WEBVTT || par->codec_id==AV_CODEC_ID_MOV_TEXT) {
         const AVCodec *codec=avcodec_find_decoder(par->codec_id);
         if (!codec || !(decoder=avcodec_alloc_context3(codec)) ||
             avcodec_parameters_to_context(decoder,par)<0) return -1;
@@ -71,6 +71,11 @@ static int read_events(StyledSubtitle *s, int fd, unsigned slot) {
     size_t total=0; int count=0,ret;
     while ((ret=av_read_frame(input,pkt))>=0) {
         if (pkt->stream_index==(int)slot) {
+            // A two-byte empty tx3g sample clears the display and may have zero duration.
+            if (par->codec_id==AV_CODEC_ID_MOV_TEXT && pkt->size==2 && !pkt->data[0] && !pkt->data[1]) {
+                av_packet_unref(pkt);
+                continue;
+            }
             if (pkt->pts==AV_NOPTS_VALUE || pkt->duration<=0 || pkt->size<=0 ||
                 (total+=(size_t)pkt->size)>16*1024*1024 || ++count>EVENT_LIMIT) return -1;
             int64_t pts=av_rescale_q(pkt->pts,st->time_base,(AVRational){1,1000});
@@ -106,7 +111,7 @@ static int read_events(StyledSubtitle *s, int fd, unsigned slot) {
     return ret==AVERROR_EOF ? 0 : -1;
 }
 
-int styled_open(StyledSubtitle *s, AVFormatContext *media, int fd, int slot) {
+int styled_open(StyledSubtitle *s, AVFormatContext *media, int fd, int slot, const char *demuxer) {
     s->library=ass_library_init();
     if (!s->library) return -1;
     ass_set_extract_fonts(s->library,1);
@@ -127,7 +132,7 @@ int styled_open(StyledSubtitle *s, AVFormatContext *media, int fd, int slot) {
         av_freep(&s->fonts[i].data);
     }
     if (slot>=0) {
-        if (read_events(s,fd,(unsigned)slot)<0) return -1;
+        if (read_events(s,fd,(unsigned)slot,demuxer)<0) return -1;
     } else {
         if (!s->script.data) return -1;
         s->track=ass_read_memory(s->library,s->script.data,s->script.size,"UTF-8");

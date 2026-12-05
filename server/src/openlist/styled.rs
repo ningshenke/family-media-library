@@ -119,12 +119,7 @@ async fn copy_input(
     }
     file.flush().await?;
     file.rewind().await?;
-    let mime = if film.mime == "video/quicktime" {
-        "video/mp4"
-    } else {
-        &film.mime
-    };
-    Original::staged(file.into_std().await, mime.to_owned(), size)
+    Original::staged(file.into_std().await, film.mime.clone(), size)
 }
 
 async fn verify(s: &Store, pick: &Selection, access: stream::Access, sid: &str) -> Result<()> {

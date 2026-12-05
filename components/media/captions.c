@@ -1,4 +1,4 @@
-/* List audio and text tracks from Matroska, or extract one selected subtitle as WebVTT. */
+/* List movie tracks or extract one selected text subtitle as WebVTT. */
 #define _GNU_SOURCE
 #define _FILE_OFFSET_BITS 64
 #include "reader_limits.h"
@@ -23,6 +23,7 @@ static void note_error(void *context, int level, const char *message, va_list ar
 
 static const char *format_name(enum AVCodecID id) {
     switch (id) {
+    case AV_CODEC_ID_MOV_TEXT: return "Timed Text";
     case AV_CODEC_ID_SUBRIP: return "SRT";
     case AV_CODEC_ID_ASS: case AV_CODEC_ID_SSA: return "ASS";
     case AV_CODEC_ID_WEBVTT: return "WebVTT";
@@ -36,7 +37,7 @@ static void metadata(AVStream *st, const char *key) {
     putchar(0);
 }
 
-static int list(AVFormatContext *input) {
+static int list(AVFormatContext *input, bool mov) {
     for (unsigned i = 0; i < input->nb_streams; i++) {
         AVStream *st = input->streams[i];
         const char *format = format_name(st->codecpar->codec_id);
@@ -47,7 +48,8 @@ static int list(AVFormatContext *input) {
             if (st->codecpar->codec_id == AV_CODEC_ID_H264 && st->codecpar->format != AV_PIX_FMT_YUV420P &&
                 st->codecpar->format != AV_PIX_FMT_YUVJ420P) name = "h264-other";
             printf("%u%cvideo/%s%c", i, 0, name, 0);
-        } else if (st->codecpar->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE ||
+        } else if (mov && st->codecpar->codec_id != AV_CODEC_ID_MOV_TEXT) continue;
+        else if (st->codecpar->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE ||
                    st->codecpar->codec_id == AV_CODEC_ID_DVD_SUBTITLE ||
                    st->codecpar->codec_id == AV_CODEC_ID_DVB_SUBTITLE) {
             printf("%u%cpicture/%s%c",i,0,avcodec_get_name(st->codecpar->codec_id),0);
@@ -55,7 +57,9 @@ static int list(AVFormatContext *input) {
             printf("%u%c%s%c", i, 0, format, 0);
         } else continue;
         metadata(st, "language");
-        metadata(st, "title");
+        if (mov && !av_dict_get(st->metadata, "title", NULL, 0))
+            metadata(st, "handler_name");
+        else metadata(st, "title");
         printf("%u%c", (unsigned)st->disposition, 0);
     }
     return fflush(stdout) == 0 && !ferror(stdout) ? 0 : LIMIT;
@@ -103,10 +107,11 @@ static int cue(AVPacket *pkt, AVStream *stream, AVCodecContext *decoder,
     return ferror(stdout) ? LIMIT : 0;
 }
 
-static int extract(AVFormatContext *input, unsigned index) {
+static int extract(AVFormatContext *input, unsigned index, bool mov) {
     if (index >= input->nb_streams) return UNSUPPORTED;
     AVStream *st = input->streams[index];
-    if (!format_name(st->codecpar->codec_id)) return UNSUPPORTED;
+    if (!format_name(st->codecpar->codec_id) || (mov && st->codecpar->codec_id!=AV_CODEC_ID_MOV_TEXT))
+        return UNSUPPORTED;
     const AVCodec *dec = avcodec_find_decoder(st->codecpar->codec_id);
     const AVCodec *enc = avcodec_find_encoder(AV_CODEC_ID_WEBVTT);
     if (!dec || !enc) return UNAVAILABLE;
@@ -145,21 +150,21 @@ static int extract(AVFormatContext *input, unsigned index) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2) return UNAVAILABLE;
-    bool mp4 = !strcmp(argv[1], "list-mp4");
-    bool probe = mp4 || !strcmp(argv[1], "list");
+    if (argc != 3 || (strcmp(argv[1], "mov") && strcmp(argv[1], "matroska"))) return UNAVAILABLE;
+    bool probe = !strcmp(argv[2], "list");
     unsigned long index = 0;
     if (!probe) {
         char *end;
-        index = strtoul(argv[1], &end, 10);
-        if (!*argv[1] || *end || index >= MAX_STREAMS) return UNSUPPORTED;
+        index = strtoul(argv[2], &end, 10);
+        if (!*argv[2] || *end || index >= MAX_STREAMS) return UNSUPPORTED;
     }
     signal(SIGXFSZ, SIG_IGN);
     if (!confine(512u * 1024 * 1024, probe ? 15 : 180, probe ? 65536 : MAX_OUTPUT)) return UNAVAILABLE;
     av_log_set_level(AV_LOG_ERROR);
     av_log_set_callback(note_error);
     int fd = STDIN_FILENO;
-    AVFormatContext *input = open_media(&fd, mp4 ? "mov" : "matroska");
+    AVFormatContext *input = open_media(&fd, argv[1]);
     if (!input || (probe && avformat_find_stream_info(input, NULL) < 0)) return INVALID;
-    return probe ? list(input) : extract(input, index);
+    bool mov = !strcmp(argv[1], "mov");
+    return probe ? list(input, mov) : extract(input, index, mov);
 }

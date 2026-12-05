@@ -564,7 +564,7 @@ $("readEmbeddedSubtitles").onchange = async event => {
   input.disabled = true;
   try {
     await api("/settings/media", "PUT", {readEmbeddedSubtitles:requested});
-    notice(requested ? "已允许读取 MKV 内嵌字幕" : "已关闭 MKV 内嵌字幕");
+    notice(requested ? "已允许读取影片内嵌字幕" : "已关闭影片内嵌字幕");
   } catch (e) {
     input.checked = !requested;
     notice(e.message, true);

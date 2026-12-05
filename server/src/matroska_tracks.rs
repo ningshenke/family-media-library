@@ -103,7 +103,7 @@ impl Cache {
         let _slot = worker.queue.try_acquire().map_err(|_| {
             Error(
                 StatusCode::TOO_MANY_REQUESTS,
-                "MKV 轨道处理队列已满，请稍后重试".into(),
+                "影片轨道处理队列已满，请稍后重试".into(),
             )
         })?;
         let _worker = worker.active.lock().await;
@@ -117,13 +117,15 @@ impl Cache {
         };
         let mut output = tempfile::tempfile()?;
         let mut child = Command::new(PROCESSOR)
-            .arg(track.map(|n| n.to_string()).unwrap_or_else(|| {
-                if source.mime == "video/mp4" {
-                    "list-mp4".into()
-                } else {
-                    "list".into()
-                }
-            }))
+            .arg(
+                crate::video_remux::demuxer(&source.mime)
+                    .ok_or_else(|| Error::bad("不支持的视频容器"))?,
+            )
+            .arg(
+                track
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "list".into()),
+            )
             .stdin(Stdio::from(source.file.try_clone()?))
             .stdout(Stdio::from(output.try_clone()?))
             .stderr(Stdio::null())
@@ -132,18 +134,18 @@ impl Cache {
             .map_err(|_| {
                 Error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "正式镜像的MKV 轨道组件不可用".into(),
+                    "正式镜像的影片轨道组件不可用".into(),
                 )
             })?;
         let seconds = if track.is_some() { 300 } else { 30 };
         let status = tokio::time::timeout(Duration::from_secs(seconds), child.wait())
             .await
-            .map_err(|_| Error(StatusCode::GATEWAY_TIMEOUT, "读取 MKV 轨道超时".into()))??;
+            .map_err(|_| Error(StatusCode::GATEWAY_TIMEOUT, "读取影片轨道超时".into()))??;
         if !status.success() {
             return Err(match status.code() {
                 Some(3) => Error(StatusCode::NOT_FOUND, "没有这条受支持的内嵌字幕".into()),
                 Some(4) => Error::bad("内嵌字幕超过空间或条数上限"),
-                _ => Error::bad("MKV 轨道无法解析或超过处理时限"),
+                _ => Error::bad("影片轨道无法解析或超过处理时限"),
             });
         }
         source.check_metadata()?;
@@ -200,7 +202,7 @@ impl Cache {
         if data.is_empty() {
             return Ok(tracks);
         }
-        let invalid = || Error::bad("MKV 轨道目录无效");
+        let invalid = || Error::bad("影片轨道目录无效");
         let mut fields = data
             .strip_suffix(&[0])
             .ok_or_else(invalid)?
@@ -301,6 +303,7 @@ impl Cache {
                 uploaded: false,
                 picture: codec.starts_with("picture/"),
                 styled: codec == "ASS",
+                timed_text: codec == "Timed Text",
             });
         }
         Ok(tracks)

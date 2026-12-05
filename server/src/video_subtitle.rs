@@ -142,6 +142,8 @@ pub(crate) struct Track {
     pub uploaded: bool,
     pub picture: bool,
     pub styled: bool,
+    #[serde(skip)]
+    pub timed_text: bool,
 }
 
 #[derive(Serialize)]
@@ -168,6 +170,7 @@ fn list(db: &Connection, uid: i64, video: &str) -> Result<Catalog> {
                 uploaded: r.get(2)?,
                 picture: false,
                 styled: r.get(3)?,
+                timed_text: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -187,7 +190,7 @@ fn list(db: &Connection, uid: i64, video: &str) -> Result<Catalog> {
     })
 }
 
-async fn mkv_source(
+async fn embedded_source(
     store: &Store,
     key: &str,
     video: &str,
@@ -202,12 +205,14 @@ async fn mkv_source(
             if !crate::media_settings::enabled(db)? {
                 return Ok(None);
             }
-            let mkv = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM videos WHERE id=? AND mime=?)",
-                params![video, crate::video_remux::MIME],
-                |r| r.get::<_, bool>(0),
-            )?;
-            if mkv {
+            let mime: Option<String> = db
+                .query_row("SELECT mime FROM videos WHERE id=?", [&video], |r| r.get(0))
+                .optional()?;
+            if mime
+                .as_deref()
+                .and_then(crate::video_remux::demuxer)
+                .is_some()
+            {
                 crate::video_stream::original(db, &root, &video).map(Some)
             } else {
                 Ok(None)
@@ -231,7 +236,7 @@ pub async fn catalog(
     Query(formats): Query<Formats>,
 ) -> Result<Json<Catalog>> {
     let key = session(&headers)?;
-    let source = mkv_source(&store, &key, &video).await?;
+    let source = embedded_source(&store, &key, &video).await?;
     let mut embedded = Vec::new();
     let mut warning = None;
     if let Some(source) = &source {
@@ -348,7 +353,7 @@ pub async fn choose(
         .as_deref()
         .is_some_and(|id| id.starts_with("mkv-"));
     if embedded {
-        let source = mkv_source(&store, &key, &video)
+        let source = embedded_source(&store, &key, &video)
             .await?
             .ok_or_else(|| Error::bad("影片没有可用的内嵌字幕"))?;
         let tracks = store.matroska_tracks.tracks(&video, &source).await?;
@@ -499,7 +504,7 @@ async fn embedded_text(store: &Store, key: String, track: String) -> Result<Byte
             let missing = || Error(StatusCode::NOT_FOUND, "没有这部影片的内嵌字幕".into());
             let slot = crate::matroska_tracks::index(&video, &track).ok_or_else(missing)?;
             let source = crate::video_stream::original(db, &root, &video)?;
-            if source.mime != crate::video_remux::MIME {
+            if crate::video_remux::demuxer(&source.mime).is_none() {
                 return Err(missing());
             }
             Ok((video, source, slot))

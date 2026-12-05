@@ -22,6 +22,8 @@ pub struct Playback {
     picture: Option<String>,
     #[serde(default)]
     styled: bool,
+    #[serde(default, rename = "textTracks")]
+    text_tracks: bool,
 }
 impl Playback {
     fn profile(&self, codec: Option<&str>) -> video_remux::Profile {
@@ -93,7 +95,7 @@ fn rendition(tracks: &[AudioTrack], selected: Option<u8>) -> Result<Option<u8>> 
             .ok_or_else(|| {
                 Error(
                     StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                    "此 MKV 尚无可播放的音频编码".into(),
+                    "此影片尚无可播放的音频编码".into(),
                 )
             });
     }
@@ -113,6 +115,9 @@ pub(crate) async fn grant(
     let requested = playback.compatible || update.is_some();
     let requested_picture = playback.picture.clone();
     let styled = playback.styled;
+    // Web players can switch timed text on the original stream. Download clients
+    // request a self-contained MP4 using the existing selected-rendition protocol.
+    let render_text = styled && !playback.text_tracks;
     let (source, previous, picture, external) = store
         .work(move |db| {
             let uid = user(db, &lookup_key)?.id;
@@ -164,7 +169,10 @@ pub(crate) async fn grant(
                 }
                 _ => None,
             };
-            let source = if mime == video_remux::MIME
+            let source = if video_remux::needs_mp4(&mime)
+                || (render_text
+                    && video_remux::demuxer(&mime) == Some("mov")
+                    && picture.as_deref().is_some_and(|id| id.starts_with("mkv-")))
                 || requested
                 || previous.0.is_some()
                 || external.is_some()
@@ -195,13 +203,15 @@ pub(crate) async fn grant(
     );
     if explicit_picture
         && external.is_none()
-        && source.as_ref().is_none_or(|s| s.mime != video_remux::MIME)
+        && source
+            .as_ref()
+            .is_none_or(|s| video_remux::demuxer(&s.mime).is_none())
     {
         return Err(Error::bad("这部影片没有可绘制的图形字幕"));
     }
     if let Some(original) = &source {
         let directory = store.matroska_tracks.directory(&id, original).await?;
-        profile = if original.mime == video_remux::MIME {
+        profile = if video_remux::needs_mp4(&original.mime) {
             playback.profile(directory.video_codec.as_deref())
         } else {
             video_remux::Profile::H264
@@ -210,17 +220,16 @@ pub(crate) async fn grant(
             profile = video_remux::Profile::ass(&id, track)?;
             picture_label = Some(label.clone());
         } else if let Some(track) = picture.as_ref().and_then(|id| {
-            directory
-                .subtitles
-                .iter()
-                .find(|t| t.id == *id && (t.picture || (styled && t.styled)))
+            directory.subtitles.iter().find(|t| {
+                t.id == *id && (t.picture || (styled && t.styled) || (render_text && t.timed_text))
+            })
         }) {
             picture_label = Some(if track.styled {
                 track.label.replace("ASS 文本", "ASS 原排版")
             } else {
                 track.label.clone()
             });
-            profile = if track.styled {
+            profile = if track.styled || track.timed_text {
                 video_remux::Profile::ass(&id, &track.id)?
             } else {
                 video_remux::Profile::Picture(

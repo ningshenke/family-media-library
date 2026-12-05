@@ -47,7 +47,7 @@ function videoCard(video, variant = false) {
   const card = element("div", "", "book");
   const p = video.progress;
   const meta = [
-    video.mime === "video/x-matroska" ? "MKV" : video.mime.slice(6).toUpperCase(),
+    video.mime === "video/x-matroska" ? "MKV" : video.mime === "video/quicktime" ? "MOV" : video.mime.slice(6).toUpperCase(),
     (video.size / 1048576).toFixed(1) + " MiB",
   ];
   if (video.edition) meta.unshift(video.edition);
@@ -279,7 +279,7 @@ async function leaveVideo() {
   discardPlayer();
 }
 function playbackOptions(player, compatible = false, picture = "selected") {
-  const query = new URLSearchParams({picture,styled:"true"});
+  const query = new URLSearchParams({picture,styled:"true",textTracks:"true"});
   if (compatible) query.set("compatible","true");
   const codecs = {hevc:"hvc1.1.6.L93.B0", vp9:"vp09.00.30.08", av1:"av01.0.04M.08"};
   const copy = Object.entries(codecs).filter(([, codec]) =>
@@ -346,11 +346,11 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
   await leaveVideo();
   const player = document.createElement("video");
   const editions = video.versionGroup ? await api("/videos?"+new URLSearchParams({group:video.versionGroup.id})) : [];
-  const mkv = video.mime === "video/x-matroska";
+  const preparing = ["video/x-matroska","video/quicktime"].includes(video.mime);
   const cancel = $("cancelVideoPrepare");
   const opener = document.activeElement;
   const request = new AbortController();
-  if (mkv) {
+  if (preparing) {
     notice("正在准备影片。首次转换画面或音轨可能需要一些时间…");
     cancel.hidden = false;
     cancel.onclick = () => request.abort();
@@ -365,9 +365,9 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
     notice("已取消准备影片");
     return;
   } finally {
-    if (mkv) { cancel.hidden = true; cancel.onclick = null; }
+    if (preparing) { cancel.hidden = true; cancel.onclick = null; }
   }
-  if (mkv) notice();
+  if (preparing) notice();
   player.controls = true;
   player.playsInline = true;
   player.preload = "metadata";

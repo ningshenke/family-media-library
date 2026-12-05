@@ -207,7 +207,7 @@ pub async fn stream(
             Ok((id, audio, profile, source))
         })
         .await?;
-    if source.mime != crate::video_remux::MIME && profile == Profile::Remux {
+    if !crate::video_remux::needs_mp4(&source.mime) && profile == Profile::Remux {
         return serve_file(
             source.file,
             &id,

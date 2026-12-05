@@ -114,7 +114,7 @@ int main(int argc, char **argv) {
     int styled_slot = -1;
     if (!strncmp(argv[2],"ass-track-",10)) {
         unsigned long slot = strtoul(argv[2]+10,&end,10);
-        if (!argv[2][10] || *end || slot>=MAX_STREAMS || strcmp(argv[3],"matroska")) return CODEC;
+        if (!argv[2][10] || *end || slot>=MAX_STREAMS) return CODEC;
         styled_slot = (int)slot;
     }
     if (styled_file || styled_slot>=0) encode=true;
@@ -153,7 +153,7 @@ int main(int argc, char **argv) {
     AudioConvert convert = {0};
     VideoConvert video = {0};
     if (picture >= 0 && !(video.subtitles = picture_subtitle_open(in_fd,(unsigned)picture))) return CODEC;
-    if (styled && styled_open(styled,input,in_fd,styled_slot)<0) return CODEC;
+    if (styled && styled_open(styled,input,in_fd,styled_slot,argv[3])<0) return CODEC;
     video.styled = styled;
     int result = configure_tracks(input, output, map, audio, &convert, &video, encode, modern);
     if (result) return result;

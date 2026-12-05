@@ -1,8 +1,8 @@
 use super::*;
 use crate::{matroska_tracks, video_remux::Profile};
 
-pub(super) fn supported(film: &File) -> bool {
-    matches!(film.mime.as_str(), "video/x-matroska" | "video/webm") && matroska_tracks::supported()
+pub(super) fn supported(mime: &str) -> bool {
+    crate::video_remux::demuxer(mime).is_some() && matroska_tracks::supported()
 }
 
 // Keep the 64-hex download identity understood by installed Android clients.
@@ -13,7 +13,7 @@ fn track_id(film: &str, slot: u8, profile: Profile) -> String {
 }
 
 pub(super) fn profile(film: &File, id: &str) -> Option<Profile> {
-    if id.len() != 64 || !supported(film) {
+    if id.len() != 64 || !supported(&film.mime) {
         return None;
     }
     let slot = u8::from_str_radix(id.get(..2)?, 16).ok()?;
@@ -67,7 +67,7 @@ async fn authorized(s: &Store, access: stream::Access) -> Result<(Config, File)>
         let tx = db.transaction()?;
         let (config, film) = stream::authorized_file(&tx, access)?;
         crate::media_settings::require_subtitles(&tx)?;
-        if !supported(&film) {
+        if !supported(&film.mime) {
             return Err(missing());
         }
         Ok((config, film))

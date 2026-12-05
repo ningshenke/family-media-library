@@ -23,6 +23,18 @@ use tokio::{
 };
 
 pub(crate) const MIME: &str = "video/x-matroska";
+pub(crate) fn demuxer(mime: &str) -> Option<&'static str> {
+    match mime {
+        "video/mp4" | "video/quicktime" => Some("mov"),
+        MIME | "video/webm" => Some("matroska"),
+        _ => None,
+    }
+}
+
+pub(crate) fn needs_mp4(mime: &str) -> bool {
+    matches!(mime, MIME | "video/quicktime")
+}
+
 pub(crate) const PROCESSOR: &str = "/usr/local/bin/reader-video-remux";
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Profile {
@@ -384,11 +396,7 @@ impl Cache {
             .env("READER_AUDIO_CPU_SECONDS", cpu_seconds.to_string())
             .arg(budget.to_string())
             .arg(profile.name())
-            .arg(if source.mime == "video/mp4" {
-                "mov"
-            } else {
-                "matroska"
-            })
+            .arg(demuxer(&source.mime).ok_or_else(|| Error::bad("不支持的视频容器"))?)
             .args(audio.map(|n| n.to_string()))
             .stdin(Stdio::from(source.file.try_clone()?))
             .stdout(Stdio::from(staged.reopen()?))

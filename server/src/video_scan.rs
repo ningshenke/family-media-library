@@ -12,7 +12,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{File, Metadata},
-    io::Read,
+    io::{Read, Seek, SeekFrom},
     path::Path,
     sync::{
         Mutex, MutexGuard,
@@ -125,10 +125,51 @@ pub(crate) struct Scanned {
 pub(crate) fn mime(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "mp4" | "m4v" => Some("video/mp4"),
+        "mov" => Some("video/quicktime"),
         "webm" => Some("video/webm"),
         "mkv" => Some(crate::video_remux::MIME),
         _ => None,
     }
+}
+
+// Older QuickTime movies may start with media data. Skip top-level payloads;
+// fragmented movies can place the movie header before the first media fragment.
+fn quicktime_movie(file: &mut File, size: u64) -> std::io::Result<bool> {
+    let mut offset = 0;
+    let mut end = size;
+    let mut in_movie = false;
+    for _ in 0..4096 {
+        if end - offset < 8 {
+            break;
+        }
+        file.seek(SeekFrom::Start(offset))?;
+        let mut atom = [0u8; 8];
+        file.read_exact(&mut atom)?;
+        let mut header = 8;
+        let length = match u32::from_be_bytes(atom[..4].try_into().unwrap()) {
+            0 => end - offset,
+            1 if end - offset >= 16 => {
+                let mut large = [0u8; 8];
+                file.read_exact(&mut large)?;
+                header = 16;
+                u64::from_be_bytes(large)
+            }
+            n => u64::from(n),
+        };
+        if length < header || length > end - offset {
+            break;
+        }
+        if !in_movie && &atom[4..] == b"moov" {
+            in_movie = true;
+            end = offset + length;
+            offset += header;
+        } else if in_movie && matches!(&atom[4..], b"mvhd" | b"cmov") && length > header {
+            return Ok(true);
+        } else {
+            offset += length;
+        }
+    }
+    Ok(false)
 }
 
 pub(crate) fn inspect(
@@ -159,6 +200,11 @@ pub(crate) fn inspect(
         "audio/ogg" => signature.starts_with(b"OggS"),
         "audio/mpeg" => {
             signature.starts_with(b"ID3") || (signature[0] == 0xff && signature[1] & 0xe0 == 0xe0)
+        }
+        "video/quicktime" => {
+            let movie = quicktime_movie(&mut file, meta.len())?;
+            file.seek(SeekFrom::Start(signature.len() as u64))?;
+            movie
         }
         "audio/mp4" | "video/mp4" => &signature[4..8] == b"ftyp",
         _ => signature.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]),

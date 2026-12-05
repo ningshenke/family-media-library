@@ -496,12 +496,12 @@
           <details class="readerDetail">
             <summary>上传视频</summary>
             <button id="videoDirectory" type="button">保存目录 · 默认上传目录</button>
-            <input id="videoResumeFile" type="file" accept=".mp4,.m4v,.webm,.mkv" hidden>
+            <input id="videoResumeFile" type="file" accept=".mp4,.m4v,.mov,.webm,.mkv" hidden>
             <label
               >选择一个或多个视频<input
                 id="videoFiles"
                 type="file"
-                accept=".mp4,.m4v,.webm,.mkv,video/mp4,video/webm,video/x-matroska,video/matroska"
+                accept=".mp4,.m4v,.mov,.webm,.mkv,video/quicktime,video/mp4,video/webm,video/x-matroska,video/matroska"
                 multiple
             /></label>
             <button id="beginVideoUpload" class="primary">
@@ -690,7 +690,7 @@
             <label><input type="checkbox" id="memberUpload" /> 允许成员上传书籍</label>
             <label><input type="checkbox" id="autoShelf" /> 新书自动加入所有账号的书架</label>
             <small>开启后，新建账号的书架也会包含当时已入库的本地书。</small>
-            <label><input type="checkbox" id="readEmbeddedSubtitles" /> 读取 MKV 内嵌文字字幕</label>
+            <label><input type="checkbox" id="readEmbeddedSubtitles" /> 允许读取影片内嵌字幕（含家庭 NAS）</label>
             <label>PDF 默认阅读方式<select id="pdfDefault"><option value="original">原版页面</option><option value="reflow">文字重排</option></select></label>
             <details id="backupsPanel" class="readerDetail"><summary>备份与恢复</summary>
               <p>备份包包含账号、书架、进度及私人 OPDS 原件。共享书籍、视频、音乐和有声书请另存对应卷。</p>
