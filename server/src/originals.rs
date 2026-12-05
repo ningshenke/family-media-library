@@ -1,4 +1,5 @@
 mod group;
+pub mod pairing;
 pub(crate) use group::scan_roots;
 
 use crate::{
@@ -125,7 +126,7 @@ pub async fn catalog(
     s.work(move|db|{
         user(db,&key)?.require_admin()?;
         let root=kind.root(&paths)?;
-        let sql=format!("SELECT path,item,title FROM ({}) WHERE path>?1 AND (instr(lower(path),lower(?2)) OR instr(lower(title),lower(?2)) OR ?2='') ORDER BY path LIMIT 51",kind.catalog());
+        let sql=format!("SELECT path,item,title FROM ({}) WHERE path>?1 AND (instr(lower(path),lower(?2)) OR instr(lower(title),lower(?2)) OR item=?2 OR ?2='') ORDER BY path LIMIT 51",kind.catalog());
         let mut q=db.prepare(&sql)?;
         let mut rows=Vec::new();
         for row in q.query_map(params![filter.after, filter.q],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?{
@@ -234,9 +235,9 @@ pub async fn jobs(
     let key = session(&h)?;
     s.work(move|db|{
         user(db,&key)?.require_admin()?;
-        let sql=format!("SELECT {COLS} FROM {ALL_JOBS} WHERE kind=? AND id>? AND (instr(lower(original),lower(?)) OR ?='') ORDER BY id LIMIT 51");
+        let sql=format!("SELECT {COLS} FROM {ALL_JOBS} WHERE kind=? AND id>? AND (instr(lower(original),lower(?3)) OR item=?3 OR ?3='') ORDER BY id LIMIT 51");
         let mut q=db.prepare(&sql)?;
-        let mut list=q.query_map(params![kind.key(),filter.after,filter.q,filter.q],Job::row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut list=q.query_map(params![kind.key(),filter.after,filter.q],Job::row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         let more=list.len()>50;
         list.truncate(50);
         Ok(Json(json!({"items":list,"more":more})))
@@ -245,6 +246,7 @@ pub async fn jobs(
 
 #[derive(Deserialize)]
 pub struct Start {
+    name: Option<String>,
     path: String,
     id: String,
     operation: String,
@@ -287,6 +289,7 @@ pub(crate) fn archive_book(
         key,
         Kind::Books,
         Start {
+            name: None,
             path,
             id,
             operation: "trash".into(),
@@ -330,7 +333,19 @@ fn start_locked(
         return Err(Error::bad("请选择单个书籍或影音原件"));
     }
     let id = token();
+    let rename = input.operation == "rename";
     let dst = match input.operation.as_str() {
+        "rename" => {
+            let new_name = input
+                .name
+                .as_deref()
+                .ok_or_else(|| Error::bad("请填写新名称"))?;
+            portable_name(new_name)?;
+            if !grouped {
+                pairing::same_extension(name, new_name)?;
+            }
+            relative(folder, new_name)
+        }
         "move" => relative(
             input
                 .directory
@@ -342,7 +357,7 @@ fn start_locked(
         _ => return Err(Error::bad("未知的原件操作")),
     };
     if dst == input.path {
-        return Err(Error::bad("已在所选目录"));
+        return Err(Error::bad("新旧位置相同"));
     }
     let job = Job {
         id,
@@ -352,7 +367,11 @@ fn start_locked(
         source: input.path.clone(),
         original: input.path,
         target: dst,
-        operation: input.operation,
+        operation: if rename {
+            "move".into()
+        } else {
+            input.operation
+        },
         state: "pending".into(),
     };
     if kind == Kind::Books {
@@ -641,7 +660,15 @@ fn execute(db: &mut Connection, root: &Path, key: Option<&str>, j: &Job) -> Resu
         return Err(unavailable());
     }
     if j.operation != "purge" {
-        update_location(&tx, j, check.as_ref().ok_or_else(unavailable)?)?;
+        update_location(
+            &tx,
+            j.kind,
+            &j.item,
+            &j.original,
+            &j.source,
+            (j.operation != "trash").then_some(j.target.as_str()),
+            check.as_ref().ok_or_else(unavailable)?,
+        )?;
     }
     if j.operation == "trash" {
         tx.execute(
@@ -654,43 +681,50 @@ fn execute(db: &mut Connection, root: &Path, key: Option<&str>, j: &Job) -> Resu
     tx.commit()?;
     Ok(Json(json!({"id":j.id,"operation":j.operation})))
 }
-fn update_location(db: &Connection, j: &Job, meta: &fs::Metadata) -> Result<()> {
-    let visible = j.operation != "trash";
-    match j.kind {
+fn update_location(
+    db: &Connection,
+    kind: Kind,
+    item: &str,
+    original: &str,
+    source: &str,
+    target: Option<&str>,
+    meta: &fs::Metadata,
+) -> Result<()> {
+    match kind {
         Kind::Books => {
             db.execute(
                 "DELETE FROM locations WHERE path=? AND book=?",
-                params![j.source, j.item],
+                params![source, item],
             )?;
-            if visible {
-                db.execute("INSERT INTO locations(path,book) VALUES(?,?) ON CONFLICT(path) DO UPDATE SET book=excluded.book",params![j.target,j.item])?;
+            if let Some(target) = target {
+                db.execute("INSERT INTO locations(path,book) VALUES(?,?) ON CONFLICT(path) DO UPDATE SET book=excluded.book",params![target,item])?;
             }
         }
         Kind::Videos => {
-            db.execute("INSERT OR IGNORE INTO original_sidecars SELECT * FROM video_subtitle_files WHERE video=?",[&j.item])?;
+            db.execute("INSERT OR IGNORE INTO original_sidecars SELECT * FROM video_subtitle_files WHERE video=?",[item])?;
             db.execute(
                 "DELETE FROM video_files WHERE path=? AND video=?",
-                params![j.source, j.item],
+                params![source, item],
             )?;
-            if visible {
-                db.execute("INSERT INTO video_files(path,video,mtime_ns) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET video=excluded.video,mtime_ns=excluded.mtime_ns",params![j.target,j.item,modified_ns(meta)?])?;
+            if let Some(target) = target {
+                db.execute("INSERT INTO video_files(path,video,mtime_ns) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET video=excluded.video,mtime_ns=excluded.mtime_ns",params![target,item,modified_ns(meta)?])?;
             }
         }
         Kind::Music | Kind::Audiobooks => {
             db.execute(
                 "INSERT OR IGNORE INTO audio_managed_paths(chapter,logical) VALUES(?,?)",
-                params![j.item, j.original],
+                params![item, original],
             )?;
             db.execute(
                 "UPDATE audio_chapters SET path=?,available=?,mtime_ns=? WHERE id=?",
                 params![
-                    if visible { &j.target } else { &j.original },
-                    visible,
+                    target.unwrap_or(original),
+                    target.is_some(),
                     modified_ns(meta)?,
-                    j.item
+                    item
                 ],
             )?;
-            if j.kind == Kind::Music {
+            if kind == Kind::Music {
                 db.execute(
                     "UPDATE music_lists SET revision=revision+1 WHERE id='queue'",
                     [],

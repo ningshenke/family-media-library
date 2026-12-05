@@ -28,6 +28,8 @@ struct Previous {
     folder: String,
     chapter: String,
     path: String,
+    logical: String,
+    digest: String,
 }
 type History = HashMap<String, Vec<Previous>>;
 struct Placement {
@@ -78,7 +80,7 @@ type Catalog = BTreeMap<String, Vec<Entry>>;
 
 fn history(db: &Connection, music: bool) -> Result<History> {
     let mut old = History::new();
-    let mut q = db.prepare("SELECT coalesce(json_extract(t.tags,'$.fingerprint'),c.digest),c.book,b.folder,c.id,c.path FROM audio_chapters c JOIN audio_books b ON b.id=c.book LEFT JOIN music_tags t ON t.chapter=c.id WHERE c.is_music=?")?;
+    let mut q = db.prepare("SELECT coalesce(json_extract(t.tags,'$.fingerprint'),c.digest),c.book,b.folder,c.id,c.path,coalesce(p.logical,c.path),c.digest FROM audio_chapters c JOIN audio_books b ON b.id=c.book LEFT JOIN music_tags t ON t.chapter=c.id LEFT JOIN audio_managed_paths p ON p.chapter=c.id WHERE c.is_music=? AND NOT EXISTS(SELECT 1 FROM original_jobs j WHERE j.item=c.id AND j.kind=CASE WHEN c.is_music THEN 'music' ELSE 'audiobooks' END AND j.state='trashed') ORDER BY c.available DESC,(p.chapter IS NOT NULL) DESC,c.id")?;
     for row in q.query_map([music], |r| {
         Ok((
             r.get(0)?,
@@ -87,6 +89,8 @@ fn history(db: &Connection, music: bool) -> Result<History> {
                 folder: r.get(2)?,
                 chapter: r.get(3)?,
                 path: r.get(4)?,
+                logical: r.get(5)?,
+                digest: r.get(6)?,
             },
         ))
     })? {
@@ -139,10 +143,43 @@ fn book_ids(catalog: &Catalog, old: &History) -> HashMap<String, String> {
     assigned
 }
 
+// Moving just one chapter into a different collection must keep its original
+// player and listening history. Preserve whole-album renames that already
+// resolve unambiguously. Never infer a move from equal names or duplicate audio.
+fn retain_moved_tracks(db: &Connection, catalog: Catalog, old: &History) -> Result<Catalog> {
+    let predicted = book_ids(&catalog, old);
+    let mut counts = HashMap::new();
+    for item in catalog.values().flatten() {
+        *counts.entry(item.identity().clone()).or_insert(0usize) += 1;
+    }
+    let mut result = Catalog::new();
+    for (folder, items) in catalog {
+        for mut item in items {
+            let mut destination = &folder;
+            if let Some([prior]) = old.get(item.identity()).map(Vec::as_slice)
+                && counts[item.identity()] == 1
+                && prior.digest == item.file.id
+                && prior.path != item.file.path
+                && predicted.get(&folder) != Some(&prior.book)
+            {
+                destination = &prior.folder;
+                item.logical.clone_from(&prior.logical);
+                db.execute(
+                    "INSERT OR IGNORE INTO audio_managed_paths(chapter,logical) VALUES(?,?)",
+                    params![prior.chapter, prior.logical],
+                )?;
+            }
+            result.entry(destination.clone()).or_default().push(item);
+        }
+    }
+    Ok(result)
+}
+
 fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Result<usize> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     user(&tx, key)?.require_admin()?;
     let old = history(&tx, music)?;
+    let catalog = retain_moved_tracks(&tx, catalog, &old)?;
     let mut books = book_ids(&catalog, &old);
     tx.execute(
         "UPDATE audio_chapters SET available=0 WHERE available=1 AND is_music=?",

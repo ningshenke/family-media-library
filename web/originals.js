@@ -5,7 +5,48 @@ const originalManager=(()=>{
   const kind=()=>$("originalKind").value;
   const base=()=>"/originals/"+kind();
   const parent=path=>path.split("/").slice(0,-1).join("/");
+  let selection=null;
+  function openIdentity(mediaKind, file, rename=false){
+    selection={mediaKind,file,rename};
+    $("fileIdentityHeading").textContent=rename?"重命名原件":"核对文件配对";
+    $("fileIdentityPath").textContent="入库位置 · "+file.path;
+    $("fileIdentityId").value=file.id;
+    $("fileIdentityLabel").textContent=rename?"新名称":"当前库内相对路径";
+    $("fileIdentityTarget").placeholder=rename?"":"例如：归档/新文件名";
+    $("fileIdentityTarget").value=rename?file.path.split("/").at(-1):file.path;
+    $("fileIdentityHint").textContent=rename
+      ?(file.group?"按原清单重命名这组漫画。":"保留扩展名，改名后可凭原条目 ID 继续阅读或播放。")
+      :"在磁盘上改名或移动过的原件，填写现在的路径。服务将核对完整文件内容，配对成功后沿用原 ID 和个人记录。";
+    $("fileIdentityConfirm").textContent=rename?"保存新名称":"核对并配对";
+    $("fileIdentityConfirm").disabled=false;
+    $("fileIdentityResult").textContent="";
+    $("fileIdentity").showModal();
+  }
+  async function submitIdentity(){
+    const active=selection;
+    if(!active || $("fileIdentityConfirm").disabled)return;
+    const {mediaKind,file,rename}=active;
+    const target=$("fileIdentityTarget").value;
+    const body={id:file.id,path:file.path};
+    const root="/originals/"+mediaKind;
+    $("fileIdentityConfirm").disabled=true;
+    $("fileIdentityResult").textContent=rename?"正在更新文件位置…":"正在核对原件内容…";
+    try{
+      const result=rename?await api(root,"POST",{...body,operation:"rename",name:target})
+        :await api(root+"/pair","POST",{...body,target});
+      if(selection!==active)return;
+      $("fileIdentityResult").textContent=rename?"原件已改名。":"文件配对已核实。SHA-256 · "+result.sha256;
+      await Promise.all([load(),missingMedia.load()]);
+    }catch(e){
+      if(selection===active){
+        $("fileIdentityResult").textContent=e.message;
+        $("fileIdentityConfirm").disabled=false;
+      }
+    }
+  }
   function reset(){
+    selection=null;
+    if($("fileIdentity").open)$("fileIdentity").close();
     generation++;
     uploadDirectories.close();
     $("originalManager").open=false;
@@ -25,8 +66,11 @@ const originalManager=(()=>{
   function renderFile(f){
     const li=element("li","");
     li.append(element("strong",f.title),element("p",f.path,"meta"));
+    if(!f.group)li.append(button("核对文件配对",()=>openIdentity(kind(),f)));
+    if(f.group)li.append(element("p","条目 ID · "+f.id,"meta"));
     if(f.reason){li.append(element("span",f.reason,"meta"));return li;}
     if(f.group)li.append(element("p","目录漫画 · "+f.memberCount+" 份图页或分卷压缩包。其他文件保留在原目录。","meta"));
+    li.append(button("重命名",()=>openIdentity(kind(),f,true)));
     if(kind()==="books" && !f.group)li.append(button("更换版本",()=>bookReplacements.open(f)));
     li.append(button(f.group?"整组移动到…":"移动到…",()=>uploadDirectories.open(kind(),parent(f.path),dir=>
       perform(base(),{operation:"move",path:f.path,id:f.id,directory:dir},"原件已移动。"))));
@@ -40,8 +84,9 @@ const originalManager=(()=>{
     const li=element("li","");
     const names={trash:"移入回收站",move:"移动",restore:"恢复",purge:"永久删除"};
     li.append(element("strong",j.original),element("p",j.state==="trashed"?"已移入回收站":"待处理 · "+names[j.operation],"meta"));
+    li.append(element("p","条目 ID · "+j.item,"meta"));
     const cmd=(operation,message,directory)=>perform("/original-jobs/"+j.id,{operation,directory},message);
-    if(j.state==="pending" && ["restore","move"].includes(j.operation))li.append(element("p","目标目录 · "+(parent(j.target)||"根目录"),"meta"));
+    if(j.state==="pending" && ["restore","move"].includes(j.operation))li.append(element("p","目标位置 · "+j.target,"meta"));
     if(j.state==="trashed"){
       li.append(button("恢复原位",()=>cmd("restore","原件已恢复。")),
         button("恢复到…",()=>uploadDirectories.open(kind(),parent(j.original),dir=>cmd("restore","原件已恢复。",dir))),
@@ -86,6 +131,9 @@ const originalManager=(()=>{
     }catch(e){if(turn===generation)$("originalMessage").textContent=e.message;}
   }
   function init(){
+    $("fileIdentityClose").onclick=()=>$("fileIdentity").close();
+    $("fileIdentity").onclose=()=>{selection=null;};
+    $("fileIdentityForm").onsubmit=e=>{e.preventDefault();submitIdentity();};
     $("originalManager").ontoggle=()=>{if($("originalManager").open)load();};
     $("originalKind").onchange=()=>load();
     $("originalSearch").onsubmit=e=>{e.preventDefault();load();};
@@ -96,5 +144,5 @@ const originalManager=(()=>{
     });
     $("originalMore").onclick=()=>action(()=>load(true));
   }
-  return {reset,init,load};
+  return {reset,init,load,openIdentity};
 })();

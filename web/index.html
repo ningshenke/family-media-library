@@ -647,7 +647,7 @@
             <form id="missingSearch">
               <label>媒体库<select id="missingKind"><option value="">全部影音</option><option value="videos">影片</option><option value="music">音乐</option><option value="audiobooks">有声书</option></select></label>
               <label>查看<select id="missingState"><option value="pending">待整理</option><option value="archived">已归档</option></select></label>
-              <label>标题、专辑或路径<input id="missingQuery" type="search" maxlength="160"></label>
+              <label>标题、专辑、路径或完整条目 ID<input id="missingQuery" type="search" maxlength="160"></label>
               <button>查询或刷新</button>
             </form>
             <p id="missingMessage" role="status"></p>
@@ -657,7 +657,7 @@
           <details class="readerDetail" id="originalManager">
             <summary>原文件与回收站</summary>
             <label>媒体库<select id="originalKind"><option value="books">书籍</option><option value="videos">影片</option><option value="music">音乐</option><option value="audiobooks">有声书</option></select></label>
-            <form id="originalSearch"><label>标题或原件路径<input id="originalQuery" type="search"></label><button>查找</button></form>
+            <form id="originalSearch"><label>标题、原件路径或完整条目 ID<input id="originalQuery" type="search"></label><button>查找</button></form>
             <p id="originalMessage" role="status"></p><ul id="originalFiles"></ul><button id="originalMore" hidden>更多原件</button>
             <h3>回收站与待处理操作</h3><ul id="originalJobs"></ul><button id="originalJobsMore" hidden>更多回收记录</button>
           </details>
@@ -857,6 +857,18 @@
       </section>
       <noscript>此书房需要启用 JavaScript。</noscript>
     </main>
+  <dialog id="fileIdentity" aria-labelledby="fileIdentityHeading">
+    <h2 id="fileIdentityHeading">核对文件配对</h2>
+    <p id="fileIdentityPath" class="meta"></p>
+    <label>家庭库条目 ID<input id="fileIdentityId" readonly></label>
+    <form id="fileIdentityForm">
+      <label><span id="fileIdentityLabel">当前库内相对路径</span><input id="fileIdentityTarget" required maxlength="2300" autocomplete="off"></label>
+      <p id="fileIdentityHint" class="meta"></p>
+      <button id="fileIdentityConfirm" type="submit" class="primary">核对并配对</button>
+    </form>
+    <p id="fileIdentityResult" role="status" style="overflow-wrap:anywhere"></p>
+    <button type="button" id="fileIdentityClose">关闭</button>
+  </dialog>
   <dialog id="bookReplacement" aria-labelledby="replaceTitle">
     <h2 id="replaceTitle">更换电子书版本</h2>
     <p>旧版原件 · <strong id="replaceOld"></strong></p>

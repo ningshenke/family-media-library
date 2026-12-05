@@ -51,7 +51,7 @@ pub async fn list(
              EXISTS(SELECT 1 FROM original_jobs j WHERE j.kind=m.kind AND j.item=m.item AND j.state='trashed')
              FROM missing_media m LEFT JOIN archived_media a ON a.kind=m.kind AND a.item=m.item
              WHERE (a.item IS NOT NULL)=?1 AND (?2 IS NULL OR m.kind=?2)
-             AND (m.kind||'/'||m.item)>?3 AND (?4='' OR instr(lower(m.title||' '||m.collection||' '||m.path),lower(?4))>0)
+             AND (m.kind||'/'||m.item)>?3 AND (?4='' OR m.item=?4 OR instr(lower(m.title||' '||m.collection||' '||m.path),lower(?4))>0)
              ORDER BY m.kind||'/'||m.item LIMIT 41")?;
         let rows=stmt.query_map(params![filter.archived,filter.kind.as_ref().map(Kind::key),filter.after,filter.q.trim()],|r|
             Ok(json!({"kind":r.get::<_,String>(0)?,"id":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,
