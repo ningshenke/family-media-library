@@ -18,6 +18,7 @@ mod embedded;
 pub(crate) mod listen;
 pub(crate) mod offline;
 pub(crate) mod organize;
+mod range_probe;
 mod remote;
 mod season_index;
 mod sidecars;

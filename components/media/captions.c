@@ -5,6 +5,7 @@
 #include "matroska_input.h"
 #include <libavcodec/avcodec.h>
 #include <inttypes.h>
+#include <libavutil/intreadwrite.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -149,9 +150,39 @@ static int extract(AVFormatContext *input, unsigned index, bool mov) {
     return fflush(stdout) == 0 && !ferror(stdout) ? 0 : LIMIT;
 }
 
+// Request exact bytes from the Rust parent's authorized range reader. The child
+// receives only a length and bytes; it has no NAS credentials or network access.
+static int range_pull(void *opaque, uint8_t *buf, int size) {
+    MediaInput *in = opaque;
+    if (in->offset == in->size) return AVERROR_EOF;
+    int n = FFMIN(FFMIN(size, 65536), in->size - in->offset);
+    if (n <= 0) return AVERROR(EINVAL);
+    uint8_t request[13] = {'R'};
+    AV_WB64(request + 1, in->offset);
+    AV_WB32(request + 9, n);
+    if (write(STDOUT_FILENO, request, sizeof(request)) != sizeof(request)) return AVERROR(EIO);
+    int received = 0;
+    while (received < n) {
+        ssize_t part = read(STDIN_FILENO, buf + received, n - received);
+        if (part < 0 && errno == EINTR) continue;
+        if (part <= 0) return AVERROR(EIO);
+        received += (int)part;
+    }
+    in->offset += n;
+    return n;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 3 || (strcmp(argv[1], "mov") && strcmp(argv[1], "matroska"))) return UNAVAILABLE;
-    bool probe = !strcmp(argv[2], "list");
+    bool ranged = argc == 4 && !strcmp(argv[2], "range-list");
+    if ((!ranged && argc != 3) || (strcmp(argv[1], "mov") && strcmp(argv[1], "matroska"))) return UNAVAILABLE;
+    bool probe = ranged || !strcmp(argv[2], "list");
+    MediaInput remote = {0};
+    if (ranged) {
+        char *end;
+        errno = 0;
+        remote.size = strtoimax(argv[3], &end, 10);
+        if (errno || *end || remote.size <= 0) return INVALID;
+    }
     unsigned long index = 0;
     if (!probe) {
         char *end;
@@ -163,8 +194,9 @@ int main(int argc, char **argv) {
     av_log_set_level(AV_LOG_ERROR);
     av_log_set_callback(note_error);
     int fd = STDIN_FILENO;
-    AVFormatContext *input = open_media(&fd, argv[1]);
+    AVFormatContext *input = ranged ? open_input(&remote, argv[1], range_pull) : open_media(&fd, argv[1]);
     if (!input || (probe && avformat_find_stream_info(input, NULL) < 0)) return INVALID;
     bool mov = !strcmp(argv[1], "mov");
+    if (ranged && write(STDOUT_FILENO, "D", 1) != 1) return INVALID;
     return probe ? list(input, mov) : extract(input, index, mov);
 }

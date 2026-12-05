@@ -6,6 +6,7 @@ use std::time::Duration;
 pub(crate) struct Network {
     pub client: reqwest::Client,
     pub scans: tokio::sync::Semaphore,
+    pub probes: tokio::sync::Semaphore,
     pub transfers: std::sync::Arc<tokio::sync::Semaphore>,
 }
 impl Network {
@@ -16,6 +17,7 @@ impl Network {
                 .build()
                 .map_err(Error::internal)?,
             scans: tokio::sync::Semaphore::new(1),
+            probes: tokio::sync::Semaphore::new(1),
             transfers: std::sync::Arc::new(tokio::sync::Semaphore::new(12)),
         })
     }

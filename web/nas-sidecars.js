@@ -22,7 +22,7 @@ function mountNasSidecars(media, endpoint, assets, host, switchSubtitleVideo, ca
         if (probe) { probe.abort(); return; }
         probe = new AbortController();
         read.textContent = "取消读取";
-        info.textContent = " 正在从家庭存储读取影片轨道…";
+        info.textContent = " 正在读取轨道目录，支持分段读取的家庭存储通常只需传输影片的一部分…";
         try {
           const data = await api(endpoint + "/embedded-subtitles", "POST", undefined, probe.signal);
           if (probe.signal.aborted) return;

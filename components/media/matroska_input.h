@@ -29,17 +29,12 @@ static int64_t seek_input(void *opaque, int64_t offset, int whence) {
     return in->offset = base + offset;
 }
 
-static AVFormatContext *open_media(int *fd, const char *demuxer) {
-    struct stat st;
-    if (fstat(*fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0) return NULL;
-    MediaInput *in = av_mallocz(sizeof(*in));
-    if (!in) return NULL;
-    in->fd = *fd;
-    in->size = st.st_size;
+static AVFormatContext *open_input(MediaInput *in, const char *demuxer,
+                                   int (*read_bytes)(void *, uint8_t *, int)) {
     AVFormatContext *input = avformat_alloc_context();
     uint8_t *buffer = av_malloc(64 * 1024);
     if (!input || !buffer) return NULL;
-    input->pb = avio_alloc_context(buffer, 64 * 1024, 0, in, pull, NULL, seek_input);
+    input->pb = avio_alloc_context(buffer, 64 * 1024, 0, in, read_bytes, NULL, seek_input);
     if (!input->pb) return NULL;
     input->flags |= AVFMT_FLAG_CUSTOM_IO;
     input->max_streams = MAX_STREAMS;
@@ -47,5 +42,15 @@ static AVFormatContext *open_media(int *fd, const char *demuxer) {
     if (!format || avformat_open_input(&input, NULL, format, NULL) < 0 ||
         input->nb_streams > MAX_STREAMS) return NULL;
     return input;
+}
+
+static AVFormatContext *open_media(int *fd, const char *demuxer) {
+    struct stat st;
+    if (fstat(*fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0) return NULL;
+    MediaInput *in = av_mallocz(sizeof(*in));
+    if (!in) return NULL;
+    in->fd = *fd;
+    in->size = st.st_size;
+    return open_input(in, demuxer, pull);
 }
 #endif

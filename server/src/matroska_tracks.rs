@@ -18,8 +18,8 @@ use tokio::{
     sync::{Mutex as AsyncMutex, Semaphore},
 };
 
-const PROCESSOR: &str = "/usr/local/bin/reader-video-captions";
-const PROBE_BYTES: usize = 65536;
+pub(crate) const PROCESSOR: &str = "/usr/local/bin/reader-video-captions";
+pub(crate) const PROBE_BYTES: usize = 65536;
 const CACHE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_TRACKS: u8 = 64;
 
@@ -165,7 +165,12 @@ impl Cache {
         })
         .await
         .map_err(Error::internal)??;
+        self.remember(video, track, bytes)
+    }
+
+    fn remember(&self, video: &str, track: Option<u8>, bytes: Bytes) -> Result<Bytes> {
         let mut cache = self.entries.lock().map_err(Error::internal)?;
+        cache.retain(|e| e.video != video || e.track != track);
         let mut size = bytes.len() + cache.iter().map(|e| e.bytes.len()).sum::<usize>();
         while size > CACHE_BYTES || cache.len() >= 128 {
             if let Some(old) = cache.pop_front() {
@@ -184,6 +189,12 @@ impl Cache {
 
     pub async fn tracks(&self, video: &str, source: &Original) -> Result<Vec<Track>> {
         Ok(self.directory(video, source).await?.subtitles)
+    }
+
+    pub fn remember_tracks(&self, video: &str, data: Bytes) -> Result<Vec<Track>> {
+        let tracks = Self::parse(video, &data)?.subtitles;
+        self.remember(video, None, data)?;
+        Ok(tracks)
     }
 
     pub fn cached_tracks(&self, video: &str) -> Result<Option<Vec<Track>>> {
