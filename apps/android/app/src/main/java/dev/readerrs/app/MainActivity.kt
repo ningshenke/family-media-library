@@ -16,6 +16,16 @@ import java.util.concurrent.Executors
 open class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
 
+    private lateinit var recovery: Button
+
+    override fun onResume() {
+        super.onResume()
+        val prefs = getSharedPreferences("server", MODE_PRIVATE)
+        val current = prefs.getString("baseUrl", null)
+        recovery.visibility = if (current != null && AddressRecoveryActivity.oldAddresses(prefs, current).isNotEmpty())
+            android.view.View.VISIBLE else android.view.View.GONE
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val preferences = getSharedPreferences("server", MODE_PRIVATE)
@@ -51,6 +61,16 @@ open class MainActivity : Activity() {
                 }
             }
         })
+        recovery = Button(this).apply {
+            text = "换址后找回旧下载"
+            setOnClickListener {
+                val current = preferences.getString("baseUrl", null)
+                if (address.text.toString().trim().trimEnd('/') != current) {
+                    status.text = "请先进入新地址的书房并登录，再返回这里。"
+                } else startActivity(Intent(this@MainActivity, AddressRecoveryActivity::class.java))
+            }
+        }
+        layout.addView(recovery)
         layout.addView(status)
         button.setOnClickListener {
             val base = address.text.toString().trim().trimEnd('/')

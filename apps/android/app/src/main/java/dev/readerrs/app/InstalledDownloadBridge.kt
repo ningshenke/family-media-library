@@ -1,6 +1,6 @@
 package dev.readerrs.app
 
-import android.app.Service
+import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -27,16 +27,16 @@ internal class InstalledDownloadBridge(private val server:String, private val ge
     private var storage: WebView? = null
     private var port: WebMessagePort? = null
 
-    fun open(service: Service) {
-        profile=service.getSharedPreferences("server",Service.MODE_PRIVATE)
+    fun open(context: Context) {
+        profile=context.getSharedPreferences("server",Context.MODE_PRIVATE)
         val html = buildString {
             append("<!doctype html><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'\">")
             for (file in scripts) {
-                val code = service.assets.open(file).bufferedReader().use { it.readText() }
+                val code = context.assets.open(file).bufferedReader().use { it.readText() }
                 append("<script>").append(code.replace("</script", "<\\/script", ignoreCase=true)).append("</script>")
             }
         }
-        val view = WebView(service)
+        val view = WebView(context)
         storage = view
         view.settings.apply {
             javaScriptEnabled = true

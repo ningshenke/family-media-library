@@ -100,6 +100,7 @@ class ReadingActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val origin = Uri.parse(intent.getStringExtra("server") ?: run { finish(); return })
+        val localOnly = intent.getBooleanExtra("storedDownloadsOnly", false)
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
@@ -108,6 +109,7 @@ class ReadingActivity : Activity() {
             if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
             javaScriptEnabled = true
             domStorageEnabled = true
+            blockNetworkLoads = localOnly
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -168,6 +170,10 @@ class ReadingActivity : Activity() {
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
+                if (localOnly && request.isForMainFrame && url.encodedPath != "/offline/") {
+                    Toast.makeText(this@ReadingActivity, "从连接页进入新地址的在线书房。", Toast.LENGTH_SHORT).show()
+                    return true
+                }
                 if (url.scheme == origin.scheme && url.encodedAuthority == origin.encodedAuthority) return false
                 if (!request.isForMainFrame && url.scheme == "blob") {
                     val source = Uri.parse(url.encodedSchemeSpecificPart)
