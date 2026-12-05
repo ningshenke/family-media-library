@@ -48,12 +48,18 @@ SELECT b.id,b.title,'book' AS type,coalesce(json_extract(b.fields,'$.author'),''
        0 AS secondary
 FROM catalog b WHERE b.id IN (SELECT book FROM book_access WHERE owner IN(0,?1))";
 
-const NAS: &str = "
-SELECT f.id,f.name AS title,'nasfile' AS type,l.name AS detail,f.mime AS format,l.id AS parent,
-       l.name||' '||substr(f.path,length(rtrim(l.root,'/'))+2) AS keywords,0 AS secondary
-FROM nas_files f JOIN nas_libraries l ON f.library=l.id WHERE f.available AND l.enabled AND
-    (l.shared OR EXISTS(SELECT 1 FROM users WHERE id=?1 AND admin)
-     OR EXISTS(SELECT 1 FROM nas_members m WHERE m.library=l.id AND m.user_id=?1))";
+const NAS: &str = concat!("
+SELECT id,coalesce(item_title,name) AS title,'nasfile' AS type,
+       CASE WHEN item_title IS NULL THEN library_name ELSE library_name||' · '||name END AS detail,
+       mime AS format,library AS parent, filepath||' '||coalesce(item_title,'')||' '||coalesce(work_title,'')||
+       CASE WHEN episode IS NULL THEN '' ELSE printf(' S%02dE%02d 第%d季 第%d集',season,episode,season,episode) END AS keywords,0 AS secondary
+FROM (SELECT f.id,f.name,f.mime,l.id AS library,l.name AS library_name,
+      l.name||' '||substr(f.path,length(rtrim(l.root,'/'))+2) AS filepath,w.title AS work_title,i.season,i.episode,
+      (",include_str!("nas_item_title.sql"),") AS item_title
+      FROM nas_files f JOIN nas_libraries l ON f.library=l.id
+      LEFT JOIN nas_work_items i ON i.file=f.id LEFT JOIN nas_works w ON w.id=i.work
+      WHERE f.available AND l.enabled AND (l.shared OR EXISTS(SELECT 1 FROM users WHERE id=?1 AND admin)
+        OR EXISTS(SELECT 1 FROM nas_members m WHERE m.library=l.id AND m.user_id=?1)))");
 
 const NAS_WORKS: &str = "
 SELECT w.id,w.title,'naswork' AS type,l.name AS detail,coalesce(w.audio_kind,w.kind) AS format,l.id AS parent,

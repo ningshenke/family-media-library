@@ -58,7 +58,7 @@ const nasWorks = (() => {
       }
       $("nasWorkStatus").textContent=[names[data.kind],data.folder].filter(Boolean).join(" · ");
       $("nasFavorite").textContent=data.favorite?"取消收藏":"收藏作品";
-      $("nasResumeWork").textContent=(data.replay?"从头播放":"播放 / 继续")+" · "+data.resume.name;
+      $("nasResumeWork").textContent=(data.replay?"从头播放":"播放 / 继续")+" · "+(data.resume.title || data.resume.name);
       $("nasKindBox").hidden=!user?.admin || !["album","audiobook"].includes(data.kind);
       $("nasKind").value=data.audioKind || "";
       const selector=$("nasSeason");
@@ -73,7 +73,7 @@ const nasWorks = (() => {
       for (const part of data.items){
         const row=element("li","");
         const status=part.finished?"已播完":part.positionMs>0?"上次 "+Math.floor(part.positionMs/1000)+" 秒":"";
-        row.append(button(part.name,()=>play(part)),element("span",[describe(part),status].filter(Boolean).join(" · "),"meta"));
+        row.append(button(part.title || part.name,()=>play(part)),element("span",[describe(part),part.title && part.title!==part.name && part.name,status].filter(Boolean).join(" · "),"meta"));
         $("nasParts").append(row);
       }
       offset+=data.items.length;$("nasPartsMore").hidden=!data.more;

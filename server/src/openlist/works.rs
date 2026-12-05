@@ -45,15 +45,18 @@ pub(crate) fn activity_work(
     uid: i64,
     admin: bool,
     id: &str,
+    historical: bool,
 ) -> Result<Option<(String, String)>> {
     let sql = format!(
         "SELECT w.title,coalesce(w.audio_kind,w.kind) FROM nas_works w
         JOIN nas_libraries l ON w.library=l.id WHERE {ACCESS} AND w.id=?3
-        AND EXISTS(SELECT 1 FROM nas_work_items i WHERE i.work=w.id)"
+        AND (?4 OR EXISTS(SELECT 1 FROM nas_work_items i WHERE i.work=w.id))"
     );
     Ok(db
         .prepare_cached(&sql)?
-        .query_row(params![uid, admin, id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row(params![uid, admin, id, historical], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .optional()?)
 }
 
@@ -89,11 +92,15 @@ async fn list(
     }).await
 }
 
-const ITEM_COLUMNS: &str = "i.file,f.name,f.mime,i.season,i.episode,i.ordinal";
+const ITEM_COLUMNS: &str = concat!(
+    "i.file,f.name,f.mime,i.season,i.episode,i.ordinal,(",
+    include_str!("../nas_item_title.sql"),
+    ")"
+);
 fn item(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     Ok(
         json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"mime":r.get::<_,String>(2)?,
-        "season":r.get::<_,Option<i64>>(3)?,"episode":r.get::<_,Option<i64>>(4)?,"ordinal":r.get::<_,i64>(5)?}),
+        "season":r.get::<_,Option<i64>>(3)?,"episode":r.get::<_,Option<i64>>(4)?,"ordinal":r.get::<_,i64>(5)?,"title":r.get::<_,Option<String>>(6)?}),
     )
 }
 
@@ -161,7 +168,7 @@ fn resume(db: &Connection, work: &str, uid: i64) -> Result<(Value, bool)> {
         WHERE i.work=?1 ORDER BY coalesce(e.seq,0) DESC,i.ordinal DESC LIMIT 1");
     if let Some((last, file, finished)) = db
         .query_row(&sql, params![work, uid], |r| {
-            Ok((item(r)?, r.get::<_, String>(0)?, r.get::<_, bool>(6)?))
+            Ok((item(r)?, r.get::<_, String>(0)?, r.get::<_, bool>(7)?))
         })
         .optional()?
     {
@@ -209,8 +216,8 @@ async fn detail(
         let mut q=tx.prepare(&sql)?;
         let mut parts=q.query_map(params![uid,id,f.season,f.offset],|r|{
             let mut part=item(r)?;
-            part["positionMs"]=json!(r.get::<_,i64>(6)?);
-            part["finished"]=json!(r.get::<_,bool>(7)?);
+            part["positionMs"]=json!(r.get::<_,i64>(7)?);
+            part["finished"]=json!(r.get::<_,bool>(8)?);
             Ok(part)
         })?.collect::<rusqlite::Result<Vec<_>>>()?;
         header["more"]=json!(parts.len()>50);parts.truncate(50);

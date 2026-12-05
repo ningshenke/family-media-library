@@ -15,10 +15,12 @@ struct Part {
     season: Option<u16>,
     episode: Option<u16>,
 }
+pub(super) type Groups = std::collections::HashMap<String, Group>;
+#[derive(Clone)]
 pub(super) struct Group {
     pub(super) key: String,
     pub(super) kind: &'static str,
-    title: String,
+    pub(super) title: String,
     pub(super) folder: String,
     pub(super) season: Option<u16>,
     episode: Option<u16>,
@@ -51,15 +53,25 @@ fn track_number(name: &str) -> u32 {
     let digits = name.bytes().take_while(u8::is_ascii_digit).count();
     name[..digits].parse().unwrap_or(u32::MAX)
 }
+fn key(library: &str, kind: &str, folder: &str, title: &str) -> String {
+    auth::digest(&serde_json::to_vec(&(library, kind, folder, title)).expect("serialize strings"))
+}
+
+pub(super) fn series(library: &str, folder: &str, title: &str, season: u16, episode: u16) -> Group {
+    Group {
+        key: key(library, "series", folder, title),
+        kind: "series",
+        title: title.into(),
+        folder: folder.into(),
+        season: Some(season),
+        episode: Some(episode),
+    }
+}
+
 pub(super) fn group(path: &str, mime: &str, library: &str, root: &str) -> Group {
     let (dir, name) = parent(path);
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
     let (outer, leaf) = parent(dir);
-    let key = |kind: &str, folder: &str, title: &str| {
-        auth::digest(
-            &serde_json::to_vec(&(library, kind, folder, title)).expect("serialize strings"),
-        )
-    };
     if mime.starts_with("audio/") {
         let folder = if disc(leaf).is_some() { outer } else { dir };
         let (_, label) = parent(folder);
@@ -77,7 +89,7 @@ pub(super) fn group(path: &str, mime: &str, library: &str, root: &str) -> Group 
                 .chain(dir.split('/'))
                 .any(|p| p.contains("有声书") || p.eq_ignore_ascii_case("audiobooks"));
         return Group {
-            key: key("audio", folder, if single { name } else { "" }),
+            key: key(library, "audio", folder, if single { name } else { "" }),
             kind: if spoken { "audiobook" } else { "album" },
             title: title.into(),
             folder: folder.into(),
@@ -98,24 +110,43 @@ pub(super) fn group(path: &str, mime: &str, library: &str, root: &str) -> Group 
             folder_title
         };
         if !title.is_empty() {
-            return Group {
-                key: key("series", folder, title),
-                kind: "series",
-                title: title.into(),
-                folder: folder.into(),
-                season: Some(ep.season),
-                episode: Some(ep.episode),
-            };
+            return series(library, folder, title, ep.season, ep.episode);
         }
     }
+    film(library, path, dir, stem)
+}
+pub(super) fn film(library: &str, path: &str, dir: &str, stem: &str) -> Group {
     Group {
-        key: key("film", path, ""),
+        key: key(library, "film", path, ""),
         kind: "film",
         title: stem.into(),
         folder: dir.into(),
         season: None,
         episode: None,
     }
+}
+pub(super) fn prior_video(db: &Connection, library: &str, file: &str) -> Result<Option<Group>> {
+    Ok(db
+        .prepare_cached(
+            "SELECT w.id,w.kind,w.title,w.folder,i.season,i.episode
+        FROM nas_work_items i JOIN nas_works w ON w.id=i.work
+        WHERE w.library=? AND i.file=? AND w.kind IN('film','series')",
+        )?
+        .query_row(params![library, file], |r| {
+            Ok(Group {
+                key: r.get(0)?,
+                kind: if r.get::<_, String>(1)? == "film" {
+                    "film"
+                } else {
+                    "series"
+                },
+                title: r.get(2)?,
+                folder: r.get(3)?,
+                season: r.get(4)?,
+                episode: r.get(5)?,
+            })
+        })
+        .optional()?)
 }
 fn compare(a: &Part, b: &Part) -> Ordering {
     (a.season, a.episode)
@@ -125,7 +156,7 @@ fn compare(a: &Part, b: &Part) -> Ordering {
         .then_with(|| a.path.cmp(&b.path))
         .then_with(|| a.file.cmp(&b.file))
 }
-pub(super) fn rebuild(db: &Connection, library: &str) -> Result<()> {
+pub(super) fn rebuild(db: &Connection, library: &str, overrides: &Groups) -> Result<()> {
     let root: String = db.query_row(
         "SELECT root FROM nas_libraries WHERE id=?",
         [library],
@@ -143,7 +174,11 @@ pub(super) fn rebuild(db: &Connection, library: &str) -> Result<()> {
                 .strip_prefix(&prefix)
                 .ok_or_else(|| Error::bad("已入库的文件超出配置目录"))?;
             let mime: String = row.get(2)?;
-            let g = group(path, &mime, library, &root);
+            let file: String = row.get(0)?;
+            let g = overrides
+                .get(&file)
+                .cloned()
+                .unwrap_or_else(|| group(path, &mime, library, &root));
             let (folder, name) = parent(path);
             let audio_order = if mime.starts_with("audio/") {
                 (disc(parent(folder).1).unwrap_or(1), track_number(name))
@@ -160,7 +195,7 @@ pub(super) fn rebuild(db: &Connection, library: &str) -> Result<()> {
                 work.kind = "audiobook"
             }
             work.items.push(Part {
-                file: row.get(0)?,
+                file,
                 audio_order,
                 path: path.into(),
                 season: g.season,
@@ -168,6 +203,11 @@ pub(super) fn rebuild(db: &Connection, library: &str) -> Result<()> {
             });
         }
     }
+    // Keep the old file memberships until the replacement index is complete.
+    // Each member's favorites follow superseded works within this library only.
+    db.execute_batch("CREATE TEMP TABLE nas_previous_members(file TEXT PRIMARY KEY,work TEXT NOT NULL) WITHOUT ROWID")?;
+    db.execute("INSERT INTO temp.nas_previous_members SELECT i.file,i.work FROM nas_work_items i
+        JOIN nas_works w ON w.id=i.work WHERE w.library=? AND EXISTS(SELECT 1 FROM nas_work_favorites v WHERE v.work=i.work)",[library])?;
     db.execute(
         "DELETE FROM nas_work_items WHERE work IN(SELECT id FROM nas_works WHERE library=?)",
         [library],
@@ -184,12 +224,19 @@ pub(super) fn rebuild(db: &Connection, library: &str) -> Result<()> {
             add.execute(params![item.file, id, n as i64, item.season, item.episode])?;
         }
     }
+    db.execute_batch("CREATE TEMP TABLE nas_favorite_moves AS
+        SELECT DISTINCT v.user_id,old.work AS prior,i.work AS target FROM temp.nas_previous_members old
+        JOIN nas_work_items i ON i.file=old.file JOIN nas_work_favorites v ON v.work=old.work
+        WHERE old.work<>i.work AND NOT EXISTS(SELECT 1 FROM nas_work_items x WHERE x.work=old.work);
+        INSERT OR IGNORE INTO nas_work_favorites(user_id,work) SELECT user_id,target FROM temp.nas_favorite_moves;
+        DELETE FROM nas_work_favorites WHERE (user_id,work) IN(SELECT user_id,prior FROM temp.nas_favorite_moves);
+        DROP TABLE temp.nas_favorite_moves; DROP TABLE temp.nas_previous_members;")?;
     Ok(())
 }
 pub(crate) fn migrate(db: &Connection) -> Result<()> {
     let mut q = db.prepare("SELECT id FROM nas_libraries ORDER BY id")?;
     for library in q.query_map([], |r| r.get::<_, String>(0))? {
-        rebuild(db, &library?)?;
+        rebuild(db, &library?, &Groups::new())?;
     }
     Ok(())
 }

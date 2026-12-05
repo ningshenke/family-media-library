@@ -18,6 +18,7 @@ pub(crate) mod listen;
 pub(crate) mod offline;
 pub(crate) mod organize;
 mod remote;
+mod season_index;
 mod sidecars;
 mod stream;
 mod works;
@@ -320,8 +321,7 @@ async fn scan(State(s): State<Store>, h: HeaderMap, Path(id): Path<String>) -> R
         tokio::time::timeout(std::time::Duration::from_secs(600), s.nas.snapshot(&c))
             .await
             .map_err(|_| remote::unavailable())??;
-    let mut folders = directory_nfo::plan(&c, &snapshot, &assets);
-    directory_nfo::load(&s, &c, &mut folders).await?;
+    let metadata = directory_nfo::load(&s, &c, &snapshot, &assets).await?;
     s.work(move |db| {
         let tx = db.transaction()?;
         user(&tx, &key)?.require_admin()?;
@@ -342,15 +342,18 @@ async fn scan(State(s): State<Store>, h: HeaderMap, Path(id): Path<String>) -> R
             }
         }
         sidecars::index(&tx, &id, &snapshot, &assets)?;
-        organize::rebuild(&tx, &id)?;
-        let unread = directory_nfo::apply(&tx, &id, folders)?;
+        directory_nfo::cache(&tx, &id, &assets, metadata.updates)?;
+        let groups = season_index::recognize(&tx, &c, &snapshot, &assets,&metadata.pending)?;
+        let folders = directory_nfo::plan(&c, &snapshot, &assets, &groups);
+        organize::rebuild(&tx, &id, &groups)?;
+        let unread = directory_nfo::apply(&tx, &id, folders,&assets,&metadata.pending)?;
         tx.execute(
             "UPDATE nas_libraries SET scanned=unixepoch() WHERE id=?",
             [id],
         )?;
         tx.commit()?;
         Ok(Json(
-            json!({"count":snapshot.len(),"unreadDirectoryInfo":unread}),
+            json!({"count":snapshot.len(),"unreadDirectoryInfo":unread,"pendingNfo":metadata.pending.len(),"invalidItemNfo":metadata.invalid_items}),
         ))
     })
     .await

@@ -8,7 +8,7 @@ async page => {
   await id("nasWorkInfo").getByText("一道渡口的故事",{exact:true}).waitFor();
   await id("nasSeason").selectOption({label:"第 1 季 · 初航"}); await idle();
   await id("nasWorkInfo").getByText("第一次出航。",{exact:true}).waitFor();
-  await id("nasParts").getByRole("button",{name:"第10集.mp4",exact:true}).click(); await idle();
+  await id("nasParts").locator("li").filter({hasText:"第10集.mp4"}).getByRole("button").click(); await idle();
   await page.waitForFunction(()=>document.querySelector("#nasPlayer video")?.videoWidth===160);
   await id("nasPlayer").getByText("桥下灯火",{exact:true}).waitFor();
   const info=id("nasPlayer").getByRole("combobox",{name:/影视资料/});

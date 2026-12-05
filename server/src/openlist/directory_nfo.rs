@@ -32,14 +32,17 @@ pub(super) struct Entry {
     asset: File,
     scope: Scope,
     work: String,
-    season: Option<u16>,
-    files: Vec<String>,
-    fresh: Option<String>,
+    files: HashMap<Option<u16>, Vec<String>>,
 }
 
 // Match the same directories and work IDs used by the season selector. A folder
 // holding different works (or seasons for season.nfo) has no single owner.
-pub(super) fn plan(c: &Config, files: &[File], assets: &[File]) -> Vec<Entry> {
+pub(super) fn plan(
+    c: &Config,
+    files: &[File],
+    assets: &[File],
+    overrides: &organize::Groups,
+) -> Vec<Entry> {
     let root = format!("{}/", c.root.trim_end_matches('/'));
     let mut declarations = HashMap::new();
     let mut specific = HashSet::new();
@@ -69,7 +72,13 @@ pub(super) fn plan(c: &Config, files: &[File], assets: &[File]) -> Vec<Entry> {
         };
         let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
         *videos_per_folder.entry(dir).or_insert(0usize) += 1;
-        let g = organize::group(path, &f.mime, &c.id, &c.root);
+        let fallback;
+        let g = if let Some(group) = overrides.get(&f.id) {
+            group
+        } else {
+            fallback = organize::group(path, &f.mime, &c.id, &c.root);
+            &fallback
+        };
         let scopes: &[(Scope, &str)] = match g.kind {
             "series" => &[(Scope::Series, g.folder.as_str()), (Scope::Season, dir)],
             "film" => &[(Scope::Movie, dir)],
@@ -93,14 +102,12 @@ pub(super) fn plan(c: &Config, files: &[File], assets: &[File]) -> Vec<Entry> {
                 asset: (*a).clone(),
                 scope,
                 work: g.key.clone(),
-                season,
-                files: Vec::new(),
-                fresh: None,
+                files: HashMap::new(),
             });
-            if entry.work != g.key || entry.season != season {
+            if entry.work != g.key {
                 conflicts.insert(a.id.as_str());
             }
-            entry.files.push(f.id.clone());
+            entry.files.entry(season).or_default().push(f.id.clone());
         }
     }
     entries
@@ -119,11 +126,55 @@ pub(super) fn plan(c: &Config, files: &[File], assets: &[File]) -> Vec<Entry> {
         .collect()
 }
 
-// Only newly discovered versions require a remote read. Keep the listing useful
-// when metadata is malformed or slow. Later scans can fill the remaining entries.
-pub(super) async fn load(s: &Store, c: &Config, entries: &mut [Entry]) -> Result<()> {
-    if entries.is_empty() {
-        return Ok(());
+#[derive(Default)]
+pub(super) struct Metadata {
+    pub(super) updates: HashMap<String, String>,
+    pub(super) pending: HashSet<String>,
+    pub(super) invalid_items: usize,
+}
+
+// Resolve the declarations before grouping. Exact video/sidecar associations are
+// still decided in sidecars::index, including its case-sensitive matching rules.
+pub(super) async fn load(
+    s: &Store,
+    c: &Config,
+    files: &[File],
+    assets: &[File],
+) -> Result<Metadata> {
+    let mut folders = HashSet::new();
+    let mut parents = HashSet::new();
+    let mut stems = HashSet::new();
+    for f in files.iter().filter(|f| f.mime.starts_with("video/")) {
+        let (dir, name) = f.path.rsplit_once('/').unwrap();
+        stems.insert((dir, name.rsplit_once('.').unwrap().0.to_lowercase()));
+        if folders.insert(dir) {
+            let mut ancestor = dir;
+            while parents.insert(ancestor) {
+                let Some((up, _)) = ancestor.rsplit_once('/') else {
+                    break;
+                };
+                ancestor = up;
+            }
+        }
+    }
+    let mut relevant: Vec<_> = assets
+        .iter()
+        .filter(|a| {
+            if a.mime != "NFO" {
+                return false;
+            }
+            let (dir, name) = a.path.rsplit_once('/').unwrap();
+            match Scope::named(name) {
+                Some(Scope::Series) => parents.contains(dir),
+                Some(_) => folders.contains(dir),
+                None => stems.contains(&(dir, name.rsplit_once('.').unwrap().0.to_lowercase())),
+            }
+        })
+        .collect();
+    // Folder declarations can identify many episodes before reading individual plots.
+    relevant.sort_by_key(|a| Scope::named(&a.name).is_none());
+    if relevant.is_empty() {
+        return Ok(Metadata::default());
     }
     let library = c.id.clone();
     let cached = s
@@ -134,42 +185,76 @@ pub(super) async fn load(s: &Store, c: &Config, entries: &mut [Entry]) -> Result
                 .collect::<rusqlite::Result<HashSet<_>>>()?)
         })
         .await?;
-    let list = &*entries;
-    let mut pending =
-        stream::iter((0..list.len()).filter(|&i| !cached.contains(&list[i].asset.id)))
-            .map(|i| async move {
-                (
-                    i,
-                    sidecars::fetch(s, c, &list[i].asset)
-                        .await
-                        .ok()
-                        .map(|doc| doc.to_string()),
-                )
-            })
-            .buffer_unordered(4);
-    let deadline = Instant::now() + Duration::from_secs(90);
-    let mut updates = Vec::new();
+    let list = &relevant;
+    let mut pending = stream::iter((0..list.len()).filter(|&i| !cached.contains(&list[i].id)))
+        .map(|i| async move { (i, sidecars::fetch(s, c, list[i]).await) })
+        .buffer_unordered(4);
+    let mut metadata = Metadata {
+        invalid_items: 0,
+        updates: HashMap::new(),
+        pending: list
+            .iter()
+            .filter(|a| !cached.contains(&a.id))
+            .map(|a| a.id.clone())
+            .collect(),
+    };
     let mut bytes = 0;
+    let deadline = Instant::now() + Duration::from_secs(90);
     while let Ok(Some((i, doc))) = timeout_at(deadline, pending.next()).await {
-        if let Some(doc) = doc {
-            bytes += doc.len();
-            updates.push((i, doc));
+        if doc.is_ok()
+            || doc
+                .as_ref()
+                .is_err_and(|error| error.0 == StatusCode::BAD_REQUEST)
+        {
+            metadata.pending.remove(&list[i].id);
+        }
+        if doc
+            .as_ref()
+            .is_err_and(|error| error.0 == StatusCode::BAD_REQUEST)
+            && Scope::named(&list[i].name).is_none()
+        {
+            metadata.invalid_items += 1;
+        }
+        if let Ok(doc) = doc {
+            let text = doc.to_string();
+            bytes += text.len();
+            metadata.updates.insert(list[i].id.clone(), text);
             if bytes >= 24 * 1024 * 1024 {
                 break;
             }
         }
     }
-    drop(pending);
-    for (i, doc) in updates {
-        entries[i].fresh = Some(doc);
+    Ok(metadata)
+}
+
+pub(super) fn cache(
+    db: &Connection,
+    library: &str,
+    assets: &[File],
+    mut updates: HashMap<String, String>,
+) -> Result<()> {
+    let mut save = db.prepare(
+        "INSERT INTO nas_sidecar_files(id,library,path,name,format,size,modified,info)
+        VALUES(?,?,?,?,'NFO',?,?,?) ON CONFLICT(id) DO UPDATE SET info=excluded.info",
+    )?;
+    for a in assets {
+        if let Some(doc) = updates.remove(&a.id) {
+            save.execute(params![
+                a.id, library, a.path, a.name, a.size, a.modified, doc
+            ])?;
+        }
     }
     Ok(())
 }
 
-pub(super) fn apply(db: &Connection, library: &str, entries: Vec<Entry>) -> Result<usize> {
+pub(super) fn apply(
+    db: &Connection,
+    library: &str,
+    entries: Vec<Entry>,
+    assets: &[File],
+    pending: &HashSet<String>,
+) -> Result<usize> {
     let mut unread = 0;
-    let mut save=db.prepare("INSERT INTO nas_sidecar_files(id,library,path,name,format,size,modified,info)
-        VALUES(?,?,?,?,'NFO',?,?,?) ON CONFLICT(id) DO UPDATE SET info=coalesce(excluded.info,info)")?;
     let mut get = db.prepare(
         "SELECT json_extract(info,'$.info.kind'),json_extract(info,'$.info.title'),
         json_extract(info,'$.info.season') FROM nas_sidecar_files WHERE id=?",
@@ -177,20 +262,26 @@ pub(super) fn apply(db: &Connection, library: &str, entries: Vec<Entry>) -> Resu
     let mut link =
         db.prepare("INSERT OR IGNORE INTO nas_sidecar_links(file,sidecar) VALUES(?,?)")?;
     let mut rename = db.prepare("UPDATE nas_works SET title=? WHERE library=? AND id=?")?;
-    for e in entries {
+    for mut e in entries {
         let a = e.asset;
-        save.execute(params![
-            a.id, library, a.path, a.name, a.size, a.modified, e.fresh
-        ])?;
-        let (kind, title, number): (Option<String>, Option<String>, Option<u16>) =
-            get.query_row([&a.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        if kind.as_deref() != Some(e.scope.kind())
-            || (e.scope == Scope::Season && number.is_some() && e.season != number)
-        {
-            unread += 1;
+        let (kind, title, number): (Option<String>, Option<String>, Option<u16>) = get
+            .query_row([&a.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?
+            .unwrap_or_default();
+        let files = if e.scope == Scope::Season && number.is_some() {
+            e.files.remove(&number)
+        } else if e.files.len() == 1 {
+            e.files.into_values().next()
+        } else {
+            None
+        };
+        let Some(files) = files.filter(|_| kind.as_deref() == Some(e.scope.kind())) else {
+            if !pending.contains(&a.id) {
+                unread += 1;
+            }
             continue;
-        }
-        for f in e.files {
+        };
+        for f in files {
             link.execute(params![f, a.id])?;
         }
         if e.scope != Scope::Season
@@ -206,7 +297,30 @@ pub(super) fn apply(db: &Connection, library: &str, entries: Vec<Entry>) -> Resu
     if associations > 200_000 {
         return Err(Error::bad("旁车文件关联过多，请缩小扫描目录"));
     }
-    db.execute("DELETE FROM nas_sidecar_files WHERE library=? AND NOT EXISTS (SELECT 1 FROM nas_sidecar_links WHERE sidecar=nas_sidecar_files.id)",[library])?;
+    // Even when a large scan ran out of metadata time before reading the episodes,
+    // keep parsed declarations from this snapshot. Unlinked documents have no public access.
+    let current: HashSet<_> = assets
+        .iter()
+        .filter(|a| a.mime == "NFO")
+        .map(|a| a.id.as_str())
+        .collect();
+    let mut orphaned = db.prepare(
+        "SELECT id,info IS NOT NULL FROM nas_sidecar_files WHERE library=?
+        AND NOT EXISTS(SELECT 1 FROM nas_sidecar_links WHERE sidecar=nas_sidecar_files.id)",
+    )?;
+    let mut stale = Vec::new();
+    for row in orphaned.query_map([library], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+    })? {
+        let (id, parsed) = row?;
+        if !parsed || !current.contains(id.as_str()) {
+            stale.push(id);
+        }
+    }
+    let mut remove = db.prepare("DELETE FROM nas_sidecar_files WHERE id=? AND library=?")?;
+    for id in stale {
+        remove.execute(params![id, library])?;
+    }
     Ok(unread)
 }
 

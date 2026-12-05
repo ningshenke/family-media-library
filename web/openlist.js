@@ -48,7 +48,7 @@ const nasLibrary = (() => {
       const kind=media.tagName==="VIDEO"?"video":grant.work.kind==="album"?"music":"audiobook";
       activityMeter.attach(media,kind,"nas/"+grant.work.id);
     }
-    player=p; $("nasTitle").textContent=item.name; $("nasPlayStatus").textContent="";
+    player=p; $("nasTitle").textContent=item.title || item.name; $("nasPlayStatus").textContent="";
     $("nasPlayer").replaceChildren(media,mediaTimeControl(media)); $("nasNow").hidden=false;
     if (media.tagName === "AUDIO" && listening.supportsNas()) {
       $("nasPlayer").append(button("后台收听", async () => {
@@ -168,7 +168,14 @@ const nasLibrary = (() => {
       $("nasScan").disabled=true; notice("正在扫描家庭存储…");
       try {
         const r=await api(base+"/"+lib.id+"/scan","POST");
-        if (turn===serial) {await load(lib.id); notice("已扫描 "+r.count+" 个影音文件。"+(r.unreadDirectoryInfo ? "有 "+r.unreadDirectoryInfo+" 份目录资料未采用，请核对 NFO 类型、季号和存储连接后重扫。":""));}
+        if (turn===serial) {
+          await load(lib.id);
+          const messages=["已扫描 "+r.count+" 个影音文件。"];
+          if(r.unreadDirectoryInfo) messages.push("有 "+r.unreadDirectoryInfo+" 份目录资料未采用，请核对 NFO 类型和季号。");
+          if(r.invalidItemNfo) messages.push("有 "+r.invalidItemNfo+" 份影片同名 NFO 无法解析，请核对 XML 和文件大小后重扫。");
+          if(r.pendingNfo) messages.push("还有 "+r.pendingNfo+" 份资料等待读取，可重新扫描以继续。");
+          notice(messages.join(""));
+        }
       } catch(e) {if(turn===serial) notice(e.message);throw e;}
       finally {if (turn===serial) $("nasScan").disabled=false;}
     });

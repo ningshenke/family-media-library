@@ -109,7 +109,7 @@ pub async fn record(
                 let kind = if e.work.len() > 200 {
                     None
                 } else if let Some(id) = e.work.strip_prefix("nas/") {
-                    let work = crate::openlist::activity_work(&tx, uid, actor.admin, id)?;
+                    let work = crate::openlist::activity_work(&tx, uid, actor.admin, id,false)?;
                     if work.is_none() {deferred_nas.push(index);}
                     match (work.as_ref().map(|(_, kind)| kind.as_str()), e.kind) {
                         (Some("film" | "series"), Kind::Video) => Some(Kind::Video),
@@ -228,7 +228,7 @@ fn title(
     work: &str,
 ) -> Result<(String, String)> {
     if let Some(id) = work.strip_prefix("nas/") {
-        let current = crate::openlist::activity_work(db, uid, admin, id)?;
+        let current = crate::openlist::activity_work(db, uid, admin, id, true)?;
         let title = current
             .map(|(title, _)| title)
             .unwrap_or_else(|| "已不可访问的家庭存储作品".into());
