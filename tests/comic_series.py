@@ -1,5 +1,6 @@
 """Exercise chapter reading and externally relocated image books on synthetic comics."""
 import argparse
+from contextlib import contextmanager
 from pathlib import Path
 import secrets
 import subprocess
@@ -51,7 +52,18 @@ def check_strip(admin, other, book):
     assert "imageY" not in history[0] and history[1]["imageY"]==4375
 
 
-def exercise(root, args):
+@contextmanager
+def docker_host(root, image, *, setup=False):
+    with instance(root, image) as (guest, cid):
+        code = None
+        if setup:
+            code = subprocess.check_output(
+                ["docker", "exec", cid, "reader-rs-server", "setup-code"], text=True
+            ).strip()
+        yield guest, code
+
+
+def exercise(root, args, host=docker_host):
     books = root/"books"
     album = books/"绘本"
     album.mkdir(parents=True)
@@ -66,8 +78,7 @@ def exercise(root, args):
     with ZipFile(books/"多页.cbz","w") as cbz:
         for i in range(16):
             cbz.writestr(f"{i:02}.png",picture(90+i))
-    with instance(root,args.old_image) as (guest,cid):
-        code=subprocess.check_output(["docker","exec",cid,"reader-rs-server","setup-code"],text=True).strip()
+    with host(root,args.old_image,setup=True) as (guest,code):
         admin=Client(guest.base,guest.call("/auth/setup","POST",dict(login,code=code))["token"])
         admin.call("/books/scan","POST")
         old=files(admin,"books")
@@ -78,7 +89,7 @@ def exercise(root, args):
     (books/"合放").mkdir()
     for src,dst in [("甲/风","合放/春"),("乙/雨","合放/夏"),("绘本","新书名")]:
         (books/src).rename(books/dst)
-    with instance(root,args.image) as (guest,_):
+    with host(root,args.image) as (guest,_):
         admin.base=guest.base
         guest.call("/comic-series",status=401)
         for _ in range(2):
@@ -111,6 +122,7 @@ def exercise(root, args):
             book=next(b for b in admin.call("/books") if b["format"]==fmt)
             check_strip(admin,other,book["id"])
         print("PASS image position boundaries, member isolation, stale clients and history",flush=True)
+        return admin.token, group
 
 
 if __name__=="__main__":
