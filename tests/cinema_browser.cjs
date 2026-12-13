@@ -22,7 +22,8 @@ async page=>{
   try{
     await page.setViewportSize({width:390,height:844});
     await el("#name").fill("馆员");await el("#password").fill(FIXTURE_PASSWORD);await click("#enter");
-    await click("#watchShelfCards button");await ready();await paused();
+    await el("#watchShelfCards button").first().waitFor();
+    await click("#arrivals .arrivalPlay");await ready();await paused();
     check(await movie().evaluate(v=>v.currentTime>=7 && v.currentTime<11 && v.videoWidth===640),"failed resume");
     stage="time and tracks";
     await jump("0:00:12");await position(12);

@@ -80,7 +80,7 @@
 #books :is(.shelfCurrent,.compactShelf .volume) .volumeTools button:first-child { min-width:68px; }
 #books .shelfCurrent .volumePosition { display:none; }
 #books .empty { grid-column:1/-1; }
-#lastReading .readingPosition small { display:block; margin-top:7px; color:#485952; font-size:13px; }
+#lastReading .readingPosition small { display:block; margin-top:3px; color:#485952; font-size:13px; }
 #lastReading h2 { overflow-wrap:anywhere; }
 body:has(#bookPanel[open]) { overflow:hidden; }
 #bookPanel {

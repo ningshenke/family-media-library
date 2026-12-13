@@ -79,6 +79,7 @@ async function resetSession() {
   clearPrivateNotes();notebookRestore.close();
   resetSpeechSession();
   listening.reset();
+  homeShelf.clear(true);
   clearWatchHistory();
   filmLibrary.reset();
   videoVersions.reset();
@@ -187,6 +188,7 @@ async function loadCollection(view = collection) {
   try {
     const [books, series] = await Promise.all([api("/books"), api("/comic-series?gallery=1")]);
     bookGallery.close();
+    homeShelf.clear();
     library = books;
     comicSeries.load(series, books);
     collection = view;
@@ -198,7 +200,10 @@ async function loadCollection(view = collection) {
     await libraryFolders.display(view);
     await updateBookTasks();
     panel("collection");
-    if (view === "shelf") loadWatchHistory(true);
+    if (view === "shelf") {
+      loadWatchHistory(true);
+      homeShelf.load();
+    }
     else $("watchShelf").hidden = true;
   } finally {
     section.inert = false;
@@ -215,13 +220,14 @@ function button(text, handler, cls) {
   el.onclick = () => action(handler);
   return el;
 }
-function drawBooks() {
+function drawBooks(selected) {
   bookCovers.clearCards();
   const grid = $("books");
   grid.replaceChildren();
   const query = $("search").value.trim().toLocaleLowerCase();
   $("home").hidden = collection !== "shelf" || !!query || personalShelf.filtered();
-  const recent=room.recent($("home").hidden ? [] : library);
+  const recent=room.recent($("home").hidden ? [] : library,selected);
+  if (!$("home").hidden) homeShelf.books(library);
   $("catalogBar").hidden = collection === "shelf" && !library.some(b => b.onShelf) && !query && !personalShelf.filtered();
   const eligible = personalShelf.arrange(library.filter(b => collection === "library" || b.onShelf));
   bookGallery.draw(grid,comicSeries.works(eligible,query),recent);

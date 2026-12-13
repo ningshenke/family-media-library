@@ -302,78 +302,152 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   .readerBar button { font-size:12px; padding-inline:6px; }
 }
 
-/* A saved position is useful even when the book has not been put on the shelf. */
+/* Home keeps the current book and its nearby issues together. */
+#home:has(section:not([hidden])) ~ .collectionHeading h1,
+#home h2 { font:700 clamp(20px,1.75vw,26px)/1.4 var(--serif); margin:0; }
 #lastReading {
-  display:grid; grid-template-columns:154px minmax(0,1fr); align-items:center;
-  column-gap:30px; row-gap:8px; padding:32px; border-radius:18px; margin-bottom:25px;
-  background:linear-gradient(100deg,#f3ecdf 22%,#f5ead5ef 41%,transparent 81%),url(/reading-room.webp) right 68% / 75% auto no-repeat,#f3ecdf;
+  display:grid; grid-template-columns:clamp(126px,11vw,165px) minmax(0,1fr); align-items:center;
+  column-gap:clamp(22px,2.6vw,46px); row-gap:6px; padding:clamp(21px,2.2vw,36px);
+  border-radius:19px; margin-bottom:26px; overflow:hidden;
+  background:linear-gradient(96deg,#f2e8d5 12%,#f8eedbfa 34%,#f7ead4df 46%,#f7ead400 76%),
+    url(/reading-room.webp) right 64% / 78% auto no-repeat,#f3ecdf;
 }
-#lastReading .jacket { grid-row:1/span 4; margin:0; aspect-ratio:2/3; }
-#lastReading > span { color:#286557; font-weight:600; font-size:14px; align-self:end; }
-#lastReading h2 { margin:0; font-size:clamp(26px,2.4vw,40px); max-width:21ch; }
-#lastReading p { margin:0; color:#41534d; font-size:15px; align-self:start; }
-#lastReading .bookFoot { align-self:start; margin:8px 0 0; }
-#lastReading .primary { padding-inline:23px; }
-#home progress { display:block; width:100%; height:4px; border:0; border-radius:8px; overflow:hidden; appearance:none; background:#182c2817; }
+#lastReading:has(+ #homeIssues:not([hidden])) { margin-bottom:0; border-radius:19px 19px 0 0; }
+#lastReading .jacket { grid-row:1/span 4; margin:0; aspect-ratio:2/3; box-shadow:1px 3px 4px #2d291920,3px 10px 19px -5px #3e321b55; }
+#lastReading h2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:clamp(26px,2.4vw,39px); line-height:1.3; max-width:min(20ch,69%); }
+.recentHead,.recentHead > span,.readingSwitch,.homeProgress,#lastReading .primary,.arrivalsHead,.arrivalKinds,.arrivalsNav,.arrivalsNav button { display:flex; align-items:center; }
+.recentHead { color:var(--accent); font-weight:600; font-size:14px; gap:18px; align-self:end; }
+.recentHead > span,.arrivalsNav button { gap:5px; }
+.recentHead svg,#lastReading .primary svg,.arrivalsNav svg,.arrivalArt svg { flex:none; width:17px; height:17px; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; fill:none; }
+.recentHead > span svg { fill:currentColor; width:15px; }
+.readingSwitch { font-size:12px; font-weight:500; gap:3px; font-variant-numeric:tabular-nums; border-radius:24px; background:#fff9; }
+.readingSwitch button { display:grid; place-items:center; width:36px; height:36px; color:inherit; padding:0; border:none; background:transparent; border-radius:50%; }
+.readingSwitch button:enabled:hover { background:#fff; }
+#lastReading p { margin:0; color:#394c47; font-size:15px; overflow-wrap:anywhere; }
+#lastReading .bookFoot { align-self:start; margin:7px 0 0; gap:9px; }
+#lastReading .primary { gap:7px; justify-content:center; padding-inline:20px; }
+#home progress { display:block; width:100%; height:5px; border:0; border-radius:8px; overflow:hidden; appearance:none; background:#182c2817; }
 #home progress::-webkit-progress-bar { background:transparent; }
 #home progress::-webkit-progress-value { background:var(--tone,var(--accent)); border-radius:8px; }
 #home progress::-moz-progress-bar { background:var(--tone,var(--accent)); border-radius:8px; }
-.readingPosition { width:min(270px,100%); align-self:start; }
-.readingPosition progress { margin-top:11px; }
-#lastReading .bookFoot { gap:9px; }
-#homeIssues { display:flex; align-items:center; gap:18px; margin:-10px 0 27px; }
-#homeIssues h2 { margin:0; font:600 18px/1.4 var(--serif); }
-#homeIssues .issuePicker { margin-left:auto; }
-.issueShortcuts { display:flex; gap:9px; }
-.issueShortcuts button { color:var(--accent); min-height:42px; }
-.issueShortcuts [aria-current] { background:var(--soft); border-color:#a8c8bc; font-weight:600; }
-#home:has(#lastReading:not([hidden]),#watchShelf:not([hidden])) ~ .collectionHeading h1,
-#watchShelf h2 { font:700 clamp(21px,1.75vw,26px)/1.4 var(--serif); margin:0; }
-#watchShelf { margin:0 0 28px; }
-#watchShelfCards { margin-top:14px; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:14px; }
+.readingPosition { width:min(290px,100%); align-self:start; }
+.homeProgress { gap:12px; font:600 13px/1.5 system-ui,sans-serif; color:#195748; margin-top:5px; }
+.homeProgress progress { min-width:0; flex:1; }
+#homeIssues { display:flex; align-items:center; gap:18px; background:#f4efe4; border-radius:0 0 19px 19px; margin-bottom:26px; padding:9px clamp(18px,2.2vw,36px); }
+#homeIssues h2 { font:600 16px/1.4 var(--serif); }
+#homeIssues .issuePicker { margin-left:auto; flex:none; background:transparent; border-color:transparent; }
+.issueShortcuts { display:flex; gap:9px; min-width:0; }
+.issueShortcuts button { min-height:40px; background:transparent; border-color:transparent; padding:5px 13px; color:#314c45; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#homeIssues .issuePicker:hover,.issueShortcuts button:hover { background:#fff9; }
+.issueShortcuts button[aria-current] { background:var(--surface); color:var(--accent); font-weight:600; box-shadow:0 1px 4px #52391b12; }
+
+#watchShelf,#arrivals { margin:0 0 26px; }
+#watchShelfCards { margin-top:13px; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(273px,100%),1fr)); gap:14px; }
 .mediaResume {
   --tone:#335b72; --pale:#d8e8ec;
-  display:grid; align-items:center; grid-template-columns:60px minmax(0,1fr) 30px; gap:15px;
-  padding:16px; text-align:left; border-color:var(--line); border-radius:14px; color:var(--ink);
+  display:grid; align-items:center; grid-template-columns:64px minmax(0,1fr) 32px; gap:14px;
+  padding:14px; text-align:left; border-color:var(--line); border-radius:14px; color:var(--ink);
 }
-.mediaResume[data-kind=music] { --tone:#8c4e35; --pale:#fae5cf; }
+.mediaResume[data-kind=music] { --tone:#90462b; --pale:#f9e3ca; }
 .mediaResume[data-kind=headset] { --tone:#196351; --pale:#d7ebe2; }
 .mediaResume svg { width:26px; height:26px; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; fill:none; }
-.mediaArt { display:grid; place-items:center; height:72px; color:var(--tone); background:var(--pale); border-radius:9px; }
-.mediaResume[data-kind=music] .mediaArt { height:60px; border-radius:50%; box-shadow:inset 0 0 0 5px var(--pale),inset 0 0 0 6px #8c4e3525; }
-.mediaResume > svg { background:var(--pale); color:var(--tone); border-radius:50%; width:31px; height:31px; padding:7px; fill:currentColor; stroke-width:1; }
+.mediaArt { display:grid; position:relative; overflow:hidden; place-items:center; height:76px; color:var(--tone); background:var(--pale); border-radius:7px; }
+.mediaResume[data-kind=music] .mediaArt { height:64px; border-radius:10px; }
+.homePoster img,.homeAlbum img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.otherAlbum img { display:none; }
+.mediaResume > svg,.arrivalPlay > svg { background:var(--pale); color:var(--tone); border-radius:50%; width:32px; height:32px; padding:7px; fill:currentColor; stroke:currentColor; stroke-width:1; }
 .mediaInfo { display:grid; gap:3px; min-width:0; }
 .mediaInfo > * { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .mediaInfo strong { font-size:16px; }
 .mediaContext { font-size:13px; color:var(--tone); }
-.mediaTime { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.mediaTime,.arrivalNote { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 #home .mediaInfo progress { margin-top:3px; height:3px; }
 #books .browseMore { display:flex; align-items:center; justify-content:flex-start; }
 .browseMore button { color:var(--accent); }
+
+.arrivalsHead { gap:16px; flex-wrap:wrap; margin-bottom:13px; }
+.arrivalsNav { gap:8px; margin-left:auto; }
+.arrivalKinds { gap:4px; }
+.arrivalKinds button,.arrivalsNav button { background:transparent; border:none; min-height:38px; color:#526760; padding:6px 13px; }
+.arrivalsNav button { padding-inline:6px; color:var(--accent); }
+.arrivalKinds [aria-pressed=true] { background:var(--soft); font-weight:650; color:var(--accent); }
+.arrivalRail { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:clamp(12px,1.65vw,24px); }
+.arrival { min-width:0; }
+.arrival .spineTitle { font-size:clamp(16px,1.45vw,22px); }
+.arrivalPlay { display:block; width:100%; padding:0; position:relative; border:none; overflow:hidden; border-radius:10px; }
+.arrivalPlay > svg { position:absolute; right:8px; bottom:8px; background:#173129ad; color:white; }
+.arrivalArt {
+  position:relative; display:flex; flex-direction:column; gap:10px; padding:12px; align-items:center; justify-content:center;
+  background:linear-gradient(155deg,#72948f,#183733); color:white; aspect-ratio:3/4;
+}
+.arrivalArt[data-tone="1"] { background:linear-gradient(155deg,#c39669,#5f2e20); }
+.arrivalArt[data-tone="2"] { background:linear-gradient(155deg,#7f97ad,#1a324e); }
+.arrivalArt[data-tone="3"] { background:linear-gradient(155deg,#9e9d6b,#39482f); }
+.arrivalArt[data-tone="4"] { background:linear-gradient(155deg,#987d90,#3e3141); }
+.arrivalArt strong { font:600 16px/1.45 var(--serif); max-height:3em; overflow:hidden; overflow-wrap:anywhere; }
+.arrivalRail[data-kind=music] .arrivalArt { aspect-ratio:1; }
+.arrivalName,.arrivalNote { display:block; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.arrivalName { text-align:left; padding:0; margin:0; border:none; background:transparent; font-weight:600; font-size:15px; min-height:36px; }
+.arrivalName:enabled:hover { color:var(--accent); background:transparent; }
+.arrival .jacket,.arrivalPlay { margin:0 0 3px; }
+.arrivalNote { font-size:13px; }
+
+@media (min-width:721px) and (max-width:1060px) {
+  #lastReading { background-size:100% 100%,auto 110%; }
+  #lastReading h2 { max-width:78%; }
+  #homeIssues { gap:8px; padding-inline:12px; }
+  .issueShortcuts { gap:3px; }
+}
 @media (max-width:720px) {
-  #lastReading { grid-template-columns:min(27vw,115px) minmax(0,1fr); gap:6px 16px; padding:16px; background:linear-gradient(160deg,#f6e7cd,#e5ece5); }
+  #lastReading {
+    grid-template-columns:min(26vw,114px) minmax(0,1fr); gap:5px 15px; padding:16px; margin-bottom:20px;
+    background:linear-gradient(164deg,#f6e9d4 14%,#f7edddf7 42%,#f7eddddf 57%,#f7eddd45 95%),url(/reading-room.webp) 74% 52% / cover;
+  }
   #lastReading .jacket { grid-row:1/span 3; }
-  #lastReading h2 { font-size:22px; }
-  #lastReading p { font-size:13px; line-height:1.8; }
-  #lastReading .bookFoot { grid-column:1/-1; width:100%; margin-top:10px; }
-  #lastReading .bookFoot button { flex:1; padding-inline:4px; min-height:44px; }
-  #homeIssues { display:grid; grid-template-columns:1fr auto; gap:7px; margin:-14px 0 18px; }
-  #homeIssues .issuePicker { max-width:52vw; }
-  .issueShortcuts { grid-column:1/-1; grid-row:2; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
-  .issueShortcuts button { padding:7px 1px; font-size:13px; overflow-wrap:anywhere; }
+  .recentHead { font-size:13px; justify-content:space-between; gap:4px; }
+  .recentHead > span { gap:3px; }
+  #lastReading h2 { max-width:none; font-size:22px; }
+  #lastReading p { font-size:13px; line-height:1.6; }
+  #home #lastReading .readingPosition small { font-size:12px; }
+  .homeProgress { font-size:12px; gap:8px; margin-top:3px; }
+  #lastReading .bookFoot { grid-column:1/-1; width:100%; margin-top:9px; }
+  #lastReading .bookFoot button { flex:1; padding-inline:3px; min-height:44px; }
+  #lastReading .primary svg,#homeIssues h2 { display:none; }
+  #homeIssues { gap:4px; padding:5px 9px; margin-bottom:19px; }
+  #homeIssues .issuePicker { font-size:13px; padding-inline:4px; gap:4px; }
+  .issueShortcuts { flex:1; gap:0; }
+  .issueShortcuts button { flex:1; padding:6px 1px; font-size:13px; }
+  #watchShelf,#arrivals { margin-bottom:20px; }
   #watchShelfCards { gap:8px; margin-top:10px; }
-  .mediaResume { padding:11px 13px; gap:12px; grid-template-columns:48px minmax(0,1fr) 30px; }
-  .mediaArt,.mediaResume[data-kind=music] .mediaArt { height:48px; }
+  .mediaResume { padding:10px 12px; gap:12px; grid-template-columns:49px minmax(0,1fr) 30px; }
+  .mediaArt,.mediaResume[data-kind=music] .mediaArt { height:49px; }
   .mediaInfo { grid-template-columns:minmax(0,1fr) auto; align-items:baseline; column-gap:8px; }
   .mediaContext,.mediaInfo progress { grid-column:1/-1; }
   .mediaTime { grid-row:2; grid-column:2; }
   .mediaInfo strong { grid-row:2; grid-column:1; }
   #home .mediaInfo progress { margin-top:1px; }
+  .arrivalsHead { gap:6px; margin-bottom:10px; }
+  .arrivalKinds:not(:empty) { width:100%; order:3; }
+  .arrivalKinds button { padding-inline:10px; }
+  .arrivalArt strong { font-size:14px; }
+  .arrivalsNav { gap:2px; }
+  .arrivalsNav button { font-size:13px; padding:4px; }
+  .arrivalPlay > svg { right:4px; bottom:4px; width:27px; height:27px; }
+}
+.shortIssue { display:none; }
+@media (max-width:500px) {
+  .shortIssue { display:inline; }
+  .fullIssue { display:none; }
 }
 @media (max-width:380px) {
-  #lastReading { padding:14px; gap:6px 12px; }
+  #lastReading { padding:13px; gap:5px 12px; }
   #lastReading .bookFoot { gap:6px; }
   #lastReading .bookFoot button { font-size:13px; }
+  .recentHead > span svg { display:none; }
+  .readingSwitch { gap:0; }
+  .readingSwitch button { width:32px; }
+  .arrivalsNav button { gap:2px; }
+  .arrivalsNav button:first-child:not(:only-child) svg { display:none; }
 }
 
 /* Shared chapter directory, also used over the full-screen strip. */

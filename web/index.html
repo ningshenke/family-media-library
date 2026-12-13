@@ -81,6 +81,7 @@
     <link rel="stylesheet" href="/film-library.css" />
     <link rel="stylesheet" href="/sound-library.css" />
     <link rel="stylesheet" href="/offline/cinema.css" />
+    <script src="/home.js" defer></script>
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
@@ -239,12 +240,13 @@
       </section>
       <section id="collection" hidden>
         <div id="home" hidden>
-          <section id="lastReading" hidden aria-label="最近阅读"></section>
+          <section id="lastReading" aria-live="polite" hidden aria-label="最近阅读"></section>
           <section id="homeIssues" hidden aria-label="漫画选话"></section>
           <section id="watchShelf" hidden aria-label="继续播放">
             <h2>继续播放</h2>
             <div id="watchShelfCards"></div>
           </section>
+          <section id="arrivals" hidden aria-label="最近入库"></section>
         </div>
         <div class="titleRow collectionHeading">
           <h1 id="collectionTitle"></h1>

@@ -56,6 +56,7 @@ def exercise(root, args):
             adb("shell", "input", "tap", str((left+right)//2), str((top+bottom)//2))
 
         try:
+            wait_for(lambda: any("最近入库" in (n.get("text") or "") for n in controls(adb)), "music arrivals")
             tap(wait_for(card, "home queue card"))
             wait_for(lambda: playing("晚风"), "native playback")
             # Media3 updates the native SeekBar continuously. Android's UI

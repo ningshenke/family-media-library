@@ -354,5 +354,5 @@ const bookGallery=(()=>{
     panel.scrollTop=0;
   }
 
-  return {draw,init,reset,close,visibility,batch};
+  return {draw,init,reset,close,visibility,batch,details};
 })();

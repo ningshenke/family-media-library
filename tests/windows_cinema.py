@@ -44,6 +44,8 @@ def seed(guest, code, login):
     scan_video(admin)
     episodes = sorted(admin.call("/videos"), key=lambda v: (v["series"]["season"], v["series"]["episode"]))
     assert len(episodes) == 4 and len({v["series"]["id"] for v in episodes}) == 1
+    item, = admin.call("/home/arrivals")["videos"]
+    assert item["series"] == episodes[0]["series"]["id"] and item["count"] == 4
     paths = ["/videos/" + v["id"] for v in episodes]
     admin.call(paths[0]+"/progress", "PUT", dict(positionMs=7000, durationMs=48000, revision=0))
     return admin, paths

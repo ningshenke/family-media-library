@@ -51,7 +51,7 @@ fn listening(db: &Connection, uid: i64, music: bool) -> Result<Vec<Value>> {
             LEFT JOIN queue_positions q ON q.owner=p.user_id
             WHERE p.user_id=?1 AND c.is_music=?2 AND c.available AND p.position_ms>0
         )
-        SELECT r.book,d.title,d.artist,d.album,r.position_ms,r.duration_ms,r.queued
+        SELECT r.book,d.title,d.artist,d.album,r.position_ms,r.duration_ms,r.queued,r.updated_at
         FROM recent r JOIN audio_display d ON d.id=r.target AND d.book=r.book
         WHERE d.available AND NOT EXISTS(
             SELECT 1 FROM archived_media a
@@ -70,7 +70,81 @@ fn listening(db: &Connection, uid: i64, music: bool) -> Result<Vec<Value>> {
             "positionMs":if next { 0 } else { position },
             "durationMs":if next { 0 } else { duration },
             "queue":row.get::<_,bool>(6)?,
+            "updatedAt":row.get::<_,i64>(7)?,
             "music":music
+        }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+// The three catalogues have independent insertion sequences, not a shared
+// imported-at clock. Rank each separately, grouping *before* limiting. The
+// reading client already has the member's visible books and comic groups.
+pub async fn arrivals(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    let music = store.music.is_some();
+    let books = store.audiobooks.is_some();
+    store
+        .work(move |db| {
+            let tx = db.transaction()?;
+            user(&tx, &key)?;
+            let films = latest_films(&tx)?;
+            let albums = if music {
+                latest_audio(&tx, true)?
+            } else {
+                vec![]
+            };
+            let narration = if books {
+                latest_audio(&tx, false)?
+            } else {
+                vec![]
+            };
+            tx.commit()?;
+            Ok(Json(
+                json!({"videos":films,"music":albums,"audioBooks":narration}),
+            ))
+        })
+        .await
+}
+
+fn latest_films(db: &Connection) -> Result<Vec<Value>> {
+    // SQLite takes the bare columns from the one row with the maximum
+    // insertion order. A rowid is unique so the poster choice is unambiguous.
+    let mut query = db.prepare(
+        "SELECT v.id,coalesce(v.group_title,v.series,v.title),v.group_id,
+                CASE WHEN v.group_id IS NULL THEN v.series_key END,count(*),max(f.rowid)
+         FROM videos f JOIN video_editions v ON v.id=f.id
+         WHERE EXISTS(SELECT 1 FROM video_files p WHERE p.video=f.id)
+           AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='videos' AND a.item=f.id)
+         GROUP BY coalesce('g:'||v.group_id,'s:'||v.series_key,'v:'||v.id)
+         ORDER BY max(f.rowid) DESC LIMIT 12",
+    )?;
+    let rows = query.query_map([], |row| {
+        Ok(json!({
+            "id":row.get::<_,String>(0)?,
+            "title":row.get::<_,String>(1)?,
+            "group":row.get::<_,Option<String>>(2)?,
+            "series":row.get::<_,Option<String>>(3)?,
+            "count":row.get::<_,i64>(4)?
+        }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn latest_audio(db: &Connection, music: bool) -> Result<Vec<Value>> {
+    let mut query = db.prepare(
+        "SELECT b.id,b.title,count(*)
+         FROM audio_chapters c JOIN audio_books b ON c.book=b.id
+         WHERE c.is_music=?1 AND c.available AND NOT EXISTS(
+             SELECT 1 FROM archived_media a
+             WHERE a.kind=CASE WHEN ?1 THEN 'music' ELSE 'audiobooks' END AND a.item=c.id)
+         GROUP BY b.id ORDER BY max(c.rowid) DESC LIMIT 12",
+    )?;
+    let rows = query.query_map([music], |row| {
+        Ok(json!({
+            "id":row.get::<_,String>(0)?,
+            "title":row.get::<_,String>(1)?,
+            "count":row.get::<_,i64>(2)?
         }))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

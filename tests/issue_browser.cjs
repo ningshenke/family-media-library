@@ -14,6 +14,14 @@ async page => {
   await id("password").fill(FIXTURE_PASSWORD);
   await id("enter").click();
   await id("homeIssues").waitFor();
+  check(!await id("arrivals").isVisible() && !await id("watchShelf").isVisible(),
+    "A single series must not have a duplicate arrival or empty playback panel");
+  check(await id("lastReading").locator(".jacket").count()===1 &&
+    !await id("lastReading").locator(".readingSwitch").count(), "Multiple issues occupied separate positions");
+  check(await id("homeIssues").locator('[aria-current="step"]').getAttribute("aria-label")==="第038话",
+    "Wrong issue on the home page");
+  check(await id("lastReading").locator("progress").evaluate(p=>Math.abs(p.value-(37*3+1.325)/407)<.00001),
+    "Home position lost the saved in-page anchor");
   await click(id("homeIssues").locator(".issuePicker"));
   await dialog.waitFor();
   check(await byNumber(38).getAttribute("aria-current")==="step","Current chapter");

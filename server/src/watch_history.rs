@@ -58,7 +58,7 @@ fn history_page(
     let mut query = db.prepare(
         "SELECT h.video,h.sequence,p.position_ms,p.duration_ms,v.title,v.mime,
                     EXISTS(SELECT 1 FROM video_files f WHERE f.video=h.video),
-                    v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition
+                    v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition,p.updated_at
              FROM watch_history h JOIN video_progress p ON p.user_id=h.user_id AND p.video=h.video
              JOIN video_catalog v ON v.id=h.video WHERE h.user_id=?1 AND h.sequence < ?2
                AND (NOT ?3 OR (p.position_ms>0 AND p.position_ms<p.duration_ms))
@@ -92,6 +92,9 @@ fn history_page(
                 if let Some(name) = row.get::<_, Option<String>>(13)? {
                     data["series"]["seasonName"] = json!(name);
                 }
+            }
+            if available_only {
+                data["updatedAt"] = json!(row.get::<_, i64>(15)?);
             }
             data["title"] = json!(title);
             if let Some(edition) = row.get::<_, Option<String>>(14)? {

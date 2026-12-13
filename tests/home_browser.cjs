@@ -12,8 +12,59 @@ async page => {
   if (!await id("lastReading").innerText().then(s=>s.includes("云海行舟") && s.includes("2 / 2"))) {
     throw Error("Shelf addition hid the reading position");
   }
-  for (const width of [1280,820,390,320]) {
+  const arrivals=id("arrivals"), hero=id("lastReading");
+  const category=kind=>arrivals.locator('.arrivalKinds [data-kind="'+kind+'"]');
+  await category("music").waitFor();
+  await page.waitForFunction(()=>[...document.querySelectorAll("#watchShelfCards img")].filter(i=>i.naturalWidth>0).length===3);
+  await hero.locator(".readingSwitch").getByRole("button",{name:"下一本"}).click();
+  await idle();
+  if (!((await hero.innerText()).includes("青鸟")) || await id("homeIssues").isVisible())
+    throw Error("Recent books contain duplicate comic issues");
+  await hero.getByRole("button",{name:"上一本"}).click();
+  await idle();
+  if((await hero.locator("h2").innerText())!=="云海行舟")throw Error("Did not restore the most recent series");
+  await page.setViewportSize({width:390,height:844});
+  const flip=arrivals.getByRole("button",{name:"换一组"});
+  const names=arrivals.locator(".arrivalName");
+  await page.waitForFunction(()=>document.querySelectorAll(".arrivalName").length===3);
+  const all=[];
+  for(let i=0;i<3;i++){
+    all.push(...await names.allTextContents());
+    if(i<2)await flip.click();
+  }
+  if(all.length!==8 || new Set(all).size!==8 || !all.includes("云海行舟"))
+    throw Error("Incomplete or repeated arrivals "+all);
+  const title=await names.first().innerText();
+  await names.first().click();
+  await id("bookPanel").waitFor();
+  if(await id("bookPanelTitle").innerText()!==title)throw Error("Wrong book details");
+  await id("closeBookPanel").click();
+  for(const [kind,count] of [["videos",1],["audioBooks",1],["music",2]]) {
+    await category(kind).click();
+    await arrivals.locator(".arrivalArt img").first().waitFor();
+    if(await names.count()!==count)throw Error("Unexpected arrivals for "+kind);
+  }
+  await arrivals.getByRole("button",{name:"全部音乐"}).click();
+  await id("audioBooks").waitFor();
+  await idle();
+  await page.locator('[data-view="shelf"]').click();
+  await category("library").waitFor();
+  await idle();
+  await category("library").click();
+  await idle();
+  for (const width of [1440,1280,910,820,390,320]) {
     await page.setViewportSize({width,height:840});
+    await page.waitForFunction(()=>{
+      const rail=document.querySelector(".arrivalRail");
+      return rail && rail.scrollWidth<=rail.clientWidth+1;
+    });
+    const bounded=await hero.evaluate(el=>{
+      const area=el.getBoundingClientRect(), line=el.querySelector("progress").getBoundingClientRect();
+      return line.top>area.top && line.bottom<area.bottom && line.left>=area.left && line.right<=area.right && line.width>60;
+    });
+    const headingSize=await id("collectionTitle").evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+    if(headingSize<20)throw Error("Small shelf title at "+width);
+    if(!bounded)throw Error("Reading progress escaped its panel at "+width);
     const fits = await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth &&
       [...document.querySelectorAll("#home button,#home select")].every(el=>{
         const r=el.getBoundingClientRect();

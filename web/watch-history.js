@@ -30,6 +30,7 @@ function mediaCard(item, kind) {
   card.title = [title,context].filter(Boolean).join(" · ");
   const art = element("span","","mediaArt");
   art.append(room.icon(kind));
+  homeShelf.artwork(art,kind,item.id);
   const info = element("span","","mediaInfo");
   const meta = element("span",label+(context ? "  ·  "+context : ""),"mediaContext");
   const time = item.durationMs ? clockTime(item.positionMs)+" / "+clockTime(item.durationMs) : "下一章";
@@ -57,6 +58,7 @@ function mediaCard(item, kind) {
         return;
       }
       live = true;
+      art.classList.toggle("otherAlbum",!!item.queue && state.album!==item.album);
       const title = state.music ? state.title : state.album;
       const extra = state.music ? state.artist || state.album : state.title;
       const time = state.duration>0 ? clockTime(state.position)+" / "+clockTime(state.duration) : "载入中";
@@ -100,6 +102,7 @@ async function loadWatchHistory(shelf,before,refresh = false) {
   if (!shelf) more.hidden = true;
   if (!before && !refresh) {
     if (!shelf) filmPosters.detach(cards);
+    else homeShelf.detach(cards);
     section.hidden = true;
     cards.replaceChildren();
   }
@@ -109,8 +112,10 @@ async function loadWatchHistory(shelf,before,refresh = false) {
     const data = await api(shelf ? "/home" : "/watch-history?" + query,"GET",undefined,request.signal);
     if (request.signal.aborted || !user || (shelf && collection !== "shelf")) return;
     if (shelf) {
-      const media = data.videos.map(item=>mediaCard(item,"videos"));
-      media.splice(1,0,...data.audio.map(item=>mediaCard(item,item.music ? "music" : "headset")));
+      homeShelf.detach(cards);
+      const media = [...data.videos,...data.audio]
+        .sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))
+        .map(item=>mediaCard(item,item.mime?"videos":item.music?"music":"headset"));
       cards.replaceChildren(...media);
     } else filmLibrary.history(data.items.filter(item=>item.mime), before);
     section.hidden = !cards.childElementCount;

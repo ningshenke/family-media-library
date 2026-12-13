@@ -117,6 +117,17 @@ const filmLibrary = (() => {
       year:rows.reduce((n,v)=>Math.max(n,v.year||0),0)};
   }
 
+  async function playFromHome(item) {
+    if (!item.series && !item.group) return openVideo(item,true);
+    // The newest file supplies the artwork, not necessarily the episode to resume.
+    const query = new URLSearchParams(item.group ? {group:item.group} : {series:item.series});
+    const rows = await api("/videos?"+query);
+    if (!rows.length) throw Error("这部作品已移出当前库，请刷新。");
+    const work = describe(keyOf(rows[0]),rows,"");
+    if (!work.best) throw Error("这部作品暂无可播放的文件。");
+    return openVideo(work.best,true);
+  }
+
   function episodeRow(v,variant,match,expanded) {
     const row=element("div","","filmEpisode");
     const number="第 "+v.series.episode+" 集";
@@ -404,5 +415,5 @@ const filmLibrary = (() => {
     };
     new MutationObserver(task).observe($("videoTasks"),{childList:true});
   }
-  return {init,reset,leave,enter,remember,restore,scan,draw,history,historyControls,closeWork};
+  return {init,reset,leave,enter,remember,restore,scan,draw,history,historyControls,closeWork,playFromHome};
 })();

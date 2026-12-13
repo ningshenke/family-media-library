@@ -2,6 +2,8 @@
 
 const room = (() => {
   const paths = {
+    left: "m15 5-7 7 7 7",
+    right: "m9 5 7 7-7 7",
     list: "M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11",
     home: "M3 10l9-7 9 7v10H15v-7H9v7H3Z",
     play: "M8 5v14l11-7Z",
@@ -107,28 +109,38 @@ const room = (() => {
     const jump = i => openBook(chapters[i].book,{issue:{group,index:i}});
     const all = comicSeries.picker(group,index);
     const row = element("div","","issueShortcuts");
-    const start = Math.max(0,Math.min(index-1,chapters.length-4));
-    for (let i=start;i<Math.min(chapters.length,start+4);i++) {
-      const chapter = chapters[i];
+    const numbered=chapters.filter(c=>c.number!==null);
+    const at=numbered.findIndex(c=>c.index===index);
+    const start=Math.max(0,Math.min(at-1,numbered.length-4));
+    for (const chapter of numbered.slice(start,start+4)) {
+      const i=chapter.index;
       const go = button(chapter.label,()=>jump(i));
+      go.setAttribute("aria-label",chapter.label);
+      go.title=chapter.label;
+      go.replaceChildren(element("span",chapter.label,"fullIssue"),element("span",chapter.number+"话","shortIssue"));
       if (i===index) go.setAttribute("aria-current","step");
       row.append(go);
     }
     host.append(element("h2","选话"),row,all);
     host.hidden = false;
   }
-  function recent(books) {
+  function recent(books, selected) {
     const host = $("lastReading");
     $("homeIssues").hidden = true;
     $("homeIssues").replaceChildren();
     host.hidden = true;
     host.replaceChildren();
-    let last;
-    for (const book of books) {
-      if (book.shelf?.mark === "finished") continue;
-      if (book.page != null && (!last || (book.shelf?.lastReadAt ?? 0) > (last.shelf?.lastReadAt ?? 0))) last = book;
+    const distinct=new Map();
+    const updated=book=>book.shelf?.lastReadAt??0;
+    for(const book of books) {
+      if(book.page==null || book.shelf?.mark==="finished")continue;
+      const key=comicSeries.context(book)?.group || book.id;
+      if(!distinct.has(key) || updated(book)>updated(distinct.get(key)))distinct.set(key,book);
     }
-    if (!last) return;
+    const recent=[...distinct.values()].sort((a,b)=>updated(b)-updated(a)).slice(0,8);
+    if(!recent.length)return;
+    const current=Math.max(0,recent.indexOf(selected));
+    const last=recent[current];
     const issue = comicSeries.context(last);
     const group = issue?.group;
     const cover = group?.chapters.find(c => c.number === null);
@@ -153,9 +165,10 @@ const room = (() => {
     if (count) actions.append(add);
     const position = element("div","","readingPosition");
     const meter = element("progress","");
-    meter.value = last.shelf?.progress ?? (page-1)/last.pages;
+    meter.value = last.imageY==null ? (last.shelf?.progress ?? (page-1)/last.pages)
+      : (page-1+last.imageY/10000)/last.pages;
     meter.setAttribute("aria-label",issue ? "本话进度" : "全书进度");
-    position.append(element("p",detail),meter);
+    position.append(element("p",detail));
     if (issue) {
       const overall=comicSeries.location(group,issue.index);
       if (overall.at!=null) {
@@ -164,7 +177,34 @@ const room = (() => {
         position.append(element("small","全套第 "+(overall.at+1)+" / "+overall.total+" 页"));
       }
     }
-    host.append(element("span","最近阅读"),element("h2",title),position,actions);
+    const top=element("div","","recentHead");
+    const label=element("span","最近阅读");
+    label.prepend(icon("bookmark"));
+    top.append(label);
+    if(recent.length>1) {
+      const nav=element("div","","readingSwitch");
+      for(const [step,name,key] of [[-1,"上一本","left"],[1,"下一本","right"]]) {
+        const dest=recent[(current+step+recent.length)%recent.length];
+        const control=button("",()=>{
+          drawBooks(dest);
+          host.querySelector('[data-direction="'+key+'"]').focus({preventScroll:true});
+        });
+        control.dataset.direction=key;
+        control.title=name+" · "+dest.title;
+        control.setAttribute("aria-label",name);
+        control.append(icon(key));
+        if(step>0)nav.append(element("span",(current+1)+" / "+recent.length));
+        nav.append(control);
+      }
+      top.append(nav);
+    }
+    const summary=element("div","","homeProgress");
+    summary.append(meter,element("span",Math.round(meter.value*100)+"%"));
+    position.insertBefore(summary,position.querySelector("small"));
+    resume.prepend(icon("library"));
+    const heading=element("h2",title);
+    heading.title=title;
+    host.append(top,heading,position,actions);
     bookCovers.mount(host, cover?.book || last, title, resume, Boolean(cover));
     host.hidden = false;
     if (issue) issues(issue);
