@@ -1,0 +1,96 @@
+async page=>{
+  const id=name=>page.locator("#"+name), check=(ok,msg)=>{ if(!ok)throw Error(msg); };
+  const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
+  const click=async target=>{await idle();await target.click({timeout:6500});await idle();};
+  const button=(parent,name)=>parent.getByRole("button",{name,exact:true});
+  const tiles=page.locator("#videoList .filmTile");
+  const work=id("filmWork");
+  const card=title=>tiles.filter({has:page.getByRole("heading",{name:title,exact:true})});
+  const errors=[];
+  page.on("pageerror",error=>errors.push(error.message));
+  let step="login";
+  try {
+    await page.setViewportSize({width:390,height:844});
+    await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);await click(id("enter"));
+    await click(page.locator('button[data-view="videos"]'));
+    check(await tiles.count()===9 && await card("群山来信").count()===2,"same name series merged");
+    step="responsive layout";
+    for(const width of [320,390,720,820,1280]){
+      await page.setViewportSize({width,height:844});
+      await page.waitForFunction(()=>document.querySelector("#videoList .filmTile").offsetWidth>0);
+      const fit=await page.evaluate(()=>{
+        const bounds=s=>document.querySelector(s).getBoundingClientRect();
+        return document.documentElement.scrollWidth<=innerWidth && bounds(".filmResume").top<240 &&
+          bounds(".filmPoster").bottom<(innerWidth<=900 ? bounds("#rail").top : innerHeight);
+      });
+      check(fit,"initial view clipped at "+width);
+    }
+    await page.setViewportSize({width:390,height:844});
+    await page.locator(".filmResume img").first().waitFor({timeout:5000});
+    check(await id("videoAdmin").isHidden(),"tools open on first visit");
+    await click(id("filmLater"));
+    await page.waitForFunction(()=>document.querySelector("#watchRecentCards").scrollLeft>150);
+    await click(id("filmEarlier"));
+    await page.waitForFunction(()=>document.querySelector("#watchRecentCards").scrollLeft===0);
+    step="admin controls";
+    await click(id("addFilm"));await id("videoDirectory").waitFor();await click(id("closeFilmTools"));
+    await click(page.locator("#filmOptions summary"));await click(id("openFilmRules"));
+    await id("ruleMode").waitFor();await click(id("closeFilmTools"));
+    await click(page.locator("#filmOptions summary"));await click(id("openFilmScan"));
+    await click(id("startVideoScan"));
+    await page.waitForFunction(()=>document.querySelector("#videoScanStatus").textContent.includes("扫描完成"));
+    await click(id("closeFilmTools"));
+    step="search and favorite";
+    await click(button(id("filmFilters"),"电影"));
+    check(await tiles.count()===7 && await id("watchRecent").isHidden(),"movie filter");
+    await click(button(id("filmFilters"),"剧集"));
+    check(await tiles.count()===2,"series filter");
+    await click(id("findFilm"));await id("filmQuery").fill("S02E02");
+    check(await tiles.count()===1,"episode search");
+    await click(tiles.locator(".filmPoster"));
+    check(await work.locator(".filmMatch").count()===1 && await work.locator(".filmMatch").isVisible(),"match hidden");
+    await click(work.locator(".filmMatch summary"));
+    await click(button(work,"收藏本集"));
+    check(await work.locator(".filmMatch").innerText().then(t=>t.includes("已收藏")),"lost episode favorite");
+    await click(button(work,"收藏剧集"));await click(id("closeFilmWork"));
+    await click(id("clearFilmSearch"));await click(id("favoriteVideosOnly"));
+    check(await tiles.count()===1,"favorites only");
+    await click(tiles.locator(".filmPoster"));
+    check(await work.locator(".filmEpisode").count()===4,"missing seasons after filtering");
+    step="resume and return";
+    await click(work.locator("button.primary"));
+    await page.waitForFunction(()=>document.querySelector("#movie")?.currentTime>7.3,null,{timeout:10000});
+    await click(id("backVideo"));
+    check(await tiles.count()===1 && await id("favoriteVideosOnly").isChecked(),"lost filters on return");
+    await click(button(id("filmFilters"),"全部"));
+    await id("filmSort").selectOption("recent");
+    check((await tiles.first().innerText()).includes("群山来信"),"watch order");
+    await id("filmSort").selectOption("title");
+    step="version group";
+    await click(card("甲片").locator(".filmDetail"));
+    await click(button(work,"整理版本"));
+    await id("versionTitle").fill("星港典藏");await id("versionQuery").fill("乙片");
+    await click(button(id("versionCandidates"),"加入"));
+    await click(id("saveVersions"));
+    check(await tiles.count()===8,"versions split");
+    await click(card("星港典藏").locator(".filmPoster"));
+    await click(work.locator("summary"));
+    check(await button(work,"播放此版本").count()===2,"version choice");
+    await click(button(work,"整理版本"));page.once("dialog",dlg=>dlg.accept());
+    await click(id("splitVersions"));
+    check(await tiles.count()===9,"split action");
+    step="long scroll";
+    await click(card("长夏").locator(".filmDetail"));
+    await click(button(work,"编辑影片资料"));await id("filmForm").waitFor();await click(id("filmClose"));
+    await click(id("closeFilmWork"));
+    await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));
+    await click(tiles.last().locator(".filmPoster"));
+    if(await work.isVisible())await click(work.locator("button.primary").first());
+    await click(id("backVideo"));
+    check(await page.evaluate(()=>scrollY>100),"lost position");
+    await click(page.locator("#profileMenu summary"));await click(id("logout"));
+    check(!await tiles.count() && !await page.locator("#videos img").count(),"poster not cleared");
+    check(!errors.length,errors.join(","));
+    return {galleryOK:true};
+  } catch(e) {throw Error(step+" "+e.message+" "+errors.join(",")+" "+await id("status").innerText());}
+}

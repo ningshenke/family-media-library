@@ -17,23 +17,6 @@ function leaveHistoryPanels(panelName) {
   if (panelName !== "videos") historyRequests.get("watchRecent")?.abort();
 }
 
-function historyCard(item) {
-  const card = element("article","","book");
-  const title = item.title || "本地影片";
-  const replay = item.positionMs === item.durationMs;
-  const context = [item.series && (item.series.title + " · " + seasonLabel(item.series.seasonName ?? item.series.season) + " 第 " + item.series.episode + " 集"),item.edition].filter(Boolean);
-  card.append(element("h3",title,"bookTitle"));
-  if (context.length) card.append(element("p",context.join(" · "),"meta"));
-  card.append(element("p",clockTime(item.positionMs) + " / " + clockTime(item.durationMs),"meta"));
-  if (item.available) {
-    const verb = replay ? "重新观看" : "继续观看";
-    const play = button(verb,() => openVideo(item, true, replay),"primary");
-    play.setAttribute("aria-label",verb + "《" + title + "》");
-    card.append(play);
-  } else card.append(element("p",item.mime ? "文件暂缺" : "来源或节目暂不可用","meta"));
-  return card;
-}
-
 function mediaCard(item, kind) {
   const video = kind === "videos";
   const label = video ? "影片" : item.music ? (item.queue ? "播放队列" : "音乐") : "有声书";
@@ -115,7 +98,11 @@ async function loadWatchHistory(shelf,before,refresh = false) {
   historyRequests.set(id,request);
   const more = $("watchMore");
   if (!shelf) more.hidden = true;
-  if (!before && !refresh) { section.hidden = true; cards.replaceChildren(); }
+  if (!before && !refresh) {
+    if (!shelf) filmPosters.detach(cards);
+    section.hidden = true;
+    cards.replaceChildren();
+  }
   const query = new URLSearchParams({unfinished:String(shelf)});
   if (before) query.set("before",String(before));
   try {
@@ -125,13 +112,14 @@ async function loadWatchHistory(shelf,before,refresh = false) {
       const media = data.videos.map(item=>mediaCard(item,"videos"));
       media.splice(1,0,...data.audio.map(item=>mediaCard(item,item.music ? "music" : "headset")));
       cards.replaceChildren(...media);
-    } else cards.append(...data.items.filter(item => item.mime).map(historyCard));
+    } else filmLibrary.history(data.items.filter(item=>item.mime), before);
     section.hidden = !cards.childElementCount;
     if (shelf) nowPlaying.updateHome();
     if (!shelf && data.next != null) {
       more.hidden = false;
       more.onclick = () => loadWatchHistory(false,data.next);
     }
+    if (!shelf) filmLibrary.historyControls();
   } catch (error) {
     if (request.signal.aborted || !user || error.status === 404 || refresh) return;
     section.hidden = false;

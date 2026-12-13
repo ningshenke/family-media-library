@@ -3,10 +3,16 @@ run(async({evaluate,until})=>{
   const card='[...document.querySelectorAll("#videoList .book")].find(c=>c.querySelector("h2")?.textContent==="星港典藏")';
   const button=(box,name)=>'[...('+box+').querySelectorAll("button")].find(b=>b.textContent==='+JSON.stringify(name)+')';
   await until(card+' && !document.body.hasAttribute("aria-busy")',"多版本影片");
-  await evaluate(button(card,"收藏影片")+'.click()');
-  await until(card+' && '+button(card,"取消收藏影片")+' && !document.body.hasAttribute("aria-busy")',"影片已收藏");
+  const work='document.getElementById("filmWork")';
+  await evaluate(card+'.querySelector(".filmDetail").click()');
+  await until(work+'.open && !document.body.hasAttribute("aria-busy")',"作品详情");
+  await evaluate(button(work,"收藏影片")+'.click()');
+  await until(work+' && '+button(work,"取消收藏影片")+' && !document.body.hasAttribute("aria-busy")',"影片已收藏");
+  await evaluate('document.getElementById("closeFilmWork").click()');
   await evaluate('document.getElementById("favoriteVideosOnly").click()');
   await evaluate(card+'.querySelector("button.primary").click()');
+  await until(work+'.open && !document.body.hasAttribute("aria-busy")',"选择版本");
+  await evaluate(work+'.querySelector("button.primary").click()');
   await until('document.getElementById("movie")?.videoWidth>0 && !document.body.hasAttribute("aria-busy")',"版本播放");
   await evaluate('var s=document.getElementById("watchVersion");s.selectedIndex=0;s.dispatchEvent(new Event("change"))');
   await until('Math.abs(document.getElementById("movie")?.duration-6)<.25 && !document.body.hasAttribute("aria-busy")',"院线版");

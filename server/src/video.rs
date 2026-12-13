@@ -61,6 +61,8 @@ pub(crate) fn available(db: &Connection, video: &str) -> Result<()> {
 #[derive(Serialize)]
 pub struct Video {
     id: String,
+    #[serde(rename = "libraryOrder")]
+    library_order: i64,
     title: String,
     mime: String,
     size: i64,
@@ -123,7 +125,8 @@ pub async fn list(
                     p.position_ms,p.duration_ms,p.revision,p.updated_at,v.year,v.genre,v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition,v.sort_order,
                     v.group_id,v.group_title,v.group_revision,v.label,v.position,
                     fav.video IS NOT NULL,sf.series IS NOT NULL,
-                    CASE WHEN ?5 THEN (SELECT min(path) FROM video_files WHERE video=v.id) END
+                    CASE WHEN ?5 THEN (SELECT min(path) FROM video_files WHERE video=v.id) END,
+                    (SELECT rowid FROM videos WHERE id=v.id)
              FROM video_editions v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?1
              LEFT JOIN video_favorites fav ON fav.video=v.id AND fav.user_id=?1
              LEFT JOIN video_series_favorites sf ON sf.series=v.series_key AND sf.user_id=?1
@@ -140,6 +143,7 @@ pub async fn list(
                 None=>None,
             };
             Ok(Video {
+                library_order: row.get(28)?,
                 series, version_group, favorite:row.get(25)?, original_path:row.get(27)?, edition: row.get(18)?, order: row.get(19)?,
                 id: row.get(0)?, title: row.get(1)?, mime: row.get(2)?, size: row.get(3)?,
                 available: row.get(4)?, year: row.get(9)?, genre: row.get(10)?, progress: Progress::row(row, 5)?,

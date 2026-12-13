@@ -67,6 +67,7 @@ mod video;
 mod video_audio;
 mod video_filename;
 mod video_metadata;
+mod video_poster;
 mod video_preview;
 mod video_recognition;
 mod video_remux;
@@ -149,6 +150,8 @@ pub fn router(store: db::Store) -> Router {
         .route("/video-metadata.js",get(||async { javascript(include_str!("../../web/video-metadata.js")) }))
         .route("/video-subtitles.js", get(|| async { javascript(include_str!("../../web/video-subtitles.js")) }))
         .route("/video.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../web/video.js")) }))
+        .route("/film-library.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../web/film-library.js")) }))
+        .route("/film-library.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/film-library.css")) }))
         .route("/text-projection.js",get(||async { javascript(include_str!("../../web/offline/text-projection.js")) }))
         .route("/corrections.js",get(||async { javascript(include_str!("../../web/corrections.js")) }))
         .route("/chapter-location.js",get(||async { javascript(include_str!("../../web/offline/chapter-location.js")) }))
@@ -232,6 +235,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/videos/scan",get(video_scan::status).post(video_scan::start))
         .route("/api/v1/videos/scan/{id}",delete(video_scan::cancel))
         .route("/api/v1/videos/{id}/play",post(video::play))
+        .route("/api/v1/videos/{id}/poster",get(video_poster::get))
         .route("/api/v1/videos/{id}/subtitles",get(video_subtitle::catalog).post(video_subtitle::upload).layer(axum::extract::DefaultBodyLimit::max(subtitle_text::MAX_BYTES)))
         .route("/api/v1/videos/{id}/subtitles/{track}",delete(video_subtitle::remove))
         .route("/api/v1/videos/{id}/subtitle-choice",put(video_subtitle::choose))

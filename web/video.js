@@ -43,7 +43,7 @@ function seasonsOf(items) {
   return seasons;
 }
 
-function videoCard(video, variant = false) {
+function videoCard(video) {
   const card = element("div", "", "book");
   const p = video.progress;
   const meta = [
@@ -51,14 +51,13 @@ function videoCard(video, variant = false) {
     (video.size / 1048576).toFixed(1) + " MiB",
   ];
   if (video.edition) meta.unshift(video.edition);
-  if (variant) meta.unshift(video.series.fileTitle);
   if (video.year) meta.push(String(video.year));
   if (video.genre) meta.push(video.genre);
   if (p.revision)
     meta.push(clockTime(p.positionMs) + " / " + clockTime(p.durationMs));
   if (!video.available) meta.push("文件暂缺");
   card.append(
-    element(video.series ? "h4" : "h2", video.series ? "第 " + video.series.episode + " 集 · " + video.title : video.title, "bookTitle"),
+    element("h2",video.title,"bookTitle"),
     element("p", meta.join(" · "), "meta"),
   );
   if (video.available)
@@ -69,7 +68,7 @@ function videoCard(video, variant = false) {
         "primary",
       ),
     );
-  card.append(videoVersions.favoriteControl(video.series ? "本集" : video.versionGroup ? "此版本" : "影片",video.favorite,"video",video.id));
+  card.append(videoVersions.favoriteControl("影片",video.favorite,"video",video.id));
   if (user.admin && !video.versionGroup)
     card.append(button("整理版本",()=>videoVersions.edit(video)));
   card.append(button(user.admin ? "编辑影片资料" : "影片资料", () => videoMetadata.open(video)));
@@ -77,60 +76,7 @@ function videoCard(video, variant = false) {
 }
 
 function drawVideos() {
-  const query = $("filmQuery").value.trim().toLocaleLowerCase();
-  const favoritesOnly = $("favoriteVideosOnly").checked;
-  const favoriteGroups = new Set(videoCatalog.filter(v=>v.favorite && v.versionGroup).map(v=>v.versionGroup.id));
-  const videos = videoCatalog.filter(video => (!favoritesOnly || video.favorite || video.series?.favorite || favoriteGroups.has(video.versionGroup?.id)) &&
-    [video.title,video.year,video.genre,video.series?.title,video.versionGroup?.title,video.versionGroup?.label,
-    video.edition,video.series?.seasonName,video.series?.fileTitle].some(value => String(value ?? "").toLocaleLowerCase().includes(query)));
-  const list = $("videoList");
-  const expanded = new Set([...list.querySelectorAll("details[open]")].map(node => node.dataset.key));
-  list.replaceChildren();
-  const shows = new Map();
-  const editions = new Map();
-  for (const v of videoCatalog) if(v.versionGroup){
-    if(!editions.has(v.versionGroup.id)) editions.set(v.versionGroup.id,[]);
-    editions.get(v.versionGroup.id).push(v);
-  }
-  for (const video of videos) {
-    if(video.versionGroup){
-      const group = editions.get(video.versionGroup.id);
-      if(group){list.append(videoVersions.card(group,expanded));editions.delete(video.versionGroup.id);}
-      continue;
-    }
-    if (!video.series) { list.append(videoCard(video)); continue; }
-    if (!shows.has(video.series.id)) shows.set(video.series.id, []);
-    shows.get(video.series.id).push(video);
-  }
-  const titleCounts = new Map();
-  for (const items of shows.values()) {
-    const name = items[0].series.title;
-    titleCounts.set(name, (titleCounts.get(name) || 0) + 1);
-  }
-  for (const [id, items] of shows) {
-    const seasons = seasonsOf(items);
-    const group = element("details", "", "book seriesCard");
-    group.dataset.key = id;
-    group.open = Boolean(query) || expanded.has(id);
-    const series = items[0].series;
-    const summary = element("summary");
-    summary.append(element("span", series.title + " · " + seasons.size + " 季"));
-    if (titleCounts.get(series.title) > 1) summary.append(element("small", " · " + (series.folder || "视频根目录"), "meta"));
-    group.append(summary,videoVersions.favoriteControl("剧集",series.favorite,"series",id));
-    for (const [season, episodes] of seasons) {
-      const section = element("details", "", "seriesSeason");
-      section.dataset.key = id + "/" + season;
-      section.open = Boolean(query) || expanded.has(section.dataset.key) || seasons.size === 1;
-      section.append(element("summary", seasonLabel(season)));
-      for (const [i, video] of episodes.entries()) {
-        const duplicate = episodes[i-1]?.series.episode === video.series.episode || episodes[i+1]?.series.episode === video.series.episode;
-        section.append(videoCard(video, duplicate));
-      }
-      group.append(section);
-    }
-    list.append(group);
-  }
-  if (!videos.length) list.append(element("p",query ? "没有找到匹配的本地影片。" : favoritesOnly ? "暂无影视收藏。可在影片或剧集上点收藏。" : "视频库暂无影片。管理员可上传视频，也可扫描视频目录。","empty"));
+  filmLibrary.draw(videoCatalog);
 }
 
 function episodePicker(video, catalog) {
@@ -229,6 +175,7 @@ async function scanStatus(loadCatalog = false) {
   $("videoScanErrors").replaceChildren(
     ...report.errors.map((e) => element("li", e.path + " · " + e.reason)),
   );
+  filmLibrary.scan(active,report.phase === "failed" || report.failed>0);
   if (loadCatalog || !active) await listVideos();
   if ($("videos").hidden || !user?.admin) return;
   $("startVideoScan").disabled = active;
@@ -243,14 +190,16 @@ async function showVideos() {
   $("startVideoScan").disabled = true;
   $("cancelVideoScan").hidden = true;
   panel("videos");
-  $("videoAdmin").hidden = !user.admin;
-  loadWatchHistory(false);
+  filmLibrary.enter(user.admin);
+  const history=loadWatchHistory(false);
   const details = [];
   if (user.admin) details.push(refreshVideoTasks());
   const results = await Promise.allSettled(details);
   if ($("videos").hidden || !user) return;
   if (user.admin) await scanStatus(true);
   else await listVideos();
+  await history;
+  filmLibrary.restore();
   for (const result of results) {
     if (result.status === "rejected") notice(result.reason.message, true);
   }
@@ -395,6 +344,7 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
   const fromShelf = watching?.fromShelf || !$("collection").hidden;
   const catalog = video.series && (fromSearch || fromShelf || !videoCatalog.some(v => v.id === video.id))
     ? await api("/videos?"+new URLSearchParams({series:video.series.id})) : videoCatalog;
+  filmLibrary.closeWork();
   const previous=watching;
   const account=token;
   const player = document.createElement("video");
@@ -485,6 +435,7 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
   $("videoCompatible").textContent = "使用兼容播放";
   $("videoCompatible").onclick = () => compatibleVideo(s);
   showPlaybackMode(s,data);
+  if (!previous) filmLibrary.remember();
   panel("watch");
   s.view=cinema.mount($("screen"),player,{
     title:[$("watchTitle").textContent,$("episodeTitle").textContent].filter(Boolean).join(" · "),brightness,
@@ -603,7 +554,7 @@ function initVideos() {
   videoMetadata.init();
   videoVersions.init();
   directoryRules.init();
-  $("filmQuery").oninput = drawVideos;
+  filmLibrary.init();
   $("backVideo").onclick = () =>
     action(async () => {
       const fromShelf = watching?.fromShelf;

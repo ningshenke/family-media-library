@@ -148,7 +148,6 @@ const videoVersions = (() => {
     }catch(err){if(editor===e)$("versionStatus").textContent=err.message;}
   }
   function init(){
-    $("favoriteVideosOnly").onchange=drawVideos;
     $("closeVersions").onclick=close;
     $("versionEditor").addEventListener("cancel",e=>{e.preventDefault();close()});
     $("versionQuery").oninput=()=>{editor.limit=20;renderCandidates()};

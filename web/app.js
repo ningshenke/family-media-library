@@ -77,6 +77,7 @@ async function resetSession() {
   resetSpeechSession();
   listening.reset();
   clearWatchHistory();
+  filmLibrary.reset();
   videoVersions.reset();
   clearVideoUploads();
   videoCatalog = [];
@@ -129,7 +130,7 @@ function panel(name) {
   if (name !== "manage") {backupPanel.close(); registration.close();}
   if (name !== "sources") externalReaders.close();
   leaveHistoryPanels(name);
-  if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close();}
+  if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close(); filmLibrary.leave();}
   if (name !== "nasLibrary") nasLibrary.leave();
   if (name !== "sources") opdsInput.close();
   if (name !== "reader") {chapterSummary.close();readingAssist.close();readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}

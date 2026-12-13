@@ -61,6 +61,7 @@
     <script src="/video-rules.js" defer></script>
     <script src="/video-metadata.js" defer></script>
     <script src="/video-versions.js" defer></script>
+    <script src="/film-library.js" defer></script>
     <script src="/video.js" defer></script>
     <script src="/watch-history.js" defer></script>
     <script src="/listening-controls.js" defer></script>
@@ -74,6 +75,7 @@
     <script src="/chapter-summary.js" defer></script>
     <script src="/media-classes.js" defer></script>
     <link rel="stylesheet" href="/room.css" />
+    <link rel="stylesheet" href="/film-library.css" />
     <link rel="stylesheet" href="/offline/cinema.css" />
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
@@ -548,13 +550,34 @@
         </div>
       </section>
       <section id="videos" hidden>
-        <button type="button" class="quiet nasOpen">家庭网络存储</button>
-        <div class="titleRow">
-          <h1>视频库</h1><a href="/offline/?media=video">下载到离线影音</a>
-          <button id="refreshVideos">刷新</button>
+        <div class="filmHead">
+          <h1>影视</h1>
+          <button id="findFilm" data-icon="search" aria-expanded="false" aria-controls="filmSearch" aria-label="搜索片库" title="搜索片库"></button>
+          <a href="/offline/?media=video" data-icon="download" aria-label="下载到离线影音" title="下载到离线影音"></a>
+          <button id="addFilm" data-icon="plus" aria-expanded="false" aria-controls="videoAdmin" aria-label="上传视频" title="上传视频" hidden></button>
+          <details class="flyout" id="filmOptions">
+            <summary aria-label="更多影视操作" data-icon="dots" title="更多影视操作"></summary>
+            <div>
+              <button id="refreshVideos" data-icon="refresh">刷新片库</button>
+              <button type="button" class="nasOpen" data-icon="globe">家庭网络存储</button>
+              <button id="openFilmScan" data-icon="library" hidden>扫描与任务状态</button>
+              <button id="openFilmRules" data-icon="sliders" hidden>目录识别规则与预览</button>
+            </div>
+          </details>
+        </div>
+        <div id="filmSearch" hidden>
+          <input id="filmQuery" type="search" aria-label="搜索片库" placeholder="片名、剧名、版本、年份或类型">
+          <button id="clearFilmSearch">取消</button>
+        </div>
+        <div id="filmFilters" role="group" aria-label="影片类型">
+          <button data-filter="all" aria-pressed="true">全部</button>
+          <button data-filter="movie" aria-pressed="false">电影</button>
+          <button data-filter="series" aria-pressed="false">剧集</button>
+          <label><input id="favoriteVideosOnly" type="checkbox">我的收藏</label>
         </div>
         <div id="videoAdmin" hidden>
-          <details class="readerDetail">
+          <button id="closeFilmTools" type="button" data-icon="close">收起管理工具</button>
+          <details id="uploadFilms" class="readerDetail">
             <summary>上传视频</summary>
             <button id="videoDirectory" type="button">保存目录 · 默认上传目录</button>
             <input id="videoResumeFile" type="file" accept=".mp4,.m4v,.mov,.webm,.mkv" hidden>
@@ -600,18 +623,35 @@
             </fieldset></form>
             <p id="ruleNote" role="status"></p>
           </details>
+          <div id="filmScan">
           <button id="startVideoScan">扫描视频目录</button>
           <button id="cancelVideoScan" hidden>取消扫描</button>
           <p id="videoScanStatus" role="status"></p>
           <ul id="videoScanErrors"></ul>
+          </div>
         </div>
+        <button id="filmTask" hidden></button>
         <section id="watchRecent" hidden aria-label="最近观看">
-          <h2>最近观看</h2><div id="watchRecentCards" class="books"></div>
-          <button type="button" id="watchMore" hidden>更早的观看记录</button>
+          <div id="watchRecentCards" tabindex="0" aria-label="最近观看，可横向滚动"></div>
+          <div id="filmHistoryNav">
+            <button type="button" id="watchMore" hidden>更早的观看记录</button>
+            <button id="filmEarlier" aria-label="上一条观看记录">‹</button>
+            <span id="filmHistoryPosition"></span>
+            <button id="filmLater" aria-label="下一条观看记录">›</button>
+          </div>
         </section>
-        <label>查找本地影片<input id="filmQuery" type="search" placeholder="片名、剧名、版本、年份或类型"></label>
-        <label class="check"><input id="favoriteVideosOnly" type="checkbox">只看我的影视收藏</label>
-        <div id="videoList" class="books"></div>
+        <div class="filmTitles">
+          <h2>我的片库 <span id="filmCount" role="status"></span></h2>
+          <select id="filmSort" aria-label="片库排序">
+            <option value="library">片库顺序</option><option value="added">最近入库</option>
+            <option value="recent">最近观看</option><option value="title">按片名</option><option value="year">按年份</option>
+          </select>
+        </div>
+        <div id="videoList"></div>
+        <dialog id="filmWork" aria-labelledby="filmWorkTitle">
+          <div class="filmTitles"><h2 id="filmWorkTitle"></h2><button id="closeFilmWork" aria-label="关闭影片详情" data-icon="close"></button></div>
+          <div id="filmWorkContent"></div>
+        </dialog>
         <dialog id="versionEditor" aria-labelledby="versionHeading">
           <h2 id="versionHeading">整理影片版本</h2>
           <label>合并后的片名<input id="versionTitle" maxlength="160"></label>

@@ -90,6 +90,11 @@ impl Picture {
     }
 }
 
+pub(crate) fn thumbnail(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
+    let image = Picture::decode(bytes)?;
+    Ok((image.thumb_mime, image.thumb))
+}
+
 fn epub_picture(data: &[u8]) -> Option<Picture> {
     let mut zip = Archive::new(Cursor::new(data)).ok()?;
     let mut xml_budget = 3 * 1024 * 1024;

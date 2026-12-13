@@ -11,12 +11,13 @@ async page => {
   await click("directoryChoose");
   await page.locator("#files").setInputFiles(FIXTURE_DIRECTORY+"/手机读本.txt");await click("upload");
   await page.waitForFunction(()=>document.querySelector("#uploads").textContent.includes("已入库"));
+  await page.locator("#bookActions summary").click();
   await click("refresh");
   const book=page.locator("#books .book").filter({hasText:"手机读本"});
   await book.getByRole("button",{name:"阅读",exact:true}).click();
   await page.waitForFunction(()=>document.querySelector("#text").textContent.includes("现场上传"));await idle();
   await click("back");await view("videos");
-  await page.locator("#videoAdmin summary").filter({hasText:"上传视频"}).click();
+  await click("addFilm");
   await click("videoDirectory");await folder("乙");await click("directoryChoose");
   await page.evaluate(async()=>{
     const canvas=document.createElement("canvas");canvas.width=96;canvas.height=64;

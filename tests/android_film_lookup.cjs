@@ -1,8 +1,10 @@
 const {run}=require("./webview_session.cjs");
 run(async({evaluate,until})=>{
   const el=id=>"document.getElementById("+JSON.stringify(id)+")";
-  await until('[...document.querySelectorAll("#videoList button")].some(b=>b.textContent==="编辑影片资料")',"movie editor");
-  await evaluate('[...document.querySelectorAll("#videoList button")].find(b=>b.textContent==="编辑影片资料").click()');
+  await until('document.querySelector("#videoList .filmDetail") && !document.body.hasAttribute("aria-busy")',"movie details");
+  await evaluate('document.querySelector("#videoList .filmDetail").click()');
+  await until('[...document.querySelectorAll("#filmWork button")].some(b=>b.textContent==="编辑影片资料")',"movie editor");
+  await evaluate('[...document.querySelectorAll("#filmWork button")].find(b=>b.textContent==="编辑影片资料").click()');
   await until(el("videoMetadata")+".open","metadata dialog");
   await evaluate(el("filmLookup")+".querySelector('summary').click();"+el("filmLookupQuery")+".value='千与千寻';"+el("filmLookupForm")+".requestSubmit()");
   await until(el("filmCandidates")+".querySelector('a[href$=\"/Q155653\"]')!==null","actual animated film");
