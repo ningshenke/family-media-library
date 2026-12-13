@@ -57,6 +57,7 @@ const nowPlaying = (() => {
   function render(state) {
     const old = current;
     current = state;
+    soundLibrary.playback(state);
     if (!state) {
       minimize();
       updateHome();

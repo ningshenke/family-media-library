@@ -1,7 +1,7 @@
 "use strict";
 
 // The gallery and history share thumbnail requests only while this panel is open.
-const filmPosters = (() => {
+function mediaThumbnails(urlFor,selector) {
   let session = new AbortController();
   const images = new Map();
   const pending = [];
@@ -12,7 +12,7 @@ const filmPosters = (() => {
       const {id, resolve, signal, targets} = pending.shift();
       if (signal.aborted || !targets.size) { resolve(null); continue; }
       active++;
-      fetch(root + "/videos/" + encodeURIComponent(id) + "/poster", {
+      fetch(root + urlFor(encodeURIComponent(id)), {
         headers: {Authorization:"Bearer " + token}, signal, cache:"no-store"
       }).then(async reply => {
         if (reply.status !== 200 || !reply.headers.get("content-type")?.startsWith("image/")) return null;
@@ -57,17 +57,9 @@ const filmPosters = (() => {
     }
   }, {rootMargin:"180px"});
 
-  function art(item, title, wide=false) {
-    const box = element("span","","filmArt" + (wide ? " wideArt" : ""));
-    box.setAttribute("aria-hidden","true");
-    const style = parseInt(item.id.slice(0,7),16) % 6;
-    box.dataset.style = String(style);
-    if (!wide) box.append(element("span",title,"posterName"));
-    if (item.available) { box.posterId=item.id; observer.observe(box); }
-    return box;
-  }
+  function observe(box,id) { box.posterId=id; observer.observe(box); }
   function detach(parent) {
-    for (const node of parent.querySelectorAll(".filmArt")) { observer.unobserve(node); release(node); }
+    for (const node of parent.querySelectorAll(selector)) { observer.unobserve(node); release(node); }
   }
   function clear() {
     observer.disconnect();
@@ -77,7 +69,21 @@ const filmPosters = (() => {
     for (const record of images.values()) for (const node of record.targets) release(node);
     images.clear();
   }
-  return {art, clear, detach};
+  return {observe, clear, detach};
+}
+
+const filmPosters = (()=>{
+  const covers=mediaThumbnails(id=>"/videos/"+id+"/poster",".filmArt");
+  function art(item, title, wide=false) {
+    const box = element("span","","filmArt" + (wide ? " wideArt" : ""));
+    box.setAttribute("aria-hidden","true");
+    const style = parseInt(item.id.slice(0,7),16) % 6;
+    box.dataset.style = String(style);
+    if (!wide) box.append(element("span",title,"posterName"));
+    if (item.available) { covers.observe(box,item.id); }
+    return box;
+  }
+  return {art, clear:covers.clear, detach:covers.detach};
 })();
 
 const filmLibrary = (() => {

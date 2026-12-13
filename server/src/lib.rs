@@ -67,7 +67,7 @@ mod video;
 mod video_audio;
 mod video_filename;
 mod video_metadata;
-mod video_poster;
+mod media_art;
 mod video_preview;
 mod video_recognition;
 mod video_remux;
@@ -202,6 +202,8 @@ pub fn router(store: db::Store) -> Router {
         .route("/listening-controls.js",get(|| async {javascript(include_str!("../../web/listening-controls.js"))}))
         .route("/track-metadata.js",get(||async {javascript(include_str!("../../web/track-metadata.js"))}))
         .route("/audiobooks.js",get(|| async {javascript(include_str!("../../web/audiobooks.js"))}))
+        .route("/sound-library.js",get(|| async {javascript(include_str!("../../web/sound-library.js"))}))
+        .route("/sound-library.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/sound-library.css")) }))
         .route("/now-playing.js",get(|| async {javascript(include_str!("../../web/now-playing.js"))}))
         .route("/music-lists.js", get(||async{javascript(include_str!("../../web/music-lists.js"))}))
         .route("/api/v1/music/lists",get(music_lists::catalog).post(music_lists::create))
@@ -218,6 +220,8 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/admin/music/lookup",post(music_lookup::search).layer(axum::extract::DefaultBodyLimit::max(4096)))
         .route("/api/v1/music/scan",post(audiobook_scan::scan_music))
         .route("/api/v1/audiobooks",get(audiobooks::list))
+        .route("/api/v1/audiobooks/{id}/chapters",get(audiobooks::chapters))
+        .route("/api/v1/audio-covers/{id}",get(media_art::audio))
         .route("/api/v1/audiobooks/scan",post(audiobook_scan::scan))
         .route("/api/v1/audiobooks/{id}/play",post(audiobooks::play))
         .route("/api/v1/listen/rate",put(audiobooks::set_rate))
@@ -237,7 +241,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/videos/scan",get(video_scan::status).post(video_scan::start))
         .route("/api/v1/videos/scan/{id}",delete(video_scan::cancel))
         .route("/api/v1/videos/{id}/play",post(video::play))
-        .route("/api/v1/videos/{id}/poster",get(video_poster::get))
+        .route("/api/v1/videos/{id}/poster",get(media_art::video))
         .route("/api/v1/videos/{id}/subtitles",get(video_subtitle::catalog).post(video_subtitle::upload).layer(axum::extract::DefaultBodyLimit::max(subtitle_text::MAX_BYTES)))
         .route("/api/v1/videos/{id}/subtitles/{track}",delete(video_subtitle::remove))
         .route("/api/v1/videos/{id}/subtitle-choice",put(video_subtitle::choose))

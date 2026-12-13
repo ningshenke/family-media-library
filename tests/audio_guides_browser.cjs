@@ -21,7 +21,7 @@ async page=>{
     }
     for(const [view,label,ms] of [["audioBooks","文件内章节",18250],["music","同步歌词",15000]]){
       await page.locator("button[data-view="+view+"]").click();await idle();
-      await el("audioList").locator("article button").first().click();await seek(label,ms,el("audioSurface"));
+      await el("audioList").locator("article .playSound").first().click();await seek(label,ms,el("audioSurface"));
       await el("audioClose").click();await idle();
     }
     step="offline downloads";await page.locator("button[data-view=shelf]").click();

@@ -1,0 +1,89 @@
+"""Browse music and audiobooks with native playback in the signed APK on a disposable portrait emulator."""
+import argparse
+from pathlib import Path
+import re
+import secrets
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk
+from music_lists import detail, edit
+from windows_sound import prepare, seed
+from windows_comic_upgrade import windows_host
+
+
+def exercise(root, args):
+    prepare(root)
+    adb = install_emulator_apk(args)
+
+    def bounds(label):
+        for n in controls(adb):
+            if (n.get("text") or n.get("content-desc") or "").startswith(label):
+                x, y, right, bottom = map(int, re.findall(r"\d+", n.get("bounds")))
+                if right > x and bottom > y:
+                    return x, y, right, bottom
+
+    def tap(label):
+        x, y, right, bottom = wait_for(lambda: bounds(label), label, 16)
+        adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+
+    def playing(title):
+        session = adb("shell", "dumpsys", "media_session")
+        return "PLAYING(3)" in session and any(title in line and "description=" in line
+                                               for line in session.splitlines())
+
+    def key(name):
+        adb("shell", "input", "keyevent", "KEYCODE_"+name)
+
+    with windows_host(root, args.host, setup=True) as (guest, code):
+        account = dict(name="mobile", password=secrets.token_hex(10))
+        client, _, _, songs = seed(guest, code, account)
+        origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
+        enter_room(adb, origin)
+        sign_in(adb, account)
+        wait_for(lambda: bounds("我的书架"), "signed in")
+        tap("音乐")
+        tap("收藏")
+        wait_for(lambda: bounds("1 林间"), "favorite track")
+        tap("队列")
+        wait_for(lambda: bounds("队列模式") and bounds("2 林间"), "queue mode and tracks")
+        tap("专辑")
+        tap("继续收听《潮声》")
+        wait_for(lambda: playing("潮声"), "native player", 18)
+        assert [t["title"] for t in detail(client)["tracks"]] == ["潮声","林间"]
+        print("PASS signed APK favorites, queue and native resume",flush=True)
+        key("SLEEP")
+        try:
+            edit(client, "queue", "next", track=songs["纸船"])
+            time.sleep(6)
+            adb("shell","cmd","media_session","dispatch","next")
+            wait_for(lambda: playing("纸船"), "next track after remote queue edit", 15)
+        finally:
+            key("WAKEUP")
+            adb("shell","wm","dismiss-keyguard")
+        print("PASS queue changed during screen-off playback and media transport advanced",flush=True)
+        key("BACK")
+        wait_for(lambda: bounds("书房导航"), "back to online music")
+        tap("更多")
+        tap("有声书")
+        tap("在听")
+        tap("查看章节《山居笔记》")
+        wait_for(lambda: bounds("上次收听"), "saved chapter")
+        tap("1 第001章")
+        wait_for(lambda: playing("第001章"), "native audiobook chapter", 18)
+        key("HOME")
+        wait_for(lambda: playing("第001章"), "background audiobook")
+        adb("shell", "cmd", "media_session", "dispatch", "pause")
+        print("PASS selected audiobook chapter and background native session")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, type=Path)
+    parser.add_argument("--apk", required=True, type=Path)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args())

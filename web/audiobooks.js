@@ -351,14 +351,14 @@ const listening = (() => {
     return open({id:hit.parent || hit.id},hit.parent ? hit.id : undefined,
       "search",hit.type === "album" || hit.type === "track");
   }
-  function openHome(item) {
+  function openHome(item,origin="home") {
     if (nowPlaying.matches(item)) {
-      if (active) return nowPlaying.expand("home");
+      if (active) return nowPlaying.expand(origin);
       if (nativePlayer) return nativeCommand("expand");
     }
     // Reopening an existing queue must never replace it with a single album.
-    if (item.queue) return openQueue({},"home");
-    return begin({id:item.id},null,null,"home",item.music);
+    if (item.queue) return openQueue({},origin);
+    return begin({id:item.id},null,null,origin,item.music);
   }
   function openQueue(selection,origin="library") {
     return begin(null,null,selection,origin,true);
@@ -406,73 +406,13 @@ const listening = (() => {
     await chapter(s, Math.max(0, at), at < 0 ? 0 : from.positionMs);
     if (active===s) nowPlaying.expand(origin);
   }
-  async function tracksFor(album, list) {
-    if (list.childElementCount) { list.hidden = !list.hidden; return; }
-    const detail=await api("/music/albums/" + album.id);
-    detail.tracks.forEach((track,i)=>{
-      const number=(track.disc>1 ? track.disc+"." : "")+(track.track || (i+1));
-      const row=element("li","");
-      row.append(button(number+" · "+track.title,()=>open(album,track.id)));
-      if (track.artist) row.append(element("span",track.artist,"meta"));
-      const release=[track.releaseTitle!==album.title ? track.releaseTitle : "",track.releaseDate].filter(Boolean).join(" · ");
-      if(release)row.append(element("small",release,"meta"));
-      row.append(button("曲目资料",()=>trackMetadata.open(track,async()=>{
-        await musicLists.refresh();
-        if($("musicQuery").value.trim()){await show(true);return;}
-        list.replaceChildren();await tracksFor(album,list);
-      })));
-      musicLists.controls(row,track);
-      list.append(row);
-    });
-    list.hidden=false;
-  }
-  async function show(music = musicMode,offset = 0,query = $("musicQuery").value.trim()) {
+  async function show(music=musicMode) {
     musicMode=music;
-    $("audioBrowsing").hidden=false;
-    const catalog = await api(music ? "/music/albums?"+new URLSearchParams({q:query,offset}) : "/audiobooks");
-    $("audioBooks").dataset.view=music ? "music" : "audioBooks";
-    $("audioLibraryTitle").textContent=music ? "音乐" : "有声书";
-    $("offlineAudioLink").href="/offline/?media="+(music ? "music" : "audiobook");
-    $("musicSearch").hidden=!music;
-    $("musicLists").hidden=!music;
-    if(music)await musicLists.refresh();
-    $("scanAudio").textContent=music ? "扫描音乐目录" : "扫描有声书目录";
-    panel("audioBooks");
-    $("scanAudio").hidden=!user.admin || !catalog.configured;
-    await audioUploads.show(music,user.admin && catalog.configured);
-    const list=$("audioList");
-    if (!offset) list.replaceChildren();
-    else $("musicMore")?.remove();
-    for (const item of music ? catalog.albums : catalog.books) {
-      const card=element("article","","book");
-      const count=music ? item.tracks : item.chapters;
-      const last=music ? item.lastTrack : item.lastChapter;
-      const details=[music && item.artist,count+(music ? " 首" : " 章")].filter(Boolean);
-      if (last) details.push(last+" · "+clockTime(item.positionMs));
-      card.append(element("h2",item.title,"bookTitle"),element("p",details.join(" · "),"meta"));
-      if (count) {
-        card.append(button(last ? "继续收听" : music ? "播放专辑" : "开始收听",()=>open(item),"primary"));
-        if (music) {
-          const tracks=element("ol","","musicTracks");
-          tracks.hidden=true;
-          card.append(button("查看曲目",()=>tracksFor(item,tracks)),tracks);
-          for (const song of item.matches || []) card.append(button("播放《"+song.title+"》",()=>open(item,song.id)));
-        }
-      } else card.append(element("p","原文件暂缺"));
-      list.append(card);
-    }
-    if (music && catalog.next != null) {
-      const more=button("更多专辑",()=>show(true,catalog.next,query));
-      more.id="musicMore"; list.append(more);
-    }
-    if (!list.childElementCount) {
-      const message=music ? !catalog.configured ? "请在部署中配置音乐目录。" : query ? "没有匹配的歌曲或专辑。" : "音乐库暂无曲目。管理员可上传歌曲，或扫描已放入音乐目录的文件。"
-        : catalog.configured ? "有声书库暂无内容。管理员可按书名上传章节，或扫描按目录整理的有声书。" : "请先在部署中配置有声书目录。";
-      list.append(element("p",message,"empty"));
-    }
+    return soundLibrary.show(music);
   }
   function reset() {
     trackMetadata.close();
+    soundLibrary.reset();
     musicLists.reset();
     audioUploads.reset();
     ++generation;
@@ -505,7 +445,7 @@ const listening = (() => {
         signedIn();
       }
     });
-    $("musicSearch").onsubmit = event => { event.preventDefault(); action(()=>show(true)); };
+    soundLibrary.init();
     $("scanAudio").onclick = () =>
       action(async () => {
         $("audioScanInfo").textContent = "正在扫描目录…";
@@ -532,5 +472,5 @@ const listening = (() => {
     ++generation;
     launch({type:"open",...grant});
   }
-  return { init, reset, leave, show, minimize:nowPlaying.minimize, pauseForMedia, signedIn, supportsNas, openNas, openQueue, openSearch, openHome, refreshQueue };
+  return { init, reset, leave, show, open, minimize:nowPlaying.minimize, pauseForMedia, signedIn, supportsNas, openNas, openQueue, openSearch, openHome, refreshQueue };
 })();

@@ -30,7 +30,10 @@ async function action(fn) {
   try {
     await fn();
   } catch (e) {
-    notice(e.message || String(e), e.name !== "AbortError");
+    const message=e.message || String(e);
+    if ($("songDialog").open) $("songError").textContent=message;
+    else if ($("soundWork").open && !$("trackMetadata").open) $("trackNotice").textContent=message;
+    else notice(message, e.name !== "AbortError");
   } finally {
     busy = false;
     document.body.removeAttribute("aria-busy");
@@ -128,6 +131,7 @@ function panel(name) {
   activityMeter.setBook(name==="reader" ? reading?.book.id : null);
   familySearch.panelChanged(name);
   if (name!=="collection") bookGallery.close();
+  if (name!=="audioBooks") soundLibrary.leave();
   if (name!=="statistics") statistics.close();
   if (name !== "manage") {backupPanel.close(); registration.close();}
   if (name !== "sources") externalReaders.close();

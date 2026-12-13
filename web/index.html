@@ -70,6 +70,7 @@
     <script src="/offline/audio-guide.js" defer></script>
     <script src="/track-metadata.js" defer></script>
     <script src="/now-playing.js" defer></script>
+    <script src="/sound-library.js" defer></script>
     <script src="/audiobooks.js" defer></script>
     <script src="/statistics.js" defer></script>
     <script src="/reading-ai.js" defer></script>
@@ -78,6 +79,7 @@
     <link rel="stylesheet" href="/room.css" />
     <link rel="stylesheet" href="/book-gallery.css" />
     <link rel="stylesheet" href="/film-library.css" />
+    <link rel="stylesheet" href="/sound-library.css" />
     <link rel="stylesheet" href="/offline/cinema.css" />
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
@@ -527,8 +529,27 @@
         </details>
       </section>
       <section id="audioBooks" hidden>
-        <button type="button" class="quiet nasOpen">家庭网络存储</button>
-        <h1 id="audioLibraryTitle">有声书</h1><a id="offlineAudioLink" href="/offline/?media=audiobook">下载到离线影音</a>
+        <div class="soundHead">
+          <h1 id="audioLibraryTitle">有声书</h1>
+          <button id="addSound" data-icon="plus" class="primary" aria-expanded="false" hidden>上传</button>
+          <details class="flyout" id="soundOptions">
+            <summary aria-label="更多音频操作" data-icon="dots"></summary>
+            <div>
+              <a id="offlineAudioLink" data-icon="download" href="/offline/?media=audiobook">下载到离线影音</a>
+              <button type="button" data-icon="globe" class="nasOpen">家庭网络存储</button>
+              <button id="scanAudio" hidden>扫描有声书目录</button>
+            </div>
+          </details>
+        </div>
+        <dialog id="soundWork" aria-labelledby="soundName">
+          <div class="soundTop"><h2 id="soundName"></h2><button id="closeSound" data-icon="close" aria-label="关闭收听详情"></button></div>
+          <div id="soundInfo"></div>
+          <div class="soundFind"><label class="search" data-icon="search"><input id="soundFind" type="search" aria-label="在本作品中查找"></label>
+            <button id="locateSound" hidden>上次收听</button>
+          </div>
+          <div id="trackNotice" role="status"></div>
+          <ol id="soundTracks"></ol>
+        </dialog>
         <dialog id="trackMetadata" aria-labelledby="trackHeading">
           <div class="titleRow"><h2 id="trackHeading"></h2><button id="trackClose" type="button">关闭</button></div>
           <details id="trackLookup"><summary>在线匹配音乐资料</summary>
@@ -549,18 +570,29 @@
           </form>
         </dialog>
         <div id="audioBrowsing">
-        <details id="musicLists" class="readerDetail" hidden><summary>收藏、歌单与播放队列</summary>
-          <div class="readerTools"><label>查看<select id="musicListChoice"></select></label>
-          <button id="listPlay">播放</button><button id="listRefresh">刷新</button>
-          <label id="listModeLabel">队列模式<select id="listMode"></select></label></div>
+        <div id="soundTabs" role="group" aria-label="收听分类"></div>
+        <section id="musicLists" hidden>
+          <div class="playlistTools">
+            <label id="choosePlaylist">我的歌单<select id="musicListChoice"></select></label>
+            <button id="listPlay" class="primary" data-icon="play">播放</button>
+            <label id="listModeLabel"><span class="visuallyHidden">队列模式</span><select id="listMode"></select></label>
+            <button id="listRefresh" data-icon="refresh" aria-label="刷新列表"></button>
+          </div>
+          <div id="playlistEdit">
+            <input id="musicListName" aria-label="新歌单名" placeholder="新歌单名" maxlength="80">
+            <button id="listCreate">创建歌单</button>
+            <button id="listRename">重命名</button><button id="listDelete">删除歌单</button>
+          </div>
           <ol id="musicListTracks"></ol>
-          <div class="readerTools"><label>新歌单名<input id="musicListName" maxlength="80"></label>
-          <button id="listCreate">创建歌单</button><button id="listRename">重命名</button><button id="listDelete">删除歌单</button></div>
-        </details>
+        </section>
         <dialog id="songDialog"><h2 id="addSongName"></h2>
           <label>已有歌单<select id="addSongList"></select></label><label>或新建歌单<input id="newSongList" maxlength="80"></label>
+          <p id="songError" role="alert"></p>
           <button id="saveSongList">保存到歌单</button><button id="cancelSongList">取消</button></dialog>
-        <form id="musicSearch" class="titleRow" hidden><label>歌曲、艺人或专辑<input id="musicQuery" type="search" maxlength="150"></label><button>搜索音乐</button></form>
+        <form id="musicSearch">
+          <label class="search" data-icon="search"><input id="musicQuery" type="search" maxlength="150" aria-label="搜索音频"></label>
+          <button>搜索</button>
+        </form>
         <details id="audioUpload" class="readerDetail" hidden><summary id="audioUploadTitle">上传音频</summary>
           <label><span id="audioFolderLabel"></span><input id="audioFolder" maxlength="120"></label>
           <label>选择音频文件<input id="audioFiles" type="file" accept="audio/*,.m4b,.opus,.flac,.oga" multiple></label>
@@ -568,9 +600,9 @@
             <button id="indexAudioUploads" hidden>将已保存的音频入库</button></div>
           <p id="audioUploadInfo" role="status"></p><ul id="audioUploadResults"></ul><ul id="audioUploadTasks"></ul>
         </details>
-        <button id="scanAudio" hidden>扫描有声书目录</button>
         <p id="audioScanInfo" role="status"></p>
-        <div id="audioList" class="books"></div>
+        <div id="soundRecent" hidden></div>
+        <div id="audioList"></div>
         </div>
       </section>
       <section id="videos" hidden>

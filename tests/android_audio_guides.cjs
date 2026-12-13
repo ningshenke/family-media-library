@@ -3,8 +3,8 @@ const mode=process.argv[6],online=["online","room"].includes(mode);
 run(async({evaluate,until})=>{
   if(mode==="online"){
     await evaluate('document.querySelector("button[data-view=audioBooks]").click()');
-    await until('document.querySelector("#audioList article button") && !document.body.hasAttribute("aria-busy")',"audiobook");
-    await evaluate('document.querySelector("#audioList article button").click()');return;
+    await until('document.querySelector("#audioList article .playSound") && !document.body.hasAttribute("aria-busy")',"audiobook");
+    await evaluate('document.querySelector("#audioList article .playSound").click()');return;
   }
   if(mode==="room"){
     await evaluate('document.querySelector(\'a[href="/offline/?media=1"]\').click()');return;

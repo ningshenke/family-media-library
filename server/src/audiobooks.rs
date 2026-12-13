@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, Method, StatusCode},
     response::Response,
 };
@@ -28,18 +28,76 @@ fn expired() -> Error {
     )
 }
 
-pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
+#[derive(Deserialize, Default)]
+pub struct Search {
+    #[serde(default)]
+    q: String,
+}
+
+pub async fn list(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Query(search): Query<Search>,
+) -> Result<Json<Value>> {
     let key = session(&headers)?;
+    if search.q.len() > 500 {
+        return Err(Error::bad("搜索词过长"));
+    }
     let configured = store.audiobooks.is_some();
     store.work(move|db|{
         let uid=user(db,&key)?.id;
         let mut q=db.prepare("SELECT b.id,b.title,(SELECT count(*) FROM audio_chapters c WHERE c.book=b.id AND c.available=1) AS chapters,
-              c.title,p.position_ms,p.updated_at FROM audio_books b LEFT JOIN audio_progress p ON p.book=b.id AND p.user_id=?
-              LEFT JOIN audio_chapters c ON c.id=p.chapter WHERE (chapters>0 OR (p.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='audiobooks' AND a.item=p.chapter))) AND NOT EXISTS(SELECT 1 FROM music_albums m WHERE m.book=b.id) ORDER BY p.updated_at DESC,b.title,b.id")?;
-        let rows=q.query_map([uid],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"chapters":r.get::<_,i64>(2)?,
-            "lastChapter":r.get::<_,Option<String>>(3)?,"positionMs":r.get::<_,Option<i64>>(4)?,"updatedAt":r.get::<_,Option<i64>>(5)?})))?;
+              c.title,p.position_ms,p.updated_at,c.id,c.available,p.duration_ms,
+              (SELECT n.title FROM audio_chapters n WHERE n.book=b.id AND n.available
+                AND (n.ordinal,n.id)>(c.ordinal,c.id) ORDER BY n.ordinal,n.id LIMIT 1)
+              FROM audio_books b LEFT JOIN audio_progress p ON p.book=b.id AND p.user_id=?1
+              LEFT JOIN audio_chapters c ON c.id=p.chapter
+              WHERE (chapters>0 OR (p.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='audiobooks' AND a.item=p.chapter)))
+              AND NOT EXISTS(SELECT 1 FROM music_albums m WHERE m.book=b.id)
+              AND (?2='' OR instr(lower(b.title),lower(?2)) OR EXISTS(
+                SELECT 1 FROM audio_chapters n WHERE n.book=b.id AND n.available AND instr(lower(n.title),lower(?2))))
+              ORDER BY p.updated_at DESC,b.title,b.id")?;
+        let rows=q.query_map(params![uid, search.q.trim()],|r| {
+            let position=r.get::<_,Option<i64>>(4)?;
+            let duration=r.get::<_,Option<i64>>(8)?;
+            let available=r.get::<_,Option<bool>>(7)?.unwrap_or(false);
+            let next=r.get::<_,Option<String>>(9)?;
+            let ended=available && duration.unwrap_or(0)>0 && position==duration;
+            Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"chapters":r.get::<_,i64>(2)?,
+                "lastChapter":r.get::<_,Option<String>>(3)?,"positionMs":position,"updatedAt":r.get::<_,Option<i64>>(5)?,
+                "lastId":r.get::<_,Option<String>>(6)?,"lastAvailable":available,"durationMs":duration,
+                "finished":ended && next.is_none(),"playNext":if ended {next} else {None}
+            }))
+        })?;
         Ok(Json(json!({"configured":configured,"books":rows.collect::<rusqlite::Result<Vec<_>>>()?})))
     }).await
+}
+
+// Browsing the directory never issues a playback grant or advances progress.
+pub async fn chapters(
+    State(store): State<Store>,
+    Path(book): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            user(db, &key)?;
+            let mut query = db.prepare(
+                "SELECT id,title FROM audio_chapters
+             WHERE book=? AND available AND NOT is_music ORDER BY ordinal,id",
+            )?;
+            let rows = query
+                .query_map([book], |row| {
+                    Ok(json!({"id":row.get::<_,String>(0)?, "title":row.get::<_,String>(1)?}))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if rows.is_empty() {
+                return Err(missing());
+            }
+            Ok(Json(json!({"chapters":rows})))
+        })
+        .await
 }
 
 // Control and streaming grants are independent. A media URL can never write a listener's position.

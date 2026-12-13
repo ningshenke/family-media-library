@@ -19,7 +19,8 @@ async page=>{
   await download("整理曲名");
   await page.goto(room);await page.locator('button[data-view="music"]').click();await idle();
   await page.getByRole("button",{name:"查看曲目",exact:true}).click();
-  const row=el("audioList").locator("li").filter({has:page.getByRole("button",{name:/整理曲名/})});
+  const row=el("soundTracks").locator("li").filter({has:page.getByRole("button",{name:/整理曲名/})});
+  await row.locator("summary").click();
   const open=async()=>{
     await row.getByRole("button",{name:"曲目资料",exact:true}).click();
     await el("trackLookup").locator("summary").click();

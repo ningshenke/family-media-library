@@ -1,4 +1,4 @@
-//! Read only explicitly named stills next to an indexed, unchanged local film.
+//! Read only explicitly named images next to indexed, unchanged local media.
 //! Only a bounded, re-encoded thumbnail leaves the server (no EXIF or source path).
 use crate::{
     auth::{session, user},
@@ -30,7 +30,7 @@ fn sidecar(file: &FsPath) -> Option<Still> {
     covers::thumbnail(data).ok()
 }
 
-fn poster(root: &FsPath, relative: &str, size: u64, stamp: i64) -> Option<Still> {
+fn poster(root: &FsPath, relative: &str, size: u64, stamp: i64, audio: bool) -> Option<Still> {
     let file = root.join(relative);
     let info = file.symlink_metadata().ok()?;
     if !info.is_file()
@@ -43,10 +43,18 @@ fn poster(root: &FsPath, relative: &str, size: u64, stamp: i64) -> Option<Still>
     }
     let parent = file.parent()?;
     let stem = file.file_stem()?.to_str()?;
-    let mut names = vec![format!("{stem}-poster"), format!("{stem}.poster")];
+    let mut names = if audio {
+        vec![format!("{stem}.cover"), format!("{stem}-cover")]
+    } else {
+        vec![format!("{stem}-poster"), format!("{stem}.poster")]
+    };
     // The shared root may contain unrelated titles and personal pictures.
     if parent != root {
-        names.extend(["poster".to_string(), "cover".to_string()]);
+        if audio {
+            names.extend(["cover".to_string(), "folder".to_string()]);
+        } else {
+            names.extend(["poster".to_string(), "cover".to_string()]);
+        }
     }
     for name in names {
         for ext in ["jpg", "jpeg", "png", "webp"] {
@@ -58,25 +66,43 @@ fn poster(root: &FsPath, relative: &str, size: u64, stamp: i64) -> Option<Still>
     None
 }
 
-pub async fn get(
+pub async fn video(
     State(store): State<Store>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response> {
+    get(store, id, headers, false).await
+}
+
+pub async fn audio(
+    State(store): State<Store>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    get(store, id, headers, true).await
+}
+
+async fn get(store: Store, id: String, headers: HeaderMap, audio: bool) -> Result<Response> {
     let key = session(&headers)?;
     let locations = store
         .work(move |db| {
             user(db, &key)?;
-            let mut query = db.prepare(
-                "SELECT f.path,v.size,f.mtime_ns FROM video_files f JOIN videos v ON v.id=f.video
+            let mut query = db.prepare(if audio {
+                "SELECT c.path,c.size,c.mtime_ns,c.is_music FROM audio_chapters c
+                 WHERE c.book=? AND c.available AND NOT EXISTS(SELECT 1 FROM archived_media a
+                 WHERE a.kind=CASE WHEN c.is_music THEN 'music' ELSE 'audiobooks' END AND a.item=c.id)
+                 ORDER BY c.ordinal,c.id LIMIT 4"
+            } else {
+                "SELECT f.path,v.size,f.mtime_ns,0 FROM video_files f JOIN videos v ON v.id=f.video
              WHERE f.video=? AND NOT EXISTS(SELECT 1 FROM archived_media a
-             WHERE a.kind='videos' AND a.item=f.video) ORDER BY f.path LIMIT 4",
-            )?;
+             WHERE a.kind='videos' AND a.item=f.video) ORDER BY f.path LIMIT 4"
+            })?;
             let rows = query.query_map([id], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, i64>(1)?,
                     r.get::<_, i64>(2)?,
+                    r.get::<_, bool>(3)?,
                 ))
             })?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -90,9 +116,20 @@ pub async fn get(
     let still = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         desktop_volume()?;
-        Ok::<_, Error>(locations.into_iter().find_map(|(path, size, stamp)| {
-            poster(&store.videos, &path, size.try_into().ok()?, stamp)
-        }))
+        Ok::<_, Error>(
+            locations
+                .into_iter()
+                .find_map(|(path, size, stamp, music)| {
+                    let root = if !audio {
+                        &store.videos
+                    } else if music {
+                        store.music.as_ref()?
+                    } else {
+                        store.audiobooks.as_ref()?
+                    };
+                    poster(root, &path, size.try_into().ok()?, stamp, audio)
+                }),
+        )
     })
     .await
     .map_err(Error::internal)??;
