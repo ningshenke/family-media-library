@@ -62,6 +62,7 @@ function panel(name) {
   viewName = name;
   activityMeter.setBook(name==="reader" ? current?.id : null);
   if (name !== "reader") {
+    comicPage.set("");
     readingGestures.close();
     bookNavigator.close();
     offlineFinder.reset();
@@ -478,8 +479,9 @@ async function openBook(book, edge, paged=false) {
   $("openEdition").hidden = !publicationFormat(current.format) || !current.assetCount;
   if (current.pdfSource) setOfflinePdf(current);
   $("findText").hidden = comicFormat(current.format);
-  $("title").textContent = current.series ? current.series.title+" · "+current.series.label : book.title;
+  $("title").textContent = current.series ? current.series.label+" · "+current.series.title : book.title;
   offlineSeries.reader(current);
+  comicPage.set(comicFormat(current.format) ? "image" : "");
   $("toc").replaceChildren(
     ...current.toc.map(
       (c) =>
@@ -535,6 +537,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
     (current.format === "network" ? " 章" : " 页") +
     (current.format === "pdf" && !current.pdfSource && !page.text ? " · 此页仅有图像，请联网查看原页。" : "");
   offlineSeries.turnControls(current,i);
+  comicPage.fold();
   const chapter = chapterAt(current.toc,current.format==="network",number,offset,current.imagePublication);
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));

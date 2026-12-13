@@ -52,6 +52,7 @@ const room = (() => {
     $("moreViews").setAttribute("aria-expanded", String(open));
   }
   function tools(open) {
+    if(open && $("reader").classList.contains("comicPage"))$("readingOptions").scrollTop=0;
     $("toggleTools").setAttribute("aria-expanded", String(open));
     $("readingOptions").hidden = !open;
   }

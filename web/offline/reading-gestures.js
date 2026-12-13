@@ -41,7 +41,9 @@ const readingGestures = (() => {
     }
   }
   function back() {
-    if (!mode() || otherDialog()) return false;
+    if (otherDialog()) return false;
+    if (typeof comicPage!=="undefined" && comicPage.back()) return true;
+    if (!mode()) return false;
     setFocus(undefined);
     return true;
   }
@@ -111,6 +113,13 @@ const readingGestures = (() => {
     return true;
   }
   async function pageStep(surface,dir) {
+    if(surface.id==="pdfScroll" && byId("reader").classList.contains("comicPage")) {
+      const room=dir>0 ? surface.scrollHeight-surface.clientHeight-surface.scrollTop : surface.scrollTop;
+      if(room>2) {
+        surface.scrollBy(0,dir*Math.min(room,Math.round(surface.clientHeight*.86)));
+        return;
+      }
+    }
     const rect=surface.getBoundingClientRect();
     const dock=byId("readingDock");
     const height=surface.id==="text" && !mode() && dock?.offsetHeight ?
@@ -132,7 +141,10 @@ const readingGestures = (() => {
 
   function init(config) {
     controls=config;
-    byId("enterReadingFocus").onclick=()=>setFocus("page");
+    byId("enterReadingFocus").onclick=()=>{
+      if(typeof comicPage!=="undefined")comicPage.fold();
+      setFocus("page");
+    };
     byId("exitReadingFocus").onclick=()=>setFocus(undefined);
     document.addEventListener("keydown",escape,true);
     document.addEventListener("click",event=>{

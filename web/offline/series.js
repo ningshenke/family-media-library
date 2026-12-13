@@ -278,12 +278,14 @@ const offlineSeries=(()=>{
   function reader(book) {
     const series=!!book?.series;
     $("reader").classList.toggle("seriesReader",series);
-    $("seriesChapters").hidden=$("seriesTools").hidden=!series;
+    $("seriesChapters").hidden=!series;
+    $("seriesTools").hidden=!series && !comicFormat(book?.format);
     $("back").textContent=series ? "← 书房" : "← 离线书房";
     $("seriesTools").setAttribute("aria-expanded","false");
     $("seriesTools").onclick=()=>{
       const control=$("seriesTools");
       control.setAttribute("aria-expanded",String(control.getAttribute("aria-expanded")!=="true"));
+      if($("comicOptions"))$("comicOptions").scrollTop=0;
     };
   }
   function turnControls(book,index) {

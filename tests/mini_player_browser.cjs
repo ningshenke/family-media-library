@@ -80,6 +80,26 @@ async page => {
   await check("潮声");
   await id("miniPrev").click();
   await check("林间");
+  await id("stripPaged").click();
+  await id("comicSeek").waitFor({timeout:5000});
+  await idle();
+  for(const [width,height] of [[320,568],[740,360],[1200,760]]) {
+    await page.setViewportSize({width,height});
+    await fits("miniPlayer");
+    if (!await id("next").evaluate(el=>{
+      const mini=document.getElementById("miniPlayer").getBoundingClientRect();
+      const row=el.getBoundingClientRect();
+      return row.bottom<=mini.top && row.height>=40;
+    })) throw Error("Player obscured a page turn");
+  }
+  await id("enterReadingFocus").click();
+  if (await id("miniPlayer").isVisible()) throw Error("Player over focused page");
+  await check("林间");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({width:320,height:800});
+  await id("readStrip").click();
+  await id("strip").waitFor();
+  await idle();
   await id("stripBack").click();
   await idle();
   await page.locator("#books .volume").filter({hasText:"林间手记"}).locator(".primary").click();

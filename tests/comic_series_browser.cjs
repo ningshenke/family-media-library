@@ -32,6 +32,7 @@ async page => {
     await el("toggleTools").click();
     await el("pdfZoom").waitFor();
     await el("toggleTools").click();
+    await el("comicSeek").click();
     const last=await el("pdfPage").getAttribute("max");
     await el("pdfPage").fill(last);
     stage="jumping to the final page";

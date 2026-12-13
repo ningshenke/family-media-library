@@ -177,3 +177,94 @@ const comicReader = (() => {
       current && key.startsWith("Arrow") ? step * direction() : step,
   };
 })();
+
+// Preserve the actual controls (and their listeners) while a comic is active.
+// Restore their original positions before switching to an ordinary PDF or text.
+const comicPage = (() => {
+  const id = name=>document.getElementById(name);
+  const undo=[];
+  let mode="",trigger,sheet;
+  function move(node,parent,first=false) {
+    const marker=document.createComment("page control");
+    node.before(marker);
+    if(first)parent.prepend(node);else parent.append(node);
+    undo.push(()=>marker.replaceWith(node));
+  }
+  function fold() {
+    if(!mode)return;
+    if(!id("seriesTools"))sheet.hidden=true;
+    trigger.setAttribute("aria-expanded","false");
+  }
+  function back() {
+    if(!mode || trigger.getAttribute("aria-expanded")!=="true")return false;
+    fold();
+    trigger.focus({preventScroll:true});
+    return true;
+  }
+  function jump() {
+    if(!mode)return;
+    trigger.setAttribute("aria-expanded","true");
+    sheet.hidden=false;
+    sheet.scrollTop=0;
+    const input=id(mode==="pdf"?"pdfPage":"comicNumber");
+    input.focus();
+    input.select();
+  }
+  function set(next) {
+    if(mode===next)return;
+    const reader=id("reader");
+    fold();
+    while(undo.length)undo.pop()();
+    reader.classList.toggle("comicPage",!!next);
+    mode=next;
+    if(!next)return;
+    const offline=id("seriesTools");
+    trigger=offline || id("toggleTools");
+    if (offline) {
+      sheet=document.createElement("section");
+      sheet.id="comicOptions";
+      sheet.setAttribute("aria-label","单页工具");
+      reader.append(sheet);
+      const panel=sheet;
+      undo.push(()=>panel.remove());
+      if(mode==="pdf") {
+        move(id("pdfStatus"),reader);
+        move(id("pdfControls"),sheet);
+      }
+      move(id("toc").parentElement,sheet);
+    } else {
+      sheet=id("readingOptions");
+      if(mode==="pdf") {
+        move(id("pdfOriginalTools"),sheet,true);
+        move(id("pdfJump"),sheet,true);
+      }
+    }
+    if(mode==="image")move(id("comicReader").querySelector(":scope > .comicTools"),sheet,true);
+    const dismiss=document.createElement("button");
+    dismiss.id="comicDismiss";
+    dismiss.type="button";
+    dismiss.tabIndex=-1;
+    dismiss.setAttribute("aria-label","收起单页工具");
+    dismiss.onclick=back;
+    reader.append(dismiss);
+    undo.push(()=>dismiss.remove());
+    const seek=document.createElement("button");
+    seek.id="comicSeek";
+    seek.type="button";
+    seek.title="跳转到指定页";
+    seek.setAttribute("aria-controls",sheet.id);
+    seek.onclick=jump;
+    id("position").before(seek);
+    move(id("position"),seek);
+    undo.unshift(()=>seek.remove());
+    fold();
+  }
+  document.addEventListener("keydown",e=>{
+    if(!mode || document.querySelector("dialog[open]"))return;
+    if(!e.isComposing && e.key==="Enter" && e.target===id(mode==="pdf"?"pdfPage":"comicNumber")) {
+      e.preventDefault();
+      id(mode==="pdf"?"pdfTurn":"comicGo").click();
+    }
+  });
+  return {set,fold,back};
+})();

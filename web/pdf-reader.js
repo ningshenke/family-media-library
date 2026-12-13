@@ -22,6 +22,7 @@ function resetPdfControls() {
     $("pdfStatus").textContent =
       "";
   $("pdfSearch").open = false;
+  $("pdfZoom").querySelector('[value="page"]')?.remove();
   $("pdfZoom").value = "1";
 }
 function closePdf() {
@@ -193,9 +194,12 @@ async function paintPdf(state, target) {
     if (!current()) return;
     if (doc.numPages !== state.book.pages)
       throw Error("PDF 原件和已有索引页数不一致。");
-    const width = Math.max(160, $("pdfScroll").clientWidth - 4);
+    const surface = $("pdfScroll");
+    const fit = $("pdfZoom").value === "page";
+    const width = Math.max(160, surface.clientWidth - 4);
     const scale = Math.min(
-      (width / original.width) * Number($("pdfZoom").value),
+      fit ? Math.min(width/original.width,Math.max(1,surface.clientHeight-4)/original.height)
+        : (width / original.width) * Number($("pdfZoom").value),
       4096 / Math.max(original.width, original.height),
     );
     const viewport = page.getViewport({ scale });
@@ -221,6 +225,10 @@ async function paintPdf(state, target) {
     canvas.height = Math.max(1, Math.round(viewport.height * ratio));
     paper.append(canvas, layer);
     $("pdfCanvasArea").replaceChildren(paper);
+    if ($("reader").classList.contains("comicPage") && (view.shownPage!==number || fit)) {
+      surface.scrollTo(0,0);
+    }
+    view.shownPage=number;
     view.render = page.render({
       canvas,
       viewport,
@@ -234,7 +242,7 @@ async function paintPdf(state, target) {
     });
     await Promise.all([view.render.promise, view.layer.render()]);
     if (!current()) return;
-    $("pdfStatus").textContent = state.issue || layer.textContent.trim()
+    $("pdfStatus").textContent = $("reader").classList.contains("comicPage") || layer.textContent.trim()
       ? ""
       : "此页没有文字层，可在原页查看扫描图像。";
     if (target?.pdfQuery)
@@ -254,6 +262,16 @@ async function displayPdf(state, target) {
   $("pdfScroll").hidden = $("pdfSearch").hidden = !original;
   $("text").hidden = original;
   pdfHost.controls(original);
+  const zoom=$("pdfZoom");
+  const full=zoom.querySelector('[value="page"]');
+  const comic=$("reader").classList.contains("comicPage");
+  if (original && comic && !full) {
+    zoom.prepend(new Option("适合整页","page"));
+    zoom.value="page";
+  } else if ((!original || !comic) && full) {
+    if (zoom.value==="page") zoom.value="1";
+    full.remove();
+  }
   $("pdfOriginalTools").hidden = !original;
   if (!mode) {
     if (pdfReader) closePdf();
@@ -360,7 +378,7 @@ function initPdf(host) {
     $("pdfSearchStatus").textContent = "查找已停止";
   };
   let resizeTimer;
-  window.addEventListener("resize", () => {
+  function resized() {
     clearTimeout(resizeTimer);
     if (pdfReader)
       resizeTimer = setTimeout(() => {
@@ -370,5 +388,12 @@ function initPdf(host) {
             : paintPdfFigures(pdfReader.state)
           ).catch((e) => host.notice(e.message, true));
       }, 180);
-  });
+  }
+  window.addEventListener("resize",resized);
+  // Focus mode, the mini player and Android insets can change the drawing
+  // area even when the browser window keeps the same dimensions.
+  if(window.ResizeObserver)new ResizeObserver(()=>{
+    if($("reader").classList.contains("comicPage") && $("pdfZoom").value==="page"
+       && !$("pdfScroll").hidden && $("pdfScroll").clientHeight>0)resized();
+  }).observe($("pdfScroll"));
 }

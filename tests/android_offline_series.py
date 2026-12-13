@@ -52,7 +52,8 @@ def exercise(root, args):
     wait_for(lambda: visible("1 / 3 页"), "CBZ first page")
     tap("工具")
     wait_for(lambda: visible("放大图页"), "expanded tools")
-    tap("工具")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: visible("1 / 3 页") and not visible("放大图页"), "Back closes only the tools")
     for i in (2, 3):
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
         wait_for(lambda: visible(f"{i} / 3 页"), "offline page turn")

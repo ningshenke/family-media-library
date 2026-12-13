@@ -85,14 +85,25 @@ async page=>{
     await click(btn("离线选话",id("books")));
     await click(tile(1));
     await id("comicSurface").locator("img").waitFor({timeout:5000});
-    await click(id("next"));
-    await click(id("next"));
+    await page.setViewportSize({width:320,height:568});
+    await click(id("comicSeek"));
+    await id("comicNumber").fill("3");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(()=>document.getElementById("position").textContent.startsWith("3 / "));
+    check(!await id("comicOptions").isVisible(),"Tools blocked the new image");
     await idle();
     check(await id("next").innerText()==="下一话","Next chapter not available at "+await id("position").innerText());
     await click(id("next"));
     await id("pdfScroll").locator("canvas").first().waitFor({timeout:5000});
     await idle();
     check(!await id("pdfZoom").isVisible(),"PDF controls should collapse");
+    check(await id("pdfZoom").inputValue()==="page","Downloaded PDF did not fit the page");
+    await page.waitForFunction(()=>!document.getElementById("pdfStatus").textContent,null,{timeout:5000});
+    check(await id("pdfScroll").evaluate(el=>{
+      const paper=el.querySelector("canvas").getBoundingClientRect();
+      return el.scrollHeight===el.clientHeight && paper.top>=document.getElementById("back").getBoundingClientRect().bottom &&
+        paper.bottom<=document.getElementById("next").getBoundingClientRect().top;
+    }),"Offline page is clipped");
     await click(id("seriesTools"));
     check(await id("pdfZoom").isVisible(),"Missing original zoom");
     await click(id("seriesTools"));
@@ -100,7 +111,10 @@ async page=>{
       const pixel=el.getContext("2d").getImageData(el.width/2,el.height/2,1,1).data;
       return el.width>2 && pixel[3]===255 && pixel[0]<180;
     }),"Stored PDF content missing");
-    await click(id("next"));
+    await click(id("comicSeek"));
+    await id("pdfPage").fill("2");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(()=>document.getElementById("position").textContent.startsWith("2 / "));
     await click(id("seriesChapters"));
     await click(tile(1));
     await click(id("prev"));

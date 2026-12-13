@@ -140,7 +140,7 @@ function panel(name) {
   if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close(); filmLibrary.leave();}
   if (name !== "nasLibrary") nasLibrary.leave();
   if (name !== "sources") opdsInput.close();
-  if (name !== "reader") {chapterSummary.close();readingAssist.close();readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
+  if (name !== "reader") {comicPage.set("");chapterSummary.close();readingAssist.close();readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
   document.title = name === "reader" ? $("readBook").textContent + " · 家庭书房" : "家庭影视音乐小说库";
   for (const id of [
     "account",
@@ -333,6 +333,7 @@ async function drawPage(result, offset, target) {
   renderPassage(result, offset, target);
   bookNavigator.heading();
   await displayPdf(reading,target);
+  comicPage.fold();
   if(reading.imagePublication && !result.text) {
     $("text").hidden=$("findText").hidden=$("speechTools").hidden=$("textCorrections").hidden=$("pageNotes").hidden=$("size").closest("label").hidden=true;
   }
@@ -553,6 +554,7 @@ comicReader.init({go:n=>action(()=>turn(n)),step:n=>action(()=>turnAdjacent(n)),
 initPdf({
   state: () => reading, open: openOnlinePdf, run: action, turn, notice,
   controls(original) {
+  comicPage.set(original && reading?.issue ? "pdf" : comicFormat(reading?.book.format) ? "image" : "");
   $("reader").classList.toggle("graphic", original);
   $("textCorrections").hidden = original || !reading?.corrections;
   $("findText").hidden =
