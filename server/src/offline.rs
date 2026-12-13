@@ -115,7 +115,9 @@ pub async fn edition_style() -> Response {
 }
 pub async fn asset(Path(name): Path<String>) -> Response {
     match name.as_str() {
-        "reading-gestures.js" => crate::javascript(include_str!("../../web/offline/reading-gestures.js")).into_response(),
+        "reading-gestures.js" => {
+            crate::javascript(include_str!("../../web/offline/reading-gestures.js")).into_response()
+        }
         "navigator.js" => {
             crate::javascript(include_str!("../../web/offline/navigator.js")).into_response()
         }
@@ -186,6 +188,12 @@ pub async fn asset(Path(name): Path<String>) -> Response {
             crate::javascript(include_str!("../../web/offline/activity-meter.js")).into_response()
         }
         "store.js" => crate::javascript(include_str!("../../web/offline/store.js")).into_response(),
+        "series-queue.js" => {
+            crate::javascript(include_str!("../../web/offline/series-queue.js")).into_response()
+        }
+        "series.js" => {
+            crate::javascript(include_str!("../../web/offline/series.js")).into_response()
+        }
         "sync.js" => crate::javascript(include_str!("../../web/offline/sync.js")).into_response(),
         "narration.js" => {
             crate::javascript(include_str!("../../web/offline/narration.js")).into_response()
@@ -196,7 +204,9 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "media-store.js" => {
             crate::javascript(include_str!("../../web/offline/media-store.js")).into_response()
         }
-        "audio-guide.js" => crate::javascript(include_str!("../../web/offline/audio-guide.js")).into_response(),
+        "audio-guide.js" => {
+            crate::javascript(include_str!("../../web/offline/audio-guide.js")).into_response()
+        }
         "media.js" => crate::javascript(include_str!("../../web/offline/media.js")).into_response(),
         "reader.js" => {
             crate::javascript(include_str!("../../web/offline/reader.js")).into_response()

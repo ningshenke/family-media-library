@@ -74,6 +74,8 @@ function panel(name) {
     name === "reader" ? "阅读 · Reader RS" : "离线书房 · Reader RS";
 }
 function lockShelf() {
+  seriesQueue.reset();
+  offlineSeries.reset();
   offlineMedia.reset();
   $("media").hidden=true;$("mediaOpen").disabled=true;
   if(typeof downloadSpeech!=="undefined")downloadSpeech.logout();
@@ -111,6 +113,7 @@ function lockShelf() {
   tell("请先登录在线书房，再打开此账号的离线下载。", true);
 }
 function size(bytes) {
+  if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2)+" GiB";
   return bytes >= 1048576
     ? (bytes / 1048576).toFixed(1) + " MiB"
     : Math.ceil(bytes / 1024) + " KiB";
@@ -138,14 +141,16 @@ async function shelf() {
 async function renderShelf() {
   if (!owner || viewName !== "shelf") return;
   const request = ++shelfRequest;
-  const [books, jobs, positions, notes, estimate] = await Promise.all([
+  const [books, jobs, positions, notes, estimate, batch] = await Promise.all([
     ...["books", "jobs", "positions", "notes"].map((n) => list(n, owner)),
     navigator.storage?.estimate?.().catch(() => null),
+    seriesQueue.current(owner),
   ]);
   if (request !== shelfRequest || !owner || viewName !== "shelf") return;
   clearShelfCovers();
   $("downloads").replaceChildren();
   $("books").replaceChildren();
+  seriesQueue.render(batch);
   const bytes = books.concat(jobs).reduce((sum, b) => sum + b.bytes + (b.cover?.blob?.size || 0), 0);
   $("disk").textContent =
     books.length +
@@ -155,6 +160,7 @@ async function renderShelf() {
       ? " · 此站点可用约 " + size(Math.max(0, estimate.quota - estimate.usage))
       : "");
   for (const job of jobs) {
+    if (seriesQueue.owns(batch,job.id)) continue;
     const el = card(job.title),
       running = transfers.has(job.id);
     el.append(
@@ -187,6 +193,7 @@ async function renderShelf() {
     );
     $("downloads").append(el);
   }
+  const seriesContainers = offlineSeries.shelf(books,positions,notes);
   for (const book of books) {
     const el = card(book.title),
       pos = positions.find((p) => p.id === book.id),
@@ -257,9 +264,9 @@ async function renderShelf() {
       }),
     );
     actions(el, ...controls);
-    $("books").append(el);
+    (seriesContainers.get(book.id) ?? $("books")).append(el);
   }
-  if (!books.length && !jobs.length)
+  if (!books.length && !jobs.length && !batch)
     $("books").textContent =
       "这台设备还没有下载。连接服务器后可选择整书或一段章节。";
 }
@@ -396,7 +403,7 @@ async function download(initial, signal) {
             ?? await call(path,"GET",undefined,signal,true);
           if(signal.aborted || owner!==job.owner || !sameLogin())throw Error("下载已暂停。");
           if(!await stageAsset(job,job.assetCursor,bytes,checksum,type))return;
-          await renderShelf();
+          await seriesQueue.progress(job,job.assetCursor+1);
         }else if (job.pdfSource) await downloadPdfChunks(job, signal);
         else await downloadEdition(job, signal);
         continue;
@@ -431,11 +438,11 @@ async function download(initial, signal) {
     const pages=await verifiedPages(job,numbers,cached,signal);
     if (signal.aborted) throw Error("下载已暂停。");
     await stagePages(job, pages);
-    await renderShelf();
+    await seriesQueue.progress(job,job.assetCursor);
   }
 }
 
-async function openBook(book) {
+async function openBook(book, edge) {
   offlineFinder.reset();
   current = await one("books", owner, book.id);
   if (!current) throw Error("下载已移除。");
@@ -447,7 +454,8 @@ async function openBook(book) {
   $("openEdition").hidden = !publicationFormat(current.format) || !current.assetCount;
   if (current.pdfSource) setOfflinePdf(current);
   $("findText").hidden = comicFormat(current.format);
-  $("title").textContent = book.title;
+  $("title").textContent = current.series ? current.series.title+" · "+current.series.label : book.title;
+  offlineSeries.reader(current);
   $("toc").replaceChildren(
     ...current.toc.map(
       (c) =>
@@ -464,8 +472,8 @@ async function openBook(book) {
   } else bookNavigator.close();
   tell();
   await turnPage(
-    inside ? pos.page : numberAt(current.plan, 0),
-    inside ? pos.offset : 0,
+    edge ? numberAt(current.plan,edge>0 ? 0 : current.plan.count-1) : inside ? pos.page : numberAt(current.plan, 0),
+    !edge && inside ? pos.offset : 0,
   );
   await rememberOpen(book);
 }
@@ -501,8 +509,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
     current.plan.count +
     (current.format === "network" ? " 章" : " 页") +
     (current.format === "pdf" && !current.pdfSource && !page.text ? " · 此页仅有图像，请联网查看原页。" : "");
-  $("prev").disabled = i <= 0;
-  $("next").disabled = i + 1 >= current.plan.count;
+  offlineSeries.turnControls(current,i);
   const chapter = chapterAt(current.toc,current.format==="network",number,offset,current.imagePublication);
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
@@ -526,7 +533,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
 }
 function move(step) {
   const i = indexOfPage(current.plan, activePage.number) + step;
-  if (i < 0 || i >= current.plan.count) return;
+  if (i < 0 || i >= current.plan.count) return offlineSeries.cross(current,step);
   const page = numberAt(current.plan, i);
   if (offlineHit && page >= offlineHit.start.page && page <= offlineHit.end.page) {
     return turnPage(page, page === offlineHit.start.page ? offlineHit.start.offset : 0, offlineHit);
@@ -709,11 +716,15 @@ async function showConflicts(book) {
   }
   if (!box.childElementCount) box.textContent = "这本书的冲突已处理。";
 }
-async function synchronize() {
+async function synchronize(background=false) {
+  const account=owner;
   activityMeter.sample(true);await activityMeter.flush(true);
   await syncAll();
+  if (!sameLogin() || owner!==account) return;
   await offlineMedia.sync();
+  if (!sameLogin() || owner!==account) return;
   await renderShelf();
+  if (background) return;
   const [positions, notes] = await Promise.all([
     list("positions", owner),
     list("notes", owner),
@@ -734,6 +745,7 @@ async function start() {
   }
   const id = await identify(true);
   owner = id.owner;
+  $("seriesCatalog").disabled=false;
   $("mediaOpen").disabled=false;
   if (id.activityVersion>=1) activityMeter.connect(owner,sessionToken,id.nasActivityVersion);
   $("account").textContent = id.name;
@@ -791,7 +803,17 @@ async function start() {
       await offlineMedia.search(false,target).catch(e=>{$("mediaStatus").textContent=e.message;});
     }
   }
+  else if (id.online && new URLSearchParams(location.search).get("series")==="1") {
+    history.replaceState(null,"","/offline/");
+    await offlineSeries.choose(wanted);
+  }
   else if (id.online && wanted) await choose(wanted);
+  else if (id.online && (!$("seriesTask").hidden || $("books").querySelector(".seriesCard"))) {
+    // A large series needs hundreds of metadata requests. Let readers use
+    // verified local files while the normal optimistic sync runs.
+    if (!$("seriesTask").hidden) tell("有未完成的漫画下载，点「继续下载」可接着传输。");
+    synchronize(true).catch(e=>{ if (sameLogin() && viewName==="shelf") tell(e.message,true); });
+  }
   else if (id.online) await synchronize();
   $("entryHint").hidden = !boot;
   $("entryHint").textContent = boot;

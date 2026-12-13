@@ -1,0 +1,69 @@
+"""Use only an explicitly selected disposable emulator and synthetic books."""
+import argparse
+from pathlib import Path
+import secrets
+import tempfile
+from urllib.parse import urlsplit
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk, tap_control
+from notebook import Client
+from windows_comic_upgrade import windows_host
+from windows_offline_series import prepare
+
+
+def exercise(root, args):
+    adb = install_emulator_apk(args)
+
+    def visible(label):
+        return any(n.get("text") == label for n in controls(adb))
+
+    def tap(label):
+        tap_control(adb, "text", label)
+
+    prepare(root, 3)
+    with windows_host(root, args.host, setup=True) as (guest, code):
+        account = dict(name="mobile", password=secrets.token_hex(10))
+        admin = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
+        assert not admin.call("/books/scan", "POST")["failed"]
+        origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
+        enter_room(adb, origin)
+        sign_in(adb, account)
+        wait_for(lambda: visible("我的书架"), "online login")
+        enter_room(adb, origin, offline=True)
+        tap("下载漫画")
+        tap("整套全选")
+        tap("下载所选")
+        wait_for(lambda: visible("漫画已下载 4 项。"), "downloaded series", 55)
+        print("PASS signed APK stored three issues plus the cover", flush=True)
+
+    # enter_room force-stops the application. The server is no longer running.
+    enter_room(adb, origin, offline=True)
+    wait_for(lambda: visible("离线选话"), "cold offline shelf")
+    tap("离线选话")
+    tap("第001话")
+    wait_for(lambda: visible("1 / 3 页"), "CBZ first page")
+    tap("工具")
+    wait_for(lambda: visible("放大图页"), "expanded tools")
+    tap("工具")
+    for i in (2, 3):
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        wait_for(lambda: visible(f"{i} / 3 页"), "offline page turn")
+    tap("下一话")
+    wait_for(lambda: visible("1 / 2 页"), "PDF issue")
+    tap("下一页")
+    wait_for(lambda: visible("2 / 2 页"), "second PDF page")
+    enter_room(adb, origin, offline=True)
+    tap("阅读 · 第002话")
+    wait_for(lambda: visible("2 / 2 页"), "saved page after process restart")
+    print("PASS stopped host, Android cold launch, volume keys, cross-format navigation and restored page")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args())

@@ -89,7 +89,11 @@ const issueBrowser = (() => {
     const mode = element("label","");
     mode.append(continuing,"连续阅读");
     mode.hidden = inReader;
-    bottom.append(input,find,message,mode);
+    const save = element("a","下载");
+    save.href = "/offline/?series=1&book="+encodeURIComponent(current.book.id);
+    save.setAttribute("aria-label","下载漫画分话");
+    save.hidden = inReader;
+    bottom.append(input,find,message,mode,save);
     bottom.onsubmit = event => {
       event.preventDefault();
       const value = input.value.trim().normalize("NFKC");

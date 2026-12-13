@@ -149,7 +149,7 @@ async function downloadPdfChunks(job, signal) {
       throw Error("下载已暂停。");
     if (!(await stageAsset(job, i, bytes, sha256(bytes), "application/pdf")))
       return;
-    await renderShelf();
+    await seriesQueue.progress(job,i+1);
   }
 }
 class PdfIntegrityError extends Error {}

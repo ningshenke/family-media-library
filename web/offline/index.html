@@ -34,6 +34,8 @@
     <script src="/offline/audio-guide.js" defer></script>
     <script src="/offline/media.js" defer></script>
     <script src="/offline/book-transfer.js" defer></script>
+    <script src="/offline/series-queue.js" defer></script>
+    <script src="/offline/series.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
   </head>
@@ -50,8 +52,9 @@
         <p id="entryHint" hidden></p>
         <div class="actions">
           <button id="sync">同步进度与笔记</button
-          ><button id="catalog">下载书籍</button><button id="mediaOpen">离线影音</button>
+          ><button id="catalog">下载书籍</button><button id="seriesCatalog" disabled>下载漫画</button><button id="mediaOpen">离线影音</button>
         </div>
+        <div id="seriesTask" hidden></div>
         <div id="downloads"></div>
         <div id="books"></div>
       </section>
@@ -93,6 +96,8 @@
         <button id="enterReadingFocus" type="button" title="隐藏阅读工具，点正文中央可退出">专注阅读</button>
         <button id="exitReadingFocus" class="focusExit" type="button">退出专注</button>
         <button id="back">← 离线书房</button>
+        <button id="seriesChapters" hidden>离线选话</button>
+        <button id="seriesTools" aria-expanded="false" hidden>工具</button>
         <h1 id="title"></h1>
         <details id="downloadSpeech" hidden><summary>离线朗读</summary>
           <label>系统音色<select id="downloadVoice"></select></label>
@@ -103,7 +108,7 @@
         </details>
         <div id="bookNavigator" hidden></div>
         <label>目录<select id="toc"></select></label>
-        <div class="actions">
+        <div class="actions" id="pageActions">
           <button id="prev">上一页</button><span id="position"></span
           ><button id="next">下一页</button>
         </div>
@@ -163,5 +168,6 @@
         </form>
       </dialog>
     </main>
+    <dialog id="seriesDialog" aria-labelledby="seriesHeading"></dialog>
   </body>
 </html>

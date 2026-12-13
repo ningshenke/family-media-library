@@ -36,8 +36,8 @@ function read(request) {
     request.onerror = () => reject(request.error);
   });
 }
-async function transaction(names, mode, work) {
-  const db = await vault(),
+async function transaction(names, mode, work, database = vault()) {
+  const db = await database,
     tx = db.transaction(names, mode);
   const finished = new Promise((resolve, reject) => {
     tx.oncomplete = resolve;
@@ -87,6 +87,7 @@ async function beginJob(
   last,
   publication,
   pdfSource,
+  series,
 ) {
   const network = book.format === "network";
   const plan = { first: first - 1, count: last - first + 1 };
@@ -108,6 +109,7 @@ async function beginJob(
     plan,
     cursor: 0,
     bytes: 0,
+    series,
   };
   if (pdfSource) {
     job.pdfSource = pdfSource;
@@ -228,7 +230,8 @@ async function publish(job, remote, notes, epoch, cover, corrections) {
       }
       await read(
         s.books.put({
-          ...live, navigation:bookNavigation(live.format,remote), title: remote.title || live.title, notesEpoch: uid(), downloaded: Date.now(),
+          ...live, series: live.series ?? previous?.series,
+          navigation:bookNavigation(live.format,remote), title: remote.title || live.title, notesEpoch: uid(), downloaded: Date.now(),
           ...(remote.txtLayout ? {toc:downloadedToc(remote,live.plan),layoutRevision:remote.txtLayout.revision} : {}),
           corrections:(previous?.corrections?.revision ?? -1) > (corrections?.revision ?? -1) ? previous.corrections : corrections,
           cover:previous?.cover, coverRevision:previous?.coverRevision,
@@ -274,9 +277,10 @@ async function eraseBook(owner, id) {
 }
 async function saveLocalPosition(owner, id, page, offset) {
   await transaction(["positions", "books"], "readwrite", async (s) => {
-    if (!(await read(s.books.get([owner, id])))) throw Error("此下载已被移除");
+    const book=await read(s.books.get([owner, id]));
+    if (!book) throw Error("此下载已被移除");
     const pos = await read(s.positions.get([owner, id]));
-    if (pos.page === page && pos.offset === offset) return;
+    if (pos.page === page && pos.offset === offset && (!book.series || pos.revision || pos.dirty)) return;
     await read(
       s.positions.put({ ...pos, page, offset, dirty: true, stamp: uid() }),
     );

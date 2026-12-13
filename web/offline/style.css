@@ -194,3 +194,73 @@ blockquote {
 #media li > p { margin: .25rem 0; }
 #media label { display: block; margin: .5rem 0; }
 #media input[type="checkbox"] { width: auto; }
+
+/* Grouped downloads keep the controls visible even for very long comics. */
+body:has(#seriesDialog[open]) { overflow:hidden; }
+#seriesDialog {
+  --series-bg:#fff; --series-line:#d9e4de; --series-ink:#183831; --selected:#176354;
+  padding:20px; width:min(94vw,680px); max-height:92vh; max-height:92dvh;
+  border:0; border-radius:20px; color:var(--series-ink); background:var(--series-bg);
+  box-shadow:0 15px 60px #0a251a40; overscroll-behavior:contain;
+}
+#seriesDialog[open],.seriesBody,.seriesGrid { display:flex; flex-direction:column; gap:12px; min-height:0; }
+#seriesDialog::backdrop { background:#0e231fc2; }
+.seriesHead { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.seriesHead h2 { font-size:21px; margin:0; overflow-wrap:anywhere; }
+.seriesHead button { flex:none; }
+#seriesDialog :is(button,select),#seriesTask button,.seriesCard .actions button { font-size:15px; border-radius:10px; min-height:43px; }
+#seriesDialog :is(button,select) { border-color:var(--series-line); }
+#seriesDialog select { flex:none; background-color:var(--series-bg); }
+#seriesDialog p,#seriesTask p,.seriesCard p { margin:0; font-size:14px; }
+#seriesDialog small { color:inherit; font-size:13px; }
+.seriesRanges,.seriesCovers { position:relative; display:flex; gap:7px; overflow-x:auto; flex:none; scrollbar-width:thin; }
+.seriesRanges button,.seriesCovers button { flex:none; }
+.seriesTiles {
+  position:relative; display:grid; grid-template-columns:repeat(6,minmax(0,1fr));
+  gap:8px; overflow-y:auto; overscroll-behavior:contain; padding:3px; min-height:4rem;
+}
+.seriesTiles button,.seriesCovers button { display:grid; place-items:center; padding:7px 4px; min-width:0; overflow-wrap:anywhere; }
+.seriesCovers button { min-width:5rem; }
+#seriesDialog :is([aria-pressed=true],.primary) { background:var(--selected); color:white; border-color:transparent; }
+#seriesDialog [aria-current] { outline:2px solid #c58b37; outline-offset:0; }
+#seriesDialog .seriesTiles button { font-size:14px; min-height:48px; }
+#seriesDialog .seriesTiles button:disabled { opacity:.78; background:#e7eee9; color:#315348; }
+.seriesBody [role=status] { font-weight:600; }
+#seriesTask,.seriesCard { padding:16px; margin:14px 0; background:#e5efe9; border:0; border-radius:15px; }
+#seriesTask progress { width:100%; height:14px; accent-color:#176354; }
+#seriesTask .actions,.seriesCard .actions { margin-top:12px; }
+.seriesCard summary { cursor:pointer; padding-block:12px 0; font-size:14px; }
+.seriesCard details[open] > summary { padding-bottom:12px; }
+body:has(.seriesReader:not([hidden])) > header,
+main:has(.seriesReader:not([hidden])) #message:empty { display:none; }
+.seriesReader > button,.seriesReader #pageActions button { font-size:14px; min-height:42px; padding:7px 10px; border-radius:10px; }
+.seriesReader #title { margin:12px 0 5px; font:600 18px/1.4 system-ui,sans-serif; overflow-wrap:anywhere; }
+.seriesReader #pageActions { margin:10px 0; justify-content:space-between; font-size:14px; }
+.seriesReader:has(#seriesTools[aria-expanded=false]) > :is(label,#findText,#downloadSpeech),
+.seriesReader:has(#seriesTools[aria-expanded=false]) #pdfControls > :not(#pdfStatus),
+.seriesReader:has(#seriesTools[aria-expanded=false]) #comicReader > .comicTools { display:none; }
+.seriesReader #pdfStatus { font-size:13px; margin:0; }
+.seriesReader #pdfStatus:empty { display:none; }
+.seriesReader #seriesTools[aria-expanded=true] { background:#176354; color:white; }
+.seriesReader #comicSurface img { max-height:calc(100dvh - 185px); }
+html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dvh; }
+@media(max-width:640px) {
+  header { flex-wrap:wrap; gap:6px 12px; font-size:14px; }
+  #seriesDialog { max-width:none; width:100%; max-height:96vh; max-height:96dvh; margin:auto 0 0; padding:16px; border-radius:20px 20px 0 0; }
+  .seriesTiles { grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
+  #seriesDialog .seriesTiles button { font-size:13px; }
+}
+@media(max-width:345px) {
+  .seriesTiles { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .seriesReader > button,.seriesHead button { padding-inline:6px; }
+  #seriesDialog .seriesHead button { font-size:14px; }
+}
+@media(max-height:515px) {
+  #seriesDialog[open],.seriesGrid,.seriesBody { gap:6px; }
+  #seriesDialog { padding-block:10px; max-height:100dvh; }
+  .seriesGrid { min-height:150px; }
+}
+@media(prefers-color-scheme:dark) {
+  #seriesDialog { --series-bg:#1e2c27; --series-ink:#eff7f1; --series-line:#516b60; --selected:#1b7563; }
+  #seriesTask,.seriesCard { background:#243d35; }
+}

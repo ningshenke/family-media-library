@@ -148,7 +148,7 @@ async function syncPosition(owner, id, remote) {
     revision: remote.revision,
   };
   if (!pos.dirty && pos.revision > at.revision) return;
-  if (!pos.dirty || samePos(pos, at)) return finishPosition(pos, at);
+  if (!pos.dirty || (samePos(pos, at) && at.revision)) return finishPosition(pos, at);
   if (pos.revision !== at.revision) return finishPosition(pos, at, true);
   try {
     const saved = await call(route(id) + "/progress", "PUT", {
@@ -438,7 +438,15 @@ function syncAll() {
     const identity = await identify();
     if (identity.owner !== owner) throw Error("请重新打开当前账号的离线书房。");
     const errors = [];
-    for (const book of await list("books", owner)) {
+    const downloaded = await list("books", owner);
+    // Replay pending visits in reading order, not content-hash order.
+    downloaded.sort((a,b)=>(a.pendingOpen||0)-(b.pendingOpen||0));
+    if (downloaded.some(b=>b.format==="pdf" || b.format==="cbz")) {
+      try { await offlineSeries.refresh(downloaded); }
+      catch(e) { if (!sameLogin() || e.status===401) throw e; }
+    }
+    for (const book of downloaded) {
+      if (book.owner!==owner || !sameLogin()) return;
       try {
         await syncBook(book);
       } catch (e) {
