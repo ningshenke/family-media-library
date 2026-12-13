@@ -36,7 +36,7 @@ async function action(fn) {
     document.body.removeAttribute("aria-busy");
   }
 }
-async function api(path, method = "GET", body, signal) {
+async function api(path, method = "GET", body, signal, keepalive = false) {
   const headers = {};
   const requestToken = token;
   if (requestToken) headers.Authorization = "Bearer " + requestToken;
@@ -47,6 +47,7 @@ async function api(path, method = "GET", body, signal) {
     body: JSON.stringify(body),
     cache: "no-store",
     signal,
+    keepalive,
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
@@ -63,6 +64,7 @@ async function api(path, method = "GET", body, signal) {
   return response.status === 204 ? null : response.json();
 }
 async function resetSession() {
+  comicStrip.reset();
   activityMeter.reset();
   readingAssist.reset();mediaClasses.reset();
   statistics.close();
@@ -256,6 +258,10 @@ function drawBooks() {
 async function openBook(book, target = null) {
   const path = "/books/" + book.id;
   const detail = await api(path);
+  if (target?.paged && detail.revision !== target.expectedRevision) {
+    await loadCollection();
+    throw Error("另一客户端已保存新位置，请重新打开书籍以接续阅读");
+  }
   const state = {
     book,
     ...detail,
@@ -270,11 +276,15 @@ async function openBook(book, target = null) {
     state.corrections = detail.correctionRevision ? await api(path+"/corrections") : {revision:0,canUndo:false,items:[]};
   }
   const page = target?.page ?? state.page;
+  if (!target?.paged && target?.page == null && state.imageY != null && comicStrip.supports(book)) {
+    return comicStrip.open(book, state.issue, state);
+  }
   const offset = target?.offset ?? (page === state.page ? state.offset ?? 0 : 0);
   state.showPdfQuote = Boolean(state.pdf?.reflow && target?.quote);
   const result = await readAnnotatedPage(state, page);
   checkBookmarkQuote(result.text, target);
-  if (!state.imagePublication && (state.revision === 0 || page !== state.page || offset !== state.offset)) {
+  if (!state.imagePublication && (state.revision === 0 || page !== state.page || offset !== state.offset ||
+      (target?.paged && state.imageY != null))) {
     const saved = await api(path + "/progress", "PUT", {
       page,
       offset,
@@ -309,6 +319,7 @@ async function drawPage(result, offset, target) {
   $("visits").replaceChildren();
   const { book, toc } = reading;
   $("pdfJump").hidden = !reading.pdf;
+  $("readStrip").hidden = !comicStrip.supports(book);
   $("downloadBook").href="/offline/?book="+encodeURIComponent(book.id);
   $("openEdition").textContent=reading.imagePublication ? "打开图册" : "出版排版";
   $("openEdition").hidden = !publicationFormat(book.format);
@@ -371,13 +382,15 @@ $("history").ontoggle = async () => {
         (displayPageIndex(visit.page,state.pageOrder) + 1) +
         " 页 · " +
         (chapter?.title || state.book.title) +
-        (visit.offset ? " · 第 " + (visit.offset + 1) + " 字" : "");
+        (visit.imageY != null ? " · 图页 " + Math.floor(visit.imageY / 100) + "%" :
+          visit.offset ? " · 第 " + (visit.offset + 1) + " 字" : "");
       const restore = button(label, async () => {
+        if (visit.imageY != null) return comicStrip.open(state.book,state.issue,state,visit);
         await turn(visit.page, visit.offset ?? 0);
         notice("已恢复到第 " + (displayPageIndex(visit.page,state.pageOrder) + 1) + " 页。");
       });
       restore.disabled =
-        visit.page === state.page && visit.offset === state.offset;
+        visit.imageY == null && visit.page === state.page && visit.offset === state.offset;
       const row = element("div", "", "visit");
       row.append(restore, element("small", when));
       $("visits").append(row);
@@ -626,6 +639,7 @@ async function connectActivity() {
   }
 }
 room.init();
+comicStrip.init();
 notebookRestore.init();readingAssist.init();chapterSummary.init();mediaClasses.init();
 action(async () => {
   token = await readerDeviceSession.restore();

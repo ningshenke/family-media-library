@@ -67,6 +67,10 @@ const comicSeries = (() => {
       const read = button(recent.book.page == null ? "阅读" : "继续阅读",()=>open(group,Number(select.value)),"primary");
       select.onchange = () => {read.textContent = chapters[Number(select.value)].book.page == null ? "阅读" : "继续阅读";};
       foot.append(read);
+      foot.append(button("连续阅读", () => {
+        const index = Number(select.value);
+        return comicStrip.open(chapters[index].book, {group, index});
+      }));
       const countOutside = outside(group).length;
       if (countOutside && countOutside <= 500) foot.append(button("加入整套到书架", () => addToShelf(group)));
       const details = element("details","","issueList");

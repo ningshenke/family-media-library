@@ -468,13 +468,15 @@ pub async fn detail(
             let artwork=crate::epub::image_publication(db,&id)?;
             let saved = db
                 .query_row(
-                    "SELECT page,offset,revision FROM progress WHERE user_id=? AND book=?",
+                    "SELECT page,offset,revision,image_y FROM progress
+                     LEFT JOIN comic_positions USING(user_id,book,revision) WHERE user_id=? AND book=?",
                     params![uid, id],
                     |r| {
                         Ok((
                             r.get::<_, u32>(0)?,
                             r.get::<_, u32>(1)?,
                             r.get::<_, i64>(2)?,
+                            r.get::<_, Option<u32>>(3)?,
                         ))
                     },
                 )
@@ -500,7 +502,7 @@ pub async fn detail(
                 serde_json::from_str(&raw).map_err(Error::internal)?
             }else{Vec::new()};
             let first=if online || artwork {toc.first().and_then(|x|x["page"].as_u64()).unwrap_or(0) as u32}else{0};
-            let (page,offset,revision)=saved.unwrap_or((first,0,0));
+            let (page,offset,revision,image_y)=saved.unwrap_or((first,0,0,None));
             let mut spans = db.prepare("SELECT units FROM reading_spans WHERE book=? AND total>0 ORDER BY page")?;
             let page_units = spans.query_map([&id], |row| row.get::<_,u32>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut extensions = Vec::new();
@@ -511,7 +513,7 @@ pub async fn detail(
             }
             let (pages, format): (u32, String) = db.query_row("SELECT pages,format FROM books WHERE id=?",[&id],|r| Ok((r.get(0)?,r.get(1)?)))?;
             Ok(Json(
-                json!({"format":format,"networkEdition":Value::Null,"pageUnits":page_units,"chapterExtensions":extensions, "imagePublication":artwork, "pageOrder":page_order, "pages":pages, "correctionRevision":crate::corrections::revision(db,uid,&id)?, "txtLayout":crate::txt_layout::for_book(db,uid,&id)?, "cover":crate::covers::state(db,uid,&id)?, "title":crate::metadata::effective_title(db,uid,&id)?, "page":page, "offset":offset, "revision":revision, "toc":toc,"publicationToc":publication_toc, "pdf":crate::pdf::settings(db,uid,&id)?, "shelf":crate::reading_status::snapshot(db,uid,&id)?}),
+                json!({"format":format,"networkEdition":Value::Null,"pageUnits":page_units,"chapterExtensions":extensions, "imagePublication":artwork, "pageOrder":page_order, "pages":pages, "correctionRevision":crate::corrections::revision(db,uid,&id)?, "txtLayout":crate::txt_layout::for_book(db,uid,&id)?, "cover":crate::covers::state(db,uid,&id)?, "title":crate::metadata::effective_title(db,uid,&id)?, "page":page, "offset":offset, "revision":revision, "imageY":image_y, "toc":toc,"publicationToc":publication_toc, "pdf":crate::pdf::settings(db,uid,&id)?, "shelf":crate::reading_status::snapshot(db,uid,&id)?}),
             ))
         })
         .await

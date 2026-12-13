@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/comic.css" />
     <script src="/comic.js" defer></script>
     <script src="/comic-series.js" defer></script>
+    <script src="/comic-strip.js" defer></script>
     <script src="/pdf-layout.js" defer></script>
     <script src="/pdf-figures.js" defer></script>
     <script src="/pdf-reader.js" defer></script>
@@ -781,6 +782,7 @@
           <div class="pageControl">
             <label id="comicIssueBar" hidden><span class="visuallyHidden">漫画分话</span><select id="comicIssue"></select></label>
             <div id="pdfJump" hidden><label><span class="visuallyHidden">原书页码</span><input id="pdfPage" type="number" min="1" /></label><button id="pdfTurn">跳页</button></div>
+            <button id="readStrip" type="button" hidden>连读</button>
           </div>
           <h1 id="chapter"></h1>
           <div id="readingOptions" hidden>
@@ -895,6 +897,25 @@
       </section>
       <noscript>此书房需要启用 JavaScript。</noscript>
     </main>
+    <dialog id="strip" aria-label="连续阅读">
+      <header>
+        <button id="stripBack" type="button">← 书房</button>
+        <span id="stripTitle"></span>
+        <button id="stripPaged" type="button">单页</button>
+      </header>
+      <div id="stripView" tabindex="0" aria-label="上下滑动阅读，点图页隐藏或显示菜单" autofocus>
+        <div id="stripPages"></div>
+        <div id="stripTail" aria-hidden="true"></div>
+      </div>
+      <footer>
+        <select id="stripIssue" aria-label="跳至分话"></select>
+        <input type="range" id="stripRange" min="1" aria-label="跳至本话页码" />
+        <span id="stripCount"></span>
+      </footer>
+      <div id="stripMessage" role="status" hidden>
+        <span></span><button type="button" id="stripRetry">重试</button>
+      </div>
+    </dialog>
   <dialog id="fileIdentity" aria-labelledby="fileIdentityHeading">
     <h2 id="fileIdentityHeading">核对文件配对</h2>
     <p id="fileIdentityPath" class="meta"></p>

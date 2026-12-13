@@ -253,17 +253,26 @@ class ReadingActivity : Activity() {
         selection = null
     }
 
+    private fun readingPage(): Boolean =
+        web.title == "阅读 · Reader RS" || web.title?.endsWith(" · 家庭书房") == true
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val turn = when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_DOWN -> "next"
             KeyEvent.KEYCODE_VOLUME_UP -> "prev"
             else -> return super.onKeyDown(keyCode, event)
         }
-        if (web.title != "阅读 · Reader RS") return super.onKeyDown(keyCode, event)
+        if (!readingPage()) return super.onKeyDown(keyCode, event)
         if (event.repeatCount == 0) {
             val editionTurn = if (turn == "next") "editionNext" else "editionPrev"
             web.evaluateJavascript(
                 """(() => {
+                    const strip = document.getElementById('strip');
+                    if (strip?.open) {
+                        const view = document.getElementById('stripView');
+                        view.scrollBy(0, Math.round(view.clientHeight * ('$turn' === 'next' ? 0.9 : -0.9)));
+                        return;
+                    }
                     if (document.querySelector('dialog[open]:not(#editionDialog)')) return;
                     const button = document.getElementById('editionDialog')?.open ? '$editionTurn' : '$turn';
                     document.getElementById(button)?.click();
@@ -274,7 +283,7 @@ class ReadingActivity : Activity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (web.title == "阅读 · Reader RS" && keyCode in listOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN)) return true
+        if (readingPage() && keyCode in listOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN)) return true
         return super.onKeyUp(keyCode, event)
     }
 

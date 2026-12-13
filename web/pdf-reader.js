@@ -106,7 +106,7 @@ function pdfFromRanges(view, lib, length, getRange, worker) {
           reject(e);
           if (!view.abort.signal.aborted) {
             view.error = e;
-            $("pdfStatus").textContent = e.message;
+            if (!view.strip) $("pdfStatus").textContent = e.message;
             view.task?.destroy().catch(() => {});
           }
         });

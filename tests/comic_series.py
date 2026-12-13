@@ -4,6 +4,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import tempfile
+from zipfile import ZipFile
 
 from browser_session import browser_session
 from comic_groups import picture, pictures
@@ -30,6 +31,26 @@ def pdf(shade):
     return data
 
 
+def check_strip(admin, other, book):
+    path="/books/"+book
+    current=admin.call(path)
+    old=other.call(path)
+    write=dict(page=0,offset=0,imageY=4375,revision=current["revision"])
+    for change in [dict(imageY=10000),dict(offset=1)]:
+        admin.call(path+"/progress","PUT",{**write,**change},status=400)
+    result=admin.call(path+"/progress","PUT",write)
+    admin.call(path+"/progress","PUT",dict(write,imageY=9021),status=409)
+    same=admin.call(path)
+    assert same["imageY"]==4375 and same["revision"]==result["revision"]
+    assert (other.call(path)["imageY"],other.call(path)["revision"])==(old["imageY"],old["revision"])
+    # Old clients save normal page positions. Never attach an earlier image
+    # offset to such a revision, but retain it when reading history.
+    admin.call(path+"/progress","PUT",dict(page=1,offset=0,revision=same["revision"]))
+    assert admin.call(path)["imageY"] is None
+    history=admin.call(path+"/progress/history")
+    assert "imageY" not in history[0] and history[1]["imageY"]==4375
+
+
 def exercise(root, args):
     books = root/"books"
     album = books/"绘本"
@@ -42,6 +63,9 @@ def exercise(root, args):
         for page in (1,2):
             (folder/f"{page}.png").write_bytes(picture(i*40+page))
     login = {"name":"馆员","password":secrets.token_urlsafe(24)}
+    with ZipFile(books/"多页.cbz","w") as cbz:
+        for i in range(16):
+            cbz.writestr(f"{i:02}.png",picture(90+i))
     with instance(root,args.old_image) as (guest,cid):
         code=subprocess.check_output(["docker","exec",cid,"reader-rs-server","setup-code"],text=True).strip()
         admin=Client(guest.base,guest.call("/auth/setup","POST",dict(login,code=code))["token"])
@@ -74,6 +98,19 @@ def exercise(root, args):
             with browser_session(guest.base,root,login["password"]) as run:
                 assert "resumed" in run(Path(__file__).with_name("comic_series_browser.cjs"))
             print("PASS browser switched issues and resumed on the saved page",flush=True)
+            with browser_session(guest.base,root,login["password"]) as run:
+                assert "stripResumed" in run(Path(__file__).with_name("comic_strip_browser.cjs"))
+            print("PASS continuous reading across issues, resize, backward scroll and paged mode",flush=True)
+            with browser_session(guest.base,root,login["password"]) as run:
+                assert "retryAndConflict" in run(Path(__file__).with_name("comic_strip_failure.cjs"))
+            print("PASS corrupt image, interrupted save, retry and competing progress",flush=True)
+        member={"name":"读者","password":secrets.token_urlsafe(24)}
+        admin.call("/users","POST",member)
+        other=Client(guest.base,guest.call("/auth/login","POST",member)["token"])
+        for fmt in ("comic-dir","cbz","pdf"):
+            book=next(b for b in admin.call("/books") if b["format"]==fmt)
+            check_strip(admin,other,book["id"])
+        print("PASS image position boundaries, member isolation, stale clients and history",flush=True)
 
 
 if __name__=="__main__":

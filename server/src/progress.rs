@@ -17,6 +17,8 @@ pub struct Position {
     #[serde(flatten)]
     at: Locator,
     revision: i64,
+    #[serde(rename = "imageY")]
+    image_y: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -31,6 +33,8 @@ pub struct Visit {
     offset: u32,
     revision: i64,
     saved_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_y: Option<u32>,
 }
 
 pub async fn save(
@@ -46,7 +50,23 @@ pub async fn save(
             let uid = user(&tx, &key)?.id;
             available(&tx, uid, &book)?;
             position.at.checked_body(&tx, &book)?;
+            if let Some(y) = position.image_y {
+                let supported: bool = tx.query_row(
+                    "SELECT format IN ('pdf','cbz','comic-dir') FROM books WHERE id=?",
+                    [&book],
+                    |r| r.get(0),
+                )?;
+                if !supported || y >= 10000 || position.at.offset != 0 {
+                    return Err(Error::bad("图页位置无效"));
+                }
+            }
             let revision = write(&tx, uid, &book, position.at, position.revision)?;
+            if let Some(y) = position.image_y {
+                tx.execute(
+                    "INSERT INTO comic_positions(user_id,book,revision,image_y) VALUES(?,?,?,?)",
+                    params![uid, book, revision, y],
+                )?;
+            }
             tx.commit()?;
             Ok(Json(Revision { revision }))
         })
@@ -64,7 +84,8 @@ pub async fn history(
             let uid = user(db, &key)?.id;
             available(db, uid, &book)?;
             let mut query = db.prepare(
-                "SELECT page,revision,saved_at,offset FROM progress_history
+                "SELECT page,revision,saved_at,offset,image_y FROM progress_history
+             LEFT JOIN comic_positions USING(user_id,book,revision)
              WHERE user_id=? AND book=? ORDER BY revision DESC LIMIT 50",
             )?;
             let rows = query.query_map(params![uid, book], |r| {
@@ -72,6 +93,7 @@ pub async fn history(
                     page: r.get(0)?,
                     revision: r.get(1)?,
                     saved_at: r.get(2)?,
+                    image_y: r.get(4)?,
                     offset: r.get(3)?,
                 })
             })?;
