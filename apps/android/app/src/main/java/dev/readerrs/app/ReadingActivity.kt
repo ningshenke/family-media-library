@@ -242,7 +242,7 @@ class ReadingActivity : Activity() {
                     "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/style.css" -> "style.css" to "text/css"
                     "/offline/cinema.css" -> "cinema.css" to "text/css"
-                    "/offline/cinema.js", "/offline/media-time.js" -> url.lastPathSegment!! to "text/javascript"
+                    "/offline/comic-strip.js", "/offline/cinema.js", "/offline/media-time.js" -> url.lastPathSegment!! to "text/javascript"
                     "/offline/series-queue.js", "/offline/series.js", "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/book-transfer.js", "/offline/narration.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {
@@ -423,7 +423,7 @@ class ReadingActivity : Activity() {
             val editionTurn = if (turn == "next") "editionNext" else "editionPrev"
             web.evaluateJavascript(
                 """(() => {
-                    if (document.getElementById('issueBrowser')?.open) return;
+                    if (document.getElementById('issueBrowser')?.open || document.getElementById('seriesDialog')?.open) return;
                     const strip = document.getElementById('strip');
                     if (strip?.open) {
                         const view = document.getElementById('stripView');

@@ -33,8 +33,9 @@ function mountBookNavigator(host, run, go, saveScroll) {
   let map=null, prefix=[], position=null, scrollTimer, gestureUntil=0;
   const menu=readingMenu(host,run,go,theme);
   let paperPort=null;
+  const strip=document.getElementById("strip");
   function syncPaper(){
-    const paper=document.body.dataset.panel==="watch" ? "night" : document.documentElement.dataset.readingTheme;
+    const paper=strip?.open || document.body.dataset.panel==="watch" ? "night" : document.documentElement.dataset.readingTheme;
     try{paperPort?.postMessage(paper || "default");}
     catch{paperPort=null;}
   }
@@ -43,6 +44,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
     paperPort?.close();paperPort=event.ports[0];syncPaper();
   });
   new MutationObserver(syncPaper).observe(document.body,{attributes:true,attributeFilter:["data-panel"]});
+  if(strip)new MutationObserver(syncPaper).observe(strip,{attributes:true,attributeFilter:["open"]});
   const gesture=()=>{if(!menu.isOpen())gestureUntil=performance.now()+1600;};
   window.addEventListener("wheel",gesture,{passive:true});
   window.addEventListener("touchmove",gesture,{passive:true});

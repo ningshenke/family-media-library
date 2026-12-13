@@ -74,6 +74,7 @@ function panel(name) {
     name === "reader" ? "阅读 · Reader RS" : "离线书房 · Reader RS";
 }
 function lockShelf() {
+  comicStrip.reset();
   seriesQueue.reset();
   offlineSeries.reset();
   offlineMedia.reset();
@@ -119,7 +120,8 @@ function size(bytes) {
     : Math.ceil(bytes / 1024) + " KiB";
 }
 const labelPos = (p, book = current) =>
-  "第 " + (displayPageIndex(p.page, book?.imagePublication ? book.plan.numbers : null) + 1) + " 页 · 第 " + (p.offset + 1) + " 字";
+  "第 " + (displayPageIndex(p.page, book?.imagePublication ? book.plan.numbers : null) + 1) + " 页 · " +
+  (p.imageY==null ? "第 " + (p.offset + 1) + " 字" : "图内 " + p.imageY/100 + "%");
 function card(title) {
   const el = node("div", null, "card");
   el.append(node("h2", title));
@@ -223,6 +225,12 @@ async function renderShelf() {
       ),
     );
     const controls = [button("离线阅读", () => openBook(book))];
+    if (stripSource.supports(book)) {
+      if (pos?.imageY!=null && includesPage(book.plan,pos.page)) {
+        el.append(node("p",labelPos(pos,book)));
+        controls.push(button("单页阅读",()=>openBook(book,null,true)));
+      } else controls.push(button("连续阅读", () => offlineSeries.strip(book)));
+    }
     if (book.shelfState?.onShelf && !book.shelfDraft?.conflict) {
       const mark = book.shelfDraft ? book.shelfDraft.mark : book.shelfState.mark;
       controls.push(readingMarkControl(book.title,mark, value => run(async () => {
@@ -242,6 +250,7 @@ async function renderShelf() {
             book.id,
             pos.kept.page,
             pos.kept.offset,
+            {imageY:pos.kept.imageY,gen:book.gen},
           );
           await openBook(book);
         }),
@@ -442,12 +451,15 @@ async function download(initial, signal) {
   }
 }
 
-async function openBook(book, edge) {
+async function openBook(book, edge, paged=false) {
   offlineFinder.reset();
   current = await one("books", owner, book.id);
   if (!current) throw Error("下载已移除。");
   const pos = await one("positions", owner, book.id),
     inside = includesPage(current.plan, pos.page);
+  if (!paged && !edge && inside && pos.imageY != null && stripSource.supports(current))
+    return offlineSeries.strip(current);
+  $("readStrip").hidden=!stripSource.supports(current);
   resetOfflinePdf();
   $("write").parentElement.hidden=$("notes").hidden=$("text").hidden=false;
   $("openEdition").textContent=current.imagePublication ? "打开图册" : "出版排版";
@@ -719,6 +731,7 @@ async function showConflicts(book) {
 }
 async function synchronize(background=false) {
   const account=owner;
+  await comicStrip.checkpoint();
   activityMeter.sample(true);await activityMeter.flush(true);
   await syncAll();
   if (!sameLogin() || owner!==account) return;
@@ -862,6 +875,7 @@ const offlineFinder = createTextFinder({
 });
 initEdition(openDownloadedEdition);
 comicReader.init({go:n=>run(()=>turnPage(n)),step:n=>run(()=>move(n)),error:m=>tell(m,true)});
+comicStrip.init();
 initOfflinePdf();
 $("prev").onclick = () => run(() => (editionView ? moveEdition(-1) : move(-1)));
 $("next").onclick = () => run(() => (editionView ? moveEdition(1) : move(1)));

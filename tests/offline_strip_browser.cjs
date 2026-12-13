@@ -1,0 +1,143 @@
+async page=>{
+  const base=new URL(page.url()).origin;
+  const el=id=>page.locator("#"+id);
+  const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
+  const click=async l=>{await idle();await l.click({timeout:6000});};
+  const button=(name,scope=el("books"))=>scope.getByRole("button",{name,exact:true});
+  const tile=n=>el("seriesDialog").locator(".seriesTiles button").filter({hasText:"第00"+n+"话"});
+  const check=(ok,reason)=>{if(!ok)throw Error(reason);};
+  const errors=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  const surface=(issue,number)=>page.locator('#stripPages [data-issue="'+(issue-1)+'"][data-page="'+number+'"]');
+  async function locate(issue,number,ratio){
+    const node=surface(issue,number);
+    await node.waitFor({timeout:7000});
+    await node.evaluate((n,ratio)=>{
+      const box=document.getElementById("stripView"), rect=n.getBoundingClientRect();
+      box.scrollTop+=rect.top-box.getBoundingClientRect().top+ratio*rect.height;
+    },ratio);
+    await anchor(issue,number,ratio);
+  }
+  async function anchor(issue,number,ratio){
+    await page.waitForFunction(([index,pg,y])=>{
+      const top=document.getElementById("stripView").getBoundingClientRect().top;
+      const n=document.querySelector('#stripPages [data-issue="'+index+'"][data-page="'+pg+'"]');
+      if(!n)return false;
+      const r=n.getBoundingClientRect();
+      return r.height>10 && Math.abs(top-r.top-y*r.height)<2 &&
+        document.getElementById("stripRange").value===String(pg);
+    },[issue-1,number,ratio],{timeout:6500});
+  }
+  let stage="download";
+  try {
+    await page.setViewportSize({width:390,height:844});
+    await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);
+    await click(el("enter"));await el("collection").waitFor();
+    const ids=await page.evaluate(async()=>(await api("/comic-series"))[0].chapters.map(c=>c.book));
+    await page.goto(base+"/offline/");
+    await click(el("seriesCatalog"));
+    await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+    for(const n of [1,2,3,5])await click(tile(n));
+    await click(button("下载所选",el("seriesDialog")));
+    await page.waitForFunction(()=>document.getElementById("message").textContent.includes("漫画已下载"),null,{timeout:30000});
+    await page.context().setOffline(true);
+    await page.reload();
+    stage="restore server anchor and prefetch";
+    await click(button("阅读 · 第001话"));
+    await anchor(1,3,.675);
+    await surface(2,1).waitFor({timeout:6500});
+    check(await surface(2,1).evaluate(n=>n.getContext("2d").getImageData(n.width/2,n.height/2,1,1).data[3]===255),"empty PDF");
+    check(await page.evaluate(async id=>!(await one("positions",owner,id)).dirty &&
+      !(await one("books",owner,id)).pendingOpen,ids[2]),"prefetch marked as read");
+    for(const [width,height] of [[320,568],[844,390],[1180,760],[390,844]]){
+      await page.setViewportSize({width,height});
+      await anchor(1,3,.675);
+      check(await el("strip").evaluate(d=>d.scrollWidth<=d.clientWidth &&
+        d.querySelector("footer").scrollWidth<=d.clientWidth),"overflow "+width);
+    }
+    stage="cross PDF";
+    await locate(2,1,.5);await locate(2,2,.42);
+    await surface(3,1).waitFor({timeout:7500});
+    await locate(3,1,.625);
+    await page.waitForFunction(async id=>Math.abs((await one("positions",owner,id)).imageY-6250)<40,ids[3]);
+    await el("stripView").click({position:{x:180,y:180}});
+    check(!await el("stripBack").isVisible(),"did not enter focus");
+    await anchor(3,1,.625);
+    await el("stripView").click({position:{x:180,y:180}});
+    await anchor(3,1,.625);
+    stage="cold reload";
+    await page.reload();
+    await click(button("阅读 · 第003话"));
+    await anchor(3,1,.625);
+    await locate(3,2,.8);
+    await locate(3,3,.75);
+    await page.waitForFunction(()=>document.getElementById("stripTail").textContent.includes("补充下载"));
+    check(await surface(4,1).count()===0,"skipped the missing fourth issue");
+    await locate(3,1,.625);
+    await click(el("stripBack"));
+    await idle();
+    stage="damaged neighbor";
+    await page.evaluate(async id=>{
+      const b=await one("books",owner,id);
+      window.neighbor=await one("assets",owner,id,b.gen,1);
+      await transaction(["assets"],"readwrite",s=>read(s.assets.put({...window.neighbor,checksum:"corrupt"})));
+    },ids[3]);
+    await click(button("阅读 · 第003话"));
+    await el("stripRetry").waitFor({timeout:7000});
+    await anchor(3,1,.625);
+    await page.evaluate(()=>transaction(["assets"],"readwrite",s=>read(s.assets.put(window.neighbor))));
+    await click(el("stripRetry"));await surface(3,2).waitFor({timeout:5500});
+    await anchor(3,1,.625);
+    await click(el("stripIssue"));
+    await click(tile(2));
+    await anchor(2,2,.42);
+    await click(el("stripIssue"));
+    await click(tile(3));
+    await anchor(3,1,.625);
+    await click(el("stripBack"));await idle();
+    stage="same page conflict";
+    const token=await page.evaluate(()=>localStorage.getItem("reader.session"));
+    const response=await page.request.put(base+"/api/v1/books/"+ids[3]+"/progress",{
+      headers:{Authorization:"Bearer "+token},data:{page:0,offset:0,imageY:1500,revision:0}});
+    check(response.ok(),"conflict fixture");
+    await page.context().setOffline(false);
+    await click(el("books").getByRole("button",{name:/处理冲突/}));
+    await button("使用服务器位置",el("conflicts")).waitFor({timeout:6000});
+    const text=await el("conflicts").innerText();
+    check(text.includes("图内 15%") && /图内 6[12]/.test(text),"positions indistinguishable "+text);
+    await click(button("使用服务器位置",el("conflicts")));
+    await click(el("resolveBack"));
+    await click(el("books").locator(".seriesCard summary"));
+    await click(button("恢复保留的本机位置"));
+    await anchor(3,1,.625);
+    await click(el("stripBack"));
+    await click(el("sync"));await idle();
+    check(!await el("books").getByRole("button",{name:/处理冲突/}).count(),"unresolved positions");
+    stage="partial book";
+    await click(el("catalog"));
+    await el("catalogBook").selectOption({label:"山海"});
+    await idle();
+    await el("first").fill("2");
+    await el("last").fill("4");
+    await click(el("download"));
+    const card=el("books").locator(".card").filter({has:page.getByRole("heading",{name:"山海",exact:true})});
+    const strip=button("连续阅读",card);
+    await strip.waitFor({timeout:7000});
+    await page.context().setOffline(true);
+    await click(strip);
+    await anchor(1,2,0);
+    await locate(1,3,.44);
+    await surface(1,4).waitFor({timeout:6000});
+    check(await el("stripRange").evaluate(n=>n.min==="2" && n.max==="4") &&
+      !await surface(1,1).count() && !await surface(1,5).count(),"partial limits");
+    await click(el("stripBack"));await idle();
+    await page.context().setOffline(false);
+    await page.waitForFunction(async()=>!(await list("positions",owner)).some(p=>p.dirty || p.conflict),null,{timeout:10000});
+    check(!errors.length,errors.join(" / "));
+    return {offlineStrip:true};
+  }catch(e){
+    const state=await page.evaluate(()=>["stripIssue","stripCount","stripMessage","message"].map(id=>
+      document.getElementById(id)?.innerText.slice(0,120)).join(" ")).catch(()=>"");
+    throw Error(stage+" "+state+" "+errors.join(" / ").slice(0,100)+" "+e.message.slice(0,300));
+  }finally{await page.context().setOffline(false);}
+}

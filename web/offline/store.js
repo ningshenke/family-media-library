@@ -192,6 +192,7 @@ function cleanPosition(owner, id, remote) {
     id,
     page: remote.page,
     offset: remote.offset,
+    imageY: remote.imageY ?? null,
     revision: remote.revision,
   };
 }
@@ -275,15 +276,22 @@ async function eraseBook(owner, id) {
     },
   );
 }
-async function saveLocalPosition(owner, id, page, offset) {
-  await transaction(["positions", "books"], "readwrite", async (s) => {
+async function saveLocalPosition(owner, id, page, offset, {imageY=null, gen, expected, visit=false}={}) {
+  return transaction(["positions", "books"], "readwrite", async (s) => {
     const book=await read(s.books.get([owner, id]));
     if (!book) throw Error("此下载已被移除");
+    if (gen && book.gen!==gen) throw Error("下载已更新，请返回书房重新打开。");
     const pos = await read(s.positions.get([owner, id]));
-    if (pos.page === page && pos.offset === offset && (!book.series || pos.revision || pos.dirty)) return;
-    await read(
-      s.positions.put({ ...pos, page, offset, dirty: true, stamp: uid() }),
-    );
+    // A sync acknowledgement may advance the revision while we scroll. A
+    // different, newly pulled position must not be silently overwritten.
+    if (expected && !samePos(pos,expected) && !samePos(pos,{page,offset,imageY}))
+      throw Error("另一端已更新阅读位置，请返回书房查看。");
+    if (visit && book.shelfState)
+      await read(s.books.put({...book,pendingOpen:Math.max(book.pendingOpen || 0,Date.now())}));
+    if (samePos(pos,{page,offset,imageY}) && (!book.series || pos.revision || pos.dirty)) return pos;
+    const next = { ...pos, page, offset, imageY, dirty: true, stamp: uid() };
+    await read(s.positions.put(next));
+    return next;
   });
 }
 async function saveLocalNote(owner, id, item, change) {

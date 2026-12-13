@@ -4,18 +4,18 @@
 // to a page while inserting or removing neighbours, including across books.
 const comicStrip = (() => {
   let current = null;
-  const supports = book => book.format === "pdf" || comicFormat(book.format);
-  const active = s => !!s && s === current && s.account === token;
+  const active = s => !!s && s === current && !!s.account && s.account === stripSource.account();
   const view = () => $("stripView");
   const pages = () => $("stripPages");
   const locationOf = (s, index, page) => ({index, page, book:s.chapters[index].book});
   function neighbor(s, item, dir) {
     let {page,index,book} = item;
     page += dir;
-    if (page < 0 || page >= book.pages) {
+    if (page < (book.firstPage ?? 0) || page >= book.pages) {
       index += dir;
-      if (!s.chapters[index]) return null;
-      page = dir > 0 ? 0 : s.chapters[index].book.pages - 1;
+      const other=s.chapters[index]?.book;
+      if (!other || !stripSource.adjacent(book,other,dir)) return null;
+      page = dir > 0 ? (other.firstPage ?? 0) : other.pages - 1;
     }
     return locationOf(s,index,page);
   }
@@ -68,8 +68,7 @@ const comicStrip = (() => {
     clearTimeout(s.timer);
     s.resize.disconnect();
     cancelRender(s);
-    nowPlaying.inStrip(false);
-    issueBrowser.close();
+    stripSource.close();
     $("strip").close();
     $("stripIssue").replaceChildren();
     $("stripIssue").onclick = null;
@@ -85,10 +84,10 @@ const comicStrip = (() => {
     let doc = s.docs.get(book.id);
     if (!doc || doc.error) {
       if (doc) disposePdf(doc);
-      doc = {strip:true, state:{book}, abort:new AbortController()};
+      doc = {strip:true, state:{book,download:book}, abort:new AbortController()};
       s.docs.set(book.id,doc);
       try {
-        doc.opening = openOnlinePdf(doc);
+        doc.opening = stripSource.pdf(doc);
         doc.pdf = await doc.opening;
         doc.opening = null;
         if (doc.retired) return;
@@ -107,7 +106,7 @@ const comicStrip = (() => {
     const scale = Math.min(width/natural.width, 8192/natural.height,
       Math.sqrt(3200000 / (natural.width * natural.height)));
     const viewport = leaf.getViewport({scale});
-    const canvas = element("canvas","");
+    const canvas = document.createElement("canvas");
     canvas.width = Math.max(1,Math.round(viewport.width));
     canvas.height = Math.max(1,Math.round(viewport.height));
     canvas.style.aspectRatio = natural.width + " / " + natural.height;
@@ -124,7 +123,7 @@ const comicStrip = (() => {
     const {book,page} = item;
     const signal = s.abort.signal;
     if (!s.details.has(book.id)) {
-      const detail = await api("/books/"+book.id,"GET",undefined,signal);
+      const detail = await stripSource.position(book,signal);
       if (!active(s) || s.run !== run) return;
       s.details.set(book.id,detail);
     }
@@ -132,11 +131,7 @@ const comicStrip = (() => {
     if (book.format === "pdf") {
       node = await renderPdf(s,item);
     } else {
-      const response = await fetch(root+"/books/"+book.id+"/comic/"+page,{
-        signal,headers:{Authorization:"Bearer "+s.account},cache:"no-store"
-      });
-      if (!response.ok) throw Error("图页不可用，请检查连接或重新扫描书库");
-      node = (await comicPicture(await response.blob())).image;
+      node = (await comicPicture(await stripSource.picture(book,page,signal,s.account))).image;
     }
     if (!active(s) || s.run !== run || !node) return;
     node.setAttribute("aria-label", s.chapters[item.index].label+" · 第 "+(page+1)+" 页");
@@ -147,6 +142,7 @@ const comicStrip = (() => {
   }
   function info(s, item) {
     const range = $("stripRange");
+    range.min = (item.book.firstPage ?? 0) + 1;
     range.max = item.book.pages;
     range.value = item.page + 1;
     $("stripCount").textContent = (item.page + 1) + " / " + item.book.pages;
@@ -172,10 +168,8 @@ const comicStrip = (() => {
     const detail = s.details.get(at.book.id);
     s.saving = (async () => {
       try {
-        const {revision} = await api("/books/"+at.book.id+"/progress","PUT",{
-          revision:detail.revision,page:at.page,offset:0,imageY:at.imageY
-        },undefined,keepalive);
-        Object.assign(detail,{revision,page:at.page,imageY:at.imageY});
+        const saved = await stripSource.save(at,detail,keepalive,s.saved?.book.id!==at.book.id);
+        Object.assign(detail,{...saved,page:at.page,offset:0,imageY:at.imageY});
         at.book.page = at.page;
         s.saved = at;
       } catch (e) {
@@ -206,9 +200,12 @@ const comicStrip = (() => {
     // a new revision (or a conflict on a second device) just for rounding.
     if (s.at && s.at.index === item.index && s.at.page === item.page &&
         Math.abs(s.at.imageY-imageY)*rect.height <= 10000) return;
+    const crossing=s.at && s.at.index!==item.index;
+    if (crossing) flush(s);
     s.at = at;
     clearTimeout(s.timer);
-    s.timer = setTimeout(()=>flush(s),340);
+    if (crossing) flush(s);
+    else s.timer = setTimeout(()=>flush(s),340);
   }
   function anchor(s, at) {
     const item = s.items.find(it=>it.index === at.index && it.page === at.page);
@@ -254,7 +251,8 @@ const comicStrip = (() => {
     try {
       while (active(s) && s.run===run) {
         prune(s);
-        $("stripTail").textContent = neighbor(s,s.items.at(-1),1) ? "" : "已读到最后一页";
+        const last=s.items.at(-1);
+        $("stripTail").textContent = neighbor(s,last,1) ? "" : stripSource.tail(last.book);
         const [target,dir] = pending(s);
         if (!target) break;
         const item = await render(s,target,run);
@@ -286,13 +284,13 @@ const comicStrip = (() => {
     const control = $("stripIssue");
     if (!s.group || control.value === String(index) && control.childElementCount) return;
     control.value = String(index);
-    control.replaceChildren(room.icon("grid"),element("span",s.chapters[index].label));
+    stripSource.label(control,s.chapters[index].label);
   }
   async function chooseIssue(s,index) {
     if (!active(s) || s.jumping || s.at?.index===index) return;
     const {book} = s.chapters[index];
     try {
-      const detail = s.details.get(book.id) ?? await api("/books/"+book.id,"GET",undefined,s.abort.signal);
+      const detail = s.details.get(book.id) ?? await stripSource.position(book,s.abort.signal);
       if (!active(s)) return;
       s.details.set(book.id,detail);
       await jump(s,index,detail.page,detail.imageY ?? 0);
@@ -304,6 +302,11 @@ const comicStrip = (() => {
   }
   async function jump(s, index, page, imageY = 0) {
     if (!active(s) || s.jumping) return;
+    const book=s.chapters[index].book;
+    if (page<(book.firstPage ?? 0) || page>=book.pages) {
+      page=book.firstPage ?? 0;
+      imageY=0;
+    }
     s.jumping = true;
     await flush(s);
     if (!active(s)) return;
@@ -353,25 +356,24 @@ const comicStrip = (() => {
     const at = s.at, failed = s.saveError;
     reset();
     if (paged && at && !failed) {
-      await openBook(at.book,{
-        issue:s.group ? {group:s.group,index:at.index} : null,page:at.page,
-        paged:true,expectedRevision:s.details.get(at.book.id).revision
-      });
+      await stripSource.paged(at,s);
     } else {
-      await loadCollection();
+      await stripSource.shelf();
     }
-    if (failed) notice(failed.message,true);
+    if (failed) stripSource.error(failed.message);
   }
   async function open(book, issue, detail, start) {
-    if (current || !supports(book)) return;
-    detail ||= await api("/books/"+book.id);
+    const account=stripSource.account();
+    if (!account || current || !stripSource.supports(book)) return;
+    detail ||= await stripSource.position(book);
+    if (current || stripSource.account()!==account) return;
     const group = issue?.group;
     const chapters = group?.chapters || [{book,label:book.title}];
     const index = issue?.index ?? 0;
     const name = group ? group.folder.split("/").at(-1) : book.title;
     const s = current = {
-      chapters,group,name,title:document.title,account:token,run:0,items:[],
-      saved:detail.imageY == null ? null : {index,book,page:detail.page,imageY:detail.imageY},
+      chapters,group,name,title:document.title,account,run:0,items:[],
+      saved:detail.imageY == null || stripSource.local ? null : {index,book,page:detail.page,imageY:detail.imageY},
       docs:new Map(),abort:new AbortController(),details:new Map([[book.id,detail]]),
       resize:new ResizeObserver(()=>{
         if (!active(s) || !s.at) return;
@@ -379,42 +381,40 @@ const comicStrip = (() => {
         fill(s);
       })
     };
-    stopSpeech();
-    closePdf();
+    stripSource.start();
     comicReader.close();
     document.title = name+" · 家庭书房";
     $("stripTitle").textContent = name;
     $("stripIssue").hidden = !group;
-    $("stripIssue").onclick = () => action(()=>issueBrowser.show({
+    $("stripIssue").onclick = () => stripSource.run(()=>stripSource.issues({
       group,index:s.at?.index ?? Number($("stripIssue").value),page:s.at?.page ?? null,
       select:i=>chooseIssue(s,i)
     }));
     $("strip").classList.remove("immersive");
-    nowPlaying.inStrip(true);
     $("strip").showModal();
     s.resize.observe(view());
     await jump(s,index,start?.page ?? detail.page,start?.imageY ?? detail.imageY ?? 0);
-    if (active(s) && s.at && !s.saveError && !s.loadError && detail.shelf) {
-      await api("/books/"+book.id+"/opened","POST",{at:Date.now()});
-    }
+    if (active(s) && s.at && !s.saveError && !s.loadError) await stripSource.opened?.(book,detail);
+  }
+  function checkpoint(){
+    if (!current || !current.items.length) return;
+    locate(current);
+    return flush(current,true);
   }
   function init() {
-    $("readStrip").onclick = ()=>action(async()=>{
-      await reading.progressWrite;
-      await open(reading.book,reading.issue,reading,{page:reading.page,imageY:0});
-    });
+    $("readStrip").onclick = ()=>stripSource.run(stripSource.fromPage);
     $("stripRange").onchange = e=>jump(current,current.at.index,Number(e.target.value)-1);
     $("stripRange").oninput = e=>{
       $("stripCount").textContent = e.target.value+" / "+e.target.max;
     };
-    $("stripBack").onclick = () => action(()=>leave());
-    $("stripPaged").onclick = () => action(()=>leave(true));
+    $("stripBack").onclick = () => stripSource.run(()=>leave());
+    $("stripPaged").onclick = () => stripSource.run(()=>leave(true));
     $("strip").onclose = () => {
-      if (current) leave().catch(e=>notice(e.message,true));
+      if (current && !$("strip").open) leave().catch(e=>stripSource.error(e.message));
     };
     $("strip").oncancel = event => {
       event.preventDefault();
-      action(()=>leave());
+      stripSource.run(()=>leave());
     };
     view().onscroll = ()=>{
       if (!current || current.leaving || !current.items.length) return;
@@ -425,14 +425,8 @@ const comicStrip = (() => {
       $("strip").classList.toggle("immersive");
       view().focus({preventScroll:true});
     };
-    const checkpoint = ()=>{
-      if (current && current.items.length) {
-        locate(current);
-        flush(current,true);
-      }
-    };
     window.addEventListener("pagehide",checkpoint);
     document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();});
   }
-  return {init,open,reset,supports};
+  return {init,open,reset,checkpoint,supports:stripSource.supports};
 })();

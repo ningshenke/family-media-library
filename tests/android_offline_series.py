@@ -57,6 +57,23 @@ def exercise(root, args):
     tap("阅读 · 第002话")
     wait_for(lambda: visible("2 / 2 页"), "saved page after process restart")
     print("PASS stopped host, Android cold launch, volume keys, cross-format navigation and restored page")
+    tap("连读")
+    wait_for(lambda: visible("2 / 2"), "continuous PDF")
+    for _ in range(2):
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        if visible("1 / 3") or visible("2 / 3"):
+            break
+    wait_for(lambda: visible("第003话 ▾"), "volume key crossed from PDF to CBZ")
+    page = next(n.get("text") for n in controls(adb) if n.get("text") in ("1 / 3", "2 / 3", "3 / 3"))
+    enter_room(adb, origin, offline=True)
+    tap("阅读 · 第003话")
+    wait_for(lambda: visible(page), "cold offline strip position")
+    tap("第003话 ▾")
+    tap("第002话 第 2 页")
+    wait_for(lambda: visible("2 / 2"), "back to previous PDF inside strip")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: visible("离线选话"), "back to offline library")
+    print("PASS offline continuous reading, volume across issues, cold resume, issue picker and Back")
 
 
 if __name__ == "__main__":

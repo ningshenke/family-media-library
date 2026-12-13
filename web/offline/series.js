@@ -210,7 +210,7 @@ const offlineSeries=(()=>{
     const last=b=>b.pendingOpen || b.shelfState?.lastReadAt || 0;
     return books.reduce((a,b)=>last(b)>last(a)?b:a,books.find(b=>b.series.number!=null) || books[0]);
   }
-  async function show(book) {
+  async function show(book,select=openBook) {
     const account=owner;
     const [books,positions]=await Promise.all([list("books",account),list("positions",account)]);
     if (!sameLogin() || account!==owner) return;
@@ -219,7 +219,7 @@ const offlineSeries=(()=>{
     const history=new Map(positions.map(p=>[p.id,p]));
     frame(book.series.title);
     const options=grid(items,b=>{
-      const tile=button(b.series.label,async()=>{ close(); await openBook(b); });
+      const tile=button(b.series.label,async()=>{ close(); await select(b); });
       const p=history.get(b.id);
       if (b.id===book.id) tile.setAttribute("aria-current","step");
       if (p?.conflict) tile.append(node("small","待核对"));
@@ -249,9 +249,23 @@ const offlineSeries=(()=>{
       box.classList.add("seriesCard");
       const status=conflict?" · 有冲突待处理":pending?" · 待同步":"";
       box.append(node("p","已下载 "+count+" / "+book.series.total+" 话"+(count!==items.length?" · 含封面":"")+status));
+      const pos=positions.find(p=>p.id===book.id);
+      const inside=pos && includesPage(book.plan,pos.page);
+      if (inside && (pos.dirty || pos.revision)) {
+        const sub=pos.imageY==null ? "" : " · 图内 "+Math.floor(pos.imageY/100)+"%";
+        box.append(node("div",book.series.label+" · 第 "+(pos.page+1)+" / "+book.series.pages+" 页"+sub,"seriesPoint"));
+        const track=node("progress");
+        track.max=book.series.pages;
+        track.value=pos.page+(pos.imageY ?? 0)/10000;
+        track.setAttribute("aria-label","本话进度");
+        box.append(track);
+      }
       const read=button("阅读 · "+book.series.label,()=>openBook(book));
       read.className="primary";
-      actions(box,read,button("离线选话",()=>show(book)),button("补充下载",()=>choose(book.id)));
+      const controls=[read,button("离线选话",()=>show(book)),button("补充下载",()=>choose(book.id))];
+      if (stripSource.supports(book)) controls.splice(1,0,inside && pos.imageY!=null ?
+        button("单页阅读",()=>openBook(book,null,true)) : button("连续阅读",()=>strip(book)));
+      actions(box,...controls);
       const details=node("details");
       details.append(node("summary","逐话管理"+(conflict?"和处理冲突":"")));
       details.open=conflict;
@@ -292,7 +306,66 @@ const offlineSeries=(()=>{
     }
     if (book===current && sameLogin() && book.owner===owner) await openBook(other,step);
   }
+  async function strip(book,start) {
+    const account=owner;
+    if (book.owner!==account || !sameLogin()) return;
+    const rows=book.series ? (await list("books",account))
+      .filter(b=>b.series?.key===book.series.key && stripSource.supports(b))
+      .sort((a,b)=>a.series.order-b.series.order) : [book];
+    if (account!==owner || !sameLogin()) return;
+    const chapters=rows.map(b=>({
+      label:b.series?.label ?? b.title,
+      book:{...b,firstPage:b.plan.first,pages:b.plan.first+b.plan.count}
+    }));
+    const index=rows.findIndex(b=>b.id===book.id && b.gen===book.gen);
+    if (index<0) throw Error("下载已更新，请返回书房重新打开。");
+    const group=book.series ? {folder:book.series.title,chapters} : null;
+    await comicStrip.open(chapters[index].book,group ? {group,index} : null,null,start);
+  }
   document.getElementById("seriesCatalog").onclick=()=>run(()=>choose());
   document.getElementById("seriesChapters").onclick=()=>run(()=>show(current));
-  return {shelf,choose,bind,refresh,reset,reader,turnControls,cross};
+  return {shelf,choose,bind,refresh,reset,reader,turnControls,cross,strip,show,close};
 })();
+
+// Only an actual visit can write a checkpoint. Decoding a neighbouring issue
+// must not change its history or make it the most recently read book.
+const stripSource = {
+  local:true,
+  account:()=>sameLogin() && owner,
+  supports:b=>!!b.pdfSource || comicFormat(b.format),
+  adjacent(book,other,dir){
+    const [before,after]=dir>0 ? [book,other] : [other,book];
+    return before.series?.next===after.id && after.series?.prev===before.id &&
+      before.pages===before.series.pages && after.firstPage===0;
+  },
+  tail:book=>book.series?.next || (book.series && book.pages<book.series.pages)
+    ? "已读到下载末尾，联网后可补充下载" : "已读到下载末尾",
+  async position(book){
+    const [current,pos]=await Promise.all(["books","positions"].map(n=>one(n,book.owner,book.id)));
+    if (!pos || current?.gen!==book.gen) throw Error("下载已更新，请返回书房重新打开。");
+    return pos;
+  },
+  pdf:doc=>openStoredPdf(doc),
+  async picture(book,page){
+    const asset=await one("assets",book.owner,book.id,book.gen,indexOfPage(book.plan,page));
+    if (!asset || sha256(await asset.blob.arrayBuffer())!==asset.checksum)
+      throw Error("本机漫画图页缺失或损坏，请重新下载。");
+    return asset.blob;
+  },
+  save:(at,expected,_,visit)=>saveLocalPosition(at.book.owner,at.book.id,at.page,0,{
+    imageY:at.imageY,gen:at.book.gen,expected,visit
+  }),
+  start(){ readingGestures.close();resetOfflinePdf(); },
+  close:()=>offlineSeries.close(),
+  label:(control,label)=>control.replaceChildren(node("span",label+" ▾")),
+  issues:({group,index,select})=>offlineSeries.show(group.chapters[index].book,b=>{
+    const next=group.chapters.findIndex(c=>c.book.id===b.id && c.book.gen===b.gen);
+    if (next<0) throw Error("此话暂不可连读，请返回书房检查下载。");
+    return select(next);
+  }),
+  fromPage:()=>offlineSeries.strip(current,{page:activePage.number,imageY:0}),
+  paged:at=>openBook(at.book,null,true),
+  shelf:()=>shelf(),
+  error:text=>tell(text,true),
+  run:fn=>run(fn)
+};

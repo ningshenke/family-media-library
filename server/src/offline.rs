@@ -138,6 +138,9 @@ pub async fn asset(Path(name): Path<String>) -> Response {
             crate::javascript(include_str!("../../web/pdf-figures.js")).into_response()
         }
         "comic.js" => crate::javascript(include_str!("../../web/comic.js")).into_response(),
+        "comic-strip.js" => {
+            crate::javascript(include_str!("../../web/comic-strip.js")).into_response()
+        }
         "comic.css" => (
             [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
             include_str!("../../web/comic.css"),

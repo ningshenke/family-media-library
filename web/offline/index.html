@@ -39,6 +39,7 @@
     <script src="/offline/book-transfer.js" defer></script>
     <script src="/offline/series-queue.js" defer></script>
     <script src="/offline/series.js" defer></script>
+    <script src="/offline/comic-strip.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
   </head>
@@ -100,6 +101,7 @@
         <button id="exitReadingFocus" class="focusExit" type="button">退出专注</button>
         <button id="back">← 离线书房</button>
         <button id="seriesChapters" hidden>离线选话</button>
+        <button id="readStrip" hidden>连读</button>
         <button id="seriesTools" aria-expanded="false" hidden>工具</button>
         <h1 id="title"></h1>
         <details id="downloadSpeech" hidden><summary>离线朗读</summary>
@@ -172,5 +174,24 @@
       </dialog>
     </main>
     <dialog id="seriesDialog" aria-labelledby="seriesHeading"></dialog>
+    <dialog id="strip" aria-label="连续阅读">
+      <header>
+        <button id="stripBack" type="button">← 书房</button>
+        <span id="stripTitle"></span>
+        <button id="stripPaged" type="button">单页</button>
+      </header>
+      <div id="stripView" tabindex="0" aria-label="上下滑动阅读，点图页隐藏或显示菜单" autofocus>
+        <div id="stripPages"></div>
+        <div id="stripTail" aria-hidden="true"></div>
+      </div>
+      <footer>
+        <button id="stripIssue" type="button" aria-haspopup="dialog"></button>
+        <input type="range" id="stripRange" min="1" aria-label="跳至本话页码" />
+        <span id="stripCount"></span>
+      </footer>
+      <div id="stripMessage" role="status" hidden>
+        <span></span><button type="button" id="stripRetry">重试</button>
+      </div>
+    </dialog>
   </body>
 </html>

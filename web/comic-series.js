@@ -1,4 +1,39 @@
 "use strict";
+const stripSource = {
+  account:()=>token,
+  supports:book=>book.format==="pdf" || comicFormat(book.format),
+  adjacent:()=>true,
+  tail:()=>"已读到最后一页",
+  position:(book,signal)=>api("/books/"+book.id,"GET",undefined,signal),
+  pdf:doc=>openOnlinePdf(doc),
+  async picture(book,page,signal,account){
+    const response=await fetch(root+"/books/"+book.id+"/comic/"+page,{
+      signal,headers:{Authorization:"Bearer "+account},cache:"no-store"
+    });
+    if (!response.ok) throw Error("图页不可用，请检查连接或重新扫描书库");
+    return response.blob();
+  },
+  save:(at,detail,keepalive)=>api("/books/"+at.book.id+"/progress","PUT",{
+    revision:detail.revision,page:at.page,offset:0,imageY:at.imageY
+  },undefined,keepalive),
+  opened:(book,detail)=>detail.shelf && api("/books/"+book.id+"/opened","POST",{at:Date.now()}),
+  start(){ stopSpeech();closePdf();nowPlaying.inStrip(true); },
+  close(){ nowPlaying.inStrip(false);issueBrowser.close(); },
+  label:(control,label)=>control.replaceChildren(room.icon("grid"),element("span",label)),
+  issues:options=>issueBrowser.show(options),
+  async fromPage(){
+    await reading.progressWrite;
+    await comicStrip.open(reading.book,reading.issue,reading,{page:reading.page,imageY:0});
+  },
+  paged:(at,s)=>openBook(at.book,{
+    issue:s.group ? {group:s.group,index:at.index} : null,page:at.page,
+    paged:true,expectedRevision:s.details.get(at.book.id).revision
+  }),
+  shelf:()=>loadCollection(),
+  error:text=>notice(text,true),
+  run:fn=>action(fn)
+};
+
 const comicSeries = (() => {
   let groups = [], byId = new Map();
   const title = group => group.folder.split("/").at(-1);

@@ -113,7 +113,8 @@ async function identify(offlineAllowed = false) {
 const route = (id) => "/books/" + encodeURIComponent(id);
 const noteExport = (id) =>
   "/me/annotations/export?" + new URLSearchParams({ book: id });
-const samePos = (a, b) => a.page === b.page && a.offset === b.offset;
+const samePos = (a, b) => a.page === b.page && a.offset === b.offset &&
+  (a.imageY ?? null) === (b.imageY ?? null);
 const sameRange = (a, b) =>
   a.page === b.page &&
   a.offset === b.offset &&
@@ -145,6 +146,7 @@ async function syncPosition(owner, id, remote) {
   const at = {
     page: remote.page,
     offset: remote.offset,
+    imageY: remote.imageY ?? null,
     revision: remote.revision,
   };
   if (!pos.dirty && pos.revision > at.revision) return;
@@ -154,11 +156,12 @@ async function syncPosition(owner, id, remote) {
     const saved = await call(route(id) + "/progress", "PUT", {
       page: pos.page,
       offset: pos.offset,
+      imageY: pos.imageY ?? undefined,
       revision: pos.revision,
     });
     await finishPosition(
       pos,
-      { page: pos.page, offset: pos.offset, revision: saved.revision },
+      { page: pos.page, offset: pos.offset, imageY:pos.imageY, revision: saved.revision },
       false,
       true,
     );
@@ -167,7 +170,7 @@ async function syncPosition(owner, id, remote) {
     const now = await call(route(id));
     await finishPosition(
       pos,
-      { page: now.page, offset: now.offset, revision: now.revision },
+      { page: now.page, offset: now.offset, imageY:now.imageY, revision: now.revision },
       !samePos(pos, now),
     );
   }
@@ -479,7 +482,7 @@ async function resolvePosition(pos, local) {
         }
       : {
           ...cleanPosition(live.owner, live.id, live.conflict),
-          kept: { page: live.page, offset: live.offset },
+          kept: { page: live.page, offset: live.offset, imageY:live.imageY },
         };
     await read(s.positions.put(saved));
   });
