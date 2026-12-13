@@ -58,7 +58,7 @@ function renderPassage(result, offset, target, scroll = true) {
 function positionPassage(target) {
   const active=$("text").querySelector(".passageFocus");
   if(active)active.scrollIntoView({block:target?.resume?"start":"center"});
-  else window.scrollTo(0,0);
+  else positionReadingStart();
 }
 
 function chapterPicker(chapters, picker, controls, page, preview) {

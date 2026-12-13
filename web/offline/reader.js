@@ -647,7 +647,7 @@ async function paintPage(offset = null, resume = false) {
   if (offset != null) {
     if (offset > 0 || hit)
       $("text").querySelector(".focus")?.scrollIntoView({ block: resume?"start":"center" });
-    else window.scrollTo(0, 0);
+    else positionReadingStart();
   }
 }
 function capture() {

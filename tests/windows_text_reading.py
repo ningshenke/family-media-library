@@ -15,7 +15,8 @@ def prepare(guest, code, account):
     client = Client(guest.base, token)
     body = "\n".join(
         f"第{i}章　{title}\n" + "\n".join(
-            f"　　第{line}行，灯影🌙渐远。" for line in range(100)
+            f"　　第{line}行，灯影🌙渐远。" + ("晚风拂过水面，山间亮起了渔火。" * 4 if line % 9 == 3 else "")
+            for line in range(100)
         ) for i, title in enumerate(["潮生", "渡月", "归来"], 1)
     )
     name = urlencode({"name": "山海夜航.txt"})
@@ -36,7 +37,8 @@ def exercise(directory, host):
             page=0, offset=start, endOffset=end, quote=quote, color="amber", note="跨段", tags=[]))
         client.call(path + "/bookmarks", "POST", dict(page=0, offset=start))
         with browser_session(guest.base, directory, login["password"]) as run:
-            assert "layoutRestored" in run(Path(__file__).with_name("text_reading_browser.cjs"))
+            result = run(Path(__file__).with_name("text_reading_browser.cjs"))
+            assert "layoutRestored" in result.split("### Ran Playwright code")[0]
         detail = client.call(path)
         state = detail["page"], detail["offset"], detail["revision"]
         last_chapter = detail["toc"][-1]
@@ -45,7 +47,7 @@ def exercise(directory, host):
         assert (mark["offset"], mark["endOffset"], mark["quote"]) == (start, end, quote)
         bookmark, = client.call("/me/bookmarks?book=" + path.split("/")[-1])["items"]
         assert bookmark["offset"] == start
-        print("PASS screen turns, layout, rotation, chapter preview, annotation, bookmark, search and offline resume")
+        print("PASS large-type line coverage forward and backward, layout, rotation, chapter preview, annotation, bookmark, search and offline resume")
 
 
 if __name__ == "__main__":

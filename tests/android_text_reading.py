@@ -58,6 +58,7 @@ def exercise(directory, args):
         tap("排版")
         tap("夜读")
         tap("黑体")
+        tap("间距与缩进")
         tap("缩进两字")
         key("VOLUME_DOWN")
         time.sleep(.7)

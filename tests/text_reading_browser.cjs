@@ -23,6 +23,51 @@ async page=>{
       return [chars[0],chars.at(-1)];
     });
   }
+  async function checkLargeType(offline){
+    await page.setViewportSize({width:650,height:300});
+    await click("#openTypeset");
+    await $("#fontMore").evaluate(button=>{for(let i=0;i<14;i++)button.click();});
+    check(await $("#fontValue").innerText()==="34","maximum size");
+    await click("#closeTypeset");
+    const read=async()=>{
+      const [first,last]=await visible();
+      const state=await page.evaluate(async offline=>{
+        const saved=offline?await one("positions",owner,current.id):await api("/books/"+reading.book.id);
+        return {page:saved.page,offset:saved.offset,text:document.querySelector("#text").textContent};
+      },offline);
+      check(first!=null && first===state.offset,
+        "first complete character "+first+" differs from checkpoint "+state.page+"/"+state.offset);
+      return {...state,first,last};
+    };
+    const gap=(a,b)=>Array.from(a.text).slice(a.last+1,b.first).join("").trim();
+    let prev=await read(), crossed=false;
+    for(let i=0;i<45;i++){
+      await click("#nextScreen");
+      const next=await read();
+      if(next.page!==prev.page){
+        check(next.page===1 && next.first===0 && !gap(prev,{first:Infinity}),"missed page end");
+        crossed=true;break;
+      }
+      check(next.last>prev.last && !gap(prev,next),"missed or repeated text at "+prev.last);
+      prev=next;
+    }
+    check(crossed,"never reached second page");
+    await click("#previousScreen");
+    let tail=await read();
+    check(tail.page===0 && !gap(tail,{first:Infinity}),"reverse turn missed page end");
+    for(let i=0;i<4;i++){
+      await click("#previousScreen");
+      const back=await read();
+      check(back.first<tail.first && !gap(back,tail),"reverse skipped text at "+tail.first);
+      tail=back;
+    }
+    await click("#openTypeset");
+    await $("#fontLess").evaluate(button=>{for(let i=0;i<14;i++)button.click();});
+    await click("#closeTypeset");
+    await page.setViewportSize({width:320,height:568});
+    await click("#openProgress");await $(".journeyMode").selectOption("page");
+    await $(".journeyNumber").fill("1");await click(".journeyForm button");
+  }
   await page.setViewportSize({width:360,height:650});
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await click("#enter");
   await $("#books .book").getByRole("button",{name:"阅读",exact:true}).first().click();
@@ -52,11 +97,13 @@ async page=>{
       actual.endOffset-actual.offset===Array.from(actual.quote).length;
   }),"paragraph styling changed the source selection");
   await click("#openTypeset");
-  for(const [width,height] of [[320,568],[650,360]]) {
+  for(const [width,height] of [[390,800],[320,568],[650,360]]) {
     await page.setViewportSize({width,height});
     check(await $("#readingSheet").evaluate(sheet=>{
       const last=document.getElementById("switchFocus").getBoundingClientRect();
-      return sheet.scrollWidth<=sheet.clientWidth && last.bottom<=innerHeight+1 && last.height>=42;
+      const top=sheet.getBoundingClientRect().top;
+      return sheet.scrollWidth<=sheet.clientWidth && last.bottom<=innerHeight+1 && last.height>=42 &&
+        top>=innerHeight*(innerHeight>=550 ? .40 : .25);
     }),"Controls clipped at "+width);
   }
   await page.setViewportSize({width:360,height:650});
@@ -69,7 +116,8 @@ async page=>{
   check(saved.page===0 && saved.offset>0 && saved.offset<=start,"lost the first visible line");
   await click("#openTypeset");
   await click("[data-paper=night]");await click("#fontMore");
-  await click("[data-face=sans]");await click('[data-inset="7"]');await click('[data-leading="2.2"]');
+  await click("[data-face=sans]");await click('[data-leading="2.2"]');
+  await click("#moreType");await click('[data-inset="7"]');
   await click('[data-gap="0.8"]');await click('[data-tracking="0.1"]');await click('[data-indent="2"]');
   await click("#closeTypeset");
   check(await page.evaluate(()=>{
@@ -124,6 +172,7 @@ async page=>{
   await click("#openProgress");await $(".journeyMode").selectOption("page");
   await $(".journeyNumber").fill("1");await click(".journeyForm button");
   check(await page.evaluate(()=>reading.page===0 && reading.offset===0),"page number jump");
+  await checkLargeType(false);
   await click("#downloadBook");await click("#download");
   const offline=$("#books").getByRole("button",{name:"离线阅读",exact:true});
   await offline.waitFor();
@@ -137,6 +186,7 @@ async page=>{
       getComputedStyle(document.querySelector("#text")).fontSize==="20px" &&
       parseFloat(getComputedStyle(document.querySelector("#text")).letterSpacing)===2 &&
       document.querySelector("#text .paraIndent").getBoundingClientRect().width>=39),"layout not restored offline");
+    await checkLargeType(true);
     await click("#nextScreen");
     check(await page.evaluate(async()=>{
       const p=await one("positions",owner,current.id);

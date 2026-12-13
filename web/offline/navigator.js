@@ -189,7 +189,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
 
 // The modal prevents hit testing the page underneath. Locate the first visible
 // text run by geometry instead, keeping UTF-16 DOM offsets inside text nodes.
-function firstReadingLine(article) {
+function firstReadingLine(article, y=2) {
   const walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
   const range=document.createRange(), nodes=[];
   while(walker.nextNode())if(walker.currentNode.length)nodes.push(walker.currentNode);
@@ -199,7 +199,7 @@ function firstReadingLine(article) {
   while(left<right){
     const middle=(left+right)>>1;
     range.selectNodeContents(nodes[middle]);
-    if(range.getBoundingClientRect().bottom<=2)left=middle+1;
+    if(range.getBoundingClientRect().bottom<=y)left=middle+1;
     else right=middle;
   }
   if(left<nodes.length){
@@ -209,7 +209,7 @@ function firstReadingLine(article) {
     while(start<end){
       const mid=(start+end)>>1;
       range.setEnd(node,mid+1);
-      if(range.getBoundingClientRect().bottom>2)end=mid;
+      if(range.getBoundingClientRect().bottom>y)end=mid;
       else start=mid+1;
     }
     if(start && /[\uDC00-\uDFFF]/.test(node.data[start]))start--;
@@ -218,6 +218,82 @@ function firstReadingLine(article) {
     return range;
   }
   return null;
+}
+
+// Measure text fragments, not the line height of the article. One visual
+// line can include a heading, an emoji and several separate note ranges.
+function readingLines(article){
+  const walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
+  const range=document.createRange(), lines=[];
+  while(walker.nextNode()){
+    range.selectNodeContents(walker.currentNode);
+    for(const rect of range.getClientRects()){
+      if(!rect.width || !rect.height)continue;
+      const last=lines.at(-1);
+      if(last && rect.top<(last.top+last.bottom)/2){
+        last.top=Math.min(last.top,rect.top);
+        last.bottom=Math.max(last.bottom,rect.bottom);
+      }else{
+        lines.push({top:rect.top,bottom:rect.bottom});
+      }
+    }
+  }
+  return lines;
+}
+
+function readingHeight(){
+  const dock=document.getElementById("readingDock");
+  return document.documentElement.dataset.readingFocus || !dock.offsetHeight ?
+    innerHeight : Math.max(1,dock.getBoundingClientRect().top);
+}
+
+// When search, speech or other tools are expanded above a new page,
+// start at its text instead of leaving the entire passage below the fold.
+function positionReadingStart(){
+  const article=document.getElementById("text");
+  const y=article.getBoundingClientRect().top+scrollY;
+  window.scrollTo(0,document.documentElement.dataset.readingTheme && y>readingHeight()*.45 ? y : 0);
+}
+
+// Keep a line of context when there is also room for new text. When going
+// back across a server page boundary, show the last screen of that page.
+function stepReadingScreen(article,dir,entering=false){
+  const bounds=article.getBoundingClientRect(), height=readingHeight();
+  const lines=readingLines(article);
+  if(!lines.length)return false;
+  function top(i){
+    if(!i)return bounds.top;
+    const gap=lines[i].top-lines[i-1].bottom;
+    return lines[i].top-Math.min(10,Math.max(1,gap/2));
+  }
+  function endingAt(i){
+    let start=i;
+    while(start>0 && lines[i].bottom-top(start-1)<=height-2)start--;
+    return start;
+  }
+  let target;
+  if(entering){
+    target=dir>0 ? 0 : endingAt(lines.length-1);
+  }else if(dir>0){
+    const next=lines.findIndex(line=>line.bottom>height);
+    if(next<0)return false;
+    target=next;
+    if(next>1 && lines[next-1].top>=0 && top(next-1)>2 &&
+        lines[next].bottom-top(next-1)<=height-2)target--;
+    target=Math.min(target,endingAt(lines.length-1));
+  }else{
+    if(bounds.top>=-2)return false;
+    const first=lines.findIndex(line=>line.top>=0);
+    const i=first<0?lines.length-1:first;
+    target=endingAt(i);
+    if(target===i && i>0)target=endingAt(i-1);
+  }
+  const delta=top(target);
+  if(!entering && dir*delta<=1){
+    // A very short viewport may not even fit one whole line.
+    window.scrollBy(0,dir*Math.max(1,Math.floor(height*.8)));
+  }else window.scrollBy(0,Math.round(delta));
+  return true;
 }
 
 // Leave the original characters and all note/search wrappers in place. Each
@@ -300,23 +376,31 @@ function readingMenu(host,run,go,theme){
       </div>
     </div>
     <div id="typesetPane">
-      <div class="paperRow">${Array.from(theme.options,o=>`<button data-paper="${o.value}">${o.text}</button>`).join("")}</div>
-      <div class="styleRow">字号<div>
-        <button id="fontLess" aria-label="减小字号">A−</button><output id="fontValue" aria-label="字号"></output>
-        <button id="fontMore" aria-label="增大字号">A+</button></div></div>
-      <div class="styleRow">字体<div>
-        <button data-face="serif">宋体</button><button data-face="sans">黑体</button></div></div>
-      <div class="styleRow">行距<div>
-        <button data-leading="1.55">紧凑</button><button data-leading="1.85">适中</button><button data-leading="2.2">宽松</button></div></div>
-      <div class="styleRow">段距<div>
-        <button data-gap="0">原文</button><button data-gap="0.4">适中</button><button data-gap="0.8">宽松</button></div></div>
-      <div class="styleRow">首行<div>
-        <button data-indent="0">原文</button><button data-indent="2">缩进两字</button></div></div>
-      <div class="styleRow">字距<div>
-        <button data-tracking="0">标准</button><button data-tracking="0.05">适中</button><button data-tracking="0.1">宽松</button></div></div>
-      <div class="styleRow">边距<div>
-        <button data-inset="0">窄</button><button data-inset="3">中</button><button data-inset="7">宽</button></div></div>
-      <div class="readingShortcuts"><button id="resetType">恢复默认</button><button id="switchFocus"></button></div>
+      <div id="basicType">
+        <div class="paperRow">${Array.from(theme.options,o=>`<button data-paper="${o.value}">${o.text}</button>`).join("")}</div>
+        <div class="styleRow">字号<div>
+          <button id="fontLess" aria-label="减小字号">A−</button><output id="fontValue" aria-label="字号"></output>
+          <button id="fontMore" aria-label="增大字号">A+</button></div></div>
+        <div class="styleRow">字体<div>
+          <button data-face="serif">宋体</button><button data-face="sans">黑体</button></div></div>
+        <div class="styleRow">行距<div>
+          <button data-leading="1.55">紧凑</button><button data-leading="1.85">适中</button><button data-leading="2.2">宽松</button></div></div>
+      </div>
+      <div id="spacingType" hidden>
+        <div class="styleRow">段距<div>
+          <button data-gap="0">原文</button><button data-gap="0.4">适中</button><button data-gap="0.8">宽松</button></div></div>
+        <div class="styleRow">首行<div>
+          <button data-indent="0">原文</button><button data-indent="2">缩进两字</button></div></div>
+        <div class="styleRow">字距<div>
+          <button data-tracking="0">标准</button><button data-tracking="0.05">适中</button><button data-tracking="0.1">宽松</button></div></div>
+        <div class="styleRow">边距<div>
+          <button data-inset="0">窄</button><button data-inset="3">中</button><button data-inset="7">宽</button></div></div>
+      </div>
+      <div class="readingShortcuts">
+        <button id="moreType" aria-controls="basicType spacingType"><span></span>${icon("M9 5l7 7-7 7")}</button>
+        <button id="resetType">恢复默认</button>
+        <button id="switchFocus"></button>
+      </div>
     </div>`;
   document.body.append(dock,sheet);
   const pane=el("progressPane"),rows=el("chapterRows"),filter=el("filterChapter");
@@ -341,9 +425,8 @@ function readingMenu(host,run,go,theme){
   }
   function renderType(){
     if(!root.dataset.readingTheme)return;
-    const data=layout(),bounds=article.getBoundingClientRect();
-    const anchor=bounds.top<0 && bounds.bottom>0 ? firstReadingLine(article) : null;
-    const before=anchor?.getBoundingClientRect().top;
+    const data=layout();
+    captureLine();
     article.style.setProperty("--book-size",data.size+"px");
     article.style.setProperty("--book-leading",data.leading);
     article.style.setProperty("--book-inset",data.inset+"%");
@@ -351,7 +434,8 @@ function readingMenu(host,run,go,theme){
     article.style.setProperty("--book-indent",data.indent+"em");
     article.style.setProperty("--book-tracking",data.tracking+"em");
     article.dataset.face=data.face;
-    if(anchor)window.scrollBy(0,anchor.getBoundingClientRect().top-before);
+    alignLine();
+    trackLine();
     el("fontValue").textContent=String(data.size);
     el("fontLess").disabled=data.size<=15;
     el("fontMore").disabled=data.size>=34;
@@ -415,6 +499,13 @@ function readingMenu(host,run,go,theme){
     el("queryText").focus();
     el("queryText").scrollIntoView({block:"center"});
   };
+  function showSpacing(spacing){
+    el("basicType").hidden=spacing;
+    el("spacingType").hidden=!spacing;
+    el("moreType").firstElementChild.textContent=spacing?"字体与主题":"间距与缩进";
+    sheet.scrollTop=0;
+  }
+  el("moreType").onclick=()=>showSpacing(el("spacingType").hidden);
   function display(name){
     if(document.body.hasAttribute("aria-busy"))return;
     for(const button of sheet.querySelectorAll("[data-pane]")){
@@ -424,6 +515,8 @@ function readingMenu(host,run,go,theme){
       button.autofocus=selected;
     }
     el("switchFocus").textContent=root.dataset.readingFocus?"退出专注":"专注阅读";
+    if(!sheet.open)showSpacing(false);
+    sheet.classList.toggle("previewType",name==="typeset");
     if(!sheet.open)sheet.showModal();
     sheet.scrollTop=0;
     if(name==="chapters"){
@@ -457,13 +550,12 @@ function readingMenu(host,run,go,theme){
   function edges(){
     if(!root.dataset.readingTheme)return;
     const rect=article.getBoundingClientRect();
-    const bottom=root.dataset.readingFocus?innerHeight:dock.getBoundingClientRect().top;
+    const bottom=readingHeight();
     el("previousScreen").disabled=el("prev").disabled && rect.top>=-2;
-    el("nextScreen").disabled=el("next").disabled && rect.bottom<=bottom+2;
+    el("nextScreen").disabled=el("next").disabled &&
+      (rect.bottom<=bottom || !readingLines(article).some(line=>line.bottom>bottom));
   }
-  window.addEventListener("scroll",edges,{passive:true});
-  new ResizeObserver(edges).observe(article);
-  new ResizeObserver(edges).observe(dock);
+  new ResizeObserver(trackLine).observe(dock);
   function preview(page,offset) {
     const chapter=chapterAt(toc,false,page,offset);
     const label=el("chapterPreview");
@@ -492,16 +584,39 @@ function readingMenu(host,run,go,theme){
     dock.querySelector("i").style.width=(percent||0)+"%";
     requestAnimationFrame(edges);
   }
-  let line, width, top, frame;
+  let line, width, top, frame, alignedY;
+  function captureLine(){
+    // A wider screen can wrap earlier text onto the line we are reading.
+    // Retain the original character through repeated rotations and edits
+    // until the reader actually scrolls away from the aligned position.
+    if(line && article.contains(line.startContainer) && scrollY===alignedY)return;
+    const rect=article.getBoundingClientRect();
+    line=scrollY>0 && rect.top<=1 && rect.bottom>0 ? firstReadingLine(article) : null;
+    top=line?.getBoundingClientRect().top;
+    alignedY=scrollY;
+  }
+  function alignLine(){
+    if(line && article.contains(line.startContainer)){
+      window.scrollBy(0,line.getBoundingClientRect().top-top);
+      alignedY=scrollY;
+    }
+    width=article.clientWidth;
+  }
   function rememberLine(){
     if(!root.dataset.readingTheme || !article.clientWidth)return;
     // Rotation has already reflowed the page when a resize event fires. Keep
     // the previous range until the observer has aligned that same sentence.
     if(width!==article.clientWidth && line && article.contains(line.startContainer))return;
     width=article.clientWidth;
+    edges();
+    captureLine();
     const rect=article.getBoundingClientRect();
-    line=rect.top < -1 && rect.bottom>0 ? firstReadingLine(article) : null;
-    top=line?.getBoundingClientRect().top;
+    // Blank the fragment cut by the toolbar. It will appear in full on
+    // the next screen. The overlay never takes part in text layout.
+    const edge=readingHeight();
+    const cut=rect.bottom>edge && firstReadingLine(article,edge);
+    const y=cut && cut.getBoundingClientRect().top;
+    dock.style.setProperty("--partial-line",y>0 && y<edge?Math.ceil(edge-y+1)+"px":"0px");
   }
   function trackLine(){
     cancelAnimationFrame(frame);
@@ -510,10 +625,7 @@ function readingMenu(host,run,go,theme){
   window.addEventListener("scroll",trackLine,{passive:true});
   new ResizeObserver(()=>{
     if(!root.dataset.readingTheme || !article.clientWidth)return;
-    if(width!==article.clientWidth && line && article.contains(line.startContainer)){
-      window.scrollBy(0,line.getBoundingClientRect().top-top);
-    }
-    width=article.clientWidth;
+    if(width!==article.clientWidth)alignLine();
     trackLine();
   }).observe(article);
   function decorate(page) {

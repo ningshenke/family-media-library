@@ -120,23 +120,25 @@ const readingGestures = (() => {
         return;
       }
     }
-    const rect=surface.getBoundingClientRect();
-    const dock=byId("readingDock");
-    const height=surface.id==="text" && !mode() && dock?.offsetHeight ?
-      Math.max(1,dock.getBoundingClientRect().top) : innerHeight;
-    const distance=dir>0 ? rect.bottom-height : -rect.top;
-    if(distance>(surface.id==="text"?2:18)){
-      window.scrollBy(0,dir*Math.min(Math.round(height*.86),Math.ceil(distance)));
+    const text=surface.id==="text" && root.dataset.readingTheme;
+    if(text){
+      if(mode())root.classList.remove("showFocusExit");
+      if(stepReadingScreen(surface,dir))return controls.checkpoint();
     }else{
-      if(byId(dir>0?"next":"prev").disabled)return;
-      await controls.turn(dir);
-      if(byId("reader").hidden || byId("editionDialog")?.open || !surface.getClientRects().length)return;
-      if(surface.id==="text"){
-        const next=surface.getBoundingClientRect();
-        window.scrollBy(0,dir>0?next.top:next.bottom-height);
-      }else surface.scrollIntoView({block:dir>0?"start":"end"});
+      const rect=surface.getBoundingClientRect();
+      const distance=dir>0 ? rect.bottom-innerHeight : -rect.top;
+      if(distance>(surface.id==="text"?2:18)){
+        window.scrollBy(0,dir*Math.min(Math.round(innerHeight*.86),Math.ceil(distance)));
+        return;
+      }
     }
-    if(surface.id==="text")await controls.checkpoint();
+    if(byId(dir>0?"next":"prev").disabled)return;
+    await controls.turn(dir);
+    if(byId("reader").hidden || byId("editionDialog")?.open || !surface.getClientRects().length)return;
+    if(text){
+      stepReadingScreen(surface,dir,true);
+      await controls.checkpoint();
+    }else surface.scrollIntoView({block:dir>0?"start":"end"});
   }
 
   function init(config) {
