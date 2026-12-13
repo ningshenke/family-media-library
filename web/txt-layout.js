@@ -33,6 +33,8 @@ const txtRules = (() => {
     onlineFinder.reset();
     book.txtLayout = layout;
     book.toc = layout.chapters ?? book.defaultToc;
+    bookNavigator.open(bookNavigation(book.book.format,book),book.toc);
+    bookNavigator.update(book.page,book.offset,Array.from(book.text).length);
     book.selectChapter = chapterPicker(
       book.toc,
       $("toc"),
@@ -43,6 +45,7 @@ const txtRules = (() => {
     const ch = currentChapter(book, book.page, book.offset);
     book.selectChapter(ch?.page ?? book.page, ch?.offset);
     $("chapter").textContent = ch?.title ?? book.book.title;
+    bookNavigator.heading();
     if (book.activeHit && book.passage)
       renderPassage(book.passage.result, book.offset, null, false);
     draft(layout.prefix);

@@ -85,7 +85,8 @@ const readingGestures = (() => {
         if(e.cancelable)e.preventDefault();
         step(dx<0?1:-1);return;
       }
-      if(!mode() || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
+      const menu=surface.id==="text" && root.dataset.readingTheme && !mode();
+      if((!mode() && !menu) || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
       const bounds=surface.nodeType===9 ? {left:0,width:win.innerWidth} : surface.getBoundingClientRect();
       const x=(t.clientX-bounds.left)/bounds.width;
       const dir=x<.28?-1:x>.72?1:0;
@@ -93,9 +94,9 @@ const readingGestures = (() => {
       if(double)return;
       // Leave native double-tap selection and long press to the browser.
       timer=win.setTimeout(()=>{
-        if(active() && mode() && !selected()){
-          if(dir)step(dir);else reveal();
-        }
+        if(!active() || selected())return;
+        if(mode()){if(dir)step(dir);else reveal();}
+        else if(menu && !dir)byId("openTypeset").click();
       },320);
     },{passive:false});
     if(clickCenter)surface.addEventListener("click",e=>{
@@ -104,16 +105,27 @@ const readingGestures = (() => {
     });
   }
 
+  function textStep(dir){
+    if(!root.dataset.readingTheme || document.querySelector("dialog[open]") || pageSurface()?.id!=="text")return false;
+    controls.run(()=>pageStep(byId("text"),dir));
+    return true;
+  }
   async function pageStep(surface,dir) {
     const rect=surface.getBoundingClientRect();
-    const distance=dir>0 ? rect.bottom-innerHeight : -rect.top;
-    if(distance>18){
-      window.scrollBy(0,dir*Math.min(Math.round(innerHeight*.86),distance));
+    const dock=byId("readingDock");
+    const height=surface.id==="text" && !mode() && dock?.offsetHeight ?
+      Math.max(1,dock.getBoundingClientRect().top) : innerHeight;
+    const distance=dir>0 ? rect.bottom-height : -rect.top;
+    if(distance>(surface.id==="text"?2:18)){
+      window.scrollBy(0,dir*Math.min(Math.round(height*.86),Math.ceil(distance)));
     }else{
       if(byId(dir>0?"next":"prev").disabled)return;
       await controls.turn(dir);
       if(byId("reader").hidden || byId("editionDialog")?.open || !surface.getClientRects().length)return;
-      surface.scrollIntoView({block:dir>0?"start":"end"});
+      if(surface.id==="text"){
+        const next=surface.getBoundingClientRect();
+        window.scrollBy(0,dir>0?next.top:next.bottom-height);
+      }else surface.scrollIntoView({block:dir>0?"start":"end"});
     }
     if(surface.id==="text")await controls.checkpoint();
   }
@@ -182,7 +194,7 @@ const readingGestures = (() => {
     byId("enterEditionFocus").onclick=()=>setFocus("edition");
     byId("exitEditionFocus").onclick=()=>setFocus(undefined);
   }
-  return {init,sheet,editionControls,back,reveal,
+  return {init,sheet,editionControls,back,reveal,textStep,
     close:()=>setFocus(undefined,false),
     editionClosed:()=>{if(mode()==="edition")setFocus(undefined,false);},
     focused:()=>Boolean(mode())};

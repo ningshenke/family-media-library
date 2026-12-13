@@ -468,7 +468,8 @@ async function openBook(book, edge) {
   panel("reader");
   downloadSpeech.show();
   if(["txt","epub","kindle","network"].includes(current.format) && !current.imagePublication){
-    bookNavigator.open(current.navigation || {partial:true,count:current.plan.count,order:Array.from({length:current.plan.count},(_,i)=>numberAt(current.plan,i)),chapters:current.toc.map(c=>[c.page,c.offset||0]),units:[]});
+    bookNavigator.open(current.navigation || {partial:true,count:current.plan.count,order:Array.from({length:current.plan.count},(_,i)=>numberAt(current.plan,i)),chapters:current.toc.map(c=>[c.page,c.offset||0]),units:[]},
+      current.toc.map(ch=>includesPage(current.plan,ch.page)?ch:{...ch,page:numberAt(current.plan,0),offset:0}));
   } else bookNavigator.close();
   tell();
   await turnPage(
@@ -913,13 +914,16 @@ window.addEventListener("storage", (event) => {
 document.addEventListener("keydown", (e) => {
   if (
     viewName !== "reader" ||
+    e.altKey || e.ctrlKey || e.metaKey ||
     document.querySelector("dialog[open]") ||
-    e.target.closest("button,textarea,input,select")
+    e.target.closest("textarea,input,select,[contenteditable]") ||
+    (e.target.closest("button") && !e.target.closest("#readingDock,#exitReadingFocus"))
   )
     return;
   const n = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }[e.key];
   if (n) {
     e.preventDefault();
+    if (readingGestures.textStep(n)) return;
     run(() => (editionView ? moveEdition(n) : move(comicReader.keyboard(n,e.key))));
   }
 });

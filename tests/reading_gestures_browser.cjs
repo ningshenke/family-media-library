@@ -19,8 +19,12 @@ async page=>{
         .getByRole("button",{name:/^(继续)?阅读$/}).click();
       await el("text").waitFor();await idle();
     }
-    await open("渡口");await el("enterReadingFocus").click();
-    await page.waitForFunction(()=>document.documentElement.dataset.readingFocus==="page" && !document.querySelector("header").offsetHeight);
+    await open("渡口");
+    await tap(195,375);await el("readingSheet").waitFor();
+    if(!await el("typesetPane").isVisible())throw Error("Missing typesetting controls");
+    await el("closeTypeset").click();
+    await el("enterReadingFocus").click();
+    await page.waitForFunction(()=>document.documentElement.dataset.readingFocus==="page" && !document.querySelector(".readerBar").offsetHeight);
     stage="first screen";
     await swipe(310,78);await page.waitForFunction(()=>reading.page===0 && reading.offset>0);await idle();
     const first=await page.evaluate(()=>({scroll:scrollY,offset:reading.offset,page:reading.page}));
@@ -46,10 +50,11 @@ async page=>{
     await tap(195,375);
     await page.waitForFunction(()=>document.documentElement.classList.contains("showFocusExit"));
     await el("exitReadingFocus").click();await idle();
-    if(await page.evaluate(()=>!!document.documentElement.dataset.readingFocus || !document.querySelector("header").offsetHeight))throw Error("Reader controls stayed hidden");
+    if(await page.evaluate(()=>!!document.documentElement.dataset.readingFocus || !document.querySelector(".readerBar").offsetHeight ||
+        !document.querySelector("#readingDock").offsetHeight))throw Error("Reader controls stayed hidden");
     await el("back").click();await idle();
     stage="publication";
-    await open("海港");await el("openEdition").click();await el("editionDialog").waitFor();await idle();
+    await open("海港");await el("toggleTools").click();await el("openEdition").click();await el("editionDialog").waitFor();await idle();
     await el("enterEditionFocus").click();
     await page.waitForFunction(()=>document.documentElement.dataset.readingFocus==="edition" && !document.querySelector(".editionFooter").offsetHeight);
     stage="publication forward swipe";await swipe(300,82);

@@ -18,6 +18,62 @@ class ReadingActivity : Activity() {
     private lateinit var web: WebView
     private var bookTransfer: BookTransferPort? = null
     private lateinit var speech: ReaderSpeech
+    private var paperPort: android.webkit.WebMessagePort? = null
+    private var nightPaper = false
+    private var buttonInset = 0
+
+    @Suppress("DEPRECATION")
+    private fun applyPaper(name: String) {
+        val paper = when (name) {
+            "night" -> 0xff1b201f.toInt()
+            "warm" -> 0xfff3e5c9.toInt()
+            "green" -> 0xffe1ebde.toInt()
+            "paper" -> 0xfffffdf8.toInt()
+            "default" -> 0xfffdfbf5.toInt()
+            else -> return
+        }
+        // Edge-to-edge windows expose the frame behind the system insets.
+        nightPaper = name == "night"
+        (web.parent as? FrameLayout)?.setBackgroundColor(paper)
+        if (android.os.Build.VERSION.SDK_INT < 35) window.statusBarColor = paper
+        // Explicit color also removes the forced light navigation bar appearance
+        // in Android 15 PhoneWindow, even when the bar itself is transparent.
+        window.navigationBarColor = paper
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        updateBarIcons()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateBarIcons() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val nav = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            val both = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or nav
+            val flags = if (!nightPaper) both else if (buttonInset > 0) nav else 0
+            window.insetsController?.setSystemBarsAppearance(flags, both)
+            return
+        }
+        val decor = window.decorView
+        val light = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        decor.systemUiVisibility = if (nightPaper) decor.systemUiVisibility and light.inv()
+            else decor.systemUiVisibility or light
+    }
+
+    private fun attachPaper(view: WebView, origin: Uri) {
+        val channels = view.createWebMessageChannel()
+        paperPort?.close()
+        paperPort = channels[0]
+        channels[0].setWebMessageCallback(object : android.webkit.WebMessagePort.WebMessageCallback() {
+            override fun onMessage(port: android.webkit.WebMessagePort, message: android.webkit.WebMessage) {
+                if (port !== paperPort || isDestroyed) return
+                val current = Uri.parse(view.url ?: return)
+                if (current.scheme != origin.scheme || current.encodedAuthority != origin.encodedAuthority ||
+                    current.encodedPath !in setOf("/", "/offline/")) return
+                applyPaper(message.data ?: return)
+            }
+        })
+        view.postWebMessage(android.webkit.WebMessage("family-paper-v1", arrayOf(channels[1])), origin)
+    }
     private var audioPort: android.webkit.WebMessagePort? = null
     private fun attachAudio(view: WebView, origin: Uri) {
         val ports = view.createWebMessageChannel()
@@ -167,6 +223,9 @@ class ReadingActivity : Activity() {
                 ), body)
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                paperPort?.close()
+                paperPort = null
+                applyPaper("default")
                 bookTransfer?.close()
                 bookTransfer = null
                 audioPort?.close()
@@ -176,6 +235,7 @@ class ReadingActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 val current = Uri.parse(url ?: return)
                 if (url == view.url && current.scheme == origin.scheme && current.encodedAuthority == origin.encodedAuthority) {
+                    if (current.encodedPath == "/" || current.encodedPath == "/offline/") attachPaper(view, origin)
                     speech.attach(view, origin)
                     if(current.encodedPath=="/offline/")attachDownloadedAudio(view,origin)
                     if (bookSource != null && bookTransfer == null && url == "$origin/offline/?recoverBook=1") {
@@ -239,7 +299,31 @@ class ReadingActivity : Activity() {
                 return true
             }
         }
-        val layout = FrameLayout(this)
+        // Some Android 15 taskbars keep their three buttons dark even when
+        // light icons are requested. Only tint the tappable bottom inset.
+        val layout = object : FrameLayout(this@ReadingActivity) {
+            private val strip = android.graphics.Paint().apply { color = 0xffa7b7af.toInt() }
+            override fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets {
+                if (android.os.Build.VERSION.SDK_INT >= 35) {
+                    val buttons = insets.getInsets(android.view.WindowInsets.Type.tappableElement()).bottom
+                    val height = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+                    val next = minOf(buttons, height)
+                    if (next != buttonInset) {
+                        buttonInset = next
+                        updateBarIcons()
+                        invalidate()
+                    }
+                }
+                return super.onApplyWindowInsets(insets)
+            }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                if (nightPaper && buttonInset > 0) {
+                    canvas.drawRect(0f, (height - buttonInset).toFloat(), width.toFloat(), height.toFloat(), strip)
+                }
+            }
+        }
+        layout.setWillNotDraw(false)
         layout.fitsSystemWindows = true
         layout.addView(web)
         setContentView(layout)
@@ -292,6 +376,8 @@ class ReadingActivity : Activity() {
                         return;
                     }
                     if (document.querySelector('dialog[open]:not(#editionDialog)')) return;
+                    if (typeof readingGestures !== 'undefined' &&
+                        readingGestures.textStep?.('$turn' === 'next' ? 1 : -1)) return;
                     const button = document.getElementById('editionDialog')?.open ? '$editionTurn' : '$turn';
                     document.getElementById(button)?.click();
                 })()""".trimIndent(), null
@@ -323,6 +409,8 @@ class ReadingActivity : Activity() {
     }
 
     override fun onDestroy() {
+        paperPort?.close()
+        paperPort = null
         bookTransfer?.close()
         audioPort?.close()
         if (::speech.isInitialized) speech.destroy()

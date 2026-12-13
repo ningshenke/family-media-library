@@ -13,7 +13,7 @@ async page=>{
   try{
     await el("editionClose").click();await idle();await el("back").click();
     await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"潮汐画册",exact:true})}).getByRole("button",{name:/^(继续)?阅读$/}).click();await idle();
-    if(!await el("editionDialog").isVisible())await el("openEdition").click();
+    if(!await el("editionDialog").isVisible()){await el("toggleTools").click();await el("openEdition").click();}
     await idle();await el("enterEditionFocus").click();
     await page.waitForFunction(()=>editionView.fixed && editionView.rtl && editionView.sheets.length===1);
     const frame=await el("editionStage").locator("iframe").boundingBox();
@@ -25,7 +25,7 @@ async page=>{
     await page.keyboard.press("Escape");await el("editionClose").click();await idle();await el("back").click();
     stage="offline download";
     await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"海港",exact:true})}).getByRole("button",{name:/^(继续)?阅读$/}).click();
-    await el("downloadBook").click();
+    await el("toggleTools").click();await el("downloadBook").click();
     await el("withLayout").check();await el("download").click();
     const read=el("books").getByRole("button",{name:"离线阅读",exact:true});
     await read.waitFor();

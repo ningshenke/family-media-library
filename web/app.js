@@ -303,7 +303,7 @@ async function openBook(book, target = null) {
   state.savedOffset = state.imagePublication ? state.offset : offset;
   reading = state;
   readingAssist.refresh();
-  if (["txt","epub","kindle","network"].includes(book.format) && !state.imagePublication) bookNavigator.open(bookNavigation(book.format,state));
+  if (["txt","epub","kindle","network"].includes(book.format) && !state.imagePublication) bookNavigator.open(bookNavigation(book.format,state),state.toc);
   else bookNavigator.close();
   clearReadingTools();
   txtRules.openBook(state);
@@ -355,6 +355,7 @@ async function drawPage(result, offset, target) {
   $("prev").disabled = index <= 0 && !comicSeries.neighbor(reading, -1);
   $("next").disabled = index < 0 || (index + 1 >= count && !comicSeries.neighbor(reading, 1));
   renderPassage(result, offset, target);
+  bookNavigator.heading();
   await displayPdf(reading,target);
   if(reading.imagePublication && !result.text) {
     $("text").hidden=$("findText").hidden=$("speechTools").hidden=$("textCorrections").hidden=$("pageNotes").hidden=$("size").closest("label").hidden=true;
@@ -534,12 +535,14 @@ document.addEventListener("keydown", (e) => {
     e.ctrlKey ||
     e.metaKey ||
     document.querySelector('dialog[open]') ||
-    e.target.closest("select,input,button")
+    e.target.closest("select,input,textarea,[contenteditable]") ||
+    (e.target.closest("button") && !e.target.closest("#readingDock,#exitReadingFocus"))
   )
     return;
   const step = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
   if (step) {
     e.preventDefault();
+    if (readingGestures.textStep(step)) return;
     action(() => turnAdjacent(comicReader.keyboard(step,e.key)));
   }
 });

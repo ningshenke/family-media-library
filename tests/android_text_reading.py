@@ -1,0 +1,94 @@
+"""Verify physical key dispatch in the signed client on a disposable emulator."""
+import argparse
+from io import BytesIO
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+from PIL import Image
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk, tap_control
+from windows_comic_upgrade import windows_host
+from windows_text_reading import prepare
+
+
+def exercise(directory, args):
+    adb = install_emulator_apk(args)
+
+    def tap(text):
+        tap_control(adb, "text", text)
+
+    def visible(text):
+        return any(n.get("text") == text for n in controls(adb))
+
+    def key(name):
+        adb("shell", "input", "keyevent", "KEYCODE_" + name)
+
+    def bars(dark):
+        # Portrait API 35, sample the empty area outside the WebView at both ends.
+        data = subprocess.check_output([args.adb, "-s", args.serial, "exec-out", "screencap", "-p"], timeout=15)
+        with Image.open(BytesIO(data)) as screen:
+            colors = [screen.getpixel((screen.width // 12, y))[:3] for y in (7, screen.height - 7)]
+            # Check that the three Android navigation buttons also changed contrast.
+            low, high = screen.crop((0, screen.height - 100, screen.width, screen.height)).getextrema()[0]
+            assert high - low > 95, (low, high)
+        if dark:
+            assert max(colors[0]) < 80 and max(colors[1]) < 190, colors
+        else:
+            assert all(min(rgb) > 200 for rgb in colors), colors
+
+    with windows_host(directory, args.host, setup=True) as (guest, code):
+        account = dict(name="mobile", password=secrets.token_hex(12))
+        client, path = prepare(guest, code, account)
+        origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
+        enter_room(adb, origin)
+        sign_in(adb, account)
+        wait_for(lambda: visible("我的书架"), "home shelf")
+        tap("打开《山海夜航》")
+        wait_for(lambda: visible("排版"), "text toolbar")
+        key("VOLUME_DOWN")
+        wait_for(lambda: client.call(path)["offset"] > 0, "first screen saved")
+        saved = client.call(path)
+        assert saved["page"] == 0
+        tap("排版")
+        tap("夜读")
+        tap("黑体")
+        key("VOLUME_DOWN")
+        time.sleep(.7)
+        assert client.call(path)["revision"] == saved["revision"]
+        bars(dark=True)
+        key("BACK")
+        wait_for(lambda: visible("目录") and not visible("夜读"), "dismiss typesetting only")
+        key("VOLUME_UP")
+        wait_for(lambda: client.call(path)["offset"] < saved["offset"], "reverse screen")
+        print("PASS Android volume advances within page 1, settings block navigation, Back and reverse", flush=True)
+        tap("目录")
+        tap("第2章　渡月")
+        wait_for(lambda: client.call(path)["page"] > 0, "chapter selection")
+        page = client.call(path)["page"]
+        enter_room(adb, origin)
+        tap("继续阅读")
+        wait_for(lambda: visible("排版"), "process restart")
+        assert client.call(path)["page"] == page
+        tap("排版")
+        wait_for(lambda: visible("夜读"), "reopened menu")
+        bars(dark=True)
+        key("BACK")
+        tap("← 返回书房")
+        wait_for(lambda: visible("我的书架"), "return to shelf")
+        bars(dark=False)
+        print("PASS named chapter, continued reading and night mode across process restart, light shelf")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args())

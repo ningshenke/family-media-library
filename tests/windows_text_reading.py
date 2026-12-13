@@ -1,0 +1,45 @@
+"""Check the shared text reader in a browser against a disposable Windows Host."""
+import argparse
+from pathlib import Path
+import secrets
+import tempfile
+from urllib.parse import urlencode
+
+from browser_session import browser_session
+from notebook import Client
+from windows_comic_upgrade import windows_host
+
+
+def prepare(guest, code, account):
+    token = guest.call("/auth/setup", "POST", dict(account, code=code))["token"]
+    client = Client(guest.base, token)
+    body = "\n".join(
+        f"第{i}章　{title}\n" + "\n".join(
+            f"　　第{line}行，灯影🌙渐远。" for line in range(100)
+        ) for i, title in enumerate(["潮生", "渡月", "归来"], 1)
+    )
+    name = urlencode({"name": "山海夜航.txt"})
+    book = client.call("/books?" + name, "POST", body.encode())["id"]
+    path = "/books/" + book
+    client.call(path + "/shelf", "PUT", dict(on=True), 204)
+    return client, path
+
+
+def exercise(directory, host):
+    login = dict(name="馆员", password=secrets.token_hex(14))
+    with windows_host(directory, host, setup=True) as (guest, code):
+        client, path = prepare(guest, code, login)
+        with browser_session(guest.base, directory, login["password"]) as run:
+            assert "layoutRestored" in run(Path(__file__).with_name("text_reading_browser.cjs"))
+        detail = client.call(path)
+        state = detail["page"], detail["offset"], detail["revision"]
+        last_chapter = detail["toc"][-1]
+        assert state[:2] == (last_chapter["page"], last_chapter.get("offset", 0)) and state[2] > 1, state
+        print("PASS viewport turns, layout anchor, chapter lookup, search, exact jumps and offline progress")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, type=Path)
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args().host)
