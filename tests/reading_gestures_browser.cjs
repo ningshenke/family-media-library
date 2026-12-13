@@ -31,7 +31,8 @@ async page=>{
     if(first.scroll<=0 || first.scroll>740)throw Error("Skipped a screen");
     stage="selection";
     await el("text").evaluate(a=>{
-      const start=a.firstChild,range=document.createRange();
+      const nodes=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
+      const start=nodes.nextNode(),range=document.createRange();
       range.setStart(start,2);range.setEnd(start,6);getSelection().removeAllRanges();getSelection().addRange(range);
     });
     await swipe(310,78);

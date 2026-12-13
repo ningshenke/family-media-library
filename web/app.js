@@ -288,7 +288,8 @@ async function openBook(book, target = null) {
   comicSeries.show(state);
   $("back").textContent = state.returnToSearch ? "← 返回搜索结果" : "← 返回书房";
   panel("reader");
-  await drawPage(result, offset, target);
+  const resume=target?.page==null && offset>0 && document.documentElement.dataset.readingTheme;
+  await drawPage(result, offset, resume ? {...target,resume:true} : target);
   if(state.imagePublication) await openEdition({page,offset});
   if (state.shelf) await api(path + "/opened", "POST", {at: Date.now()});
 }
@@ -330,9 +331,12 @@ async function drawPage(result, offset, target) {
   $("position").textContent = index < 0 ? "已移出来源目录的缓存章节" : (index + 1) + " / " + count;
   $("prev").disabled = index <= 0 && !comicSeries.neighbor(reading, -1);
   $("next").disabled = index < 0 || (index + 1 >= count && !comicSeries.neighbor(reading, 1));
-  renderPassage(result, offset, target);
-  bookNavigator.heading();
+  // The previous title may have left the article hidden (PDF or comics).
+  // Restore the saved text line only after switching to its actual surface.
+  const prose=!!document.documentElement.dataset.readingTheme;
+  renderPassage(result, offset, target, !prose);
   await displayPdf(reading,target);
+  if(prose)positionPassage(target);
   comicPage.fold();
   if(reading.imagePublication && !result.text) {
     $("text").hidden=$("findText").hidden=$("speechTools").hidden=$("textCorrections").hidden=$("pageNotes").hidden=$("size").closest("label").hidden=true;

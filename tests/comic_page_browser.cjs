@@ -113,6 +113,20 @@ async page=>{
     document.querySelector("#readingSheet .turn > #position") && el.querySelector(".pageControl > #pdfJump") &&
     el.querySelector("#pdfControls > #pdfOriginalTools") && !!el.querySelector("#comicReader > .comicTools")),
     "Text sheet or original controls not restored");
+  await click(id("nextScreen"));
+  await idle();
+  const anchor=await page.evaluate(()=>reading.offset);
+  check(anchor>0,"Missing text position before format switch");
+  await click(id("back"));
+  await click(page.locator("#books .book").filter({hasText:"单行本"}).locator(".volumeTools .primary"));
+  await id("pdfScroll").locator("canvas").waitFor({timeout:5000});
+  await click(id("back"));
+  await click(page.locator("#books .book").filter({hasText:"山海夜航"}).locator(".volumeTools .primary"));
+  await idle();
+  check(await page.evaluate(at=>{
+    const rect=document.querySelector("#text .resumePoint")?.getBoundingClientRect();
+    return reading.offset===at && rect && rect.top>=-1 && rect.top<52;
+  },anchor),"Reopening text after PDF lost the saved line");
   check(!errors.length,errors.join(" / "));
   return {wholePage:true};
 }

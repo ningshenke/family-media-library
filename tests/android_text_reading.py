@@ -49,6 +49,7 @@ def exercise(directory, args):
         sign_in(adb, account)
         wait_for(lambda: visible("我的书架"), "home shelf")
         tap("打开《山海夜航》")
+        tap("开始阅读")
         wait_for(lambda: visible("排版"), "text toolbar")
         key("VOLUME_DOWN")
         wait_for(lambda: client.call(path)["offset"] > 0, "first screen saved")
@@ -57,6 +58,7 @@ def exercise(directory, args):
         tap("排版")
         tap("夜读")
         tap("黑体")
+        tap("缩进两字")
         key("VOLUME_DOWN")
         time.sleep(.7)
         assert client.call(path)["revision"] == saved["revision"]

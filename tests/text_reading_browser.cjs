@@ -8,11 +8,17 @@ async page=>{
       const text=document.querySelector("#text");
       const bottom=document.querySelector("#readingDock").getBoundingClientRect().top;
       const caret=document.createRange(), chars=[];
-      const node=text.firstChild;
-      for(let n=0;n<node.length;n++){
-        caret.setStart(node,n);caret.setEnd(node,n+1);
-        const rect=caret.getBoundingClientRect();
-        if(rect.top>=0 && rect.bottom<=bottom && rect.width>0)chars.push(n);
+      const nodes=document.createTreeWalker(text,NodeFilter.SHOW_TEXT);
+      let base=0;
+      while(nodes.nextNode()){
+        const node=nodes.currentNode;
+        let at=0;
+        for(const char of node.data){
+          caret.setStart(node,at);at+=char.length;caret.setEnd(node,at);
+          const rect=caret.getBoundingClientRect();
+          if(rect.top>=0 && rect.bottom<=bottom && rect.width>0)chars.push(base);
+          base++;
+        }
       }
       return [chars[0],chars.at(-1)];
     });
@@ -22,6 +28,39 @@ async page=>{
   await $("#books .book").getByRole("button",{name:"阅读",exact:true}).first().click();
   await $("#text").waitFor();await idle();
   check(!await $("#chapter").isVisible(),"duplicate title above text");
+  // Select across two paragraphs after an astral character. DOM offsets
+  // count UTF-16 units, whereas server positions count Unicode scalars.
+  check(await page.evaluate(()=>{
+    const article=document.getElementById("text");
+    if(article.textContent!==reading.text)return false;
+    const walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
+    let from,to;
+    while(walker.nextNode()){
+      if(!from && walker.currentNode.data.includes("🌙"))from=walker.currentNode;
+      else if(from && walker.currentNode.data.includes("第1行")){to=walker.currentNode;break;}
+    }
+    if(!from || !to)return false;
+    const range=document.createRange();
+    range.setStart(from,from.data.indexOf("🌙")+2);
+    range.setEnd(to,to.data.indexOf("第1行")+3);
+    const selection=getSelection();
+    selection.removeAllRanges();selection.addRange(range);
+    const actual=originalSelection(article,reading.text,reading.page);
+    selection.removeAllRanges();
+    return actual && actual.quote===range.toString() &&
+      actual.offset===Array.from(reading.text.split("🌙")[0]).length+1 &&
+      actual.endOffset-actual.offset===Array.from(actual.quote).length;
+  }),"paragraph styling changed the source selection");
+  await click("#openTypeset");
+  for(const [width,height] of [[320,568],[650,360]]) {
+    await page.setViewportSize({width,height});
+    check(await $("#readingSheet").evaluate(sheet=>{
+      const last=document.getElementById("switchFocus").getBoundingClientRect();
+      return sheet.scrollWidth<=sheet.clientWidth && last.bottom<=innerHeight+1 && last.height>=42;
+    }),"Controls clipped at "+width);
+  }
+  await page.setViewportSize({width:360,height:650});
+  await click("#closeTypeset");
   const [,last]=await visible();
   await click("#nextScreen");
   const [start,end]=await visible();
@@ -31,12 +70,43 @@ async page=>{
   await click("#openTypeset");
   await click("[data-paper=night]");await click("#fontMore");
   await click("[data-face=sans]");await click('[data-inset="7"]');await click('[data-leading="2.2"]');
+  await click('[data-gap="0.8"]');await click('[data-tracking="0.1"]');await click('[data-indent="2"]');
   await click("#closeTypeset");
+  check(await page.evaluate(()=>{
+    const highlight=document.querySelector("#text .ink-amber");
+    return highlight && highlight.textContent===reading.annotations[0].quote && highlight.querySelector(".paraStart")!==null;
+  }),"reflow changed a multi-paragraph highlight");
   const [from,to]=await visible();
   check(from<=start+13 && to>start,"lost anchor after reflow");
   check(await page.evaluate(()=>reading.offset)===saved.offset,"settings overwrote the saved position");
   await page.keyboard.press("PageDown");await idle();
   check(await page.evaluate(()=>reading.page===0 && reading.offset)>saved.offset,"keyboard skipped an entire page");
+  const checkpoint=await page.evaluate(()=>api("/books/"+reading.book.id));
+  const atTop=selector=>page.waitForFunction(selector=>{
+    const r=document.querySelector(selector)?.getBoundingClientRect();
+    return r && r.top>=-1 && r.top<52;
+  },selector,{timeout:4000});
+  await page.reload();
+  await $("#lastReading").getByRole("button",{name:"继续阅读",exact:true}).click();
+  await idle();await atTop("#text .passageFocus");
+  const reopened=await page.evaluate(()=>api("/books/"+reading.book.id));
+  check(reopened.offset===checkpoint.offset && reopened.revision===checkpoint.revision,"resume rewrote the anchor");
+  for(const [width,height] of [[720,360],[360,650]]){
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+    await atTop("#text .passageFocus");
+  }
+  await click("#openProgress");
+  check(await $("#previousChapter").isDisabled(),"unexpected previous chapter");
+  await $(".journeyRange").evaluate(el=>{el.value="95";el.dispatchEvent(new Event("input"));});
+  check((await $("#chapterPreview").innerText()).includes("归来") &&
+    await page.evaluate(()=>reading.offset)===checkpoint.offset,"slider preview wrote a new location");
+  await $(".journeyRange").dispatchEvent("pointercancel");
+  check((await $("#chapterPreview").innerText()).includes("潮生"),"stale slider preview");
+  await click("#nextChapter");
+  check((await $("#text").innerText()).includes("渡月"),"next chapter");
+  await click("#openProgress");await click("#previousChapter");
+  check(await page.evaluate(()=>reading.page===0 && reading.offset===0),"previous chapter");
   await click("#openChapters");
   await $("#filterChapter").fill("渡月");await click("#chapterRows button");
   check((await $("#text").innerText()).includes("渡月"),"incorrect chapter");
@@ -64,12 +134,19 @@ async page=>{
     await $("#readingDock").waitFor();
     check(await page.evaluate(()=>document.documentElement.dataset.readingTheme==="night" &&
       document.querySelector("#text").dataset.face==="sans" &&
-      getComputedStyle(document.querySelector("#text")).fontSize==="20px"),"layout not restored offline");
+      getComputedStyle(document.querySelector("#text")).fontSize==="20px" &&
+      parseFloat(getComputedStyle(document.querySelector("#text")).letterSpacing)===2 &&
+      document.querySelector("#text .paraIndent").getBoundingClientRect().width>=39),"layout not restored offline");
     await click("#nextScreen");
     check(await page.evaluate(async()=>{
       const p=await one("positions",owner,current.id);
       return p.page===0 && p.offset>0 && p.dirty;
     }),"offline screen turn missing from device database");
+    const point=await page.evaluate(()=>offlineOffset);
+    await page.reload();await offline.click();await idle();await atTop("#text .focus");
+    check(await page.evaluate(()=>offlineOffset)===point,"offline restart lost the position");
+    await click("#openProgress");await click("#nextChapter");
+    check((await $("#text").innerText()).includes("渡月"),"offline next chapter");
     await click("#openChapters");await $("#filterChapter").fill("3");await click("#chapterRows button");
     check((await $("#text").innerText()).includes("归来"),"offline chapter lookup");
     await click("#openTypeset");await click("#resetType");await click("#switchFocus");
@@ -78,5 +155,6 @@ async page=>{
     check(!await $("#readingDock").isVisible(),"reading toolbar leaked onto the shelf");
   }finally{await page.context().setOffline(false);}
   await page.waitForFunction(async()=>(await list("positions",owner)).some(p=>p.page>0 && !p.dirty && !p.conflict));
+  check(await $("#readingDock").isHidden(),"scroll state leaked into the shelf");
   return {layoutRestored:true};
 }

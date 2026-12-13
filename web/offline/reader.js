@@ -501,6 +501,7 @@ async function openBook(book, edge, paged=false) {
   await turnPage(
     edge ? numberAt(current.plan,edge>0 ? 0 : current.plan.count-1) : inside ? pos.page : numberAt(current.plan, 0),
     !edge && inside ? pos.offset : 0,
+    !edge && inside && pos.offset && document.documentElement.dataset.readingTheme ? {resume:true} : null,
   );
   await rememberOpen(book);
 }
@@ -543,7 +544,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
   if (!book.imagePublication) await saveLocalPosition(owner, current.id, number, offset);
   if (current !== book || activePage !== page) return;
-  await paintPage(offset);
+  await paintPage(offset,target?.resume);
   if(picture){
     $("text").hidden=$("write").parentElement.hidden=$("notes").hidden=true;
     comicReader.show(picture,number,current.plan.first+1,current.plan.first+current.plan.count,current.title);
@@ -568,7 +569,7 @@ function move(step) {
   }
   return turnPage(page);
 }
-async function paintPage(offset = null) {
+async function paintPage(offset = null, resume = false) {
   const book = current,
     page = activePage;
   const notes = (await list("notes", owner, book.id)).filter(
@@ -618,9 +619,11 @@ async function paintPage(offset = null) {
         ? node("mark", text, note?.color || "focus")
         : document.createTextNode(text);
     if (focused) part.classList.add("focus");
+    if (focused && resume && !note) part.classList.add("resumePoint");
     frag.append(part);
   }
   $("text").replaceChildren(frag);
+  bookNavigator.decorate(page.number);
   restorePdfFigures();
   $("notes").replaceChildren();
   for (const n of notes) {
@@ -643,7 +646,7 @@ async function paintPage(offset = null) {
   }
   if (offset != null) {
     if (offset > 0 || hit)
-      $("text").querySelector(".focus")?.scrollIntoView({ block: "center" });
+      $("text").querySelector(".focus")?.scrollIntoView({ block: resume?"start":"center" });
     else window.scrollTo(0, 0);
   }
 }

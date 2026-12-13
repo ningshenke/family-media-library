@@ -39,20 +39,26 @@ function renderPassage(result, offset, target, scroll = true) {
     const focus = element(
       "mark",
       chars.slice(start, end).join(""),
-      "passageFocus",
+      target?.resume ? "passageFocus resumePoint" : "passageFocus",
     );
     article.replaceChildren(
       document.createTextNode(chars.slice(0, start).join("")),
       focus,
       document.createTextNode(chars.slice(end).join("")),
     );
-    if (scroll) focus.scrollIntoView({ block: "center" });
   } else {
     article.textContent = projection.text;
-    if (scroll) window.scrollTo(0, 0);
   }
   paintNotes(article);
+  bookNavigator.decorate(result.page);
+  if (scroll) positionPassage(target);
   restorePdfFigures();
+}
+
+function positionPassage(target) {
+  const active=$("text").querySelector(".passageFocus");
+  if(active)active.scrollIntoView({block:target?.resume?"start":"center"});
+  else window.scrollTo(0,0);
 }
 
 function chapterPicker(chapters, picker, controls, page, preview) {

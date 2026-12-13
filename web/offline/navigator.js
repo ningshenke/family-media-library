@@ -122,8 +122,20 @@ function mountBookNavigator(host, run, go, saveScroll) {
     const at=target(fraction);
     if(at) return go(at.page,at.offset,{pageFraction:at.pageFraction});
   }
-  range.oninput=()=>{value.textContent=Number(range.value)+"%";};
-  const restore=()=>{if(position) update(...position);};
+  range.oninput=()=>{
+    value.textContent=Number(range.value)+"%";
+    const at=target(Number(range.value)/100);
+    if(at)menu.preview(at.page,at.offset);
+  };
+  range.addEventListener("pointercancel",restore);
+  host.closest("dialog").addEventListener("close",restore);
+  function restore(){
+    if(!position)return;
+    const [page,offset,length]=position;
+    const fraction=fractionAt(page,offset,length);
+    if(fraction!=null)show(fraction);
+    menu.preview(page,offset);
+  }
   range.onchange=()=>{const fraction=Number(range.value)/100;restore();menu.dismiss();run(()=>jump(fraction));};
   host.querySelector("form").onsubmit=e=>{
     e.preventDefault();
@@ -172,18 +184,27 @@ function mountBookNavigator(host, run, go, saveScroll) {
     mode.querySelector('[value="percent"]').textContent=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();menu.mount(toc);
   }
-  return {open,update,close,target,fractionAt,checkpoint,heading:menu.heading};
+  return {open,update,close,target,fractionAt,checkpoint,decorate:menu.decorate};
 }
 
 // The modal prevents hit testing the page underneath. Locate the first visible
 // text run by geometry instead, keeping UTF-16 DOM offsets inside text nodes.
 function firstReadingLine(article) {
-  const nodes=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
-  const range=document.createRange();
-  for(let node=nodes.nextNode();node;node=nodes.nextNode()){
-    if(!node.length)continue;
+  const walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
+  const range=document.createRange(), nodes=[];
+  while(walker.nextNode())if(walker.currentNode.length)nodes.push(walker.currentNode);
+  // Paragraphs and highlights can split a page into hundreds of runs.
+  // Locate the visible run without measuring each one during a scroll.
+  let left=0,right=nodes.length;
+  while(left<right){
+    const middle=(left+right)>>1;
+    range.selectNodeContents(nodes[middle]);
+    if(range.getBoundingClientRect().bottom<=2)left=middle+1;
+    else right=middle;
+  }
+  if(left<nodes.length){
+    const node=nodes[left];
     range.selectNodeContents(node);
-    if(range.getBoundingClientRect().bottom<=2)continue;
     let start=0,end=node.length;
     while(start<end){
       const mid=(start+end)>>1;
@@ -193,10 +214,49 @@ function firstReadingLine(article) {
     }
     if(start && /[\uDC00-\uDFFF]/.test(node.data[start]))start--;
     range.setStart(node,start);
-    range.setEnd(node,Math.min(node.length,start+1));
+    range.setEnd(node,start+(node.data.codePointAt(start)>0xffff?2:1));
     return range;
   }
   return null;
+}
+
+// Leave the original characters and all note/search wrappers in place. Each
+// marker only changes the first line box after a hard break, never a soft wrap.
+function markBookParagraphs(article, firstParagraph) {
+  const body=article.textContent;
+  const starts=[];
+  for (const line of body.matchAll(/[^\r\n]+/g)) {
+    const at=line.index;
+    if ((!at && !firstParagraph) || !line[0].trim()) continue;
+    const before=at && body[at-1]==="\n" && body[at-2]==="\r" ? at-2 : at-1;
+    const spaced=before>0 && !/[\r\n]/.test(body[before-1]);
+    const indent=!/^\s/.test(line[0]) && !/^第.{1,12}[卷部章节回][\s　]/u.test(line[0]);
+    if (spaced || indent) starts.push({at,spaced,indent});
+  }
+  if (!starts.length) return;
+  const walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
+  const nodes=[];
+  while(walker.nextNode())nodes.push(walker.currentNode);
+  let index=0, base=0;
+  for (const text of nodes) {
+    const end=base+text.length;
+    if (starts[index]?.at<end) {
+      const parts=document.createDocumentFragment();
+      let from=base;
+      while (starts[index]?.at<end) {
+        const {at,spaced,indent}=starts[index++];
+        if (at>from) parts.append(text.data.slice(from-base,at-base));
+        const marker=document.createElement("span");
+        marker.className="paraStart"+(spaced?" paraGap":"")+(indent?" paraIndent":"");
+        marker.setAttribute("aria-hidden","true");
+        parts.append(marker);
+        from=at;
+      }
+      parts.append(text.data.slice(from-base));
+      text.replaceWith(parts);
+    }
+    base=end;
+  }
 }
 
 function readingMenu(host,run,go,theme){
@@ -232,7 +292,13 @@ function readingMenu(host,run,go,theme){
       <div class="readingShortcuts"><button id="leaveBook">返回书房</button>
         <button id="lookInBook">${icon("M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5")}搜正文</button></div>
     </div>
-    <div id="progressPane"></div>
+    <div id="progressPane">
+      <div class="chapterStep">
+        <button id="previousChapter">上一章</button>
+        <span id="chapterPreview"></span>
+        <button id="nextChapter">下一章</button>
+      </div>
+    </div>
     <div id="typesetPane">
       <div class="paperRow">${Array.from(theme.options,o=>`<button data-paper="${o.value}">${o.text}</button>`).join("")}</div>
       <div class="styleRow">字号<div>
@@ -242,6 +308,12 @@ function readingMenu(host,run,go,theme){
         <button data-face="serif">宋体</button><button data-face="sans">黑体</button></div></div>
       <div class="styleRow">行距<div>
         <button data-leading="1.55">紧凑</button><button data-leading="1.85">适中</button><button data-leading="2.2">宽松</button></div></div>
+      <div class="styleRow">段距<div>
+        <button data-gap="0">原文</button><button data-gap="0.4">适中</button><button data-gap="0.8">宽松</button></div></div>
+      <div class="styleRow">首行<div>
+        <button data-indent="0">原文</button><button data-indent="2">缩进两字</button></div></div>
+      <div class="styleRow">字距<div>
+        <button data-tracking="0">标准</button><button data-tracking="0.05">适中</button><button data-tracking="0.1">宽松</button></div></div>
       <div class="styleRow">边距<div>
         <button data-inset="0">窄</button><button data-inset="3">中</button><button data-inset="7">宽</button></div></div>
       <div class="readingShortcuts"><button id="resetType">恢复默认</button><button id="switchFocus"></button></div>
@@ -252,7 +324,7 @@ function readingMenu(host,run,go,theme){
   theme.parentElement.hidden=true;
   let toc=[],current=-1;
   const key="reader.text.layout";
-  const defaults=()=>({size:matchMedia("(max-width:600px)").matches?19:21,face:"serif",leading:1.85,inset:0});
+  const defaults=()=>({size:matchMedia("(max-width:600px)").matches?19:21,face:"serif",leading:1.85,inset:0,gap:0.4,indent:0,tracking:0.05});
   function layout(){
     let saved;
     try{saved=JSON.parse(localStorage.getItem(key));}catch{}
@@ -262,6 +334,9 @@ function readingMenu(host,run,go,theme){
     if(saved?.face==="sans")data.face="sans";
     if([1.55,1.85,2.2].includes(saved?.leading))data.leading=saved.leading;
     if([0,3,7].includes(saved?.inset))data.inset=saved.inset;
+    if([0,0.4,0.8].includes(saved?.gap))data.gap=saved.gap;
+    if(saved?.indent===2)data.indent=2;
+    if([0,0.05,0.1].includes(saved?.tracking))data.tracking=saved.tracking;
     return data;
   }
   function renderType(){
@@ -272,12 +347,15 @@ function readingMenu(host,run,go,theme){
     article.style.setProperty("--book-size",data.size+"px");
     article.style.setProperty("--book-leading",data.leading);
     article.style.setProperty("--book-inset",data.inset+"%");
+    article.style.setProperty("--book-gap",data.gap+"em");
+    article.style.setProperty("--book-indent",data.indent+"em");
+    article.style.setProperty("--book-tracking",data.tracking+"em");
     article.dataset.face=data.face;
     if(anchor)window.scrollBy(0,anchor.getBoundingClientRect().top-before);
     el("fontValue").textContent=String(data.size);
     el("fontLess").disabled=data.size<=15;
     el("fontMore").disabled=data.size>=34;
-    for(const field of ["face","leading","inset"]){
+    for(const field of ["face","leading","inset","gap","indent","tracking"]){
       for(const button of sheet.querySelectorAll("[data-"+field+"]")){
         button.setAttribute("aria-pressed",String(button.dataset[field]===String(data[field])));
       }
@@ -366,8 +444,9 @@ function readingMenu(host,run,go,theme){
     if(d.pane)display(d.pane);
     if(d.paper)choosePaper(d.paper);
     if(d.face)setType({...layout(),face:d.face});
-    if(d.leading)setType({...layout(),leading:Number(d.leading)});
-    if(d.inset)setType({...layout(),inset:Number(d.inset)});
+    for(const key of ["leading","inset","gap","indent","tracking"]){
+      if(d[key]!=null)setType({...layout(),[key]:Number(d[key])});
+    }
     if(b.id==="prev" || b.id==="next" || b.id==="closeTypeset")dismiss();
   };
   el("previousScreen").onclick=()=>readingGestures.textStep(-1);
@@ -385,9 +464,27 @@ function readingMenu(host,run,go,theme){
   window.addEventListener("scroll",edges,{passive:true});
   new ResizeObserver(edges).observe(article);
   new ResizeObserver(edges).observe(dock);
+  function preview(page,offset) {
+    const chapter=chapterAt(toc,false,page,offset);
+    const label=el("chapterPreview");
+    label.textContent=chapter?.title || "第 "+(page+1)+" 页";
+    label.title=label.textContent;
+  }
+  function stepChapter(direction) {
+    const chapter=toc[current+direction];
+    if(!chapter)return;
+    dismiss();
+    run(()=>go(chapter.page,chapter.offset||0));
+  }
+  el("previousChapter").onclick=()=>stepChapter(-1);
+  el("nextChapter").onclick=()=>stepChapter(1);
   function progress(page,offset,fraction,partial){
+    preview(page,offset);
     const chapter=chapterAt(toc,false,page,offset);
     current=chapter?toc.indexOf(chapter):-1;
+    el("previousChapter").disabled=current<=0;
+    el("nextChapter").disabled=current+1>=toc.length;
+    el("chapterPreview").parentElement.hidden=!toc.length;
     const percent=fraction==null?null:Math.max(0,Math.min(100,100*fraction));
     const label=percent==null?"进度":Number(percent.toFixed(1))+"%";
     el("openProgress").firstElementChild.textContent=label;
@@ -395,12 +492,40 @@ function readingMenu(host,run,go,theme){
     dock.querySelector("i").style.width=(percent||0)+"%";
     requestAnimationFrame(edges);
   }
-  function heading(){
+  let line, width, top, frame;
+  function rememberLine(){
+    if(!root.dataset.readingTheme || !article.clientWidth)return;
+    // Rotation has already reflowed the page when a resize event fires. Keep
+    // the previous range until the observer has aligned that same sentence.
+    if(width!==article.clientWidth && line && article.contains(line.startContainer))return;
+    width=article.clientWidth;
+    const rect=article.getBoundingClientRect();
+    line=rect.top < -1 && rect.bottom>0 ? firstReadingLine(article) : null;
+    top=line?.getBoundingClientRect().top;
+  }
+  function trackLine(){
+    cancelAnimationFrame(frame);
+    frame=requestAnimationFrame(rememberLine);
+  }
+  window.addEventListener("scroll",trackLine,{passive:true});
+  new ResizeObserver(()=>{
+    if(!root.dataset.readingTheme || !article.clientWidth)return;
+    if(width!==article.clientWidth && line && article.contains(line.startContainer)){
+      window.scrollBy(0,line.getBoundingClientRect().top-top);
+    }
+    width=article.clientWidth;
+    trackLine();
+  }).observe(article);
+  function decorate(page) {
+    if(!root.dataset.readingTheme)return;
     const title=el("chapter");
-    if(!title || !root.dataset.readingTheme)return;
-    const same=article.textContent.split("\n",1)[0].trim()===title.textContent.trim();
-    title.classList.toggle("duplicateTitle",same);
-    article.classList.toggle("leadLine",same);
+    const first=article.textContent.split("\n",1)[0].trim();
+    const same=first && first===(title?.textContent || toc[current]?.title || "").trim();
+    title?.classList.toggle("duplicateTitle",!!same);
+    article.classList.toggle("leadLine",!!same);
+    markBookParagraphs(article,page===0 && !same);
+    line=null;
+    trackLine();
   }
   function mount(chapters){
     toc=chapters;current=-1;
@@ -408,11 +533,12 @@ function readingMenu(host,run,go,theme){
     renderType();
   }
   function reset(){
+    line=null;cancelAnimationFrame(frame);
     dismiss();
     if(turns.parentElement===pane)home.after(turns);
     rows.replaceChildren();filter.value="";toc=[];
     el("chapter")?.classList.remove("duplicateTitle");
     article.classList.remove("leadLine");
   }
-  return {mount,reset,dismiss,isOpen:()=>sheet.open,progress,swatches,heading};
+  return {mount,reset,dismiss,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
 }

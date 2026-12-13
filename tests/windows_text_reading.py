@@ -29,13 +29,23 @@ def exercise(directory, host):
     login = dict(name="馆员", password=secrets.token_hex(14))
     with windows_host(directory, host, setup=True) as (guest, code):
         client, path = prepare(guest, code, login)
+        text = client.call(path + "/pages/0")["text"]
+        start, end = text.index("第4行"), text.index("第5行") + 3
+        quote = text[start:end]
+        client.call(path + "/annotations", "POST", dict(
+            page=0, offset=start, endOffset=end, quote=quote, color="amber", note="跨段", tags=[]))
+        client.call(path + "/bookmarks", "POST", dict(page=0, offset=start))
         with browser_session(guest.base, directory, login["password"]) as run:
             assert "layoutRestored" in run(Path(__file__).with_name("text_reading_browser.cjs"))
         detail = client.call(path)
         state = detail["page"], detail["offset"], detail["revision"]
         last_chapter = detail["toc"][-1]
         assert state[:2] == (last_chapter["page"], last_chapter.get("offset", 0)) and state[2] > 1, state
-        print("PASS viewport turns, layout anchor, chapter lookup, search, exact jumps and offline progress")
+        mark, = client.call("/me/annotations?book=" + path.split("/")[-1])["items"]
+        assert (mark["offset"], mark["endOffset"], mark["quote"]) == (start, end, quote)
+        bookmark, = client.call("/me/bookmarks?book=" + path.split("/")[-1])["items"]
+        assert bookmark["offset"] == start
+        print("PASS screen turns, layout, rotation, chapter preview, annotation, bookmark, search and offline resume")
 
 
 if __name__ == "__main__":

@@ -45,8 +45,7 @@ const txtRules = (() => {
     const ch = currentChapter(book, book.page, book.offset);
     book.selectChapter(ch?.page ?? book.page, ch?.offset);
     $("chapter").textContent = ch?.title ?? book.book.title;
-    bookNavigator.heading();
-    if (book.activeHit && book.passage)
+    if (book.passage)
       renderPassage(book.passage.result, book.offset, null, false);
     draft(layout.prefix);
     $("txtUndo").disabled = !layout.canUndo;
