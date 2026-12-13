@@ -1,5 +1,5 @@
 "use strict";
-const cacheName = "reader-rs-offline-shell-0.134.0";
+const cacheName = "reader-rs-offline-shell-0.135.0";
 const assets = [
   "/offline/",
   "/offline/style.css",

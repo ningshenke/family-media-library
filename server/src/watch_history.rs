@@ -35,16 +35,16 @@ pub async fn list(
 ) -> Result<Json<Value>> {
     let key = session(&headers)?;
     store
-        .work(move |db| history_page(db, user(db, &key)?.id, page, false))
+        .work(move |db| history_page(db, user(db, &key)?.id, page, None))
         .await
 }
 
-pub(crate) fn resume(db: &Connection, uid: i64) -> Result<Value> {
+pub(crate) fn resume(db: &Connection, uid: i64, limit: usize) -> Result<Value> {
     let page = Page {
         before: None,
         unfinished: true,
     };
-    let Json(mut data) = history_page(db, uid, page, true)?;
+    let Json(mut data) = history_page(db, uid, page, Some(limit))?;
     Ok(data["items"].take())
 }
 
@@ -52,9 +52,10 @@ fn history_page(
     db: &Connection,
     uid: i64,
     page: Page,
-    available_only: bool,
+    home_limit: Option<usize>,
 ) -> Result<Json<Value>> {
-    let limit = if page.unfinished { 4 } else { 12 };
+    let available_only = home_limit.is_some();
+    let limit = home_limit.unwrap_or(if page.unfinished { 4 } else { 12 });
     let mut query = db.prepare(
         "SELECT h.video,h.sequence,p.position_ms,p.duration_ms,v.title,v.mime,
                     EXISTS(SELECT 1 FROM video_files f WHERE f.video=h.video),

@@ -27,6 +27,7 @@ const homeShelf = (() => {
   }
 
   function clear(signOut=false) {
+    resumeDesk.reset();
     if(signOut)preferred="library";
     request?.abort();
     request=null;
@@ -63,6 +64,7 @@ const homeShelf = (() => {
     const first=only?.group && only.recent.number!=null &&
       !list.some(b=>b.onShelf || b.page!=null || b.shelf?.mark==="finished") ? only : null;
     const recent=room.recent(list,selected,first);
+    resumeDesk.reading(list);
     sections.library=only && recent ? [] : latest;
     draw();
     return recent;
@@ -177,4 +179,142 @@ const homeShelf = (() => {
     }
   }).observe(host);
   return {clear,books,load,artwork,multipleBooks:()=>sections.library?.length>1,detach:parent=>{posters.detach(parent);albums.detach(parent);}};
+})();
+
+// Recent work belongs to the signed-in household member. Keep the compact
+// controls and the full list on the same set of playable records.
+const resumeDesk = (() => {
+  const dialog=document.getElementById("recentActivity");
+  const kinds={all:"全部",books:"阅读",videos:"影视",music:"音乐",headset:"有声书"};
+  let books=[],media=[],releases=[];
+  const phone=matchMedia("(max-width: 720px)");
+  const byTime=(a,b)=>b.at-a.at;
+
+  function reading(list) {
+    books=list.filter(b=>b.page!=null && b.shelf?.mark!=="finished")
+      .map(book=>({kind:"books",at:book.shelf?.lastReadAt||0,book}))
+      .sort(byTime).slice(0,24);
+    layout();
+  }
+  function playback(data) {
+    // Media dates are Unix seconds. The reader records milliseconds.
+    media=[...data.videos,...data.audio].map(item=>({
+      kind:item.mime?"videos":item.music?"music":"headset",at:(item.updatedAt||0)*1000,item
+    })).sort(byTime);
+    const picks=[],seen=new Set();
+    // A run of episodes from one show must not push music and books off the phone.
+    for (const entry of media) {
+      if (seen.has(entry.kind)) continue;
+      picks.push(entry);
+      seen.add(entry.kind);
+    }
+    const series=new Set(picks.map(e=>e.item.series?.id).filter(Boolean));
+    for (const entry of media) {
+      if(picks.length===3)break;
+      const key=entry.item.series?.id;
+      if(!picks.includes(entry) && !(key && series.has(key))) {
+        picks.push(entry);
+        if(key)series.add(key);
+      }
+    }
+    return picks.sort(byTime).map(e=>mediaCard(e.item,e.kind));
+  }
+  function layout() {
+    const reading=$("homeReading"),play=$("watchShelf"),parent=$("homeResume");
+    reading.hidden=$("lastReading").hidden;
+    if(dialog.open)return;
+    const first=phone.matches && !play.hidden && media.length && media[0].at>(books[0]?.at||0);
+    const target=first ? play : reading;
+    if(parent.firstElementChild!==target)parent.prepend(target);
+    const head=play.querySelector(".resumeHeading");
+    const slot=play.hidden ? reading.querySelector(".recentHead") : head;
+    const trigger=parent.querySelector(".recentListLink");
+    if(!slot || books.length+media.length<2)trigger?.remove();
+    else if(trigger?.parentElement!==slot) {
+      const open=trigger || button("最近使用",show,"recentListLink");
+      if(!trigger) {
+        open.append(room.icon("right"));
+        open.setAttribute("aria-haspopup","dialog");
+      }
+      if(play.hidden)slot.prepend(open);
+      else slot.append(open);
+    }
+    play.dataset.rows=$("watchShelfCards").childElementCount;
+  }
+  phone.addEventListener("change",layout);
+
+  function close() {
+    if(dialog.open)dialog.close();
+  }
+  function release() {
+    for(const fn of releases)fn?.();
+    releases=[];
+    homeShelf.detach(dialog);
+    dialog.replaceChildren();
+  }
+  function reset() {
+    books=[];media=[];
+    close();
+    release();
+    $("watchShelf").hidden=true;
+    $("watchShelfCards").replaceChildren();
+    $("watchShelf").querySelector(".recentListLink")?.remove();
+    $("homeReading").querySelector(".recentListLink")?.remove();
+  }
+  function bookRow(book) {
+    const issue=comicSeries.context(book);
+    const group=issue?.group;
+    const title=group ? group.folder.split("/").at(-1) : book.title;
+    const chapter=group?.chapters[issue.index];
+    const page=(book.displayPage??book.page)+1;
+    const detail=[chapter?.label,"第 "+page+" / "+book.pages+" 页"].filter(Boolean).join(" · ");
+    const card=button("",()=>openBook(book,{issue}),"mediaResume");
+    card.dataset.kind="books";
+    card.setAttribute("aria-label","继续阅读《"+title+"》 "+detail);
+    const info=element("span","","mediaInfo");
+    info.append(element("strong",title),element("span",detail,"mediaContext"));
+    const cover=group?.chapters.find(c=>c.number===null);
+    card.append(info,room.icon("right"));
+    releases.push(bookCovers.mount(card,cover?.book||book,title,null,!!cover));
+    return card;
+  }
+  function show() {
+    release();
+    const entries=[...books,...media].sort(byTime);
+    const top=element("div","","resumeHeading"),title=element("h2","最近使用");
+    title.id="recentActivityTitle";
+    const dismiss=button("",close,"recentClose");
+    dismiss.setAttribute("aria-label","关闭最近使用");
+    dismiss.append(room.icon("close"));
+    top.append(title,dismiss);
+    const tabs=element("div","","recentKinds"),rows=element("div","","recentRows");
+    function draw(kind) {
+      for(const fn of releases)fn?.();
+      releases=[];
+      homeShelf.detach(rows);
+      rows.replaceChildren();
+      for(const tab of tabs.children)tab.setAttribute("aria-pressed",String(tab.dataset.kind===kind));
+      for(const entry of entries) {
+        if(kind!=="all" && entry.kind!==kind)continue;
+        const card=entry.book?bookRow(entry.book):mediaCard(entry.item,entry.kind);
+        card.addEventListener("click",()=>dialog.close(),{capture:true});
+        rows.append(card);
+      }
+      rows.scrollTop=0;
+      nowPlaying.updateHome();
+    }
+    const choices=new Set(entries.map(e=>e.kind));
+    if(choices.size>1)for(const [key,name] of Object.entries(kinds)) {
+      if(key!=="all" && !choices.has(key))continue;
+      const tab=button(name,()=>draw(key));
+      tab.dataset.kind=key;
+      tabs.append(tab);
+    }
+    dialog.append(top,tabs,rows);
+    draw("all");
+    dialog.showModal();
+  }
+  dialog.addEventListener("close",()=>{if(!dialog.open){release();layout();}});
+  dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
+  return {reading,playback,layout,reset};
 })();

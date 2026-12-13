@@ -3,11 +3,25 @@ use crate::{
     db::{Result, Store},
     watch_history,
 };
-use axum::{Json, extract::State, http::HeaderMap};
+use axum::{
+    Json,
+    extract::{Query, State},
+    http::HeaderMap,
+};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-pub async fn resume(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+pub struct ResumeOptions {
+    extended: bool,
+}
+
+pub async fn resume(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Query(options): Query<ResumeOptions>,
+) -> Result<Json<Value>> {
     let key = session(&headers)?;
     let music = store.music.is_some();
     let books = store.audiobooks.is_some();
@@ -15,16 +29,42 @@ pub async fn resume(State(store): State<Store>, headers: HeaderMap) -> Result<Js
         .work(move |db| {
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
-            let videos = watch_history::resume(&tx, uid)?;
+            // The compact response is also used by installed clients and the music page.
+            let videos = watch_history::resume(&tx, uid, if options.extended { 24 } else { 4 })?;
             let mut audio = Vec::new();
             if music {
-                audio.extend(listening(&tx, uid, true)?);
+                audio.extend(listening(
+                    &tx,
+                    uid,
+                    true,
+                    if options.extended { 12 } else { 1 },
+                )?);
             }
             if books {
-                audio.extend(listening(&tx, uid, false)?);
+                audio.extend(listening(
+                    &tx,
+                    uid,
+                    false,
+                    if options.extended { 12 } else { 2 },
+                )?);
+            }
+            let mut result = json!({"videos":videos,"audio":audio});
+            if options.extended {
+                // A foregrounded home can notice a newer chapter on a second device
+                // without reloading all book metadata on every window switch.
+                let latest: i64 = tx.query_row(
+                    "SELECT coalesce(max(max(p.updated_at,coalesce(o.opened_at,0))),0)
+                     FROM progress p LEFT JOIN book_last_opened o
+                       ON o.user_id=p.user_id AND o.book=p.book
+                     WHERE p.user_id=?1 AND EXISTS (
+                       SELECT 1 FROM book_access WHERE book=p.book AND owner IN (0,?1))",
+                    [uid],
+                    |r| r.get(0),
+                )?;
+                result["lastReadAt"] = json!(latest);
             }
             tx.commit()?;
-            Ok(Json(json!({"videos":videos,"audio":audio})))
+            Ok(Json(result))
         })
         .await
 }
@@ -32,7 +72,7 @@ pub async fn resume(State(store): State<Store>, headers: HeaderMap) -> Result<Js
 // Queue playback mirrors its current position into the album record. Reopen
 // the original list only when that exact position is still part of the queue.
 // For a finished audiobook chapter use the same successor as /listen.
-fn listening(db: &Connection, uid: i64, music: bool) -> Result<Vec<Value>> {
+fn listening(db: &Connection, uid: i64, music: bool, limit: i64) -> Result<Vec<Value>> {
     let mut query = db.prepare(
         "WITH recent AS (
             SELECT p.book,p.position_ms,p.duration_ms,p.updated_at,
@@ -58,7 +98,7 @@ fn listening(db: &Connection, uid: i64, music: bool) -> Result<Vec<Value>> {
             WHERE a.item=d.id AND a.kind=CASE WHEN ?2 THEN 'music' ELSE 'audiobooks' END)
         ORDER BY r.updated_at DESC,r.queued DESC,r.book LIMIT ?3",
     )?;
-    let rows = query.query_map(params![uid, music, if music { 1 } else { 2 }], |row| {
+    let rows = query.query_map(params![uid, music, limit], |row| {
         let position: i64 = row.get(4)?;
         let duration: i64 = row.get(5)?;
         let next = position == duration;

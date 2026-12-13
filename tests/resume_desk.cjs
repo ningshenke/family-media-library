@@ -1,0 +1,42 @@
+async page => {
+  const id=s=>page.locator("#"+s);
+  const check=(ok,reason)=>{if(!ok)throw Error(reason);};
+  await page.setViewportSize({width:320,height:635});
+  await id("name").fill("馆员");
+  await id("password").fill(FIXTURE_PASSWORD);
+  await id("enter").click();
+  await id("watchShelfCards").locator(".mediaResume").first().waitFor();
+  const hero=id("lastReading"),resume=id("watchShelf"),open=resume.getByRole("button",{name:"最近使用"});
+  check((await hero.innerText()).includes("第002话"),"unexpected initial issue");
+  check((await resume.innerText()).includes("第 2 集"),"latest episode missing");
+  for(const kind of ["music","headset","videos"]){
+    check(await resume.locator('[data-kind="'+kind+'"]').count()===1,"missing category "+kind);
+  }
+  for(const width of [320,375,390,768,911,1152,1280,1440]) {
+    await page.setViewportSize({width,height:width===320?635:820});
+    await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    if(width<=390) {
+      const ok=await page.evaluate(()=>["#lastReading .primary","#homeIssues .issuePicker","#watchShelfCards button:last-child"]
+        .every(s=>document.querySelector(s).getBoundingClientRect().bottom<=document.querySelector("#rail").getBoundingClientRect().top));
+      check(ok,"obscured resume action at "+width);
+    }else if(width>=1280){
+      const a=await hero.boundingBox(),b=await resume.boundingBox();
+      check(a.x+a.width<b.x && Math.abs(a.y-b.y)<2,"desktop sections not side by side "+JSON.stringify({width,a,b}));
+    }
+  }
+  await page.setViewportSize({width:360,height:740});
+  await open.click();
+  const dialog=id("recentActivity");
+  await dialog.getByRole("button",{name:"影视",exact:true}).click();
+  check(await dialog.locator(".mediaResume").count()===5,"episode history truncated");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  check(await open.evaluate(n=>n===document.activeElement),"dialog lost keyboard focus");
+  await open.click();
+  await dialog.getByRole("button",{name:"音乐",exact:true}).click();
+  const row=dialog.locator(".mediaResume");
+  check(await row.count()===1 && (await row.innerText()).includes("林间"),"queue not listed");
+  await dialog.getByRole("button",{name:"关闭最近使用"}).click();
+  return {activityOpened:true};
+}

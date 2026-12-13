@@ -20,9 +20,14 @@ def exercise(root, args):
         folder = root / "music" / album
         folder.mkdir(parents=True)
         (folder / (song + ".wav")).write_bytes(sample(seconds))
+    (root / "books").mkdir()
+    (root / "books" / "夜读.txt").write_text("第一章 雨夜\n" + "小径很长。\n" * 200, encoding="utf8")
     with windows_host(root, args.host, setup=True) as (guest, code):
         account = dict(name="mobile", password=secrets.token_hex(10))
         client = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
+        client.call("/books/scan", "POST")
+        book, = client.call("/books")
+        client.call("/books/"+book["id"]+"/progress", "PUT", dict(page=0, offset=0, revision=0))
         client.call("/music/scan", "POST")
         ids = {t["title"]: t["id"] for album in client.call("/music/albums")["albums"]
                for t in client.call("/music/albums/" + album["id"])["tracks"]}
@@ -57,7 +62,19 @@ def exercise(root, args):
 
         try:
             wait_for(lambda: any("最近入库" in (n.get("text") or "") for n in controls(adb)), "music arrivals")
-            tap(wait_for(card, "home queue card"))
+            def label(title):
+                for node in controls(adb):
+                    if title in (node.get("text"), node.get("content-desc")):
+                        return node.get("bounds")
+
+            tap(wait_for(lambda: label("最近使用"), "recent activity button"))
+            wait_for(lambda: label("关闭最近使用"), "recent activity panel")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            wait_for(lambda: not label("关闭最近使用"), "system back dismisses panel")
+            tap(wait_for(lambda: label("最近使用"), "reopen activity panel"))
+            wait_for(lambda: label("关闭最近使用"), "reopened activity panel")
+            tap(wait_for(card, "activity queue card"))
+            print("PASS signed APK recent activity, system Back and queue shortcut", flush=True)
             wait_for(lambda: playing("晚风"), "native playback")
             # Media3 updates the native SeekBar continuously. Android's UI
             # dump waits for idle, so navigate with Back while playing.

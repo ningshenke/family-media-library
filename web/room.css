@@ -686,3 +686,141 @@ body:has(#audioPlayer[open]:not(.inlinePlayer)) { overflow:hidden; }
   #miniPlayer .soundBadge, #audioClose svg { display:none; }
   #miniPlayer button, #strip #miniPlayer button { width:39px; }
 }
+
+/* The current book and the most recent watch/listen actions share the first screen. */
+#home { container-type:inline-size; }
+#homeResume { display:grid; grid-template-columns:minmax(0,1fr); }
+#homeResume > * { min-width:0; }
+.resumeHeading,.recentListLink,.recentKinds,.recentClose { display:flex; align-items:center; }
+.resumeHeading { gap:10px; justify-content:space-between; }
+#home .recentListLink,#home .recentClose {
+  background:transparent; padding:0; color:var(--accent); font-size:14px;
+  font-weight:600; border:0; gap:4px; min-height:40px; white-space:nowrap;
+}
+.recentListLink svg,.recentClose svg {
+  width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round;
+}
+#home .recentListLink:hover { text-decoration:underline; text-underline-offset:4px; }
+.recentHead:has(.recentListLink)>span { display:none; }
+#watchShelfCards { margin-top:8px; }
+#watchShelfCards .mediaResume { min-width:0; width:100%; }
+#watchShelfCards .mediaResume:focus-visible,#recentActivity button:focus-visible { outline-offset:-3px; }
+@container (min-width:850px) {
+  #homeResume:has(>#watchShelf:not([hidden])):has(>#homeReading:not([hidden])) {
+    grid-template-columns:minmax(0,1.52fr) minmax(320px,1fr); gap:20px;
+  }
+  #homeResume:has(>#watchShelf:not([hidden])) #homeReading {
+    display:flex; flex-direction:column; margin-bottom:26px; min-width:0;
+  }
+  #homeResume:has(>#watchShelf:not([hidden])) #lastReading {
+    grid-template-columns:clamp(115px,12cqw,157px) minmax(0,1fr);
+    flex:1; padding:clamp(18px,2cqw,28px); margin:0; gap:6px clamp(18px,2cqw,30px);
+    background-size:100% 100%,cover; background-position:0 0,58% center;
+    background-image:linear-gradient(108deg,#f3e7cff7 21%,#f7efdef2 50%,#f5e7cdc0 67%,#f7e5be20 100%),url(/reading-room.webp);
+  }
+  #homeResume:has(>#watchShelf:not([hidden])) #lastReading h2 { max-width:100%; font-size:clamp(24px,2.65cqw,34px); }
+  #homeResume:has(>#watchShelf:not([hidden])) #lastReading .bookFoot { gap:6px; }
+  #homeResume:has(>#watchShelf:not([hidden])) #lastReading .bookFoot button { padding-inline:11px; }
+  #homeResume:has(>#watchShelf:not([hidden])) #homeIssues { margin:0; padding:9px 16px; gap:8px; }
+  #homeResume:has(>#watchShelf:not([hidden])) .issueShortcuts { gap:5px; }
+  #homeResume:has(>#watchShelf:not([hidden])) .issueShortcuts button { padding-inline:8px; }
+  #homeReading:not([hidden]) + #watchShelf {
+    display:flex; flex-direction:column; padding:12px 18px 6px;
+    background:var(--surface); border:1px solid var(--line); border-radius:18px;
+  }
+  #homeReading:not([hidden]) + #watchShelf #watchShelfCards {
+    flex:1; display:grid; grid-template-columns:minmax(0,1fr); gap:0;
+    margin-top:2px; align-content:stretch;
+  }
+  #homeReading:not([hidden]) + #watchShelf .mediaResume {
+    border:0; padding:10px 0; gap:14px; background:transparent; border-radius:0;
+    grid-template-columns:58px minmax(0,1fr) 34px;
+  }
+  #homeReading:not([hidden]) + #watchShelf .mediaResume + .mediaResume { border-top:1px solid var(--line); }
+  #homeReading:not([hidden]) + #watchShelf .mediaArt { height:58px; }
+  #homeReading:not([hidden]) + #watchShelf .mediaInfo { gap:2px; }
+  #homeReading:not([hidden]) + #watchShelf .mediaInfo strong { grid-row:1; font-size:17px; }
+  #homeReading:not([hidden]) + #watchShelf .mediaInfo progress { margin-top:4px; }
+  #homeReading:not([hidden]) + #watchShelf .mediaResume:hover strong { color:var(--accent); }
+  #homeReading:not([hidden]) + #watchShelf .mediaResume:hover > svg { background:var(--tone); color:white; }
+  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] .mediaResume { grid-template-columns:minmax(92px,40%) minmax(0,1fr); }
+  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] .mediaArt { grid-row:1/3; align-self:center; height:auto; aspect-ratio:1; }
+  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] [data-kind=videos] .mediaArt { aspect-ratio:2/3; }
+  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] .mediaInfo { align-self:end; gap:6px; }
+  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] .mediaResume>svg { align-self:start; }
+}
+@media (max-width:720px) {
+  #watchShelf { margin-bottom:16px; }
+  #watchShelf .resumeHeading { margin-bottom:4px; }
+  #watchShelfCards {
+    margin-top:0; gap:0; grid-template-columns:minmax(0,1fr);
+    padding:0 12px; background:var(--surface); border:1px solid var(--line); border-radius:16px;
+  }
+  #watchShelfCards .mediaResume {
+    background:none; padding:8px 0; border:0; border-radius:0;
+    grid-template-columns:44px minmax(0,1fr) 30px; gap:11px;
+  }
+  #watchShelfCards .mediaResume+.mediaResume { border-top:1px solid var(--line); }
+  #watchShelfCards .mediaInfo { row-gap:1px; }
+  #watchShelfCards .mediaArt { height:44px; }
+  #home .recentListLink { font-size:13px; min-height:36px; gap:2px; }
+  #watchShelfCards .mediaInfo strong { font-size:15px; }
+  #watchShelfCards .mediaInfo .mediaContext { font-size:12px; }
+  #watchShelfCards .mediaInfo .mediaTime { font-size:11px; }
+  #lastReading .primary { flex:1.17; }
+}
+body:has(#recentActivity[open]) { overflow:hidden; }
+#recentActivity {
+  margin:auto; padding:0; width:min(540px,94vw); max-height:85vh; max-height:85dvh;
+  border:0; border-radius:20px; color:var(--ink); background:var(--surface);
+  box-shadow:0 22px 90px #06161242; overflow:hidden;
+}
+#recentActivity[open] { display:flex; flex-direction:column; }
+#recentActivity::backdrop { background:#14272370; }
+#recentActivity .resumeHeading { padding:14px 16px 8px 22px; }
+#home #recentActivity .recentClose { width:40px; justify-content:center; background:var(--wash,#eef4f0); border-radius:50%; }
+.recentClose svg { width:21px; height:21px; }
+.recentKinds { gap:5px; padding:0 18px 10px; flex-wrap:wrap; }
+.recentKinds:empty { display:none; }
+.recentKinds button {
+  min-height:38px; border:0; border-radius:10px; padding:0 12px; font-size:14px; background:none; color:var(--muted);
+}
+.recentKinds [aria-pressed=true] { background:#e3efe9; color:var(--accent); font-weight:600; }
+.recentRows { overflow-y:auto; overscroll-behavior:contain; border-top:1px solid var(--line); padding:4px 10px 12px; }
+.recentRows .mediaResume {
+  grid-template-columns:52px minmax(0,1fr) 32px; width:100%; min-height:78px; border:0;
+  padding:9px 12px; border-radius:12px; gap:12px;
+}
+.recentRows .mediaArt,.recentRows .mediaResume[data-kind=music] .mediaArt { height:52px; }
+.recentRows .mediaResume .mediaInfo { grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; align-items:baseline; }
+.recentRows .mediaInfo strong { grid-row:1; grid-column:1; }
+.recentRows .mediaInfo .mediaTime { grid-row:1; grid-column:2; }
+.recentRows .mediaInfo .mediaContext,.recentRows .mediaInfo progress,.recentRows [data-kind=books] strong { grid-column:1/-1; }
+.recentRows .mediaResume .jacket { width:40px; height:60px; margin:0 auto; border-radius:4px; }
+.recentRows .spineTitle { font-size:10px; }
+.recentRows [data-kind=books]>svg { fill:none; background:none; color:var(--accent); stroke-width:1.8; }
+@media(max-width:540px) {
+  #recentActivity { width:100%; max-width:none; margin:auto 0 0; border-radius:20px 20px 0 0; }
+  .recentKinds { padding-inline:12px; gap:2px; justify-content:space-between; }
+  .recentKinds button { padding-inline:7px; font-size:13px; }
+  .recentRows { padding:4px 6px max(12px,env(safe-area-inset-bottom)); }
+  .recentRows .mediaResume { gap:9px; grid-template-columns:46px minmax(0,1fr) 29px; padding-inline:9px; }
+  .recentRows .mediaInfo .mediaTime { font-size:11px; }
+}
+@media(max-width:720px) and (max-height:680px) {
+  #lastReading {
+    padding:9px 12px; gap:2px 13px;
+    grid-template-columns:min(23vw,82px) minmax(0,1fr);
+  }
+  #lastReading h2 { font-size:19px; line-height:1.25; }
+  #lastReading p { line-height:1.35; }
+  #lastReading .readingPosition small { line-height:1.25; }
+  #lastReading .bookFoot { margin-top:4px; }
+  #lastReading .bookFoot button { min-height:39px; padding-block:6px; }
+  #homeIssues { margin-bottom:9px; padding:2px 7px; }
+  #homeIssues button { min-height:37px; }
+  #watchShelf { margin-bottom:9px; }
+  #watchShelfCards .mediaResume { padding-block:5px; grid-template-columns:39px minmax(0,1fr) 30px; }
+  #watchShelfCards .mediaInfo { row-gap:0; line-height:1.3; }
+  #watchShelfCards .mediaArt { height:39px; }
+}

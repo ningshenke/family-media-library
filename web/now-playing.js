@@ -49,7 +49,7 @@ const nowPlaying = (() => {
   }
   function updateHome() {
     if (!$("collection").hidden && !$("watchShelf").hidden) {
-      for (const card of $("watchShelfCards").children) {
+      for (const card of document.querySelectorAll("#watchShelfCards .mediaResume,#recentActivity .mediaResume")) {
         if (card.recording) card.updatePlayback(matches(card.recording) ? current : null);
       }
     }

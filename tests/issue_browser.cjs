@@ -22,6 +22,13 @@ async page => {
     "Wrong issue on the home page");
   check(await id("lastReading").locator("progress").evaluate(p=>Math.abs(p.value-(37*3+1.325)/407)<.00001),
     "Home position lost the saved in-page anchor");
+  await click(id("lastReading").getByRole("button",{name:"最近使用"}));
+  const recent=id("recentActivity");
+  await recent.waitFor();
+  check(await recent.locator(".mediaResume").count()===2 &&
+    (await recent.innerText()).includes("第038话") && (await recent.innerText()).includes("第039话"),
+    "Reading-only home lost the last two issues");
+  await click(recent.getByRole("button",{name:"关闭最近使用"}));
   await click(id("homeIssues").locator(".issuePicker"));
   await dialog.waitFor();
   check(await byNumber(38).getAttribute("aria-current")==="step","Current chapter");

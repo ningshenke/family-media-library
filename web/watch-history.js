@@ -109,17 +109,20 @@ async function loadWatchHistory(shelf,before,refresh = false) {
   const query = new URLSearchParams({unfinished:String(shelf)});
   if (before) query.set("before",String(before));
   try {
-    const data = await api(shelf ? "/home" : "/watch-history?" + query,"GET",undefined,request.signal);
+    const data = await api(shelf ? "/home?extended=true" : "/watch-history?" + query,"GET",undefined,request.signal);
     if (request.signal.aborted || !user || (shelf && collection !== "shelf")) return;
     if (shelf) {
+      if (refresh && data.lastReadAt && !busy && !document.hidden && !$("home").hidden &&
+          !$("collection").hidden && !document.querySelector("dialog[open],.flyout[open]") &&
+          !library.some(b=>b.page!=null && b.shelf?.lastReadAt>=data.lastReadAt)) {
+        await action(()=>loadCollection("shelf"));
+        return;
+      }
       homeShelf.detach(cards);
-      const media = [...data.videos,...data.audio]
-        .sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))
-        .map(item=>mediaCard(item,item.mime?"videos":item.music?"music":"headset"));
-      cards.replaceChildren(...media);
+      cards.replaceChildren(...resumeDesk.playback(data));
     } else filmLibrary.history(data.items.filter(item=>item.mime), before);
     section.hidden = !cards.childElementCount;
-    if (shelf) nowPlaying.updateHome();
+    if (shelf) { resumeDesk.layout(); nowPlaying.updateHome(); }
     if (!shelf && data.next != null) {
       more.hidden = false;
       more.onclick = () => loadWatchHistory(false,data.next);
@@ -131,6 +134,7 @@ async function loadWatchHistory(shelf,before,refresh = false) {
     const retry = button("重试",() => { message.remove(); retry.remove(); return loadWatchHistory(shelf,before); });
     const message = element("p",error.message,"meta");
     cards.append(message,retry);
+    if(shelf)resumeDesk.layout();
   } finally {
     if (historyRequests.get(id) === request) historyRequests.delete(id);
   }

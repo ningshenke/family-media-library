@@ -244,12 +244,17 @@
       </section>
       <section id="collection" hidden>
         <div id="home" hidden>
-          <section id="lastReading" aria-live="polite" hidden aria-label="最近阅读"></section>
-          <section id="homeIssues" hidden aria-label="漫画选话"></section>
-          <section id="watchShelf" hidden aria-label="继续播放">
-            <h2>继续播放</h2>
-            <div id="watchShelfCards"></div>
-          </section>
+          <div id="homeResume">
+            <div id="homeReading">
+              <section id="lastReading" aria-live="polite" hidden aria-label="最近阅读"></section>
+              <section id="homeIssues" hidden aria-label="漫画选话"></section>
+            </div>
+            <section id="watchShelf" hidden aria-label="继续播放">
+              <div class="resumeHeading"><h2>继续播放</h2></div>
+              <div id="watchShelfCards"></div>
+            </section>
+          </div>
+          <dialog id="recentActivity" aria-labelledby="recentActivityTitle"></dialog>
           <section id="arrivals" hidden aria-label="最近入库"></section>
         </div>
         <div class="titleRow collectionHeading">
