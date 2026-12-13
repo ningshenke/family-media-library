@@ -54,10 +54,11 @@ async page => {
     await idle();
     await id("watchShelf").waitFor();
   }
-  await id("homeIssues").locator("select").selectOption("4");
+  await id("homeIssues").locator(".issuePicker").click();
+  await page.locator('.issueTiles [data-number="4"]').click();
   await id("pdfScroll").locator("canvas").waitFor();
   await idle();
-  if (await id("comicIssue").inputValue()!=="4") throw Error("Wrong issue");
+  if (!await id("comicIssue").innerText().then(text=>text.includes("第004话"))) throw Error("Wrong issue");
   await id("back").click();
   await idle();
   for (let i=0;i<3;i++) {

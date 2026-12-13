@@ -104,15 +104,7 @@ const room = (() => {
     const host = $("homeIssues");
     const chapters = group.chapters;
     const jump = i => openBook(chapters[i].book,{issue:{group,index:i}});
-    const select = element("select","");
-    select.setAttribute("aria-label","跳到指定话");
-    select.add(new Option("全部 "+chapters.filter(c=>c.number!==null).length+" 话",""));
-    chapters.forEach((chapter,i) => select.add(new Option(chapter.label,String(i))));
-    select.onchange = () => {
-      const choice = select.value;
-      select.value = "";
-      if (choice !== "") action(() => jump(Number(choice)));
-    };
+    const all = comicSeries.picker(group,index);
     const row = element("div","","issueShortcuts");
     const start = Math.max(0,Math.min(index-1,chapters.length-4));
     for (let i=start;i<Math.min(chapters.length,start+4);i++) {
@@ -121,7 +113,7 @@ const room = (() => {
       if (i===index) go.setAttribute("aria-current","step");
       row.append(go);
     }
-    host.append(element("h2","选话"),row,select);
+    host.append(element("h2","选话"),row,all);
     host.hidden = false;
   }
   function recent(books) {

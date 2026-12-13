@@ -72,8 +72,18 @@ def exercise(root, args):
             detail = client.call(paths[index])
             return detail["page"], detail["imageY"], detail["revision"]
 
+        tap_control(adb, "text", "全部 3 话")
+        wait_for(lambda: visible("全部章节"), "home directory")
+        tap_control(adb, "text", "正序 ↑")
+        wait_for(lambda: visible("倒序 ↓"), "reverse order")
         tap_control(adb, "text", "继续阅读")
         wait_for(lambda: visible("单页"), "continuous reader")
+        tap_control(adb, "text", "第001话")
+        wait_for(lambda: visible("全部章节"), "directory over strip")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        time.sleep(.7)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: visible("单页") and not visible("全部章节"), "close only the directory")
         assert position(0) == (0, 2000, 1)
         assert position(1)[2] == 0
         for _ in range(6):
@@ -94,7 +104,7 @@ def exercise(root, args):
         wait_for(lambda: position(1)[1] == 0, "return to strip")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: visible("我的书架"), "return to shelf")
-        print("PASS signed APK launcher, volume scroll across issues, page turn and Back")
+        print("PASS signed APK directory, reverse order, nested Back, volume scroll and page turn")
 
 
 if __name__ == "__main__":

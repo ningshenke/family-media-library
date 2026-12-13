@@ -29,8 +29,9 @@ async page => {
   await id("enter").click();
   await page.locator('[data-view="library"]').first().click();
   const card = page.locator("#books .seriesVolume").first();
-  await card.locator("select").selectOption({index:1});
-  await card.getByRole("button",{name:"连续阅读"}).click();
+  await card.locator(".issuePicker").click();
+  await page.locator(".issueFind input[type=checkbox]").check();
+  await page.locator('.issueTiles [data-number="1"]').click();
   await idle();
   await id("stripRange").waitFor();
   if (await id("stripRange").inputValue() !== "1") {

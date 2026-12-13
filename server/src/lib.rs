@@ -276,6 +276,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/settings/pdf", get(pdf::default_mode).put(pdf::set_default))
         .route("/pdfjs/6.5.438/{*path}", get(pdf::asset))
         .route("/comic-series.js",get(||async{javascript(include_str!("../../web/comic-series.js"))}))
+        .route("/issue-browser.js",get(||async{javascript(include_str!("../../web/issue-browser.js"))}))
         .route("/comic-strip.js",get(||async{javascript(include_str!("../../web/comic-strip.js"))}))
         .route("/comic.js",get(||async{javascript(include_str!("../../web/comic.js"))}))
         .route("/comic.css",get(||async{ ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/comic.css")) }))

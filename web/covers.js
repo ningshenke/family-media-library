@@ -140,6 +140,11 @@ const bookCovers = (() => {
       }
     };
     observer.observe(card);
+    // A temporary panel can close many times before the library is redrawn.
+    return () => {
+      observer.unobserve(card);
+      if (urls.delete(img.src)) URL.revokeObjectURL(img.src);
+    };
   }
   function close() {
     if (editor) {

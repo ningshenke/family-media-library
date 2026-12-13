@@ -284,6 +284,7 @@ class ReadingActivity : Activity() {
             val editionTurn = if (turn == "next") "editionNext" else "editionPrev"
             web.evaluateJavascript(
                 """(() => {
+                    if (document.getElementById('issueBrowser')?.open) return;
                     const strip = document.getElementById('strip');
                     if (strip?.open) {
                         const view = document.getElementById('stripView');

@@ -299,6 +299,7 @@ async function openBook(book, target = null) {
   stopSpeech();
   if(detail.pages!=null) book.pages=detail.pages;
   state.savedPage = state.imagePublication ? (state.revision ? state.page : null) : page;
+  if (state.issue) state.book.page = state.savedPage;
   state.savedOffset = state.imagePublication ? state.offset : offset;
   reading = state;
   readingAssist.refresh();
@@ -416,6 +417,7 @@ function saveReadingPosition(state, page, offset) {
     });
     state.revision = saved.revision;
     state.savedPage = page;
+    if (state.issue) state.book.page = page;
     state.savedOffset = offset;
   };
   state.progressWrite = (state.progressWrite || Promise.resolve()).catch(() => {}).then(write);

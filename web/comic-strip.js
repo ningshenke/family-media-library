@@ -69,8 +69,10 @@ const comicStrip = (() => {
     s.resize.disconnect();
     cancelRender(s);
     nowPlaying.inStrip(false);
+    issueBrowser.close();
     $("strip").close();
     $("stripIssue").replaceChildren();
+    $("stripIssue").onclick = null;
     $("stripTail").textContent = "";
     $("stripTitle").textContent = "";
     message("");
@@ -148,7 +150,7 @@ const comicStrip = (() => {
     range.max = item.book.pages;
     range.value = item.page + 1;
     $("stripCount").textContent = (item.page + 1) + " / " + item.book.pages;
-    $("stripIssue").value = String(item.index);
+    showIssue(s,item.index);
     $("stripTitle").textContent = s.name;
     $("stripPaged").disabled = false;
     activityMeter.setBook(item.book.id);
@@ -173,7 +175,8 @@ const comicStrip = (() => {
         const {revision} = await api("/books/"+at.book.id+"/progress","PUT",{
           revision:detail.revision,page:at.page,offset:0,imageY:at.imageY
         },undefined,keepalive);
-        detail.revision = revision;
+        Object.assign(detail,{revision,page:at.page,imageY:at.imageY});
+        at.book.page = at.page;
         s.saved = at;
       } catch (e) {
         if (!active(s)) return;
@@ -279,6 +282,26 @@ const comicStrip = (() => {
       if (s.run===run) s.loading = false;
     }
   }
+  function showIssue(s,index) {
+    const control = $("stripIssue");
+    if (!s.group || control.value === String(index) && control.childElementCount) return;
+    control.value = String(index);
+    control.replaceChildren(room.icon("grid"),element("span",s.chapters[index].label));
+  }
+  async function chooseIssue(s,index) {
+    if (!active(s) || s.jumping || s.at?.index===index) return;
+    const {book} = s.chapters[index];
+    try {
+      const detail = s.details.get(book.id) ?? await api("/books/"+book.id,"GET",undefined,s.abort.signal);
+      if (!active(s)) return;
+      s.details.set(book.id,detail);
+      await jump(s,index,detail.page,detail.imageY ?? 0);
+    } catch(e) {
+      if (!active(s)) return;
+      s.loadError = {message:"分话加载失败 · "+e.message,retry:()=>chooseIssue(s,index)};
+      errorMessage(s);
+    }
+  }
   async function jump(s, index, page, imageY = 0) {
     if (!active(s) || s.jumping) return;
     s.jumping = true;
@@ -295,7 +318,7 @@ const comicStrip = (() => {
     s.loading = false;
     s.at = null;
     s.loadError = null;
-    $("stripIssue").value = String(index);
+    showIssue(s,index);
     $("stripPaged").disabled = $("stripRange").disabled = $("stripIssue").disabled = true;
     $("stripCount").textContent = "";
     message("正在载入图页…");
@@ -362,7 +385,10 @@ const comicStrip = (() => {
     document.title = name+" · 家庭书房";
     $("stripTitle").textContent = name;
     $("stripIssue").hidden = !group;
-    $("stripIssue").replaceChildren(...chapters.map((c,i)=>new Option(c.label,i)));
+    $("stripIssue").onclick = () => action(()=>issueBrowser.show({
+      group,index:s.at?.index ?? Number($("stripIssue").value),page:s.at?.page ?? null,
+      select:i=>chooseIssue(s,i)
+    }));
     $("strip").classList.remove("immersive");
     nowPlaying.inStrip(true);
     $("strip").showModal();
@@ -377,7 +403,6 @@ const comicStrip = (() => {
       await reading.progressWrite;
       await open(reading.book,reading.issue,reading,{page:reading.page,imageY:0});
     });
-    $("stripIssue").onchange = e=>jump(current,Number(e.target.value),0);
     $("stripRange").onchange = e=>jump(current,current.at.index,Number(e.target.value)-1);
     $("stripRange").oninput = e=>{
       $("stripCount").textContent = e.target.value+" / "+e.target.max;

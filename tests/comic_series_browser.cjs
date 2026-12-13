@@ -10,11 +10,11 @@ async page => {
     await page.locator('button[data-view="library"]').click();
     const card = page.locator("#books .book").filter({hasText:"漫画合集"}).first();
     await card.waitFor();
-    const picker = card.locator("select");
-    const options = await picker.locator("option").allTextContents();
-    if(!options[0].includes("封面") || !options[1].includes("第001话") || !options[2].includes("第002话")) throw Error("Chapter order");
-    await picker.selectOption({index:1});
-    await card.getByRole("button",{name:/^(继续阅读|阅读)$/}).click();
+    await card.locator(".issuePicker").click();
+    await el("issueBrowser").getByRole("button",{name:"查看封面"}).waitFor();
+    const options = await page.locator(".issueTiles button").evaluateAll(nodes=>nodes.map(b=>b.dataset.number));
+    if(options.join(",")!=="1,2,10") throw Error("Chapter order");
+    await page.locator('.issueTiles [data-number="1"]').click();
     await el("comicIssueBar").waitFor();
     const drawn = () => page.waitForFunction(() => {
       const canvas=document.querySelector("#pdfScroll canvas");
@@ -60,7 +60,7 @@ async page => {
     await card.getByRole("button",{name:"继续阅读",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#readBook").textContent.includes("第002话") && document.querySelector("#position").textContent.startsWith("2 / "));
     await drawn();
-    return {resumed:true,chapters:options.length};
+    return {resumed:true,chapters:options.length+1};
   } catch (error) {
     const state = await page.evaluate(()=>[...["readBook","position","pdfStatus","status","comicIssue"]].map(id=> {
       const el=document.getElementById(id);return id+"="+(el?.value??el?.textContent??"").slice(0,100);

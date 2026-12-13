@@ -153,8 +153,9 @@ main { max-width:1500px; margin:0 auto; padding:0 var(--page-gap) 80px; }
 #books .seriesVolume .bookTitle { font-size:clamp(24px,2.5vw,34px); align-self:end; }
 #books .seriesVolume > :not(.jacket) { grid-column:2; justify-self:start; max-width:100%; min-width:0; }
 #books .seriesVolume > p { color:#4a5854; margin:0; font-size:14px; }
-.issuePicker { margin:5px 0 0; }
-.issuePicker select { max-width:100%; min-width:160px; font-size:14px; }
+.issuePicker, #comicIssue, #stripIssue { display:inline-flex; justify-content:center; gap:6px; align-items:center; white-space:nowrap; }
+.issuePicker { color:var(--accent); min-height:42px; font-size:14px; }
+.issuePicker svg, #comicIssue svg, #stripIssue svg, .issueHero svg { width:17px; height:17px; flex:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; fill:none; }
 .seriesVolume .bookFoot { margin:4px 0 0; }
 .seriesVolume .primary { min-width:108px; }
 .issueList { color:var(--accent); }
@@ -300,8 +301,7 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   #books .seriesVolume > .issueList { grid-column:1/-1; }
   #books .seriesVolume > p { font-size:13px; }
   #books .seriesVolume .bookTitle { font-size:22px; }
-  .issuePicker { width:100%; align-self:start; }
-  .issuePicker select { min-width:0; width:100%; padding:9px 6px; }
+  .issuePicker { align-self:start; }
   #books .emptyShelf { padding:24px; min-height:325px; justify-content:start; background:linear-gradient(#fbedd8 4%,#faebd6fa 29%,#f8ebd600 67%),url(/reading-room.webp) bottom center / 100% auto no-repeat,#faebd6; }
   #books .emptyShelf p { margin:6px 0 15px; font-size:14px; }
   .emptyShelf button { padding:10px 18px; }
@@ -356,7 +356,7 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
 #lastReading .bookFoot { gap:9px; }
 #homeIssues { display:flex; align-items:center; gap:18px; margin:-10px 0 27px; }
 #homeIssues h2 { margin:0; font:600 18px/1.4 var(--serif); }
-#homeIssues select { width:auto; max-width:12em; font-size:14px; margin-left:auto; }
+#homeIssues .issuePicker { margin-left:auto; }
 .issueShortcuts { display:flex; gap:9px; }
 .issueShortcuts button { color:var(--accent); min-height:42px; }
 .issueShortcuts [aria-current] { background:var(--soft); border-color:#a8c8bc; font-weight:600; }
@@ -393,7 +393,7 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   #lastReading .bookFoot { grid-column:1/-1; width:100%; margin-top:10px; }
   #lastReading .bookFoot button { flex:1; padding-inline:4px; min-height:44px; }
   #homeIssues { display:grid; grid-template-columns:1fr auto; gap:7px; margin:-14px 0 18px; }
-  #homeIssues select { max-width:52vw; min-height:42px; }
+  #homeIssues .issuePicker { max-width:52vw; }
   .issueShortcuts { grid-column:1/-1; grid-row:2; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
   .issueShortcuts button { padding:7px 1px; font-size:13px; overflow-wrap:anywhere; }
   #watchShelfCards { gap:8px; margin-top:10px; }
@@ -412,7 +412,97 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   #lastReading .bookFoot button { font-size:13px; }
 }
 
-body:has(#strip[open]) { overflow:hidden; }
+/* Shared chapter directory, also used over the full-screen strip. */
+body:has(#issueBrowser[open]),body:has(#strip[open]) { overflow:hidden; }
+#issueBrowser {
+  --surface:#fff; --ink:#1d302e; --line:#dce2de; --accent:#176354;
+  --gutter:24px; padding:0; border:0; border-radius:21px; width:min(724px,94vw);
+  max-height:92vh; max-height:92dvh; overflow:hidden; box-shadow:0 14px 70px #06161238;
+  grid-template-rows:auto auto auto minmax(0,1fr) auto;
+}
+#issueBrowser[open] { display:grid; }
+#issueBrowser::backdrop { background:#0b201fa6; }
+.issueHero {
+  display:grid; align-items:center; grid-template-columns:78px minmax(0,1fr) auto;
+  gap:18px; padding:19px var(--gutter);
+  background:linear-gradient(104deg,#f8f1e3 10%,#f7f0e4f5 52%,#f7f0e461),url(/reading-room.webp) right 60%/cover;
+}
+.issueHero .jacket { aspect-ratio:2/3; margin:0; }
+.issueHero .spineTitle { font-size:16px; }
+.issueHero .quiet { align-self:start; padding:0; display:grid; place-items:center; width:40px; background:#ffffffc2; border-radius:50%; }
+.issueHero svg { width:21px; height:21px; }
+.issueInfo h2 { margin:0; line-height:1.4; font-size:24px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.issueInfo p { color:#485850; margin:4px 0 12px; font-size:14px; }
+.issueStart { display:flex; align-items:center; gap:12px; }
+.issueStart button { flex:none; }
+.issueStart span { font-size:14px; font-weight:550; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.issueActions,.issueFind,.issueTabs { display:flex; align-items:center; gap:6px; padding:10px var(--gutter); }
+.issueActions h3 { margin:0 auto 0 0; font:650 18px/1.4 var(--serif); }
+.issueActions button { color:var(--accent); padding:7px 9px; }
+.issueTabs { position:relative; grid-row:3; overflow-x:auto; padding-block:1px 5px; scrollbar-width:thin; overscroll-behavior-x:contain; }
+.issueTabs button { flex:none; font-variant-numeric:tabular-nums; padding:7px 14px; border-color:transparent; background:#f4f6f3; }
+.issueTabs [aria-pressed=true] { color:var(--accent); background:var(--soft); border-color:#9bbfb1; font-weight:650; }
+.issueTiles {
+  grid-row:4; position:relative; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px;
+  overflow-y:auto; overscroll-behavior:contain; padding:12px var(--gutter) 20px;
+}
+.issueTiles button {
+  padding:6px 4px; display:flex; align-items:center; flex-direction:column; justify-content:center;
+  gap:1px; min-height:58px; line-height:1.35; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+.issueTiles small { font-size:12px; color:var(--accent); }
+.issueTiles [data-finished] { background:#f0f4f1; color:#51605a; border-color:transparent; }
+.issueTiles [data-finished] small::before { content:"✓ "; }
+.issueTiles [aria-current],.issueTiles [aria-current]:enabled:hover { background:var(--accent); color:white; border-color:transparent; font-weight:600; }
+.issueTiles [aria-current] small { color:#ffdfa5; }
+.issueTiles button:focus { outline:2px solid #bf8231; outline-offset:1px; }
+.issueFind { grid-row:5; gap:8px; border-top:1px solid var(--line); margin:0; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+.issueFind input[type=text] { width:108px; min-height:40px; padding:8px; color:var(--ink); }
+.issueFind button { color:var(--accent); padding-inline:12px; }
+.issueFind span { color:#934622; font-size:13px; }
+.issueFind label:has(input) { flex:none; margin:0 0 0 auto; min-height:42px; font-size:14px; color:var(--ink); cursor:pointer; }
+.issueFind input[type=checkbox] {
+  appearance:none; width:36px; height:22px; min-height:0; cursor:pointer; padding:2px;
+  border-radius:15px; background:#859591; border:0;
+}
+.issueFind input[type=checkbox]::before { content:""; display:block; background:#fff; border-radius:50%; width:18px; height:18px; }
+.issueFind input[type=checkbox]:checked { background:var(--accent); }
+.issueFind input[type=checkbox]:checked::before { transform:translateX(14px); }
+.issueTabs:not([hidden]) + .issueTiles { height:294px; max-height:100%; align-content:start; }
+@media (max-width:640px) {
+  #issueBrowser { --gutter:16px; width:100%; max-width:none; max-height:96vh; max-height:96dvh; margin:auto 0 0; border-radius:20px 20px 0 0; }
+  .issueHero { padding-block:14px; grid-template-columns:74px minmax(0,1fr) 40px; gap:12px; }
+  .issueInfo h2 { font-size:20px; }
+  .issueInfo p { margin-block:2px 4px; font-size:13px; }
+  .issueStart { flex-direction:column-reverse; align-items:start; gap:6px; }
+  .issueStart span { font-size:13px; max-width:100%; }
+  .issueActions { gap:3px; padding-block:5px; }
+  .issueActions h3 { font-size:16px; }
+  .issueActions button { padding-inline:6px; font-size:13px; }
+  .issueTabs button { padding-inline:10px; font-size:13px; }
+  .issueTiles { grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; padding-block:9px 16px; }
+  .issueTiles button { min-height:53px; font-size:13px; }
+  .issueFind { flex-wrap:wrap; }
+  .issueTabs:not([hidden]) + .issueTiles { height:378px; }
+  .issueFind input[type=text] { width:90px; font-size:16px; }
+  .issueFind span:not(:empty) { flex-basis:100%; order:1; }
+}
+@media (max-width:355px) {
+  #issueBrowser { --gutter:11px; }
+  .issueTiles { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .issueTabs:not([hidden]) + .issueTiles { height:500px; }
+  .issueActions button { padding-inline:3px; }
+}
+@media (max-height:530px) {
+  #issueBrowser { max-height:100vh; max-height:100dvh; border-radius:0; }
+  .issueHero { grid-template-columns:auto minmax(0,1fr) auto; padding-block:5px; }
+  .issueHero .jacket { width:30px; }
+  .issueHero .spineTitle { font-size:11px; }
+  .issueInfo h2 { font-size:17px; -webkit-line-clamp:1; }
+  .issueInfo p,.issueStart { display:none; }
+  .issueActions,.issueFind,.issueTabs { padding-block:2px; }
+  .issueTiles { padding-block:6px; }
+}
 #strip {
   position:fixed; inset:0; margin:0; border:0; border-radius:0; padding:0;
   max-width:none; max-height:none; width:100%; height:100%; color:#f5f5ef;
@@ -435,7 +525,10 @@ body:has(#strip[open]) { overflow:hidden; }
 #strip :is(button,select):focus-visible { outline:2px solid #8ecfbc; }
 #strip button:hover { background:#33574e; }
 #stripTitle { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; font-weight:500; }
-#stripIssue { max-width:39%; text-overflow:ellipsis; padding-inline:6px; }
+#strip #stripIssue { max-width:39%; padding-inline:6px; }
+#comicIssueBar { min-width:0; }
+#comicIssue { max-width:100%; }
+#comicIssue span,#stripIssue span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #stripCount { flex:none; font-size:13px; font-variant-numeric:tabular-nums; }
 #stripRange { flex:1; min-width:48px; width:0; margin:0; padding:0; accent-color:#83cdb5; }
 #stripView { overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; overflow-anchor:none; outline:none; }
@@ -453,7 +546,8 @@ body:has(#strip[open]) { overflow:hidden; }
   .pageControl,#pdfJump { gap:5px; }
   #pdfJump input { width:3.8rem; padding:6px; }
   .pageControl button { padding-inline:8px; }
-  #comicIssueBar select { width:100%; padding-inline:4px; }
+  #comicIssue { padding-inline:5px; }
+  #comicIssue svg { display:none; }
 }
 
 /* Shared sound controls. The media element stays mounted between library views. */

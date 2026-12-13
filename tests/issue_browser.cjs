@@ -1,0 +1,85 @@
+async page => {
+  const id=name=>page.locator("#"+name);
+  const dialog=id("issueBrowser");
+  const byNumber=n=>dialog.locator('.issueTiles [data-number="'+n+'"]');
+  const click=async locator=>{
+    await page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
+    await locator.click();
+  };
+  const check=(ok,message)=>{if(!ok) throw Error(message);};
+  const errors=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  await page.setViewportSize({width:390,height:844});
+  await id("name").fill("馆员");
+  await id("password").fill(FIXTURE_PASSWORD);
+  await id("enter").click();
+  await id("homeIssues").waitFor();
+  await click(id("homeIssues").locator(".issuePicker"));
+  await dialog.waitFor();
+  check(await byNumber(38).getAttribute("aria-current")==="step","Current chapter");
+  check((await byNumber(37).innerText()).includes("已读"),"Manual mark");
+  check((await byNumber(39).innerText()).includes("到末页"),"Last page is not a manual mark");
+  for (const [width,height] of [[320,568],[740,360],[1280,820],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await click(dialog.getByText("定位上次"));
+    check(await dialog.evaluate(d=>{
+      const rect=q=>d.querySelector(q).getBoundingClientRect();
+      const a=rect("[aria-current]"),b=rect(".issueTiles"),f=rect(".issueFind");
+      return d.scrollWidth<=d.clientWidth && a.top>=b.top && a.bottom<=b.bottom &&
+        f.bottom<=innerHeight+1 && a.height>=42 && document.activeElement===d.querySelector("[aria-current]");
+    }),"Directory overflow or hidden selection at "+width);
+  }
+  await click(dialog.getByText("正序 ↑"));
+  check(await dialog.locator(".issueTiles button").first().getAttribute("data-number")==="136","Descending order");
+  const lookup=async n=>{
+    await dialog.getByPlaceholder("输入话数").fill(n);
+    await dialog.locator(".issueFind button").click();
+  };
+  await lookup("71");
+  check(await dialog.getByRole("status").textContent()==="无此话","Missing number routed to a different chapter");
+  await lookup("０７２");
+  check(await byNumber(72).count()===2,"Duplicate number hidden");
+  await lookup("75");
+  check(await byNumber(75).evaluate(b=>document.activeElement===b),"Numeric lookup");
+  await click(dialog.locator(".issueTabs button").first());
+  await click(byNumber(136));
+  await id("comicSurface").locator("img").waitFor();
+  await click(id("comicIssue"));
+  check(await byNumber(136).getAttribute("aria-current")==="step","Paged position");
+  await click(dialog.locator(".issueTabs button").nth(1));
+  await click(byNumber(38));
+  const stripReady = n=>page.waitForFunction(n=>{
+    const el=document.querySelector("#stripPages img[data-issue='"+n+"']");
+    return document.getElementById("stripIssue").value===String(n) && el?.naturalWidth;
+  },n);
+  await stripReady(38);
+  await click(id("stripIssue"));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  check(await id("strip").isVisible(),"Closing directory also closed strip");
+  await click(id("stripIssue"));
+  await lookup("135");
+  await click(byNumber(135));
+  await stripReady(135);
+  await click(id("stripIssue"));
+  await lookup("38");
+  await click(byNumber(38));
+  await stripReady(38);
+  check(await page.evaluate(()=>{
+    const img=document.querySelector('#stripPages img[data-issue="38"][data-page="2"]').getBoundingClientRect();
+    return Math.abs((document.getElementById("stripView").getBoundingClientRect().top-img.top)/img.height-.325)<.01;
+  }),"Strip chapter change lost the saved image anchor");
+  await click(id("stripBack"));
+  await id("collection").waitFor();
+  await click(page.locator("#books .seriesVolume .issuePicker"));
+  check(await dialog.locator(".issueTiles button").count()===2,"Personal shelf ignored");
+  await click(dialog.getByText("查看全套"));
+  check(await dialog.locator(".issueTiles button").count()===24,"Full listing unavailable");
+  await click(dialog.getByRole("button",{name:"关闭选话"}));
+  await click(id("profileMenu").locator("summary"));
+  await click(id("logout"));
+  await id("enter").waitFor();
+  check(!await dialog.locator("*").count(),"Private data left in directory");
+  check(!errors.length,errors.join(", "));
+  return {longSeries:true};
+}

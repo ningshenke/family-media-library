@@ -1,0 +1,56 @@
+"""Long and discontinuous chapter lists on a disposable packaged Windows server."""
+import argparse
+from pathlib import Path
+import secrets
+import tempfile
+from zipfile import ZipFile
+
+from browser_session import browser_session
+from comic_groups import picture
+from comic_series import pdf
+from notebook import Client
+from windows_comic_upgrade import windows_host
+
+
+def exercise(root, host):
+    folder = root / "books" / "云海行舟"
+    folder.mkdir(parents=True)
+    (folder / "封面.pdf").write_bytes(pdf(.17))
+    for number in range(1, 137):
+        if number == 71:
+            continue
+        with ZipFile(folder / f"第{number:03}话.cbz", "w") as archive:
+            for page in range(3):
+                archive.writestr(f"{page}.png", picture(number + page))
+    (folder / "第072话 下篇.pdf").write_bytes(pdf(.37))
+    login = dict(name="馆员", password=secrets.token_hex(16))
+    with windows_host(root, host, setup=True) as (guest, code):
+        admin = Client(guest.base, guest.call("/auth/setup", "POST", dict(login, code=code))["token"])
+        assert not admin.call("/books/scan", "POST", timeout=90)["failed"]
+        group, = admin.call("/comic-series")
+        chapters = group["chapters"]
+        assert len(chapters) == 137 and chapters[0]["number"] is None
+        assert [c["number"] for c in chapters[70:74]] == [70, 72, 72, 73]
+        path = lambda i: "/books/" + chapters[i]["book"]
+        for i in (37, 39):
+            admin.call(path(i)+"/shelf", "PUT", dict(on=True), 204)
+        admin.call(path(37)+"/reading-status", "PUT", dict(mark="finished", revision=0))
+        admin.call(path(39)+"/progress", "PUT", dict(page=2, revision=0))
+        admin.call(path(38)+"/progress", "PUT", dict(page=1, revision=0, imageY=3250))
+        with browser_session(guest.base, root, login["password"]) as run:
+            result = run(Path(__file__).with_name("issue_browser.cjs"))
+            assert "longSeries" in result
+        assert admin.call(path(37))["shelf"]["mark"] == "finished"
+        assert admin.call(path(39))["revision"] == 1
+        assert admin.call(path(136))["revision"] > 0
+        assert admin.call(path(38))["imageY"] == 3250
+        for index in (0, 70, 71, 72, 75, 134):
+            assert admin.call(path(index))["revision"] == 0
+        print("PASS direct lookup, range order, filtered shelf, reader changes and retained anchors")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, type=Path)
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args().host)
