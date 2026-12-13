@@ -32,9 +32,22 @@ const comicStrip = (() => {
     message(issue.message, issue.retry);
   }
   function disposePdf(doc) {
-    doc.abort.abort();
+    if (doc.retired) return;
+    doc.retired = true;
     doc.render?.cancel();
-    doc.task?.destroy().catch(() => {});
+    function release() {
+      doc.abort.abort();
+      doc.task?.destroy().catch(() => {});
+    }
+    // During range setup PDF.js can receive Terminate before its document
+    // manager exists. Finish this handshake before destroying a prefetch.
+    if (!doc.task || !doc.opening) return release();
+    const timeout = setTimeout(release,8000);
+    function finish() {
+      clearTimeout(timeout);
+      if (!doc.abort.signal.aborted) release();
+    }
+    doc.opening.then(finish,finish);
   }
   function drop(item) {
     item.node.remove();
@@ -72,7 +85,10 @@ const comicStrip = (() => {
       doc = {strip:true, state:{book}, abort:new AbortController()};
       s.docs.set(book.id,doc);
       try {
-        doc.pdf = await openOnlinePdf(doc);
+        doc.opening = openOnlinePdf(doc);
+        doc.pdf = await doc.opening;
+        doc.opening = null;
+        if (doc.retired) return;
         if (doc.pdf.numPages !== book.pages) throw Error("页数已变，请重新扫描书库");
       } catch (e) {
         if (s.docs.get(book.id) === doc) s.docs.delete(book.id);

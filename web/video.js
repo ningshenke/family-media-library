@@ -393,7 +393,7 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
   };
   watching = s;
   activityMeter.attach(player,"video",video.id);
-  $("backVideo").textContent = fromSearch ? "← 返回搜索结果" : fromShelf ? "← 返回书架" : "← 返回视频库";
+  $("backVideo").textContent = fromSearch ? "← 返回搜索结果" : fromShelf ? "← 返回首页" : "← 返回视频库";
   $("watchTitle").textContent = [video.versionGroup?.title || video.title,video.versionGroup ? videoVersions.label(video) : video.edition].filter(Boolean).join(" · ");
   videoVersions.player(video,editions);
   episodePicker(video, catalog);

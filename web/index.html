@@ -79,7 +79,7 @@
       <div class="bar">
         <a class="brand" href="/" aria-label="家庭影视音乐小说库"><span class="bookLogo" aria-hidden="true"></span>家庭书房</a>
         <nav id="navigation" hidden aria-label="书房导航">
-          <button data-view="shelf" data-icon="shelf">我的书架</button>
+          <button data-view="shelf" data-icon="home">首页</button>
           <button data-view="library" data-icon="library">书库</button>
           <button data-view="videos" data-icon="videos">视频</button>
           <button data-view="music" data-icon="music">音乐</button>
@@ -183,6 +183,14 @@
         <p id="statNote" role="status"></p>
       </section>
       <section id="collection" hidden>
+        <div id="home" hidden>
+          <section id="lastReading" hidden aria-label="最近阅读"></section>
+          <section id="homeIssues" hidden aria-label="漫画选话"></section>
+          <section id="watchShelf" hidden aria-label="继续播放">
+            <h2>继续播放</h2>
+            <div id="watchShelfCards"></div>
+          </section>
+        </div>
         <div class="titleRow collectionHeading">
           <h1 id="collectionTitle"></h1>
           <div class="collectionActions">
@@ -201,10 +209,6 @@
           </div>
         </div>
         <section id="libraryUploader" hidden><button id="closeUploader" class="quiet">收起上传</button></section>
-        <section id="lastReading" hidden aria-label="最近阅读"></section>
-        <section id="watchShelf" hidden aria-label="继续观看">
-          <h2>继续观看</h2><div id="watchShelfCards" class="books"></div>
-        </section>
         <div id="catalogBar">
         <section id="shelfControls" hidden aria-label="书架筛选与排序">
           <div id="shelfFilter" role="group" aria-label="阅读状态">

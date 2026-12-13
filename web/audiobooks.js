@@ -12,7 +12,7 @@ const listening = (() => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     if (channel !== port || !message) return;
-    if (message.type === "foreground") { signedIn(); return; }
+    if (message.type === "foreground") { signedIn(); refreshHomeMedia(); return; }
     if (message.type !== "recover" || !/^[a-f0-9]{64}$/.test(message.id) || !user || !token) return;
     const turn = ++generation;
     try {
@@ -245,13 +245,24 @@ const listening = (() => {
     await leave();
     musicMode = hit.type === "album" || hit.type === "track";
     await open({id:hit.parent || hit.id},hit.parent ? hit.id : undefined);
-    if (!active) return; // The Android system player opens above the search results.
-    active.fromSearch = true;
+    showPlayer("search");
+  }
+  async function openHome(item) {
+    await leave();
+    musicMode = item.music;
+    // An album selection replaces the queue. Resume its own grant instead.
+    if (item.queue) await openQueue({});
+    else await begin({id:item.id});
+    showPlayer("home");
+  }
+  function showPlayer(origin) {
+    if (!active) return; // Android shows the system player over the original page.
+    active.origin = origin;
     $("audioBooks").dataset.view = musicMode ? "music" : "audioBooks";
     $("audioLibraryTitle").textContent = musicMode ? "音乐" : "有声书";
     $("offlineAudioLink").href="/offline/?media="+(musicMode ? "music" : "audiobook");
     $("audioBrowsing").hidden = true;
-    $("audioClose").textContent = "返回搜索结果";
+    $("audioClose").textContent = origin === "home" ? "返回首页" : "返回搜索结果";
     panel("audioBooks");
   }
   function openQueue(selection){return begin(null,null,selection);}
@@ -415,9 +426,10 @@ const listening = (() => {
       action(() => advance(active,1));
     $("audioClose").onclick = () =>
       action(async () => {
-        const fromSearch=active?.fromSearch;
+        const origin=active?.origin;
         await leave();
-        if(fromSearch)return familySearch.back();
+        if(origin==="search")return familySearch.back();
+        if(origin==="home")return loadCollection("shelf");
         await show();
       });
     addEventListener("pagehide", () => {
@@ -430,5 +442,5 @@ const listening = (() => {
     ++generation;
     port.postMessage(JSON.stringify({type:"open",...grant}));
   }
-  return { init, reset, leave, show, signedIn, supportsNas, openNas, openQueue, openSearch, refreshQueue };
+  return { init, reset, leave, show, signedIn, supportsNas, openNas, openQueue, openSearch, openHome, refreshQueue };
 })();

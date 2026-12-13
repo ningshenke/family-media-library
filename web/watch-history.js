@@ -34,7 +34,42 @@ function historyCard(item) {
   return card;
 }
 
-async function loadWatchHistory(shelf,before) {
+function mediaCard(item, kind) {
+  const video = kind === "videos";
+  const label = video ? "影片" : item.music ? (item.queue ? "播放队列" : "音乐") : "有声书";
+  const title = video || item.music ? item.title : item.album;
+  const detail = video
+    ? [item.series && item.series.title,item.series && (seasonLabel(item.series.seasonName ?? item.series.season)+" 第 "+item.series.episode+" 集"),item.edition]
+    : item.music ? [item.artist,item.album] : [item.title];
+  const context = detail.filter(v=>v && v!==title).join(" · ");
+  const card = button("",()=>video ? openVideo(item,true) : listening.openHome(item),"mediaResume");
+  card.dataset.kind = kind;
+  card.title = [title,context].filter(Boolean).join(" · ");
+  const art = element("span","","mediaArt");
+  art.append(room.icon(kind));
+  const info = element("span","","mediaInfo");
+  const meta = element("span",label+(context ? "  ·  "+context : ""),"mediaContext");
+  const time = item.durationMs ? clockTime(item.positionMs)+" / "+clockTime(item.durationMs) : "下一章";
+  info.append(meta,element("strong",title),element("span",time,"mediaTime"));
+  if (item.durationMs) {
+    const meter = element("progress","");
+    meter.max = item.durationMs;
+    meter.value = item.positionMs;
+    meter.setAttribute("aria-hidden","true");
+    info.append(meter);
+  }
+  card.setAttribute("aria-label",(video ? "继续观看" : "继续收听")+"《"+title+"》 "+context+" "+time);
+  card.append(art,info,room.icon("play"));
+  return card;
+}
+
+function refreshHomeMedia() {
+  if (user && token && !document.hidden && !$("collection").hidden && collection === "shelf" &&
+      !historyRequests.has("watchShelf")) loadWatchHistory(true,undefined,true);
+}
+document.addEventListener("visibilitychange",refreshHomeMedia);
+
+async function loadWatchHistory(shelf,before,refresh = false) {
   const id = shelf ? "watchShelf" : "watchRecent";
   const section = $(id), cards = $(id + "Cards");
   historyRequests.get(id)?.abort();
@@ -42,20 +77,24 @@ async function loadWatchHistory(shelf,before) {
   historyRequests.set(id,request);
   const more = $("watchMore");
   if (!shelf) more.hidden = true;
-  if (!before) { section.hidden = true; cards.replaceChildren(); }
+  if (!before && !refresh) { section.hidden = true; cards.replaceChildren(); }
   const query = new URLSearchParams({unfinished:String(shelf)});
   if (before) query.set("before",String(before));
   try {
-    const {items,next} = await api("/watch-history?" + query,"GET",undefined,request.signal);
+    const data = await api(shelf ? "/home" : "/watch-history?" + query,"GET",undefined,request.signal);
     if (request.signal.aborted || !user || (shelf && collection !== "shelf")) return;
-    cards.append(...items.filter(item => item.mime).map(historyCard));
+    if (shelf) {
+      const media = data.videos.map(item=>mediaCard(item,"videos"));
+      media.splice(1,0,...data.audio.map(item=>mediaCard(item,item.music ? "music" : "headset")));
+      cards.replaceChildren(...media);
+    } else cards.append(...data.items.filter(item => item.mime).map(historyCard));
     section.hidden = !cards.childElementCount;
-    if (!shelf && next != null) {
+    if (!shelf && data.next != null) {
       more.hidden = false;
-      more.onclick = () => loadWatchHistory(false,next);
+      more.onclick = () => loadWatchHistory(false,data.next);
     }
   } catch (error) {
-    if (request.signal.aborted || !user || error.status === 404) return;
+    if (request.signal.aborted || !user || error.status === 404 || refresh) return;
     section.hidden = false;
     const retry = button("重试",() => { message.remove(); retry.remove(); return loadWatchHistory(shelf,before); });
     const message = element("p",error.message,"meta");

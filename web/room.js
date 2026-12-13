@@ -2,6 +2,8 @@
 
 const room = (() => {
   const paths = {
+    home: "M3 10l9-7 9 7v10H15v-7H9v7H3Z",
+    play: "M8 5v14l11-7Z",
     shelf: "M4 4v16M9 4v16M14 5l5 15M2 20h20",
     library: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
     videos: "M5 4h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3V7q0-3 3-3ZM10 9l5 3-5 3Z",
@@ -25,14 +27,17 @@ const room = (() => {
     focus: "M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5",
   };
   const ns = "http://www.w3.org/2000/svg";
-  for (const node of document.querySelectorAll("[data-icon]")) {
+  function icon(name) {
     const svg = document.createElementNS(ns,"svg");
     const path = document.createElementNS(ns,"path");
     svg.setAttribute("aria-hidden","true");
     svg.setAttribute("viewBox","0 0 24 24");
-    path.setAttribute("d",paths[node.dataset.icon]);
+    path.setAttribute("d",paths[name]);
     svg.append(path);
-    node.prepend(svg);
+    return svg;
+  }
+  for (const node of document.querySelectorAll("[data-icon]")) {
+    node.prepend(icon(node.dataset.icon));
   }
 
   function more(open) {
@@ -90,15 +95,42 @@ const room = (() => {
       }
     });
   }
+  function issues({group,index}) {
+    const host = $("homeIssues");
+    const chapters = group.chapters;
+    const jump = i => openBook(chapters[i].book,{issue:{group,index:i}});
+    const select = element("select","");
+    select.setAttribute("aria-label","跳到指定话");
+    select.add(new Option("全部 "+chapters.filter(c=>c.number!==null).length+" 话",""));
+    chapters.forEach((chapter,i) => select.add(new Option(chapter.label,String(i))));
+    select.onchange = () => {
+      const choice = select.value;
+      select.value = "";
+      if (choice !== "") action(() => jump(Number(choice)));
+    };
+    const row = element("div","","issueShortcuts");
+    const start = Math.max(0,Math.min(index-1,chapters.length-4));
+    for (let i=start;i<Math.min(chapters.length,start+4);i++) {
+      const chapter = chapters[i];
+      const go = button(chapter.label,()=>jump(i));
+      if (i===index) go.setAttribute("aria-current","step");
+      row.append(go);
+    }
+    host.append(element("h2","选话"),row,select);
+    host.hidden = false;
+  }
   function recent(books) {
     const host = $("lastReading");
+    $("homeIssues").hidden = true;
+    $("homeIssues").replaceChildren();
     host.hidden = true;
     host.replaceChildren();
     let last;
     for (const book of books) {
+      if (book.shelf?.mark === "finished") continue;
       if (book.page != null && (!last || (book.shelf?.lastReadAt ?? 0) > (last.shelf?.lastReadAt ?? 0))) last = book;
     }
-    if (!last || last.onShelf) return;
+    if (!last) return;
     const issue = comicSeries.context(last);
     const group = issue?.group;
     const cover = group?.chapters.find(c => c.number === null);
@@ -106,7 +138,7 @@ const room = (() => {
     const page = (last.displayPage ?? last.page) + 1;
     const detail = (issue ? group.chapters[issue.index].label + " · " : "") + "第 " + page + " / " + last.pages + " 页";
     const resume = button("继续阅读", () => openBook(last), "primary");
-    const add = button(group ? "加入整套到书架" : "加入书架", async () => {
+    const add = button(group ? "整套入架" : "加入书架", async () => {
       if (group) await comicSeries.addToShelf(group);
       else {
         await api("/books/" + last.id + "/shelf", "PUT", {on:true});
@@ -115,10 +147,21 @@ const room = (() => {
     });
     const actions = element("div", "", "bookFoot");
     actions.append(resume);
-    if (!group || comicSeries.outside(group).length <= 500) actions.append(add);
-    host.append(element("span","最近阅读"),element("h2",title),element("p",detail),actions);
+    if (issue || comicFormat(last.format)) {
+      actions.append(button("连续阅读",()=>comicStrip.open(last,issue)));
+    }
+    const count = group ? comicSeries.outside(group).length : (last.onShelf ? 0 : 1);
+    if (group) add.setAttribute("aria-label","加入整套到书架");
+    if (count && count <= 500) actions.append(add);
+    const position = element("div","","readingPosition");
+    const meter = element("progress","");
+    meter.value = last.shelf?.progress ?? (page-1)/last.pages;
+    meter.setAttribute("aria-label",issue ? "本话进度" : "全书进度");
+    position.append(element("p",detail),meter);
+    host.append(element("span","最近阅读"),element("h2",title),position,actions);
     bookCovers.mount(host, cover?.book || last, title, resume, Boolean(cover));
     host.hidden = false;
+    if (issue) issues(issue);
   }
   function empty(grid, query, onShelf) {
     const box = element("div", "", "empty");
@@ -136,7 +179,7 @@ const room = (() => {
           box.className = "empty browseMore";
           browse.textContent = "去书库选书 →";
           browse.className = "quiet";
-          box.replaceChildren(element("p","还没有加入书架的书"), browse);
+          box.replaceChildren(browse);
         }
       } else {
         box.append(element("p","管理员可以上传书籍，或扫描已有的书籍目录。"));
@@ -149,5 +192,5 @@ const room = (() => {
     }
     grid.append(box);
   }
-  return { init, panel, empty, recent };
+  return { init, panel, empty, recent, icon };
 })();

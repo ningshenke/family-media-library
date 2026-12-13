@@ -58,14 +58,18 @@ const personalShelf = (() => {
       drawBooks();
     };
   }
-  function reset() {
+  function clearFilters() {
     filter = "";
+    $("shelfGroup").value = "";
+    for (const btn of $("shelfFilter").querySelectorAll("button"))
+      btn.setAttribute("aria-pressed", String(!btn.dataset.status));
+  }
+  function reset() {
+    clearFilters();
     groupedLibrary = null;
     $("shelfGroup").replaceChildren(new Option("全部分组", ""));
     $("shelfSort").value = "added";
     $("shelfOrder").value = "default";
-    for (const btn of $("shelfFilter").querySelectorAll("button"))
-      btn.setAttribute("aria-pressed", String(!btn.dataset.status));
   }
   function arrange(books) {
     const shown = collection === "shelf";
@@ -164,6 +168,7 @@ const personalShelf = (() => {
   return {
     init,
     reset,
+    clearFilters,
     arrange,
     control,
     describe,

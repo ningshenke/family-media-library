@@ -35,11 +35,25 @@ pub async fn list(
 ) -> Result<Json<Value>> {
     let key = session(&headers)?;
     store
-        .work(move |db| history_page(db, user(db, &key)?.id, page))
+        .work(move |db| history_page(db, user(db, &key)?.id, page, false))
         .await
 }
 
-fn history_page(db: &Connection, uid: i64, page: Page) -> Result<Json<Value>> {
+pub(crate) fn resume(db: &Connection, uid: i64) -> Result<Value> {
+    let page = Page {
+        before: None,
+        unfinished: true,
+    };
+    let Json(mut data) = history_page(db, uid, page, true)?;
+    Ok(data["items"].take())
+}
+
+fn history_page(
+    db: &Connection,
+    uid: i64,
+    page: Page,
+    available_only: bool,
+) -> Result<Json<Value>> {
     let limit = if page.unfinished { 4 } else { 12 };
     let mut query = db.prepare(
         "SELECT h.video,h.sequence,p.position_ms,p.duration_ms,v.title,v.mime,
@@ -48,13 +62,16 @@ fn history_page(db: &Connection, uid: i64, page: Page) -> Result<Json<Value>> {
              FROM watch_history h JOIN video_progress p ON p.user_id=h.user_id AND p.video=h.video
              JOIN video_catalog v ON v.id=h.video WHERE h.user_id=?1 AND h.sequence < ?2
                AND (NOT ?3 OR (p.position_ms>0 AND p.position_ms<p.duration_ms))
+               AND (NOT ?5 OR (EXISTS(SELECT 1 FROM video_files f WHERE f.video=h.video)
+                    AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='videos' AND a.item=h.video)))
              ORDER BY h.sequence DESC LIMIT ?4",
     )?;
     let mut rows = query.query(params![
         uid,
         page.before.unwrap_or(i64::MAX),
         page.unfinished,
-        limit as i64 + 1
+        limit as i64 + 1,
+        available_only
     ])?;
     let mut items = Vec::new();
     let mut cursor = None;

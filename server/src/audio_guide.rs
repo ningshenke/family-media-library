@@ -50,7 +50,13 @@ fn sidecar(source: &Source) -> Option<String> {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(not(target_os = "linux"))]
-    crate::upload_io::ordinary(&child).ok()?;
+    {
+        // Missing lyrics are normal. Avoid logging every absent .lrc as a
+        // server I/O failure while still rejecting redirected sidecars.
+        if child.canonicalize().ok()? != child {
+            return None;
+        }
+    }
     let file = options.open(child).ok()?;
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_TEXT as u64 {

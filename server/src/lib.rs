@@ -28,6 +28,7 @@ mod epub_fonts;
 mod family_search;
 mod film_lookup;
 mod format;
+mod home;
 mod kindle;
 mod kindle_html;
 mod library;
@@ -138,6 +139,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/listen/activity",axum::routing::put(activity::listen).layer(axum::extract::DefaultBodyLimit::max(8192)))
         .route("/watch-history.js", get(|| async { javascript(include_str!("../../web/watch-history.js")) }))
         .route("/api/v1/watch-history", get(watch_history::list))
+        .route("/api/v1/home", get(home::resume))
         .route("/navigator.js",get(|| async {javascript(include_str!("../../web/offline/navigator.js"))}))
         .route("/reading-gestures.js",get(|| async {javascript(include_str!("../../web/offline/reading-gestures.js"))}))
         .route("/navigator.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/navigator.css")) }))

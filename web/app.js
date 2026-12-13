@@ -106,6 +106,8 @@ async function resetSession() {
   comicSeries.reset();
   $("books").replaceChildren();
   $("lastReading").replaceChildren();
+  $("homeIssues").replaceChildren();
+  $("home").hidden = true;
   $("text").textContent = "";
   delete $("text").readerProjection;
   correctionEditor.page();
@@ -208,7 +210,8 @@ function drawBooks() {
   const grid = $("books");
   grid.replaceChildren();
   const query = $("search").value.trim().toLocaleLowerCase();
-  room.recent(collection === "shelf" && !query && !personalShelf.filtered() ? library : []);
+  $("home").hidden = collection !== "shelf" || !!query || personalShelf.filtered();
+  room.recent($("home").hidden ? [] : library);
   $("catalogBar").hidden = collection === "shelf" && !library.some(b => b.onShelf) && !query && !personalShelf.filtered();
   const filtered = personalShelf.arrange(library.filter(
     (b) =>
@@ -486,6 +489,10 @@ $("navigation").onclick = (event) => {
       if (view === "sources") { reading = null; return panel("sources"); }
       if (view === "videos") return showVideos();
       $("search").value = "";
+      if (view === "shelf") {
+        personalShelf.clearFilters();
+        window.scrollTo(0,0);
+      }
       if (view === "manage") {
         reading = null;
         placeUploader(false);

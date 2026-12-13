@@ -1,0 +1,72 @@
+"""Resume a cross-album queue via the signed APK on a disposable emulator."""
+import argparse
+from pathlib import Path
+import re
+import secrets
+import tempfile
+from urllib.parse import urlsplit
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk
+from audio_uploads import sample
+from music_lists import detail, edit
+from notebook import Client
+from windows_comic_upgrade import windows_host
+
+
+def exercise(root, args):
+    adb = install_emulator_apk(args)
+    for album, song, seconds in [("海岸", "潮声", 41), ("山林", "晚风", 42)]:
+        folder = root / "music" / album
+        folder.mkdir(parents=True)
+        (folder / (song + ".wav")).write_bytes(sample(seconds))
+    with windows_host(root, args.host, setup=True) as (guest, code):
+        account = dict(name="mobile", password=secrets.token_hex(10))
+        client = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
+        client.call("/music/scan", "POST")
+        ids = {t["title"]: t["id"] for album in client.call("/music/albums")["albums"]
+               for t in client.call("/music/albums/" + album["id"])["tracks"]}
+        for track in ("晚风", "潮声"):
+            edit(client, "queue", "add", track=ids[track])
+        grant = client.call("/music/queue/play", "POST", {})
+        player = Client(guest.base, grant["control"])
+        revision = player.call("/music/player")["progress"]["revision"]
+        player.call("/music/player", "PUT", dict(chapter=ids["晚风"], positionMs=13000,
+                                                 durationMs=42000, revision=revision))
+        enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
+        sign_in(adb, account)
+
+        def card():
+            for n in controls(adb):
+                if any("继续收听" in n.get(k, "") and "晚风" in n.get(k, "") for k in ("text", "content-desc")):
+                    return n.get("bounds")
+
+        def playing(title):
+            output = adb("shell", "dumpsys", "media_session")
+            return "PLAYING(3)" in output and any(
+                title in line and "description=" in line for line in output.splitlines())
+
+        try:
+            bounds = wait_for(card, "home queue card")
+            left, top, right, bottom = map(int, re.findall(r"\d+", bounds))
+            adb("shell", "input", "tap", str((left+right)//2), str((top+bottom)//2))
+            wait_for(lambda: playing("晚风"), "native playback")
+            adb("shell", "cmd", "media_session", "dispatch", "pause")
+            wait_for(lambda: client.call("/home")["audio"][0]["positionMs"] > 13000, "resume offset")
+            adb("shell", "cmd", "media_session", "dispatch", "next")
+            adb("shell", "cmd", "media_session", "dispatch", "play")
+            wait_for(lambda: playing("潮声"), "cross-album queue successor")
+            assert [r["title"] for r in detail(client)["tracks"]] == ["晚风", "潮声"]
+            print("PASS signed APK home, native queue resume, pause and cross-album next")
+        finally:
+            adb("shell", "am", "force-stop", "dev.readerrs.app")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--serial", required=True, help="Disposable Android emulator serial")
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as directory:
+        exercise(Path(directory).resolve(), parser.parse_args())
