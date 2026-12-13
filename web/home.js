@@ -49,8 +49,6 @@ const homeShelf = (() => {
     const works=comicSeries.works(list,"");
     const names=new Map();
     for(const w of works) {
-      w.order=w.group ? w.group.chapters.reduce((n,c)=>Math.max(n,c.book.libraryOrder||0),0)
-        : w.book.libraryOrder||0;
       names.set(w.title,(names.get(w.title)||0)+1);
     }
     for(const w of works) w.duplicate=w.group && names.get(w.title)>1;

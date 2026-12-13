@@ -30,7 +30,9 @@ const bookGallery=(()=>{
   }
   function visibility() {
     const hidden=collection!=="library" || $("books").hidden;
-    $("libraryKinds").hidden=$("libraryView").hidden=hidden;
+    $("libraryCount").hidden=$("libraryKinds").hidden=$("libraryView").hidden=hidden;
+    $("collection").classList.toggle("galleryMode",!hidden);
+    familySearch.bookScope();
     const shelf=collection==="shelf";
     shelfSelection.controls(shelf,shelf ? library.some(b=>b.onShelf) : library.length>0);
   }
@@ -140,7 +142,69 @@ const bookGallery=(()=>{
     return comicStrip.open(w.book,issueOf(w));
   }
 
-  function tile(w,same) {
+  // Keep the work's main picker and its download options. This index is for
+  // directly opening or selecting a visible issue, never a filtered-out one.
+  function issueIndex(w) {
+    const section=element("section","","quickIssues");
+    section.setAttribute("aria-label","分话目录");
+    const header=element("div","","quickHeading");
+    const choosing=shelfSelection.active;
+    const size=36;
+    const chapters=w.subset.filter(c=>c.number!=null);
+    const jacket=w.subset.find(c=>c.number==null);
+    const group=element("select","");
+    group.setAttribute("aria-label","分话范围");
+    const current=chapters.indexOf(w.recent);
+    const page=Math.max(0,Math.floor(current/size));
+    const grid=element("div","","quickGrid");
+    function entry(c) {
+      const b=c.book;
+      const pick=button("",()=>choosing ? shelfSelection.toggle(b.id) : read({...w,book:b,recent:c}));
+      const here=c===w.recent && b.page!=null;
+      pick.setAttribute("aria-label",c.label);
+      pick.title=c.label;
+      pick.append(element("span",c.number==null?"封面":String(c.number)));
+      if (here) pick.setAttribute("aria-current","step");
+      if (choosing) {
+        if (b.onShelf) pick.disabled=true;
+        else pick.dataset.choose=b.id;
+      }
+      if (b.onShelf || b.page!=null) {
+        const hint=choosing && b.onShelf ? "已在架" : here ? "上次" : b.page!=null ? "读过" : "在架";
+        pick.append(element("small",hint));
+        pick.setAttribute("aria-label",c.label+"，"+hint);
+      }
+      return pick;
+    }
+    function render() {
+      const start=group.selectedIndex*size;
+      grid.replaceChildren(...chapters.slice(start,start+size).map(entry));
+      if (choosing) shelfSelection.markIssues(section);
+    }
+    for (let i=0;i<chapters.length;i+=size) {
+      const last=chapters[Math.min(chapters.length,i+size)-1];
+      group.add(new Option(chapters[i].number===last.number ? "第 "+last.number+" 话" :
+        chapters[i].number+" – "+last.number+" 话"));
+    }
+    group.selectedIndex=page;
+    group.hidden=chapters.length<=size;
+    group.onchange=render;
+    header.append(element("h2",choosing?"点选分话":"分话目录"));
+    if (jacket) header.append(entry(jacket));
+    if (current>=0 && w.recent.book.page!=null && !group.hidden) {
+      header.append(button("上次",()=>{
+        group.selectedIndex=page;
+        render();
+        grid.querySelector("[aria-current]")?.focus();
+      },"quiet"));
+    }
+    header.append(group);
+    section.append(header,grid);
+    render();
+    return section;
+  }
+
+  function tile(w,same,solo) {
     const {title,book,group,recent,subset}=w;
     const card=element("article","","book volume"+(group?" seriesVolume":"")+(same?" shelfCurrent":""));
     const description=element("div","","volumeText");
@@ -160,6 +224,7 @@ const bookGallery=(()=>{
     const actions=element("div","","volumeTools");
     const cover=element("div","","volumeArt");
     card.append(cover,description,actions);
+    if (solo) card.classList.add("soloSeries");
     if (shelfSelection.active) {
       shelfSelection.card(w,cover,actions);
       return card;
@@ -175,11 +240,27 @@ const bookGallery=(()=>{
       main.replaceChildren(room.icon("grid"),element("span","选话"));
     }
     actions.append(main,menu);
+    if (solo) {
+      actions.prepend(button(book.page==null?"开始阅读":"继续阅读",()=>read(w),"primary"));
+    } else if (collection==="library" && !compact) {
+      main.classList.add("volumeName");
+      main.textContent=title;
+      heading.replaceChildren(main);
+      actions.prepend(heading);
+      description.prepend(actions);
+      card.classList.add("galleryTile");
+    }
     if (!same) {
       bookCovers.mount(cover,w.cover,title,main,!!group);
       cover.append(meter(w));
       const type=element("span",group ? "合集" : format(book),"volumeFormat");
       cover.append(type);
+      if (collection==="library" && (group ? subset.some(c=>c.book.onShelf) : book.onShelf)) {
+        const badge=element("span","","onMyShelf");
+        badge.title=group && subset.some(c=>!c.book.onShelf) ? "部分已在书架" : "已在书架";
+        badge.append(room.icon("bookmark"),element("span",badge.title,"visuallyHidden"));
+        cover.append(badge);
+      }
     } else {
       cover.append(room.icon("bookmark"));
       cover.title="最近阅读";
@@ -205,17 +286,23 @@ const bookGallery=(()=>{
     const descending=shelf && $("shelfOrder").value==="desc";
     if (sort==="title") works.sort((a,b)=>descending ? byTitle(b,a) : byTitle(a,b));
     else if (shelf) works.sort((a,b)=>a.position-b.position);
+    else if (sort==="added") works.sort((a,b)=>b.order-a.order || byTitle(a,b));
     else if (sort==="author") works.sort((a,b)=>Number(!author(a))-Number(!author(b)) ||
       names.compare(author(a),author(b)) || byTitle(a,b));
     else works.sort((a,b)=>(b.book.shelf?.lastReadAt??0)-(a.book.shelf?.lastReadAt??0) || byTitle(a,b));
-    $("libraryCount").textContent=$("shelfCount").textContent=works.length+" 部作品";
+    $("libraryCount").textContent=works.length+" 部";
+    $("shelfCount").textContent=works.length+" 部作品";
+    $("libraryOrder").parentElement.title=$("libraryOrder").selectedOptions[0].text;
+    $("bookDensity").title=$("bookDensity").getAttribute("aria-label");
     shelfSelection.prepare();
     const counts=new Map();
     for (const work of works) counts.set(work.title,(counts.get(work.title)||0)+1);
     for (const work of works) {
       work.duplicate=work.group && counts.get(work.title)>1;
       const current=last && (work.group ? last.group===work.group : last.id===work.book.id);
-      grid.append(tile(work,current));
+      const solo=!shelf && works.length===1 && work.group && work.subset.some(c=>c.number!=null);
+      grid.append(tile(work,current,solo));
+      if (solo) grid.append(issueIndex(work));
     }
     if (shelfSelection.active) shelfSelection.update();
     if (!works.length && !shelf && kind!=="all") {
@@ -392,6 +479,9 @@ const shelfSelection=(()=>{
     $("pickBar").hidden=true;
     $("shelfCount").textContent="";
     $("pickSummary").textContent="";
+    $("pickReview").removeAttribute("aria-label");
+    $("chosenBooks").close();
+    $("chosenBooks").replaceChildren();
     $("pickIssues").close();
     $("pickIssues").replaceChildren();
     $("collection").classList.remove("picking");
@@ -433,20 +523,29 @@ const shelfSelection=(()=>{
     const count=ids=>ids.reduce((n,id)=>n+Number(chosen.has(id)),0);
     for (const [control,ids] of tiles) {
       const n=count(ids);
+      if (control.dataset.picked===String(n)) continue;
+      control.dataset.picked=n;
       control.setAttribute("aria-pressed",n===0?"false":n===ids.length?"true":"mixed");
       control.querySelector("span").textContent=ids.length>1 ? n+" / "+ids.length+" 项" :
         !ids.length ? "已在架" : n ? "已选" : "选择";
     }
+    markIssues($("books"));
     const current=count([...visible]);
     const hidden=chosen.size-current;
     $("pickAll").textContent=current && current===visible.size ? "取消全选" : "全选结果";
     $("pickAll").disabled=!visible.size;
-    $("pickApply").disabled=!chosen.size;
-    $("pickSummary").textContent="已选 "+chosen.size+" 项"+(hidden?"，含其他结果 "+hidden+" 项":"");
+    $("pickReview").disabled=$("pickApply").disabled=!chosen.size;
+    $("pickReview").setAttribute("aria-label","核对已选 "+chosen.size+" 项"+(hidden?"，其中 "+hidden+" 项来自其他结果":""));
+    $("pickSummary").replaceChildren(element("span","已选 "+chosen.size+" 项"));
+    if (hidden) $("pickSummary").append(element("span","含其他结果 "+hidden+" 项","otherCount"));
     $("pickClear").hidden=!chosen.size;
   }
 
   function init() {
+    $("pickReview").onclick=()=>action(review);
+    $("chosenBooks").onclose=()=>{
+      if (!$("chosenBooks").open) $("chosenBooks").replaceChildren();
+    };
     $("pickStart").onclick=()=>action(()=>begin());
     $("pickMore").onclick=()=>action(browse);
     $("pickCancel").onclick=()=>action(cancel);
@@ -466,11 +565,15 @@ const shelfSelection=(()=>{
     $("pickRow").hidden=off || active || !shelf;
     $("pickBar").hidden=!active;
     $("pickStart").hidden=off || active;
-    (shelf ? $("pickRow") : $("libraryView")).append($("pickStart"));
+    const parent=$(shelf?"pickRow":"collectionActions");
+    if ($("pickStart").parentElement!==parent) {
+      if (shelf) parent.append($("pickStart"));
+      else parent.insertBefore($("pickStart"),$("bookActions"));
+    }
     $("pickStart").textContent=shelf?"批量移出":"选书入架";
     $("pickApply").textContent=shelf?"移出书架":"加入书架";
     $("collection").classList.toggle("picking",active);
-    $("collectionTitle").textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":"全部书籍");
+    $("collectionTitle").textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":$("books").hidden?"书籍目录":"书库");
   }
 
   function card(w,cover,actions) {
@@ -492,6 +595,108 @@ const shelfSelection=(()=>{
     }
     // Expose a single keyboard stop for the cover and caption.
     bookCovers.mount(cover,w.cover,w.title,null,!!w.group);
+  }
+
+  // A review spans every filter and shows the actual files that will change.
+  // Keep a draft until "确定" so Escape and Android Back discard edits.
+  function review() {
+    const dialog=$("chosenBooks");
+    const draft=new Set(chosen), info=new Map();
+    for (const w of comicSeries.works(library,"")) {
+      if (w.group) {
+        for (const c of w.subset) if (draft.has(c.book.id) && !info.has(c.book.id))
+          info.set(c.book.id,{name:w.title+" · "+c.label,number:c.number,
+            detail:w.group.folder===w.title ? c.book.format.toUpperCase()+" · "+c.book.pages+" 页" : w.group.folder});
+      } else if (draft.has(w.book.id)) {
+        const b=w.book;
+        info.set(b.id,{name:w.title,detail:[b.metadata?.author,b.format.toUpperCase(),b.pages+" 页"].filter(Boolean).join(" · ")});
+      }
+    }
+    const normalize=text=>text.normalize("NFKC").replace(/\s/g,"").toLowerCase();
+    const rows=[...draft].map(id=>{
+      const item=info.get(id) || {name:"已不在书库",detail:"请刷新后核对"};
+      return {...item,id,other:!visible.has(id),key:normalize(item.name+item.detail)};
+    });
+    const head=element("div","","bookPanelHead");
+    const heading=element("h2","核对已选");
+    heading.id="chosenTitle";
+    head.append(heading,button("取消",()=>dialog.close(),"quiet"));
+    const filters=element("div","","chosenFilters");
+    const query=element("input","");
+    query.type="search";
+    query.placeholder="书名、作者或话数";
+    query.setAttribute("aria-label","查找已选");
+    const other=button("其他结果",()=>{
+      other.setAttribute("aria-pressed",String(other.getAttribute("aria-pressed")!=="true"));
+      draw();
+    });
+    other.hidden=!rows.some(r=>r.other);
+    other.setAttribute("aria-pressed","false");
+    filters.append(query,other);
+    const list=element("div","","chosenList");
+    const bottom=element("div","","pickBottom");
+    const message=element("span","");
+    message.setAttribute("role","status");
+    const select=button("",()=>{
+      const on=filtered.some(r=>!draft.has(r.id));
+      for (const r of filtered) {
+        if (on) draft.add(r.id);
+        else draft.delete(r.id);
+      }
+      for (const check of list.querySelectorAll("input")) check.checked=on;
+      summary();
+    },"quiet");
+    const done=button("确定",()=>{
+      dialog.close();
+      chosen.clear();
+      change(draft,true);
+    },"primary");
+    bottom.append(message,select,done);
+    let filtered=[], limit=0;
+    function summary() {
+      const kept=filtered.reduce((n,row)=>n+Number(draft.has(row.id)),0);
+      message.textContent="保留 "+draft.size+" / "+rows.length+" 项";
+      select.disabled=!filtered.length;
+      select.textContent=kept<filtered.length ? "勾选结果" : "取消勾选";
+    }
+    function more() {
+      list.querySelector(".loadVolumes")?.remove();
+      const end=Math.min(filtered.length,limit+60);
+      for (;limit<end;limit++) {
+        const row=filtered[limit];
+        const label=element("label","");
+        const check=element("input","");
+        check.type="checkbox";
+        check.checked=draft.has(row.id);
+        check.onchange=()=>{
+          if (check.checked) draft.add(row.id);
+          else draft.delete(row.id);
+          summary();
+        };
+        const name=element("span","");
+        name.append(element("strong",row.name),element("small",row.detail));
+        label.append(check,name);
+        if (row.other) label.append(element("small","其他结果","elsewhere"));
+        list.append(label);
+      }
+      if (limit<filtered.length) list.append(button("显示更多（剩余 "+(filtered.length-limit)+" 项）",more,"loadVolumes"));
+    }
+    function draw() {
+      const key=normalize(query.value), number=key.match(/^第?(\d+)[话話回]?$/);
+      const others=other.getAttribute("aria-pressed")==="true";
+      filtered=rows.filter(r=>(!others || r.other) &&
+        (number && r.number!=null ? r.number===Number(number[1]) : r.key.includes(key)));
+      list.replaceChildren();
+      list.scrollTop=0;
+      limit=0;
+      if (!filtered.length) list.append(element("p","已选项中没有匹配的书籍。"));
+      more();
+      summary();
+    }
+    query.oninput=draw;
+    dialog.replaceChildren(head,filters,list,bottom);
+    draw();
+    dialog.showModal();
   }
 
   // Changes stay local to the dialog until confirmation, including Escape.
@@ -569,6 +774,13 @@ const shelfSelection=(()=>{
     dialog.scrollTop=0;
     grid.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
   }
-  return {init,reset,browse,issues,controls,card,update,
+  function toggle(id) {
+    if (visible.has(id)) change([id],!chosen.has(id));
+  }
+  function markIssues(host) {
+    for (const b of host.querySelectorAll("button[data-choose]"))
+      b.setAttribute("aria-pressed",String(chosen.has(b.dataset.choose)));
+  }
+  return {init,reset,browse,issues,controls,card,update,toggle,markIssues,
     prepare(){tiles.clear();visible.clear();},get active(){return active;}};
 })();

@@ -14,7 +14,23 @@ const familySearch = (() => {
     $("familyStatus").textContent = "";
     $("familyGroups").replaceChildren();
   }
+  // Move the same input so a redraw never loses focus or a composing IME.
+  // Shelf search stays beside the shelf when the home feed is showing.
+  function bookScope() {
+    const local=document.body.dataset.panel==="collection" && !$("books").hidden &&
+      (collection==="library" || shelfSelection.active);
+    const label=$("bookSearchLabel"), target=$(local?"bookFind":"catalogBar");
+    if (label.parentElement!==target) {
+      if (local) target.prepend(label);
+      else target.append(label);
+    }
+    $("bookFind").hidden=!local;
+    $("findFamily").hidden=shelfSelection.active;
+    $("findBooks").hidden=true;
+    $("roomBar").classList.toggle("bookLookup",local);
+  }
   function panelChanged(name) {
+    bookScope();
     $("familySearchForm").hidden = !user || !["collection","videos","audioBooks","familyResults","sources"].includes(name);
     if (name !== "familyResults") request?.abort();
   }
@@ -108,7 +124,27 @@ const familySearch = (() => {
   }
   function init() {
     const originButton = () => Array.from($("navigation").querySelectorAll("[data-view]")).find(b=>b.dataset.view === origin);
-    $("backFamilySearch").onclick = () => originButton()?.click();
+    $("backFamilySearch").onclick = () => {
+      if (origin==="library") return action(()=>loadCollection("library"));
+      originButton()?.click();
+    };
+    $("findFamily").onclick=()=>{
+      if (busy) return;
+      const term=$("search").value.trim();
+      $("familyQuery").value=term;
+      $("bookFind").hidden=true;
+      $("findBooks").hidden=false;
+      $("roomBar").classList.remove("bookLookup");
+      if (term) $("familySearchForm").requestSubmit();
+      else $("familyQuery").focus();
+    };
+    $("findBooks").onclick=()=>{bookScope();$("search").focus();};
+    $("familyQuery").addEventListener("keydown",event=>{
+      if (event.key==="Escape" && !event.isComposing && !$("findBooks").hidden) {
+        event.preventDefault();
+        $("findBooks").click();
+      }
+    });
     $("familySearchForm").onsubmit = event => {
       event.preventDefault();
       const term = $("familyQuery").value.trim();
@@ -126,5 +162,5 @@ const familySearch = (() => {
       });
     };
   }
-  return {init,reset,panelChanged,back};
+  return {init,reset,panelChanged,back,bookScope};
 })();

@@ -34,11 +34,28 @@ def exercise(directory, args):
         tap("加入书架")
         wait_for(lambda: shelved(client) == {issue[3],issue[6]}, "selected issues")
         tap("选书入架")
+        tap("第005话")
+        wait_for(lambda: any(n.get("text") == "核对已选 1 项" for n in controls(adb)), "inline issue selection")
         tap("全选结果")
-        tap("取消")
+        tap("核对已选 7 项")
+        tap("取消勾选")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap("核对已选 7 项")
+        tap("取消勾选")
+        tap("确定")
+        tap("全选结果")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: any(n.get("text") == "我的书架" for n in controls(adb)), "return to shelf")
+        tap("书库")
+        tap("搜全库")
+        wait_for(lambda: any(n.get("text") == "返回书库" for n in controls(adb)), "global search")
+        # With a soft keyboard the first Back only dismisses the keyboard.
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        if any(n.get("text") == "返回书库" for n in controls(adb)):
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: any(n.get("text") == "搜全库" for n in controls(adb)), "restore local search")
         assert shelved(client) == {issue[3],issue[6]}
-        print("PASS signed client issue selection and cancellation on Android")
+        print("PASS signed client inline issue selection, review, scoped search and Back on Android")
 
 
 if __name__ == "__main__":

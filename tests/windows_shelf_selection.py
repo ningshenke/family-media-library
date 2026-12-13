@@ -56,6 +56,7 @@ def exercise(root, host):
             assert "selectionOK" in run(script).split("### Ran Playwright code")[0]
         expected = {issue[3], issue[50], issue[7], ids["青鸟"], ids["星河"]}
         assert shelved(member) == expected
+        assert member.call("/books/"+issue[7])["page"] == 0
         assert shelved(admin) == {issue[52]}
         assert member.call(selected)["imageY"] == 3200
     with windows_host(root, host) as (guest, _):

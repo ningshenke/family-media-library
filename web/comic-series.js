@@ -118,13 +118,14 @@ const comicSeries = (() => {
         (a.book.page==null || (b.book.shelf?.lastReadAt??0)>(a.book.shelf?.lastReadAt??0)) ? b : a,start);
       const jacket=chapters.find(c=>c.number===null)||chapters[0];
       result.push({group,subset,recent,book:recent.book,cover:jacket.book,
+        order:chapters.reduce((n,c)=>Math.max(n,c.book.libraryOrder||0),0),
         position:subset.reduce((n,c)=>Math.min(n,matches.get(c.book.id)),Infinity),
         title:title(group),kind:"comic"});
     }
     for (const book of eligible) {
       if (grouped.has(book.id) || !bookMetadata.matches(book,query)) continue;
       const title=previews.has(book.id) ? book.title+" · 分话首图" : book.title;
-      result.push({book,title,cover:book,position:matches.get(book.id),
+      result.push({book,title,cover:book,position:matches.get(book.id),order:book.libraryOrder||0,
         kind:comicFormat(book.format) ? "comic" : book.format==="pdf" ? "pdf" : "text"});
     }
     return result;

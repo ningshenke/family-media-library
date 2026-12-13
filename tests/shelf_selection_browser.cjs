@@ -53,6 +53,19 @@ async page=>{
     await click(quick("只收本话"));
     check((await id("books").innerText()).includes("在架 1 / 56 话"),"current issue only");
     await click(id("pickMore"));
+    const quickGrid=page.locator("#books .quickGrid");
+    const range=page.locator("#books .quickHeading select");
+    check(await range.inputValue()==="37 – 56 话","incorrect initial issue range");
+    check(await quickGrid.locator("[aria-current]").isDisabled(),"already shelved issue selectable");
+    await click(button(quickGrid,"第041话"));
+    await range.selectOption({index:0});
+    await click(button(quickGrid,"第006话"));
+    await click(id("pickReview"));
+    check(await id("chosenBooks").locator("label").count()===2,"range changed selection");
+    await click(button(id("chosenBooks"),"取消"));
+    await click(page.locator(".quickHeading").getByRole("button",{name:"上次",exact:true}));
+    check(await button(quickGrid,"第041话").getAttribute("aria-pressed")==="true","lost issue after locating");
+    await click(id("pickClear"));
     await click(card("云海行舟").locator(".pickSome"));
     await dialog.locator("input").fill("52");
     check(!await dialog.locator(".pickNumbers button").count(),"already on shelf");
@@ -66,7 +79,45 @@ async page=>{
     check(await id("pickRow").isVisible() && !errors.length,"return to shelf "+errors);
     return {issuesOK:true};
   }
+  const view=name=>page.locator('#navigation [data-view="'+name+'"]');
+  const review=id("chosenBooks");
+  await click(view("library"));
+  check(await id("search").isVisible() && await id("familyQuery").isHidden(),"two searches");
+  const coverTop=await id("books").evaluate(node=>node.getBoundingClientRect().top);
+  check(coverTop<=200,"first cover at "+coverTop);
+  await click(id("findFamily"));
+  check(await id("search").isHidden() && await id("familyQuery").isVisible(),"family search missing");
+  await page.keyboard.press("Escape");
+  check(await id("search").isVisible(),"local search not restored");
+  await search("第７话");
+  const entry=page.locator(".quickGrid button");
+  check(await entry.count()===1 && await entry.getAttribute("aria-label")==="第007话","filtered directory leaked");
+  await click(entry);
+  await id("comicSurface").locator("img").waitFor({timeout:5500});
+  check((await id("readBook").innerText()).includes("第007话"),"incorrect issue opened");
+  await click(id("back"));
+  await search("青鸟");
+  await click(id("findFamily"));
+  await id("familyGroups").getByRole("button",{name:"青鸟",exact:true}).waitFor({timeout:6000});
+  check(await id("familyQuery").inputValue()==="青鸟","family query lost");
+  await click(id("backFamilySearch"));
+  check(await id("search").inputValue()==="青鸟" && await page.locator("#books .volume").count()===1,"local filter lost");
+  await search("");
+  await id("libraryOrder").selectOption("added");
+  check(!(await page.locator("#books .volume").first().innerText()).includes("云海行舟"),"wrong arrival order");
+  await id("libraryOrder").selectOption("title");
+  await click(id("folderToggle"));
+  check(await id("familyQuery").isVisible() && await id("search").isHidden(),"folder search");
+  await click(id("folderToggle"));
+  await page.setViewportSize({width:320,height:620});
+  await page.evaluate(()=>document.documentElement.style.fontSize="22px");
+  check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+    [...document.querySelectorAll("#books .volumeMenu")].every(b=>b.getBoundingClientRect().right<=innerWidth)),
+    "large title or menu overflow");
+  await page.evaluate(()=>document.documentElement.style.removeProperty("font-size"));
+  await click(view("shelf"));
   await click(id("pickMore"));
+  check(await id("findFamily").isHidden() && await id("familyQuery").isHidden(),"selection lost on global action");
   for(const width of [320,360,390,720,820,1280]) {
     await page.setViewportSize({width,height:820});
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
@@ -82,7 +133,27 @@ async page=>{
   await click(id("pickAll"));
   await search("第７话");
   await click(id("pickAll"));
-  check((await id("pickSummary").innerText()).includes("已选 3 项，含其他结果 2 项"),"hidden count");
+  const summary=await id("pickSummary").innerText();
+  check(summary.includes("已选 3 项") && summary.includes("含其他结果 2 项"),"hidden count");
+  await click(id("pickReview"));
+  check(await review.locator("label").count()===3 && await review.locator(".elsewhere").count()===2,"review across queries");
+  await click(button(review,"其他结果"));
+  check(await review.locator("label").count()===2,"review other results");
+  await click(button(review,"取消勾选"));
+  check((await review.innerText()).includes("保留 1 / 3 项"),"draft total");
+  await page.keyboard.press("Escape");
+  check((await id("pickSummary").innerText()).includes("已选 3 项"),"cancel should preserve draft");
+  await click(id("pickReview"));
+  const find=review.getByRole("searchbox");
+  await find.fill("第 ７ 话");
+  check(await review.locator("label").count()===1 && (await review.innerText()).includes("第007话"),"exact issue label");
+  await find.fill("青鸟");
+  await click(review.locator("label").first());
+  await click(button(review,"确定"));
+  check((await id("pickSummary").innerText()).includes("已选 2 项"),"did not change selection");
+  await search("青鸟");
+  check(await volume("青鸟").getAttribute("aria-pressed")==="false","unchecked selection still present");
+  await click(volume("青鸟"));
   await search("不存在的标题");
   await click(button(id("books"),"清除筛选"));
   check(await volume("云海行舟").getAttribute("aria-pressed")==="mixed","selection lost on reset");
@@ -93,6 +164,9 @@ async page=>{
   await click(id("pickStart"));
   await search("第 52 话");
   await click(id("pickAll"));
+  await click(id("pickReview"));
+  check((await review.innerText()).includes("第052话"),"wrong issue for removal");
+  await click(button(review,"取消"));
   await page.evaluate(()=>{window.confirm=message=>{window.removing=message;return false;};});
   await click(id("pickApply"));
   check(await id("pickApply").isEnabled() && await page.evaluate(()=>window.removing.includes("1 项")),"cancel or scope");
@@ -112,7 +186,7 @@ async page=>{
   await click(id("pickAll"));
   await click(page.locator("#profileMenu summary"));
   await click(id("logout"));
-  check(!await id("pickSummary").textContent() && !await dialog.textContent(),"logout retained private content");
+  check(!await id("pickSummary").textContent() && !await dialog.textContent() && !await review.textContent(),"logout retained private content");
   check(!errors.length,errors.join(", "));
   return {selectionOK:true};
 }

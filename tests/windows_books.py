@@ -78,7 +78,7 @@ def exercise(root, host):
         admin.call("/users", "POST", member)
         other = Client(guest.base, guest.call("/auth/login", "POST", member)["token"])
         with browser_session(guest.base, root, login["password"]) as run:
-            assert "shelvesOK" in run(Path(__file__).with_name("books_browser.cjs"))
+            assert "shelvesOK" in run(Path(__file__).with_name("books_browser.cjs")).split("### Ran Playwright code")[0]
         catalog = {b["id"]: b for b in admin.call("/books")}
         assert catalog[group[5]["book"]]["imageY"] == 3750
         assert catalog[group[4]["book"]]["shelf"]["mark"] == "finished"

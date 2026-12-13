@@ -110,11 +110,15 @@
     </header>
     <main>
       <div id="roomBar" hidden>
+      <div id="bookFind" hidden>
+        <button type="button" id="findFamily">搜全库</button>
+      </div>
       <form id="familySearchForm" class="familySearchForm" role="search" aria-label="家庭库搜索" hidden>
         <label for="familyQuery" class="visuallyHidden">搜索家庭库</label>
         <input id="familyQuery" type="search" maxlength="150" placeholder="搜索书籍、影视、音乐或有声书" required>
         <button type="submit" data-icon="search" aria-label="搜索"></button>
       </form>
+      <button id="findBooks" type="button" class="quiet" hidden>返回书库</button>
       <details id="profileMenu" class="flyout">
         <summary aria-label="我的账号"><span id="avatar"></span><span id="owner"></span></summary>
         <div>
@@ -249,11 +253,14 @@
           <section id="arrivals" hidden aria-label="最近入库"></section>
         </div>
         <div class="titleRow collectionHeading">
-          <h1 id="collectionTitle"></h1>
-          <div class="collectionActions">
+          <div class="bookHeading">
+            <h1 id="collectionTitle"></h1>
+            <span id="libraryCount" role="status" hidden></span>
+          </div>
+          <div id="collectionActions" class="collectionActions">
             <button id="resumeNarration" hidden>回到上次朗读</button>
-            <button id="folderToggle" hidden>按目录浏览</button>
-            <button id="bookUploadEntry" class="primary" data-icon="plus" hidden>上传书籍</button>
+            <button id="folderToggle" data-icon="folder" hidden><span>按目录浏览</span></button>
+            <button id="bookUploadEntry" class="primary" data-icon="plus" aria-label="上传书籍" title="上传书籍" hidden><span>上传书籍</span></button>
             <details id="bookActions" class="flyout">
               <summary aria-label="更多书籍操作" title="更多书籍操作" data-icon="dots"></summary>
               <div>
@@ -272,6 +279,16 @@
           <button data-kind="text" aria-pressed="false">文字</button>
           <button data-kind="comic" aria-pressed="false">漫画</button>
           <button data-kind="pdf" aria-pressed="false">PDF</button>
+        </div>
+        <div id="libraryView" hidden>
+          <button id="pickStart" hidden></button>
+          <label class="librarySort" data-icon="order">
+            <select id="libraryOrder" aria-label="排列作品">
+              <option value="title">按书名</option><option value="read">最近阅读</option>
+              <option value="added">最近入库</option><option value="author">按作者</option>
+            </select>
+          </label>
+          <button id="bookDensity" data-icon="grid" aria-label="切换到列表">列表</button>
         </div>
         <section id="shelfControls" hidden aria-label="书架筛选与排序">
           <div id="shelfFilter" role="group" aria-label="阅读状态">
@@ -301,15 +318,6 @@
           <button id="folderPrevious" hidden>上一页</button><button id="folderNext" hidden>下一页</button>
           <p id="folderReport" role="status"></p>
         </section>
-        <div id="libraryView" hidden>
-          <span id="libraryCount" role="status"></span>
-          <button id="pickStart" hidden></button>
-          <select id="libraryOrder" aria-label="排列作品">
-            <option value="title">按书名</option><option value="read">最近阅读</option>
-            <option value="author">按作者</option>
-          </select>
-          <button id="bookDensity" data-icon="grid" aria-label="切换到列表">列表</button>
-        </div>
         <div id="pickRow" hidden>
           <span id="shelfCount"></span>
           <button id="pickMore" data-icon="plus">选书入架</button>
@@ -318,11 +326,12 @@
           <button id="pickCancel" class="quiet">取消</button>
           <button id="pickAll">全选结果</button>
           <div class="pickTotals">
-            <span id="pickSummary" role="status"></span>
+            <button id="pickReview" class="quiet" data-icon="right" aria-haspopup="dialog" disabled><span id="pickSummary" aria-live="polite"></span></button>
             <button id="pickClear" class="quiet" hidden>清空</button>
           </div>
           <button id="pickApply" class="primary" disabled></button>
         </section>
+        <dialog id="chosenBooks" aria-labelledby="chosenTitle"></dialog>
         <dialog id="pickIssues" aria-labelledby="pickIssueTitle"></dialog>
         <div class="books" id="books"></div>
         <dialog id="bookPanel" aria-labelledby="bookPanelTitle">

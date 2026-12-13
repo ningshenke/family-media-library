@@ -31,6 +31,8 @@ const room = (() => {
     refresh: "M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5",
     exit: "M11 4H4v16h7m-1-8h11m-5-5 5 5-5 5",
     dots: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+    folder: "M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 2h20",
+    order: "M7 4v16m-4-4 4 4 4-4M12 5h9m-9 5h6m-4 5h2",
     plus: "M12 5v14M5 12h14",
     check: "m5 12 4 4L19 6",
     focus: "M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5",

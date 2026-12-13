@@ -108,7 +108,10 @@ const libraryFolders = (() => {
   async function display(view) {
     if (view !== "library") reset();
     $("folderToggle").hidden = view !== "library";
-    $("folderToggle").textContent = active ? "全部书籍" : "按目录浏览";
+    const label=active ? "全部书籍" : "按目录浏览";
+    $("folderToggle").querySelector("span").textContent=label;
+    $("folderToggle").setAttribute("aria-label",label);
+    $("folderToggle").title=label;
     $("folderPanel").hidden = !active;
     $("bookSearchLabel").hidden = $("books").hidden = active;
     bookGallery.visibility();

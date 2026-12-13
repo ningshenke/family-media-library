@@ -68,9 +68,9 @@ async page=>{
     check(await panel.locator(".volumeRow").count()===1,"exact chapter");
     await click(panel.locator("summary"));
     await panel.locator(".markControl select").waitFor({timeout:3000});
-    page.once("dialog",d=>d.dismiss());
+    await page.evaluate(()=>{window.confirm=()=>false;});
     await click(button(panel,"结果移出"));check(await panel.isVisible(),"cancel");
-    page.once("dialog",d=>d.accept());
+    await page.evaluate(()=>{window.confirm=message=>message.includes("1 项");});
     await click(button(panel,"结果移出"));
     await open(group);
     await panel.locator(".volumeFilters select").selectOption("outside");
@@ -78,6 +78,7 @@ async page=>{
     await click(id("closeBookPanel"));
     stage="novel";
     await filter("text");await open("青鸟");await click(button(panel,"加入书架"));
+    check(await work("青鸟").locator(".onMyShelf").count()===1,"missing shelf marker");
     await open("青鸟");await panel.locator(".markControl select").selectOption("want");await idle();
     await open("青鸟");check(await panel.locator(".markControl select").inputValue()==="want","mark lost");
     await click(button(panel,"移出书架"));
