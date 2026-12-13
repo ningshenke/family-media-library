@@ -49,7 +49,7 @@ const mediaSets=(()=>{
     const played=here && !!(used || point.revision || point.dirty || ms);
     return {item,point,used,ended,played,status,
       words:fold([item.title,label(item),item.detail,item.series?.fileTitle].join(" ")),
-      title:item.title,kind:item.kind,bytes:item.bytes,reason:point?.conflict?"有冲突":point?.dirty?"待同步":""};
+      title:item.title,kind:item.kind,bytes:item.bytes+(item.artBytes||0),reason:point?.conflict?"有冲突":point?.dirty?"待同步":""};
   }
   function latest(a,b){
     if(!a)return b;

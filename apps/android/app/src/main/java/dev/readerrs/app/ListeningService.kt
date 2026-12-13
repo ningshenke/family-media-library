@@ -18,6 +18,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import java.util.concurrent.Executors
 
+// Media3 1.11.1 exposes the progressive source and pause-at-end controls as unstable.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ListeningService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private var defaultPreviousThreshold = 0L
@@ -25,6 +27,7 @@ class ListeningService : MediaSessionService() {
     private val main = Handler(Looper.getMainLooper())
     private val network = Executors.newSingleThreadExecutor()
     private val statisticsNetwork = Executors.newSingleThreadExecutor()
+    private val artwork = ListeningArtwork()
     private var meter: ListeningMeter? = null
     private var active: ListeningSource? = null
     private var queueRevision=-1L
@@ -76,7 +79,10 @@ class ListeningService : MediaSessionService() {
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason:Int) {
-                if(ready)measureTrack()
+                if(ready){
+                    measureTrack()
+                    active?.let { artwork.select(player,it) }
+                }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { meter?.sample(isPlaying) }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -193,6 +199,7 @@ class ListeningService : MediaSessionService() {
                         if (!ListeningRecovery.write(this, grant.server, it)) status = "本机暂时无法保存收听恢复信息"
                     }
                     measureTrack()
+                    artwork.select(player,grant)
                     player.prepare()
                     if (!holdStart && (grant as? ListeningGrant)?.expectedRevision == null) player.play()
                 }.onFailure { fail(it) }
@@ -348,6 +355,7 @@ class ListeningService : MediaSessionService() {
     }
 
     private fun finishGrant(save: Boolean) {
+        artwork.reset()
         val grant = active
         val last = point()
         meter?.sample(false)
@@ -381,6 +389,7 @@ class ListeningService : MediaSessionService() {
         finishGrant(true)
         network.shutdown()
         statisticsNetwork.shutdown()
+        artwork.shutdown()
         session.release()
         player.release()
         instance = null
@@ -402,6 +411,7 @@ class ListeningService : MediaSessionService() {
         internal fun sourceFor(id:String?):ListeningSource? =
             instance?.takeIf { id!=null && it.ready && it.player.currentMediaItem?.mediaId==id }?.active
         fun currentMode():String?=instance?.takeIf { (it.active as? ListeningGrant)?.queue==true && it.ready }?.mode
+        internal fun cover(id:String?)=instance?.artwork?.cover(id)
         fun mode(value:String){instance?.updateQueue(value)}
         fun refreshQueue(origin:String){instance?.takeIf { it.active?.server==origin }?.updateQueue()}
         fun hasQueue() = staged != null || instance?.active != null

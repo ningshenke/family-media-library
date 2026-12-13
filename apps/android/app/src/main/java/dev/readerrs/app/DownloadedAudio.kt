@@ -32,6 +32,11 @@ internal class DownloadedAudio private constructor(override val server:String,sc
         }
     }
     override fun guide(id:String):JSONObject = bridge.request("guide",JSONObject().put("chapter",id))
+    override fun artwork(id:String):String? {
+        if(nas || id !in sizes)return null
+        val data=bridge.request("art",JSONObject().put("chapter",id))
+        return data.optString("art").takeUnless { data.isNull("art") }
+    }
     override fun chapterUri(id:String):Uri {
         require(id in sizes)
         return Uri.parse("family-download://audio/$id")
@@ -46,6 +51,7 @@ internal class DownloadedAudio private constructor(override val server:String,sc
     }
 
     // Byte offsets come from Media3's extractor and seeks. Keep one bounded IPC block per source.
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     inner class Source:BaseDataSource(false){
         private var location:Uri?=null
         private var chapter=""

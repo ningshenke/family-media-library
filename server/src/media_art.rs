@@ -7,10 +7,13 @@ use crate::{
     video_scan::modified_ns,
 };
 use axum::{
+    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::json;
 use std::{fs, io::Read, path::Path as FsPath};
 
 const LIMIT: u64 = 8 * 1024 * 1024;
@@ -64,6 +67,52 @@ fn poster(root: &FsPath, relative: &str, size: u64, stamp: i64, audio: bool) -> 
         }
     }
     None
+}
+
+// Playback grants authorize a single file or the current queue. Do not fall
+// back to a different track in the same album, even when the album has art.
+fn player_jpeg(source: crate::audio_guide::Source) -> Option<String> {
+    let relative = source.path.strip_prefix(&source.root).ok()?.to_str()?;
+    let (_, data) = poster(&source.root, relative, source.size, source.stamp, true)?;
+    let image = image::load_from_memory(&data).ok()?;
+    let mut encoded = Vec::new();
+    // Bound both the Android media-session payload and the optional offline copy.
+    for (edge, quality) in [(440, 86), (320, 74)] {
+        encoded.clear();
+        let frame = if image.width() > edge || image.height() > edge {
+            image.thumbnail(edge, edge).into_rgb8()
+        } else {
+            image.to_rgb8()
+        };
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality)
+            .encode_image(&frame)
+            .ok()?;
+        if encoded.len() <= 96 * 1024 {
+            return Some(STANDARD.encode(&encoded));
+        }
+    }
+    None
+}
+
+pub(crate) async fn playing(store: Store, source: crate::audio_guide::Source) -> Result<Response> {
+    let etag = format!("\"{}\"", source.id);
+    let permit = store
+        .cover_work
+        .acquire_owned()
+        .await
+        .map_err(Error::internal)?;
+    let art = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        desktop_volume()?;
+        Ok::<_, Error>(player_jpeg(source))
+    })
+    .await
+    .map_err(Error::internal)??;
+    Ok((
+        [(header::CACHE_CONTROL, "private, no-store")],
+        Json(json!({"etag":etag,"art":art})),
+    )
+        .into_response())
 }
 
 pub async fn video(

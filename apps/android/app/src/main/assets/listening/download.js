@@ -24,6 +24,7 @@ window.addEventListener("message",event=>{
     }
     if(!m)throw Error("此章不在已下载的播放列表中");
     if(op==="guide")return await mediaStore.guide(m) || {};
+    if(op==="art")return {art:await mediaStore.artwork(m)};
     if(op==="read" || op==="check"){
       const bytes=await mediaStore.audioSlice(m,input.offset || 0,op==="read"?input.count:0);
       if(!bytes)return {};

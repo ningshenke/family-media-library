@@ -8,6 +8,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
     <application
+        android:icon="@mipmap/library"
         android:allowBackup="false"
         android:label="家庭影视音乐小说库"
         android:supportsRtl="true"

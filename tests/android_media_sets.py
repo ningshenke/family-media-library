@@ -7,6 +7,8 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
+from PIL import Image
+
 from android_comic_release import controls, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk
 from audio_uploads import sample
@@ -18,6 +20,7 @@ def exercise(root, args):
     adb = install_emulator_apk(args)
     folder = root / "music/港湾"
     folder.mkdir(parents=True)
+    Image.new("RGB",(440,440),"#884755").save(folder/"02细雨.cover.jpg")
     for i, title in enumerate(["01清风", "02细雨", "03归途"]):
         (folder / (title+".wav")).write_bytes(sample(71+i))
 
@@ -57,6 +60,10 @@ def exercise(root, args):
     tap("曲目")
     tap("2 02细雨")
     wait_for(lambda: playing("细雨"), "native offline track")
+    adb("shell", "cmd", "media_session", "dispatch", "pause")
+    wait_for(lambda: bounds("本地封面 · 港湾"), "cover from downloaded file with server stopped")
+    tap("播放")
+    wait_for(lambda: playing("细雨"), "play from native control")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     adb("shell", "cmd", "media_session", "dispatch", "next")
     wait_for(lambda: playing("归途"), "system transport")
@@ -64,6 +71,8 @@ def exercise(root, args):
     enter_room(adb, origin, offline=True)
     tap("后台收听 · 03归途")
     wait_for(lambda: playing("归途"), "last downloaded track after process restart")
+    adb("shell", "cmd", "media_session", "dispatch", "pause")
+    wait_for(lambda: bounds("默认封面 · 港湾"), "missing artwork does not inherit the previous picture")
     print("PASS signed APK selection, cold playback without the server, next in background and cold resume")
 
 

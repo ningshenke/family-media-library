@@ -118,6 +118,25 @@ const mediaStore=(()=>{
       return chunk.guide;
     });
   }
+  // Keep the optional cover with the first chunk. It is removed with the
+  // download, and does not inflate item-list reads or change byte offsets.
+  async function artwork(m,update){
+    return tx(["items","parts"],Boolean(update),async(items,parts)=>{
+      const row=await read(items.get([m.owner,m.key]));
+      if(row?.generation!==m.generation || row.unavailable || row.bytes!==row.size ||
+          (update && update.etag!==row.etag))return null;
+      const chunk=await read(parts.get([m.owner,m.key,0]));
+      if(!chunk)return null;
+      if(update){
+        const data=update.art;
+        if(data!==null && (typeof data!=="string" || data.length>131072 || !data.startsWith("/9j/")))return null;
+        row.artBytes=data?.length || 0;
+        chunk.art=data;
+        await read(parts.put(chunk));await read(items.put(row));
+      }
+      return chunk.art || null;
+    });
+  }
   async function playback(owner,k){
     return tx(["items","parts","points"],false,async(items,parts,points)=>{
       const m=await read(items.get([owner,k]));
@@ -248,5 +267,5 @@ const mediaStore=(()=>{
     if(!part || start<0 || start>=part.blob.size)throw Error("设备上的影音分片不完整");
     return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
   }
-  return {guide,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState,albumId,byTrack,finished};
+  return {guide,artwork,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState,albumId,byTrack,finished};
 })();

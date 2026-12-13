@@ -269,6 +269,10 @@ class NarrationService : Service() {
             .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"结束",command("stop")).build())
             .setStyle(Notification.MediaStyle().setMediaSession(media.sessionToken).setShowActionsInCompactView(0,1)).build()
     }
+    // Only the MediaStyle notification bound to this service's MediaSession
+    // is exempt. Never reuse this call for downloads or general notifications.
+    // https://developer.android.com/develop/ui/compose/notifications/notification-permission#exemptions
+    @android.annotation.SuppressLint("NotificationPermission")
     private fun refresh(){
         media.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP)

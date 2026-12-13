@@ -288,7 +288,16 @@ const offlineMedia=(()=>{
         if(track.id===catalog.selected)result.selected=result.subtitles.length;
         result.subtitles.push({name:track.label,vtt});
       }
-    }else result=await call("/offline/media/audio/"+row.id+"/guide","GET",undefined,signal);
+    }else{
+      const base="/offline/media/audio/"+row.id;
+      // A missing picture (including on an older server) must not suppress
+      // lyrics. Some platforms also lack a decoder for the audio guide.
+      const artwork=call(base+"/art","GET",undefined,signal).then(payload=>{
+        if(live(row.owner))return mediaStore.artwork(row,payload);
+      }).catch(()=>{});
+      try{result=await call(base+"/guide","GET",undefined,signal);}
+      finally{await artwork;}
+    }
     if(live(row.owner))await mediaStore.guide(row,result);
   }
   async function queue(items,compatible){

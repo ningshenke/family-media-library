@@ -27,12 +27,12 @@ internal class ListeningGrant private constructor(override val server: String, v
     var autoNext = true
         private set
 
-    private fun request(body: JSONObject? = null, path: String = endpoint): JSONObject {
+    private fun request(body: JSONObject? = null, path: String = endpoint, picture: Boolean = false): JSONObject {
         val connection = URL("$server/api/v1$path").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = 5000
-            connection.readTimeout = 8000
+            connection.connectTimeout = if(picture) 2500 else 5000
+            connection.readTimeout = if(picture) 3500 else 8000
             connection.useCaches = false
             connection.setRequestProperty("Authorization", "Bearer $control")
             if (body != null) {
@@ -54,7 +54,7 @@ internal class ListeningGrant private constructor(override val server: String, v
                 while (true) {
                     val count = reader.read(buffer)
                     if (count < 0) break
-                    if (result.length + count > 4 * 1024 * 1024) throw IOException("目录超过大小限制")
+                    if (result.length + count > (if(picture) 144 * 1024 else 4 * 1024 * 1024)) throw IOException("资料超过大小限制")
                     result.append(buffer, 0, count)
                 }
                 result.toString()
@@ -100,6 +100,12 @@ internal class ListeningGrant private constructor(override val server: String, v
         }
         retry?.let(::send)
         send(point)
+    }
+
+    override fun artwork(id:String):String? {
+        if(nas || !token.matches(id))return null
+        val data=request(path="/play/audio/$stream/$id/art",picture=true)
+        return data.optString("art").takeUnless { data.isNull("art") }
     }
 
     override fun guide(id:String):JSONObject {

@@ -4,12 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
-import android.view.Gravity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -25,20 +19,10 @@ import java.util.concurrent.Executor
 class ListeningActivity : Activity() {
     private lateinit var future: ListenableFuture<MediaController>
     private var controller: MediaController? = null
-    private lateinit var titleView: TextView
-    private lateinit var chapter: TextView
-    private lateinit var time: TextView
-    private lateinit var message: TextView
-    private lateinit var seek: SeekBar
-    private lateinit var jump: Button
-    private lateinit var toggle: Button
-    private lateinit var rate: Button
-    private lateinit var modeButton: Button
+    private lateinit var ui: ListeningPanel
+    private var dragItem: String? = null
+    private var dragSource: ListeningSource? = null
     private val modes=linkedMapOf("order" to "顺序播放","shuffle" to "随机播放","one" to "单曲循环","all" to "列表循环")
-    private lateinit var sleep: Button
-    private lateinit var prev: Button
-    private lateinit var next: Button
-    private lateinit var catalog: Button
     private val guideWorker=java.util.concurrent.Executors.newSingleThreadExecutor()
     private var guideTask:java.util.concurrent.Future<*>?=null
     private var source:ListeningSource?=null
@@ -46,8 +30,6 @@ class ListeningActivity : Activity() {
     private var guideRetryAt = Long.MAX_VALUE
     private var guideRetryDelay = 2000L
     private var guide=org.json.JSONObject()
-    private lateinit var lyricButton:Button
-    private lateinit var sectionButton:Button
     private var dragging = false
     private val main = Handler(Looper.getMainLooper())
     private val render = object : Runnable {
@@ -55,120 +37,69 @@ class ListeningActivity : Activity() {
     }
 
     override fun onCreate(state: Bundle?) {
+        if(resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES) setTheme(android.R.style.Theme_Material_NoActionBar)
         super.onCreate(state)
-        fun dp(value:Int) = (value * resources.displayMetrics.density).toInt()
-        val ink = Color.rgb(28,55,49)
-        val teal = Color.rgb(23,99,84)
-        val mist = Color.rgb(228,240,235)
-        val paper = Color.rgb(247,248,245)
-        val muted = Color.rgb(83,108,101)
-        fun rounded(fill:Int) = GradientDrawable().apply {
-            setColor(fill)
-            cornerRadius = dp(14).toFloat()
+        ui = ListeningPanel(this)
+        setContentView(ui.root)
+        ui.collapse.setOnClickListener { finish() }
+        ui.more.setOnClickListener {
+            val player=controller ?: return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setTitle(player.mediaMetadata.title ?: "播放器")
+                .setMessage(listOfNotNull(player.mediaMetadata.artist, player.mediaMetadata.albumTitle).joinToString(" · "))
+                .setNegativeButton("返回",null)
+                .setPositiveButton("停止并关闭"){_,_ -> ListeningService.stopListening();finish()}
+                .show()
         }
-        fun skin(button:Button, fill:Int, textColor:Int) {
-            button.background = RippleDrawable(ColorStateList.valueOf(0x30176354),rounded(fill),null)
-            button.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),
-                intArrayOf(Color.rgb(130,148,141),textColor)))
-        }
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(15),dp(20),dp(15),dp(20))
-        }
-        fun label(size: Float) = TextView(this).also {
-            it.textSize = size
-            it.setTextColor(ink)
-            it.gravity = Gravity.CENTER
-            it.setPadding(dp(8),dp(5),dp(8),dp(5))
-            layout.addView(it)
-        }
-        fun row() = LinearLayout(this).also { layout.addView(it) }
-        fun button(name: String, parent: LinearLayout = layout, click: () -> Unit) = Button(this).also {
-            it.text = name
-            it.textSize = 14f
-            it.minHeight = dp(48)
-            it.setPadding(dp(5),dp(8),dp(5),dp(8))
-            skin(it,Color.WHITE,ink)
-            it.setOnClickListener { click() }
-            val params = if (parent === layout) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0,-2,1f)
-            params.setMargins(dp(4),dp(4),dp(4),dp(4))
-            parent.addView(it,params)
-        }
-        titleView = label(15f).apply { setTextColor(teal) }
-        chapter = label(26f).apply {
-            setTypeface(Typeface.SERIF,Typeface.BOLD)
-            setPadding(dp(8),dp(8),dp(8),dp(16))
-        }
-        time = label(14f).apply { setTextColor(muted) }
-        seek = SeekBar(this).also {
-            layout.addView(it); it.contentDescription = "收听位置"; it.max = 10000
-            it.thumbTintList = ColorStateList.valueOf(teal)
-            it.progressTintList = ColorStateList.valueOf(teal)
-            it.minimumHeight = dp(48)
-        }
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onStartTrackingTouch(bar: SeekBar) { dragging = true }
+        ui.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                dragging = true
+                dragItem = controller?.currentMediaItem?.mediaId
+                dragSource = ListeningService.sourceFor(dragItem)
+            }
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) controller?.takeIf { it.duration > 0 }?.let { time.text = clock(it.duration * progress / 10000) + " / " + clock(it.duration) }
+                if (fromUser) controller?.takeIf { it.duration > 0 }?.let {
+                    val position = it.duration * progress / 10000
+                    showTime(position,it.duration)
+                    if (!dragging && it.isCurrentMediaItemSeekable) it.seekTo(position)
+                }
             }
             override fun onStopTrackingTouch(bar: SeekBar) {
-                controller?.takeIf { it.duration > 0 }?.let { it.seekTo(it.duration * bar.progress / 10000) }
+                controller?.takeIf { it.duration > 0 && it.isCurrentMediaItemSeekable &&
+                    it.currentMediaItem?.mediaId==dragItem && ListeningService.sourceFor(dragItem)===dragSource
+                }?.let { it.seekTo(it.duration * bar.progress / 10000) }
                 dragging = false
+                dragSource = null
             }
         })
-        val navigation = row()
-        prev = button("上一章",navigation) { controller?.seekToPreviousMediaItem() }
-        toggle = button("播放",navigation) { controller?.let { p ->
-            if (p.isPlaying) p.pause() else {
-                if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
-                if (p.playbackState == Player.STATE_IDLE) p.prepare()
-                p.play()
+        ui.previous.setOnClickListener { controller?.seekToPreviousMediaItem() }
+        ui.next.setOnClickListener { controller?.seekToNextMediaItem() }
+        ui.back.setOnClickListener { skip(-15000) }
+        ui.forward.setOnClickListener { skip(15000) }
+        ui.toggle.setOnClickListener {
+            controller?.let { p ->
+                if (p.playWhenReady && p.playbackState != Player.STATE_ENDED) p.pause() else {
+                    if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+                    if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                    p.play()
+                }
+                refresh()
             }
-        } }
-        next = button("下一章",navigation) { controller?.seekToNextMediaItem() }
-        skin(prev,mist,teal)
-        skin(toggle,teal,Color.WHITE)
-        skin(next,mist,teal)
-        val location = row()
-        jump = button("跳转到时间",location) { chooseTime() }
-        val settings = row()
-        rate = button("播放速度",settings) { chooseRate() }
-        sleep = button("睡眠定时",settings) { chooseSleep() }
-        modeButton=button("播放模式") {
+        }
+        ui.jump.setOnClickListener { chooseTime() }
+        ui.rate.setOnClickListener { chooseRate() }
+        ui.sleep.setOnClickListener { chooseSleep() }
+        ui.mode.setOnClickListener {
             val entries=modes.entries.toList()
             AlertDialog.Builder(this).setTitle("播放模式").setSingleChoiceItems(entries.map { it.value }.toTypedArray(),
                 entries.indexOfFirst { it.key==ListeningService.currentMode() }){dialog,at->
                 ListeningService.mode(entries[at].key);dialog.dismiss()
             }.show()
         }
-        modeButton.visibility=View.GONE
-        catalog = button("选章",location) { controller?.let { p ->
-            val titles = Array(p.mediaItemCount) { p.getMediaItemAt(it).mediaMetadata.title.toString() }
-            AlertDialog.Builder(this).setTitle(if (p.mediaMetadata.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC) "曲目" else "章节").setSingleChoiceItems(titles,p.currentMediaItemIndex) { d, at ->
-                p.seekToDefaultPosition(at); p.play(); d.dismiss()
-            }.show()
-        } }
-        sectionButton=button("文件内章节") { chooseCue("chapters","文件内章节") }
-        lyricButton=button("歌词") { chooseCue("lines","歌词") }
-        for(control in listOf(sectionButton,lyricButton)){
-            control.maxLines=2
-            control.ellipsize=android.text.TextUtils.TruncateAt.END
-        }
-        sectionButton.visibility=View.GONE
-        lyricButton.visibility=View.GONE
-        message = label(16f)
-        val footer = row()
-        val closePlayer = button("收起播放器",footer) { finish() }
-        skin(closePlayer,mist,teal)
-        button("停止并关闭",footer) {
-            ListeningService.stopListening()
-            finish()
-        }
-        setContentView(ScrollView(this).apply {
-            fitsSystemWindows = true
-            setBackgroundColor(paper)
-            addView(layout)
-        })
+        ui.catalog.setOnClickListener { chooseItem() }
+        ui.section.setOnClickListener { chooseCue("chapters","文件内章节") }
+        ui.lyric.setOnClickListener { chooseCue("lines","歌词") }
         future = MediaController.Builder(this, SessionToken(this, ComponentName(this, ListeningService::class.java))).buildAsync()
         future.addListener({
             if (isDestroyed || isFinishing) return@addListener
@@ -177,7 +108,7 @@ class ListeningActivity : Activity() {
                 // Rotation or activity recreation must not restart a live queue.
                 if (state == null || it.mediaItemCount == 0) open(intent)
                 refresh()
-            }.onFailure { message.text = "无法连接系统播放服务" }
+            }.onFailure { ui.message.visibility=View.VISIBLE;ui.message.text="无法连接系统播放服务" }
         }, Executor { main.post(it) })
     }
 
@@ -208,37 +139,123 @@ class ListeningActivity : Activity() {
         if (!android.text.TextUtils.equals(text, value)) text=value
     }
 
+    private fun skip(delta:Long) {
+        val p=controller ?: return
+        if(p.isCurrentMediaItemSeekable && p.duration>0) p.seekTo((p.currentPosition+delta).coerceIn(0,p.duration))
+    }
+
+    private fun showTime(position:Long,duration:Long){
+        ui.elapsed.display(clock(position))
+        ui.remaining.display(if(duration>0)"−"+clock(duration-position) else "–:––")
+    }
+
     private fun refresh() {
         val p = controller ?: return
-        titleView.display(p.mediaMetadata.albumTitle ?: "有声书")
-        val music = p.mediaMetadata.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC
-        prev.display(if (music) "上一首" else "上一章")
-        next.display(if (music) "下一首" else "下一章")
+        val info=p.mediaMetadata
+        val music=info.mediaType==MediaMetadata.MEDIA_TYPE_MUSIC
+        val album=info.albumTitle?.toString().orEmpty()
+        val id=p.currentMediaItem?.mediaId
+        val active=ListeningService.sourceFor(id)
+        ui.artwork(ListeningService.cover(id),album,music,active is DownloadedAudio,p.currentMediaItemIndex,p.mediaItemCount)
+        ui.previous.display(if(music)"上一首" else "上一章")
+        ui.next.display(if(music)"下一首" else "下一章")
         val mode=ListeningService.currentMode()
-        modeButton.visibility=if(mode==null)View.GONE else View.VISIBLE
-        modeButton.display("播放模式 · "+(modes[mode] ?: ""))
-        val percent = Math.round(p.playbackParameters.speed * 100)
-        rate.display("播放速度 · " + rateLabel(percent))
-        sleep.display("睡眠定时 · " + ListeningService.sleepLabel(music))
-        rate.isEnabled = p.mediaItemCount > 0
-        sleep.isEnabled = rate.isEnabled
-        catalog.display(if (music) "选曲" else "选章")
-        chapter.display(if (music) listOfNotNull(p.mediaMetadata.title, p.mediaMetadata.artist).joinToString(" · ") else p.mediaMetadata.title ?: "")
+        ui.mode.visibility=if(mode==null)View.GONE else View.VISIBLE
+        if(mode!=null){
+            ui.mode.display("播放模式 · "+modes[mode])
+            ui.mode.symbol=mode
+            ui.mode.caption=modes[mode].orEmpty()
+        }
+        val speed=rateLabel(Math.round(p.playbackParameters.speed*100))
+        ui.rate.display("播放速度 · "+speed)
+        ui.rate.caption=speed+" 倍速"
+        val timer=ListeningService.sleepLabel(music)
+        ui.sleep.display("睡眠定时 · "+timer)
+        ui.sleep.caption=if(timer=="关闭")"定时" else timer.removePrefix("剩余 ")
+        ui.sleep.active=timer!="关闭"
+        ui.rate.isEnabled=p.mediaItemCount>0
+        ui.sleep.isEnabled=ui.rate.isEnabled
+        ui.catalog.display(if(music)"选曲" else "选章")
+        ui.catalog.caption=if(music)"曲目" else "章节"
+        ui.title.display(info.title ?: "")
+        ui.byline.display(listOf(info.artist?.toString().orEmpty(),album).filter { it.isNotBlank() }.distinct().joinToString(" · "))
         updateGuide(p)
-        message.display(ListeningService.status)
-        message.visibility = if (message.text.isEmpty()) View.GONE else View.VISIBLE
-        toggle.display(if (p.isPlaying) "暂停" else "播放")
-        toggle.isEnabled = p.mediaItemCount > 0
-        catalog.isEnabled = toggle.isEnabled
-        prev.isEnabled = p.hasPreviousMediaItem()
-        next.isEnabled = p.hasNextMediaItem()
-        jump.isEnabled = p.duration > 0 && p.isCurrentMediaItemSeekable
-        seek.isEnabled = p.duration > 0
+        ui.message.display(ListeningService.status)
+        ui.message.visibility=if(ui.message.text.isEmpty())View.GONE else View.VISIBLE
+        val playing=p.playWhenReady && p.playbackState!=Player.STATE_ENDED
+        ui.toggle.display(if(playing)"暂停" else "播放")
+        ui.toggle.symbol=if(playing)"pause" else "play"
+        ui.toggle.isEnabled=p.mediaItemCount>0
+        ui.catalog.isEnabled=ui.toggle.isEnabled
+        ui.previous.isEnabled=p.hasPreviousMediaItem()
+        ui.next.isEnabled=p.hasNextMediaItem()
+        val seekable=p.duration>0 && p.isCurrentMediaItemSeekable
+        ui.jump.isEnabled=seekable
+        ui.back.isEnabled=seekable
+        ui.forward.isEnabled=seekable
+        ui.seek.isEnabled=seekable
         if (!dragging) {
-            seek.progress = if (p.duration > 0) (10000L * p.currentPosition / p.duration).toInt() else 0
-            time.display(clock(p.currentPosition) + " / " + clock(p.duration))
+            ui.seek.progress = if (p.duration>0) (10000L*p.currentPosition/p.duration).toInt() else 0
+            showTime(p.currentPosition,p.duration)
         }
     }
+
+    private fun chooseItem() {
+        val player=controller ?: return
+        val current=player.currentMediaItem?.mediaId ?: return
+        val grant=ListeningService.sourceFor(current) ?: return
+        val music=player.mediaMetadata.mediaType==MediaMetadata.MEDIA_TYPE_MUSIC
+        val ids=List(player.mediaItemCount){player.getMediaItemAt(it).mediaId}
+        val titles=ids.indices.map { i -> player.getMediaItemAt(i).mediaMetadata.title.toString() }
+        val filter=EditText(this).apply{
+            hint=if(music)"输入曲名或序号" else "输入章名或序号"
+            contentDescription=hint
+            setSingleLine()
+        }
+        val items=ListView(this).apply{ choiceMode=ListView.CHOICE_MODE_SINGLE }
+        val content=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            val margin=(16*resources.displayMetrics.density).toInt()
+            setPadding(margin,0,margin,0)
+            addView(filter,-1,-2)
+            addView(items,-1,(resources.displayMetrics.heightPixels*.46).toInt())
+        }
+        val dialog=AlertDialog.Builder(this).setTitle(if(music)"曲目" else "章节")
+            .setView(content).setNegativeButton("关闭",null).setNeutralButton("当前播放",null).create()
+        var visible=ids.indices.toList()
+        fun search(){
+            val q=java.text.Normalizer.normalize(filter.text.toString().trim(),java.text.Normalizer.Form.NFKC)
+            val number=q.toIntOrNull()
+            visible=if(number!=null && number in 1..ids.size)listOf(number-1)
+                else ids.indices.filter { titles[it].contains(q,true) }
+            val labels=visible.map { (it+1).toString()+"　"+titles[it] }
+            items.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_single_choice,labels)
+            val at=visible.indexOf(ids.indexOf(player.currentMediaItem?.mediaId))
+            if(at>=0)items.setItemChecked(at,true)
+            items.setSelection(if(q.isEmpty())(at-1).coerceAtLeast(0) else 0)
+            dialog.setTitle(if(visible.isEmpty())"没有匹配的内容" else (if(music)"曲目" else "章节")+" · "+visible.size)
+        }
+        filter.addTextChangedListener(object:android.text.TextWatcher{
+            override fun afterTextChanged(s:android.text.Editable?)=search()
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+        })
+        items.setOnItemClickListener { _,_,row,_ ->
+            val picked=visible.getOrNull(row)?.let{ids[it]}
+            val at=(0 until player.mediaItemCount).firstOrNull{player.getMediaItemAt(it).mediaId==picked}
+            if(at!=null && ListeningService.sourceFor(player.currentMediaItem?.mediaId)===grant){
+                if(at!=player.currentMediaItemIndex || player.playbackState==Player.STATE_ENDED)player.seekToDefaultPosition(at)
+                player.play()
+            }else Toast.makeText(this,"播放列表已更改，请重新选择",Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { filter.setText("") }
+        search()
+    }
+
     private fun cueAt(cues:org.json.JSONArray?,ms:Long):Int {
         var low=0
         var high=cues?.length() ?: 0
@@ -286,8 +303,8 @@ class ListeningActivity : Activity() {
             val current=cues?.optJSONObject(at)?.optString("text").orEmpty()
             button.display(if(current.isBlank())title else "$title · $current")
         }
-        show(sectionButton,"chapters","文件内章节")
-        show(lyricButton,"lines","歌词",guide.optString("text").isNotBlank())
+        show(ui.section,"chapters","文件内章节")
+        show(ui.lyric,"lines","歌词",guide.optString("text").isNotBlank())
     }
 
     private fun chooseCue(key:String,title:String){

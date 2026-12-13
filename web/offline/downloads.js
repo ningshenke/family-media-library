@@ -24,6 +24,23 @@ const downloadShelf=(()=>{
   }
   let records=[], summaries=[], category="all", totals=null, snapshot=[], cleaning=false;
   const activeJobs=new Map();
+  const localCovers=new WeakMap();
+  const visibleArt=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting)continue;
+      visibleArt.unobserve(target);
+      const m=localCovers.get(target);
+      if(!m || !target.isConnected || owner!==m.owner || !sameLogin())continue;
+      mediaStore.artwork(m).then(data=>{
+        if(!data || !target.isConnected || owner!==m.owner || !sameLogin())return;
+        const cover=new Image();
+        cover.alt="";cover.className="offlineCover";
+        cover.onerror=()=>cover.remove();
+        cover.src="data:image/jpeg;base64,"+data;
+        target.append(cover);
+      }).catch(()=>{});
+    }
+  });
   const ready=m=>m.size>0 && m.bytes===m.size;
   const bookKind=b=>b.series || comicFormat(b.format) ? "comic" : "book";
   const bytes=b=>(b.bytes || 0)+(b.cover?.blob?.size || 0);
@@ -49,6 +66,7 @@ const downloadShelf=(()=>{
     }
   }
   function reset(){
+    visibleArt.disconnect();
     mediaSets.close();
     records=[];summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";
     $("localQuery").value="";$("localOrder").value="recent";
@@ -203,6 +221,7 @@ const downloadShelf=(()=>{
     summaries=[...groups.values()];
     for(const row of summaries)bookCard(row);
     const local=mediaSets.collect(media);
+    visibleArt.disconnect();
     for(const row of local.copies)copies.push(row);
     for(const set of local.sets){
       if(set.rows.length>1)set.el=mediaSets.cardFor(set,art,icon);
@@ -211,6 +230,12 @@ const downloadShelf=(()=>{
         set.title=item.title;
         set.words=fold([item.title,item.collection,item.series?.title,mediaSets.label(item),item.detail].join(" "));
         set.el=mediaCard(item,point);
+      }
+      const picture=[set.best,...set.rows].find(r=>!r.item.unavailable && r.item.artBytes);
+      if(picture){
+        const target=set.el.querySelector(".mediaArt");
+        localCovers.set(target,picture.item);
+        visibleArt.observe(target);
       }
       summaries.push(set);
     }

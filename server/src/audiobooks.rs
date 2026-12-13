@@ -414,6 +414,26 @@ async fn stream_chapter(
     )
     .await
 }
+pub async fn stream_art(
+    State(store): State<Store>,
+    Path((ticket, chapter)): Path<(String, String)>,
+) -> Result<Response> {
+    if ticket.len() != 64 {
+        return Err(expired());
+    }
+    let source = open_audio(&store, chapter, Access::Stream(digest(ticket.as_bytes()))).await?;
+    crate::media_art::playing(store, source).await
+}
+
+pub async fn download_art(
+    State(store): State<Store>,
+    Path(chapter): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let source = open_audio(&store, chapter, Access::Account(session(&headers)?)).await?;
+    crate::media_art::playing(store, source).await
+}
+
 pub async fn stream_guide(
     State(store): State<Store>,
     Path((ticket, chapter)): Path<(String, String)>,
