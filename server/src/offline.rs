@@ -208,6 +208,13 @@ pub async fn asset(Path(name): Path<String>) -> Response {
             crate::javascript(include_str!("../../web/offline/audio-guide.js")).into_response()
         }
         "media.js" => crate::javascript(include_str!("../../web/offline/media.js")).into_response(),
+        "cinema.js" => crate::javascript(include_str!("../../web/offline/cinema.js")).into_response(),
+        "media-time.js" => crate::javascript(include_str!("../../web/media-time.js")).into_response(),
+        "cinema.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/offline/cinema.css"),
+        )
+            .into_response(),
         "reader.js" => {
             crate::javascript(include_str!("../../web/offline/reader.js")).into_response()
         }

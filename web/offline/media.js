@@ -21,6 +21,7 @@ const offlineMedia=(()=>{
     if(!player)return;
     if(save)storePosition();
     playing=null;
+    player.view?.destroy();
     player.el.pause();player.el.removeAttribute("src");player.el.load();URL.revokeObjectURL(player.url);
     for(const url of player.subtitleUrls)URL.revokeObjectURL(url);
     $("mediaNow").replaceChildren();
@@ -90,7 +91,7 @@ const offlineMedia=(()=>{
     $("mediaNow").replaceChildren(node("h2",m.title),el,control("关闭播放",async()=>{playerStop();await lastSave;await render();}));
     if(at>0)$("mediaNow").append(control("上一首或章",()=>play(album[at-1])));
     if(at>=0 && album[at+1])$("mediaNow").append(control("下一首或章",()=>play(album[at+1])));
-    if(m.kind!=="video" || m.library){
+    {
       const guide=await mediaStore.guide(m).catch(()=>null);
       if(playing!==p)return;
       if(guide && m.kind!=="video")$("mediaNow").append(audioGuide(el,guide));
@@ -98,7 +99,23 @@ const offlineMedia=(()=>{
         const track=document.createElement("track");
         track.kind="subtitles";track.label=sub.name;track.srclang="und";
         track.src=URL.createObjectURL(new Blob([sub.vtt],{type:"text/vtt"}));p.subtitleUrls.push(track.src);el.append(track);
-        if(el.textTracks.length===1)track.default=true;
+        if((guide.selected??0)===el.textTracks.length-1)track.default=true;
+      }
+      if(m.kind==="video"){
+        const screen=node("div",""),jump=mediaTimeControl(el);
+        el.replaceWith(screen,jump);
+        const panes={jump};
+        if(el.textTracks.length){
+          const field=node("label","字幕 "),select=document.createElement("select");
+          select.add(new Option("关闭","-1"));
+          for(const [i,t] of Array.from(el.textTracks).entries())select.add(new Option(t.label,i));
+          select.value=String(guide.selected??0);
+          select.onchange=()=>Array.from(el.textTracks).forEach((t,i)=>t.mode=i===Number(select.value)?"showing":"disabled");
+          select.onchange();
+          field.append(select);jump.after(field);panes.tracks=field;
+        }
+        p.view=cinema.mount(screen,el,{title:m.title,panes});
+        screen.scrollIntoView({block:"nearest"});
       }
     }
     el.src=url;
@@ -218,13 +235,13 @@ const offlineMedia=(()=>{
       row=await mediaStore.append(row,data);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
     }
-    if(!row.subtitle && (row.library || row.kind!=="video")){
-      try{await refreshGuide(row,signal);}catch(e){
-        if(row.library && e.name!=="AbortError")task.guides.push(row.title);
+    if(!row.subtitle && !(row.kind==="video" && pictureLabel)){
+      try{await refreshGuide(row,signal,url);}catch(e){
+        if((row.library||row.kind==="video") && e.name!=="AbortError")task.guides.push(row.title);
       }
     }
   }
-  async function refreshGuide(row,signal){
+  async function refreshGuide(row,signal,url){
     let result;
     if(row.library){
       const base=nasPath(row), manifest=await call(base+"/download-guide","GET",undefined,signal);
@@ -240,6 +257,21 @@ const offlineMedia=(()=>{
           if(chars>4*1024*1024)throw Error("该影片的外挂字幕总量超过本机下载上限。");
           result.subtitles.push({name:asset.name,vtt:data.vtt});
         }
+      }
+    }else if(row.kind==="video"){
+      const catalog=await call("/videos/"+row.id+"/subtitles?picture=true&styled=true","GET",undefined,signal);
+      result={etag:row.etag,subtitles:[],selected:-1};
+      let chars=0;
+      for(const track of catalog.tracks){
+        if(track.picture || track.styled)continue;
+        if(!url)url=(await stream(row,row.compatible,signal)).url;
+        const response=await fetch(url+"/subtitles/"+encodeURIComponent(track.id),{signal,cache:"no-store",redirect:"error"});
+        if(!response.ok)throw Error("未能下载字幕。");
+        const vtt=await response.text();
+        chars+=vtt.length;
+        if(chars>4*1024*1024)throw Error("字幕总量超过本机下载上限。");
+        if(track.id===catalog.selected)result.selected=result.subtitles.length;
+        result.subtitles.push({name:track.label,vtt});
       }
     }else result=await call("/offline/media/audio/"+row.id+"/guide","GET",undefined,signal);
     if(live(row.owner))await mediaStore.guide(row,result);
@@ -343,8 +375,8 @@ const offlineMedia=(()=>{
       if(m.unavailable)li.append(node("p","此帐号目前无法访问原件。下载保留在本机，恢复授权后可用。"));
       else if(m.bytes===m.size)li.append(control(nativeFor(m)?"后台收听":"离线播放",()=>play(m)));
       else li.append(control("继续下载",()=>queue([m],m.compatible)));
-      if(!m.unavailable && !m.subtitle && m.bytes===m.size && (m.library || m.kind!=="video") && navigator.onLine)
-        li.append(control(m.library?"更新播放资料":"更新歌词与章节",async()=>{await refreshGuide(m);status("已更新「"+m.title+"」的本机播放资料。");}));
+      if(!m.unavailable && !m.subtitle && !m.pictureLabel && m.bytes===m.size && navigator.onLine)
+        li.append(control(m.library||m.kind==="video"?"更新播放资料":"更新歌词与章节",async()=>{await refreshGuide(m);status("已更新「"+m.title+"」的本机播放资料。");}));
       li.append(control("移除下载",async()=>{
         if(!confirm("从这台设备移除「"+m.title+"」的下载？待同步进度会保留。"))return;
         if(transfer)throw Error("请先暂停当前下载。");

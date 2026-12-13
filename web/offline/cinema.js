@@ -1,0 +1,277 @@
+"use strict";
+
+// The video element owns playback and track state. This layer handles display,
+// input and transient controls, without writing its own playback checkpoints.
+const cinema=(()=>{
+  const paths={
+    play:"M7 4v16l13-8Z",pause:"M8 5v14m8-14v14",
+    sound:"M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q7 7 0 14",
+    mute:"M3 9h4l5-4v14l-5-4H3Zm13 0 6 6m0-6-6 6",
+    full:"M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5",
+    shrink:"M4 9h5V4m6 0v5h5M9 20v-5H4m16 0h-5v5",
+    close:"M6 6l12 12M6 18 18 6",next:"M5 5v14l11-7ZM19 5v14",
+    tracks:"M3 5h18v14H3Zm4 6h5m3 0h2M7 15h2m3 0h5",
+    episodes:"M3 5h7v6H3Zm11 0h7v6h-7ZM3 15h7v5H3Zm11 0h7v5h-7Z",
+    rewind:"M7 3 3 7l5 2M4 7a10 10 0 1 1-1 9",
+    forward:"M17 3l4 4-5 2m4-2a10 10 0 1 0 1 9",
+  };
+  const svg=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+  const button=(name,label,icon=name)=>`<button type="button" data-film="${name}" aria-label="${label}" title="${label}">${icon?svg(icon):""}</button>`;
+  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
+  function clock(seconds){
+    if(!Number.isFinite(seconds))return "--:--";
+    const n=Math.max(0,Math.floor(seconds)),h=Math.floor(n/3600),m=Math.floor(n/60)%60;
+    return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(n%60).padStart(2,"0");
+  }
+  let active;
+  function back(){
+    if(!active)return false;
+    if(active.panel.open){active.dismiss();return true;}
+    if(active.full()){active.expand(false);return true;}
+    return false;
+  }
+
+  function mount(host,video,{title,panes={},next,brightness=1}){
+    const abort=new AbortController();
+    const listen=(el,name,fn)=>el.addEventListener(name,fn,{signal:abort.signal});
+    host.classList.add("cinema");
+    host.setAttribute("role","region");
+    host.setAttribute("aria-label","视频播放器");
+    host.tabIndex=0;
+    host.innerHTML=`
+      <div class="filmTouch" aria-hidden="true"></div>
+      <div class="filmTop"><span></span>${button("exit","退出全屏","shrink")}</div>
+      <div class="filmTransport">
+        ${button("rewind","后退 10 秒")}${button("play","播放")}${button("forward","前进 10 秒")}
+      </div>
+      <div class="filmFoot">
+        <input type="range" aria-label="播放进度" min="0" max="0" value="0" step="0.1" disabled>
+        <div class="filmControls">
+          ${button("jump","跳转到指定时间",null)}
+          ${next?button("next","下一集"):""}
+          <span class="filmSpacer"></span>
+          ${button("sound","音量")}
+          ${button("speed","播放速度",null)}
+          ${panes.tracks?button("tracks","字幕与音轨"):""}
+          ${panes.episodes?button("episodes","选集"):""}
+          ${button("full","全屏")}
+        </div>
+      </div>
+      <output class="filmHint" role="status"></output>
+      <dialog class="filmSheet" aria-label="播放面板"><div class="filmHeading"><strong></strong>${button("close","关闭面板")}</div><div class="filmBody"></div></dialog>`;
+    video.controls=false;video.playsInline=true;host.prepend(video);
+    const pick=s=>host.querySelector(s);
+    const btn=id=>pick('[data-film="'+id+'"]');
+    const panel=pick(".filmSheet"),body=pick(".filmBody"),touch=pick(".filmTouch");
+    const range=pick(".filmFoot input"),hint=pick(".filmHint");
+    const full=()=>host.classList.contains("filmFull");
+    const duration=()=>Number.isFinite(video.duration)&&video.duration>0?video.duration:0;
+    let marker,idle,feedback,tapTimer,gesture,previousTap,dragging=false;
+    function flash(message,ms=1150){
+      clearTimeout(feedback);hint.textContent=message;
+      if(ms)feedback=setTimeout(()=>hint.textContent="",ms);
+    }
+    function reveal(){
+      host.classList.remove("filmIdle");
+      clearTimeout(idle);
+      if(!video.paused && !panel.open)idle=setTimeout(()=>{
+        if(!video.paused && !dragging && !gesture && !panel.open)host.classList.add("filmIdle");
+      },2850);
+    }
+    function redraw(){
+      const d=duration(),time=dragging?Number(range.value):video.currentTime;
+      if(!dragging){range.max=d;range.value=time||0;}
+      range.disabled=!d;
+      range.style.setProperty("--played",d?(time/d*100)+"%":"0%");
+      const text=clock(time)+" / "+clock(video.duration);
+      if(btn("jump").textContent!==text)btn("jump").textContent=text;
+      range.setAttribute("aria-valuetext",text);
+    }
+    function label(el,name,icon){
+      el.setAttribute("aria-label",name);el.title=name;el.innerHTML=svg(icon);
+    }
+    function showPlayback(){
+      label(btn("play"),video.paused?"播放":"暂停",video.paused?"play":"pause");
+      btn("play").classList.toggle("isPlaying",!video.paused);
+      reveal();
+    }
+    function refreshSpeed(){btn("speed").textContent=video.playbackRate+"×";}
+    function refreshSound(){label(btn("sound"),"音量与画面",video.muted||!video.volume?"mute":"sound");}
+    function setBrightness(value){
+      brightness=clamp(value,.25,1.5);
+      video.style.filter=Math.abs(brightness-1)<.001?"none":"brightness("+brightness+")";
+    }
+    function setVolume(value){
+      video.volume=clamp(value,0,1);
+      video.muted=video.volume===0;
+    }
+    function seek(time){
+      if(!duration())return flash("等待播放时长");
+      video.currentTime=clamp(time,0,duration());
+      redraw();reveal();
+    }
+    function skip(seconds){
+      if(!duration())return;
+      seek(video.currentTime+seconds);
+      flash((seconds>0?"快进 ":"后退 ")+Math.abs(seconds)+" 秒 · "+clock(video.currentTime));
+    }
+    function toggle(){
+      reveal();
+      if(video.paused)video.play().catch(e=>{if(e.name!=="AbortError")flash("无法播放，请检查影片或尝试兼容播放");});
+      else video.pause();
+    }
+    function paintFull(){
+      const expanded=full();
+      document.documentElement.classList.toggle("filmExpanded",expanded);
+      label(btn("full"),expanded?"退出全屏":"全屏",expanded?"shrink":"full");
+      reveal();
+    }
+    function expand(value){
+      host.classList.toggle("filmFull",value);paintFull();
+      if(!value && document.fullscreenElement===host)document.exitFullscreen().catch(()=>{});
+      if(value && document.fullscreenEnabled && host.requestFullscreen)
+        host.requestFullscreen().catch(()=>{ /* WebViews can use the full-window layout. */ });
+    }
+    function restore(){
+      if(marker){marker.replaceWith(body.firstElementChild);marker=null;}
+      body.replaceChildren();reveal();
+    }
+    function dismiss(){
+      if(panel.open)panel.close();
+      restore();
+    }
+    function open(name){
+      const titles={jump:"指定时间",speed:"播放速度",sound:"音量与画面",tracks:"字幕与音轨",episodes:"选集"};
+      pick(".filmHeading strong").textContent=titles[name];
+      if(name==="speed"){
+        const speeds=document.createElement("div");speeds.className="filmSpeeds";
+        for(const value of [.5,.75,1,1.25,1.5,1.75,2,2.5]){
+          const b=document.createElement("button");
+          b.textContent=value+"×";b.setAttribute("aria-pressed",String(video.playbackRate===value));
+          b.onclick=()=>{video.playbackRate=value;dismiss();};speeds.append(b);
+        }
+        body.append(speeds);
+      }else if(name==="sound"){
+        const adjust=(text,start,min,max,fn)=>{
+          const row=document.createElement("label"),input=document.createElement("input"),o=document.createElement("output");
+          input.type="range";input.min=min;input.max=max;input.value=Math.round(100*start);
+          o.textContent=input.value+"%";input.oninput=()=>{fn(input.value/100);o.textContent=input.value+"%";};
+          row.className="filmAdjust";row.append(text,input,o);body.append(row);
+        };
+        adjust("音量",video.muted?0:video.volume,0,100,setVolume);
+        adjust("画面亮度",brightness,25,150,setBrightness);
+        const b=document.createElement("button");
+        b.textContent=video.muted?"取消静音":"静音";
+        b.onclick=()=>{video.muted=!video.muted;if(!video.muted&&!video.volume)video.volume=.5;dismiss();};
+        body.append(b);
+      }else{
+        const node=panes[name];
+        if(!node)return;
+        marker=document.createComment("player controls");node.before(marker);body.append(node);
+      }
+      panel.showModal();
+      if(name==="jump")body.querySelector("input")?.focus();
+      if(name==="episodes")body.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
+    }
+    listen(panel,"close",()=>{if(!panel.open)restore();});
+    listen(panel,"timejump",dismiss);
+    listen(panel,"click",e=>{
+      if(e.target!==panel)return;
+      const b=panel.getBoundingClientRect();
+      if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dismiss();
+    });
+    btn("close").onclick=dismiss;
+    btn("play").onclick=toggle;
+    btn("rewind").onclick=()=>skip(-10);
+    btn("forward").onclick=()=>skip(10);
+    btn("full").onclick=()=>expand(!full());
+    btn("exit").onclick=()=>expand(false);
+    if(next)btn("next").onclick=next;
+    for(const key of ["jump","speed","sound","tracks","episodes"]){
+      if(btn(key))btn(key).onclick=()=>open(key);
+    }
+    pick(".filmTop span").textContent=title;
+    for(const key of ["rewind","forward"])btn(key).append("10");
+    range.oninput=()=>{dragging=true;redraw();reveal();};
+    range.onchange=()=>{dragging=false;seek(Number(range.value));};
+    range.onpointercancel=()=>{dragging=false;redraw();reveal();};
+    range.onpointerup=()=>{if(dragging)setTimeout(()=>{dragging=false;redraw();},0);};
+    listen(document,"fullscreenchange",()=>{
+      host.classList.toggle("filmFull",document.fullscreenElement===host);paintFull();
+    });
+    listen(document,"keydown",e=>{
+      if(panel.open || e.altKey || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]"))return;
+      if(e.key==="Escape" && full()){e.preventDefault();expand(false);return;}
+      if(e.target.closest("input,textarea,select,summary,[contenteditable]") ||
+         (!host.contains(e.target) && !(host.id==="screen" && e.target===document.body)))return;
+      if((e.key===" " || e.key==="Enter") && e.target.closest("button"))return;
+      const commands={" ":toggle,k:toggle,ArrowRight:()=>skip(10),ArrowLeft:()=>skip(-10),
+        f:()=>expand(!full()),m:()=>{video.muted=!video.muted;reveal();}};
+      if(Object.hasOwn(commands,e.key)){e.preventDefault();commands[e.key]();}
+    });
+    listen(host,"focusin",event=>{if(event.target!==host || host.matches(":focus-visible"))reveal();});
+    listen(host,"pointermove",e=>{if(e.pointerType==="mouse")reveal();});
+    for(const event of ["timeupdate","durationchange","loadedmetadata","seeked"])listen(video,event,redraw);
+    for(const event of ["play","pause","ended"])listen(video,event,showPlayback);
+    listen(video,"ratechange",refreshSpeed);listen(video,"volumechange",refreshSound);
+    function cancel(){
+      gesture=null;previousTap=null;clearTimeout(tapTimer);flash("");reveal();
+    }
+    // Seek on release only. An interrupted swipe must not write a position.
+    touch.onpointerdown=e=>{
+      if(!e.isPrimary || e.button!==0){cancel();return;}
+      clearTimeout(tapTimer);
+      const rect=touch.getBoundingClientRect();
+      gesture={x:e.clientX,y:e.clientY,w:rect.width,h:rect.height,at:performance.now(),idle:host.classList.contains("filmIdle"),
+        ratio:(e.clientX-rect.left)/rect.width,t:video.currentTime,light:brightness,volume:video.muted?0:video.volume};
+      touch.setPointerCapture(e.pointerId);
+    };
+    touch.onpointermove=e=>{
+      const g=gesture;
+      if(!g||!e.isPrimary)return;
+      const dx=e.clientX-g.x,dy=g.y-e.clientY;
+      if(!g.axis && Math.max(Math.abs(dx),Math.abs(dy))>12){
+        g.axis=Math.abs(dx)>Math.abs(dy)?"seek":g.ratio<.5?"light":"sound";previousTap=null;
+      }
+      if(g.axis==="seek" && duration()){
+        g.target=clamp(g.t+dx/g.w*Math.min(duration(),180),0,duration());
+        flash(clock(g.target)+" / "+clock(duration()),0);
+      }else if(g.axis==="light"){
+        setBrightness(g.light+dy/g.h);flash("画面亮度 "+Math.round(brightness*100)+"%",0);
+      }else if(g.axis==="sound"){
+        setVolume(g.volume+dy/g.h);flash("音量 "+Math.round(video.volume*100)+"%",0);
+      }
+    };
+    touch.onpointercancel=cancel;
+    touch.onpointerup=e=>{
+      const g=gesture;gesture=null;if(!g||!e.isPrimary)return;
+      const now=performance.now();
+      if(g.axis){if(g.target!=null)seek(g.target);flash(hint.textContent,700);reveal();return;}
+      if(now-g.at>330)return;
+      if(previousTap && now-previousTap.at<320 && Math.abs(previousTap.x-g.x)<45 && Math.abs(previousTap.y-g.y)<45){
+        previousTap=null;
+        if(g.ratio<.35)skip(-10);else if(g.ratio>.65)skip(10);else toggle();
+        return;
+      }
+      previousTap={x:g.x,y:g.y,at:now};
+      tapTimer=setTimeout(()=>{
+        previousTap=null;
+        if(e.pointerType==="mouse")toggle();
+        // The compatibility click may have focused the player between
+        // pointerup and this single-tap callback. Use the state at touchdown.
+        else if(g.idle||video.paused)reveal();
+        else host.classList.add("filmIdle");
+      },295);
+    };
+    setBrightness(brightness);paintFull();refreshSpeed();refreshSound();redraw();showPlayback();
+    const view={panel,dismiss,expand,full,flash,brightness:()=>brightness,destroy(keepFull=false){
+      dismiss();
+      if(!keepFull && full())expand(false);
+      abort.abort();clearTimeout(idle);clearTimeout(feedback);clearTimeout(tapTimer);
+      if(active===view)active=null;
+      host.replaceChildren();
+    }};
+    active=view;return view;
+  }
+  return {mount,back,clock};
+})();

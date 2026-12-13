@@ -13,9 +13,10 @@ function mediaTimeControl(player) {
     }
     const seconds=parts.reduce((t,n)=>t*60+Number(n),0);
     if(!Number.isFinite(player.duration) || player.duration<=0){output.textContent="当前媒体尚无可跳转的固定时长。";return;}
-    if(seconds>player.duration){output.textContent="超出媒体时长 "+clockTime(player.duration*1000);return;}
+    if(seconds>player.duration){output.textContent="超出媒体时长 "+cinema.clock(player.duration);return;}
     player.currentTime=seconds;
-    output.textContent="已跳到 "+clockTime(seconds*1000);
+    output.textContent="已跳到 "+cinema.clock(seconds);
+    form.dispatchEvent(new Event("timejump",{bubbles:true}));
   };
   return form;
 }

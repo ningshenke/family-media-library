@@ -1,0 +1,102 @@
+"""Play and switch episodes in the signed APK on a disposable portrait emulator."""
+import argparse
+from pathlib import Path
+import re
+import secrets
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk
+from windows_cinema import prepare, seed
+from windows_comic_upgrade import windows_host
+
+
+def exercise(root, args):
+    prepare(root, args.ffmpeg)
+    adb = install_emulator_apk(args)
+
+    def bounds(label):
+        for n in controls(adb):
+            if (n.get("text") or n.get("content-desc") or "").startswith(label):
+                x, y, right, bottom = map(int, re.findall(r"\d+", n.get("bounds")))
+                if right > x and bottom > y:
+                    return x, y, right, bottom
+
+    def tap(label):
+        x, y, right, bottom = wait_for(lambda: bounds(label), label, 16)
+        adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+
+    def back():
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+    def pause():
+        # One UIAutomator snapshot can take as long as the idle timer. Locate
+        # both targets first, then wake the controls and press pause immediately.
+        area = wait_for(lambda: bounds("视频播放器"), "playing surface")
+        button = wait_for(lambda: bounds("暂停"), "running player")
+        time.sleep(3.3)
+        x, y, right, bottom = area
+        adb("shell", "input", "tap", str(x+(right-x)//8), str(y+(bottom-y)//5))
+        time.sleep(.45)
+        x, y, right, bottom = button
+        adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+        wait_for(lambda: any(n.get("text")=="播放" for n in controls(adb)), "paused controls")
+
+    with windows_host(root, args.host, setup=True) as (guest, code):
+        account = dict(name="mobile", password=secrets.token_hex(10))
+        admin, paths = seed(guest, code, account)
+
+        def progress(i):
+            items = admin.call("/videos?id="+paths[i].split("/")[-1])
+            return items[0]["progress"]["positionMs"]
+
+        origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
+        enter_room(adb, origin)
+        sign_in(adb, account)
+        wait_for(lambda: bounds("我的书架"), "signed in")
+        tap("继续观看《")
+        wait_for(lambda: progress(0) > 7500, "resume from seven seconds")
+        pause()
+        time.sleep(.55)
+        first = progress(0)
+        assert 7500 < first < 37000, first
+        tap("前进 10 秒")
+        time.sleep(.65)
+        assert abs(progress(0)-first-10000) < 400, (first, progress(0))
+        tap("全屏")
+        # A fresh API 35 emulator may show Android's one-time immersive tutorial.
+        if not bounds("退出全屏"):
+            xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+            if "Viewing full screen" in xml and 'package="com.android.systemui"' in xml:
+                button = re.search(r'text="Got it"[^>]*bounds="([^"]+)"', xml)
+                if button:
+                    x, y, right, bottom = map(int, re.findall(r"\d+", button[1]))
+                    adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+        wait_for(lambda: bounds("退出全屏"), "full screen")
+        tap("字幕与音轨")
+        wait_for(lambda: bounds("关闭面板"), "subtitle sheet")
+        back()
+        wait_for(lambda: bounds("退出全屏"), "back to player")
+        tap("选集")
+        tap("第 2 集")
+        wait_for(lambda: progress(1) > 500, "start second episode")
+        print("PASS playback, seek, fullscreen, subtitle controls, episode change", flush=True)
+        back()
+        wait_for(lambda: bounds("返回首页") or bounds("← 返回首页"), "exit fullscreen")
+        tap("← 返回首页")
+        wait_for(lambda: bounds("我的书架"), "back to home")
+        assert abs(progress(0)-first-10000) < 400 and progress(1) > 500
+        print("PASS Android Back navigation and independent checkpoints")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, type=Path)
+    parser.add_argument("--ffmpeg", required=True, type=Path)
+    parser.add_argument("--apk", required=True, type=Path)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args())

@@ -58,7 +58,7 @@ const room = (() => {
     }
   }
   function panel(name) {
-    const browsing = name !== "account" && name !== "reader";
+    const browsing = name !== "account" && name !== "reader" && name !== "watch";
     if (document.body.dataset.panel !== name) window.scrollTo(0,0);
     document.body.dataset.panel = name;
     $("rail").hidden = $("roomBar").hidden = !browsing;

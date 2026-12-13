@@ -55,6 +55,7 @@
     <script src="/reading-gestures.js" defer></script>
     <script src="/search-pages.js" defer></script>
     <script src="/media-time.js" defer></script>
+    <script src="/offline/cinema.js" defer></script>
     <link rel="stylesheet" href="/navigator.css" />
     <script src="/video-subtitles.js" defer></script>
     <script src="/video-rules.js" defer></script>
@@ -73,6 +74,7 @@
     <script src="/chapter-summary.js" defer></script>
     <script src="/media-classes.js" defer></script>
     <link rel="stylesheet" href="/room.css" />
+    <link rel="stylesheet" href="/offline/cinema.css" />
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
@@ -653,22 +655,47 @@
         </dialog>
       </section>
       <section id="watch" hidden>
-        <button id="backVideo" class="quiet">← 返回视频库</button>
-        <h1 id="watchTitle"></h1>
-        <button type="button" id="watchFavorite">收藏影片</button>
-        <label id="watchVersionField" hidden>播放版本<select id="watchVersion"></select></label>
-        <label id="watchEpisodeField" hidden>选集<select id="watchEpisode" aria-label="选集"></select></label>
-        <div id="screen"></div>
-        <div id="videoAudio" hidden>
-          <label>音轨 <select aria-label="音轨"></select></label>
-          <button type="button" class="quiet" id="cancelAudioSwitch" hidden>取消切换</button>
-          <output aria-live="polite"></output>
+        <div class="watchBar">
+          <button id="backVideo" class="quiet">← 返回视频库</button>
+          <h1 id="watchTitle"></h1>
+          <button type="button" id="watchFavorite"></button>
         </div>
-        <div id="videoSubtitles" hidden></div>
-        <p id="watchProgress" role="status"></p>
-        <p id="videoMode" role="status"></p>
-        <button id="videoCompatible" hidden>使用兼容播放</button>
-        <p id="videoError" role="alert"></p>
+        <div class="watchLayout">
+          <div class="watchStage">
+            <div id="screen"></div>
+            <div class="watchDetails">
+              <strong id="episodeTitle"></strong>
+              <span id="videoMode" role="status"></span>
+              <span id="watchProgress" role="status"></span>
+              <button id="jumpToTime" type="button">定点跳转</button>
+            </div>
+            <p id="videoError" role="alert"></p>
+            <div hidden><div id="watchJump"></div></div>
+          </div>
+          <div class="watchChoices">
+            <div id="watchSeries" hidden>
+              <div class="filmSection">
+                <strong>剧集</strong>
+                <label><input id="watchAutoNext" type="checkbox">自动连播</label>
+                <button id="watchNext" type="button">下一集</button>
+              </div>
+              <div id="watchSeasons"></div>
+              <div id="episodeTiles"></div>
+              <label id="watchEpisodeField" hidden>选集<select id="watchEpisode" aria-label="选集"></select></label>
+            </div>
+            <div id="watchTracks">
+              <strong>播放设置</strong>
+              <label id="watchVersionField" hidden>播放版本<select id="watchVersion"></select></label>
+              <div id="videoAudio" hidden>
+                <label>音轨 <select aria-label="音轨"></select></label>
+                <button type="button" class="quiet" id="cancelAudioSwitch" hidden>取消切换</button>
+                <output aria-live="polite"></output>
+              </div>
+              <div id="videoSubtitles" hidden></div>
+              <button id="videoCompatible" hidden>使用兼容播放</button>
+            </div>
+          </div>
+        </div>
       </section>
       <section id="manage" hidden>
         <h1>家庭库管理</h1>

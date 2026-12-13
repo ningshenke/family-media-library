@@ -96,6 +96,7 @@ async function resetSession() {
   bookMetadata.close();
   bookCovers.clearCards(true);
   discardPlayer();
+  videoCatalog=[];
   clearTimeout(scanTimer);
   $("videoList").replaceChildren();
   $("videoScanErrors").replaceChildren();

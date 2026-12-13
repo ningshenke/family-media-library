@@ -16,6 +16,43 @@ import android.widget.Toast
 
 class ReadingActivity : Activity() {
     private lateinit var web: WebView
+    private var fullView: android.view.View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
+    private var previousFlags = 0
+
+    @Suppress("DEPRECATION")
+    private fun fullscreenBars(hide: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let { controller ->
+                val bars = android.view.WindowInsets.Type.systemBars()
+                if (hide) {
+                    previousFlags = controller.systemBarsBehavior
+                    controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(bars)
+                } else {
+                    controller.show(bars)
+                    controller.systemBarsBehavior = previousFlags
+                }
+            }
+        } else {
+            val decor = window.decorView
+            if (hide) {
+                previousFlags = decor.systemUiVisibility
+                decor.systemUiVisibility = previousFlags or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            } else decor.systemUiVisibility = previousFlags
+        }
+    }
+
+    private fun closeFullscreen() {
+        val view = fullView ?: return
+        fullView = null
+        val callback = fullCallback
+        fullCallback = null
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        fullscreenBars(false)
+        callback?.onCustomViewHidden()
+    }
     private var bookTransfer: BookTransferPort? = null
     private lateinit var speech: ReaderSpeech
     private var paperPort: android.webkit.WebMessagePort? = null
@@ -204,6 +241,8 @@ class ReadingActivity : Activity() {
                     "/offline/" -> "index.html" to "text/html"
                     "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/style.css" -> "style.css" to "text/css"
+                    "/offline/cinema.css" -> "cinema.css" to "text/css"
+                    "/offline/cinema.js", "/offline/media-time.js" -> url.lastPathSegment!! to "text/javascript"
                     "/offline/series-queue.js", "/offline/series.js", "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/book-transfer.js", "/offline/narration.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {
@@ -223,6 +262,7 @@ class ReadingActivity : Activity() {
                 ), body)
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                closeFullscreen()
                 paperPort?.close()
                 paperPort = null
                 applyPaper("default")
@@ -282,6 +322,21 @@ class ReadingActivity : Activity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: android.view.View, callback: CustomViewCallback) {
+                val current = Uri.parse(web.url ?: "")
+                if (fullView != null || current.scheme != origin.scheme ||
+                    current.encodedAuthority != origin.encodedAuthority || current.encodedPath !in setOf("/", "/offline/")) {
+                    callback.onCustomViewHidden()
+                    return
+                }
+                fullView = view
+                fullCallback = callback
+                (web.parent as FrameLayout).addView(view, FrameLayout.LayoutParams(-1, -1))
+                fullscreenBars(true)
+            }
+
+            override fun onHideCustomView() = closeFullscreen()
+
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 selection?.onReceiveValue(null)
                 selection = callback
@@ -391,10 +446,24 @@ class ReadingActivity : Activity() {
         return super.onKeyUp(keyCode, event)
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // WebView's fullscreen CustomView consumes Back before Activity receives it.
+        // Let the page dismiss an open sheet first, keeping the movie fullscreen.
+        if (fullView != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) navigateBack()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     @Deprecated("Activity back navigation")
-    override fun onBackPressed() {
-        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]:not(#editionDialog)'); if (dialog) { dialog.close(); return true; } if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true; if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') { action(editionBack); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
-            if (it != "true" && !isFinishing) finish()
+    override fun onBackPressed() = navigateBack()
+
+    private fun navigateBack() {
+        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]:not(#editionDialog)'); if (dialog) { dialog.close(); return true; } if (typeof cinema !== 'undefined' && cinema.back()) return true; if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true; if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') { action(editionBack); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
+            if (it != "true" && !isFinishing) {
+                if (fullView != null) closeFullscreen() else finish()
+            }
         }
     }
 
@@ -409,6 +478,7 @@ class ReadingActivity : Activity() {
     }
 
     override fun onDestroy() {
+        closeFullscreen()
         paperPort?.close()
         paperPort = null
         bookTransfer?.close()

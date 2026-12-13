@@ -9,8 +9,8 @@ android {
         applicationId = "dev.readerrs.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 100
-        versionName = "0.118.0"
+        versionCode = 101
+        versionName = "0.119.0"
     }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/offlineAssets"))
     compileOptions {
@@ -25,6 +25,7 @@ android {
 val offlineAssets = tasks.register<Sync>("prepareOfflineAssets") {
     into(layout.buildDirectory.dir("generated/offlineAssets/offline"))
     from(rootProject.file("../../web/reading-room.webp"))
+    from(rootProject.file("../../web/media-time.js"))
     from(rootProject.file("../../web/comic.js"))
     from(rootProject.file("../../web/comic.css"))
     from(rootProject.file("../../web/pdf-layout.js"))

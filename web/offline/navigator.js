@@ -34,13 +34,15 @@ function mountBookNavigator(host, run, go, saveScroll) {
   const menu=readingMenu(host,run,go,theme);
   let paperPort=null;
   function syncPaper(){
-    try{paperPort?.postMessage(document.documentElement.dataset.readingTheme || "default");}
+    const paper=document.body.dataset.panel==="watch" ? "night" : document.documentElement.dataset.readingTheme;
+    try{paperPort?.postMessage(paper || "default");}
     catch{paperPort=null;}
   }
   window.addEventListener("message",event=>{
     if(event.source || event.data!=="family-paper-v1" || !event.ports[0])return;
     paperPort?.close();paperPort=event.ports[0];syncPaper();
   });
+  new MutationObserver(syncPaper).observe(document.body,{attributes:true,attributeFilter:["data-panel"]});
   const gesture=()=>{if(!menu.isOpen())gestureUntil=performance.now()+1600;};
   window.addEventListener("wheel",gesture,{passive:true});
   window.addEventListener("touchmove",gesture,{passive:true});
