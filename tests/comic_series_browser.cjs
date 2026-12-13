@@ -27,6 +27,11 @@ async page => {
     });
     stage="rendering the first issue";
     await drawn();
+    const preview = await el("pdfScroll").boundingBox();
+    if (!preview || preview.y > 240) throw Error("Reading tools displaced the first page");
+    await el("toggleTools").click();
+    await el("pdfZoom").waitFor();
+    await el("toggleTools").click();
     const last=await el("pdfPage").getAttribute("max");
     await el("pdfPage").fill(last);
     stage="jumping to the final page";
@@ -44,6 +49,13 @@ async page => {
     stage="reopening the saved chapter";
     await idle();
     await page.reload();
+    await el("lastReading").locator("img.bookCover").waitFor();
+    await el("lastReading").getByRole("button",{name:"继续阅读",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#readBook").textContent.includes("第002话") && document.querySelector("#position").textContent.startsWith("2 / "));
+    await drawn();
+    await idle();
+    await el("back").click();
+    await el("collection").waitFor();
     await page.locator('button[data-view="library"]').click();
     await card.getByRole("button",{name:"继续阅读",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#readBook").textContent.includes("第002话") && document.querySelector("#position").textContent.startsWith("2 / "));

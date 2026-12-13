@@ -2,11 +2,19 @@ package dev.readerrs.app
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -17,6 +25,27 @@ open class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
 
     private lateinit var recovery: Button
+    private val pine = Color.rgb(23, 99, 84)
+    private val ink = Color.rgb(29, 48, 46)
+    private val outline = Color.rgb(210, 221, 214)
+
+    private fun dp(size: Int) = (size * resources.displayMetrics.density + .5f).toInt()
+
+    private fun surface(fill: Int, border: Int) = GradientDrawable().apply {
+        setColor(fill)
+        setStroke(dp(1), border)
+        cornerRadius = dp(12).toFloat()
+    }
+
+    private fun actionButton(label: String, primary: Boolean = false) = Button(this).apply {
+        text = label
+        textSize = 16f
+        setAllCaps(false)
+        setTextColor(if (primary) Color.WHITE else pine)
+        background = if (primary) surface(pine, pine) else surface(Color.WHITE, outline)
+        minHeight = dp(50)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -29,27 +58,67 @@ open class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val preferences = getSharedPreferences("server", MODE_PRIVATE)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val space = (24 * resources.displayMetrics.density).toInt()
-            setPadding(space, space, space, space)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(253, 251, 245))
             fitsSystemWindows = true
         }
-        layout.addView(TextView(this).apply { text = "家庭影视音乐小说库"; textSize = 28f })
-        layout.addView(TextView(this).apply { text = "连接你的书房"; textSize = 20f })
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(page)
+        val landscape = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            assets.open("offline/reading-room.webp").use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+        }
+        page.addView(landscape, -1, dp((resources.configuration.screenHeightDp / 3).coerceIn(128, 320)))
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(26), dp(28), dp(26), dp(34))
+        }
+        page.addView(layout)
+        layout.addView(TextView(this).apply {
+            text = "家庭影视音乐小说库"
+            setTextColor(pine)
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        layout.addView(TextView(this).apply {
+            text = "连接家庭书房"
+            setTextColor(ink)
+            textSize = 26f
+            setTypeface(Typeface.SERIF, Typeface.BOLD)
+            setPadding(0, dp(20), 0, dp(8))
+        })
+        layout.addView(TextView(this).apply {
+            text = "连接家庭 Wi-Fi，输入电脑「本机家庭库」显示的手机地址。"
+            textSize = 14f
+            setTextColor(Color.rgb(82, 99, 95))
+            setPadding(0, 0, 0, dp(16))
+        })
         val address = EditText(this).apply {
             hint = "http://电脑局域网IP:5890"
+            background = surface(Color.WHITE, outline)
+            setTextColor(ink)
+            setHintTextColor(Color.rgb(102, 117, 113))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            textSize = 16f
             contentDescription = "服务器地址"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_GO
             setText(preferences.getString("baseUrl", ""))
         }
         layout.addView(address)
-        val status = TextView(this)
-        val button = Button(this).apply { text = "进入书房" }
+        val status = TextView(this).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setTextColor(ink)
+            setPadding(0, dp(12), 0, 0)
+        }
+        val button = actionButton("进入书房", primary = true)
+        address.setOnEditorActionListener { _, id, _ ->
+            id == EditorInfo.IME_ACTION_GO && button.isEnabled && button.performClick()
+        }
         layout.addView(button)
-        layout.addView(Button(this).apply {
-            text = "离线书房"
+        layout.addView(actionButton("离线书房").apply {
             setOnClickListener {
                 val saved = preferences.getString("baseUrl", null)
                 if (saved == null || address.text.toString().trim().trimEnd('/') != saved) {
@@ -61,8 +130,7 @@ open class MainActivity : Activity() {
                 }
             }
         })
-        recovery = Button(this).apply {
-            text = "换址后找回旧下载"
+        recovery = actionButton("换址后找回旧下载").apply {
             setOnClickListener {
                 val current = preferences.getString("baseUrl", null)
                 if (address.text.toString().trim().trimEnd('/') != current) {
@@ -126,7 +194,7 @@ open class MainActivity : Activity() {
                 }
             }
         }
-        setContentView(layout)
+        setContentView(scroll)
     }
 
     override fun onDestroy() {

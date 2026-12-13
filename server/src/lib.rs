@@ -96,6 +96,13 @@ fn javascript(source: &'static str) -> ([(header::HeaderName, &'static str); 1],
 pub fn router(store: db::Store) -> Router {
     Router::new()
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/room.js", get(|| async { javascript(include_str!("../../web/room.js")) }))
+        .route("/room.css", get(|| async {
+            ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/room.css"))
+        }))
+        .route("/reading-room.webp", get(|| async {
+            ([(header::CONTENT_TYPE, "image/webp")], include_bytes!("../../web/reading-room.webp").as_slice())
+        }))
         .route(
             "/",
             get(|| async { Html(include_str!("../../web/index.html")) }),

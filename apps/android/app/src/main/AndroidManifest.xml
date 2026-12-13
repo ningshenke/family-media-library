@@ -11,7 +11,7 @@
         android:allowBackup="false"
         android:label="家庭影视音乐小说库"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/FamilyLibrary"
         android:usesCleartextTraffic="true">
         <service android:name=".NarrationService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <activity android:name=".NarrationActivity" android:exported="false" android:launchMode="singleTop" />

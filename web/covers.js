@@ -40,7 +40,11 @@ const bookCovers = (() => {
     const blob=await response.blob();
     const id=response.headers.get("x-reader-cover");
     if(signal.aborted) throw new DOMException("请求已取消","AbortError");
-    if (!original && id && !thumbnails.has(id)) {
+    if (!original) remember(id, blob);
+    return {blob,id};
+  }
+  function remember(id, blob) {
+    if (id && !thumbnails.has(id)) {
       thumbnails.set(id,blob);
       cachedBytes+=blob.size;
       while(cachedBytes>8*1024*1024 || thumbnails.size>96) {
@@ -49,7 +53,6 @@ const bookCovers = (() => {
         thumbnails.delete(oldest);
       }
     }
-    return {blob,id};
   }
   const observer = new IntersectionObserver(
     (entries) => {
@@ -69,19 +72,60 @@ const bookCovers = (() => {
     for (const url of urls) URL.revokeObjectURL(url);
     urls.clear();
   }
-  function add(card, book) {
+  async function pdfCover(book, signal) {
+    const id = "pdf:" + book.id;
+    if (thumbnails.has(id)) return {blob:thumbnails.get(id)};
+    // Keep automatic previews bounded. Pass local bytes to PDF.js so a card
+    // leaving the viewport never tears down a worker during range setup.
+    const url = root + "/books/" + encodeURIComponent(book.id) + "/content";
+    const meta = await request(url, {method:"HEAD", signal});
+    const length = Number(meta.headers.get("content-length"));
+    if (!length || length > 4 * 1024 * 1024) return null;
+    const response = await request(url, {signal});
+    const data = await response.arrayBuffer();
+    const lib = await pdfEngine();
+    if (signal.aborted) return null;
+    const task = lib.getDocument({data, isEvalSupported:false, enableXfa:false, maxImageSize:24000000});
+    try {
+      const doc = await task.promise;
+      if (signal.aborted) return null;
+      const page = await doc.getPage(1);
+      if (signal.aborted) return null;
+      const size = page.getViewport({scale:1});
+      const viewport = page.getViewport({scale:480 / Math.max(size.width,size.height)});
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.86));
+      if (signal.aborted || !blob) return null;
+      remember(id, blob);
+      return {blob};
+    } finally {
+      await task.destroy();
+    }
+  }
+  function mount(card, book, title, read, explicitCover = false) {
+    const art = element("button", "", "jacket");
+    art.setAttribute("aria-label", "打开《" + title + "》");
+    art.onclick = () => read.click();
+    art.dataset.tint = parseInt(book.id.slice(0,4),16) % 5;
+    art.append(element("span", title, "spineTitle"));
+    card.prepend(art);
     const cover = book.cover;
-    if (!cover?.image && !cover?.pending) return;
+    const signal = cards.signal;
+    const fromPdf = explicitCover && book.format === "pdf" && !cover?.image;
+    if (!fromPdf && !cover?.image && !cover?.pending) return;
     const img = document.createElement("img");
     img.className = "bookCover";
     img.alt = "";
     img.decoding = "async";
     img.hidden = true;
-    card.prepend(img);
-    const signal = cards.signal;
+    art.append(img);
     card.loadCover = async () => {
       try {
-        const got = await picture(book, cover, signal, false);
+        if (signal.aborted || !card.isConnected) return;
+        const got = fromPdf ? await pdfCover(book, signal) : await picture(book, cover, signal, false);
         if (signal.aborted || !card.isConnected) return;
         if (got) {
           const url = URL.createObjectURL(got.blob);
@@ -89,7 +133,7 @@ const bookCovers = (() => {
           img.src = url;
           img.hidden = false;
         }
-        if (book.cover === cover)
+        if (!fromPdf && book.cover === cover)
           book.cover = { ...cover, pending: false, image: got?.id ?? null };
       } catch (error) {
         if (!signal.aborted) img.title = error.message;
@@ -212,5 +256,5 @@ const bookCovers = (() => {
     $("coverSave").onclick = () => action(() => save(false));
     $("coverReset").onclick = () => action(() => save(true));
   }
-  return { add, clearCards, open, close, init };
+  return { mount, clearCards, open, close, init };
 })();

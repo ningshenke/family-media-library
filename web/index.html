@@ -69,31 +69,50 @@
     <script src="/reading-ai.js" defer></script>
     <script src="/chapter-summary.js" defer></script>
     <script src="/media-classes.js" defer></script>
+    <link rel="stylesheet" href="/room.css" />
+    <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
-    <header>
+    <header id="rail" hidden>
       <div class="bar">
-        <a class="brand" href="/">家庭影视音乐小说库</a>
+        <a class="brand" href="/" aria-label="家庭影视音乐小说库"><span class="bookLogo" aria-hidden="true"></span>家庭书房</a>
         <nav id="navigation" hidden aria-label="书房导航">
-          <button data-view="shelf">我的书架</button
-          ><button data-view="library">书库</button
-          ><button data-view="sources">外部书库</button
-          ><button data-view="videos">视频</button
-          ><button data-view="music">音乐</button
-          ><button data-view="audioBooks">有声书</button
-          ><button data-view="statistics">时长统计</button
-          ><button data-view="manage" id="manageTab">管理</button>
+          <button data-view="shelf" data-icon="shelf">我的书架</button>
+          <button data-view="library" data-icon="library">书库</button>
+          <button data-view="videos" data-icon="videos">视频</button>
+          <button data-view="music" data-icon="music">音乐</button>
+          <button id="moreViews" aria-expanded="false" aria-controls="extraViews" data-icon="grid">更多</button>
+          <div id="extraViews">
+            <button data-view="audioBooks" data-icon="headset">有声书</button>
+            <button data-view="sources" data-icon="globe">外部书库</button>
+            <button data-view="statistics" data-icon="chart">时长统计</button>
+            <button data-view="manage" id="manageTab" data-icon="settings">管理</button>
+          </div>
         </nav>
-        <button id="logout" class="quiet" hidden>退出</button>
+        <div class="offlineLinks">
+          <a href="/offline/" data-icon="download">离线书房</a>
+          <a href="/offline/?media=1" data-icon="film">离线影音</a>
+        </div>
       </div>
     </header>
     <main>
+      <div id="roomBar" hidden>
       <form id="familySearchForm" class="familySearchForm" role="search" aria-label="家庭库搜索" hidden>
-        <label for="familyQuery">搜索家庭库</label>
-        <input id="familyQuery" type="search" maxlength="150" placeholder="书名、剧名、歌曲或艺人" required>
-        <button type="submit">搜索</button>
+        <label for="familyQuery" class="visuallyHidden">搜索家庭库</label>
+        <input id="familyQuery" type="search" maxlength="150" placeholder="搜索书籍、影视、音乐或有声书" required>
+        <button type="submit" data-icon="search" aria-label="搜索"></button>
       </form>
+      <details id="profileMenu" class="flyout">
+        <summary aria-label="我的账号"><span id="avatar"></span><span id="owner"></span></summary>
+        <div>
+          <button id="changeMyPassword" data-icon="key">修改我的密码</button>
+          <a href="/offline/" data-icon="download">离线书房</a>
+          <a href="/offline/?media=1" data-icon="film">离线影音</a>
+          <button id="logout" data-icon="exit" hidden>退出登录</button>
+        </div>
+      </details>
+      </div>
       <section id="familyResults" hidden aria-labelledby="familyHeading">
         <button id="backFamilySearch" class="quiet">← 返回书架</button>
         <h1 id="familyHeading" tabindex="-1">搜索结果</h1>
@@ -103,8 +122,9 @@
       <p id="status" role="status" aria-live="polite"></p>
       <button type="button" class="quiet" id="cancelVideoPrepare" hidden>取消准备影片</button>
       <section id="account" hidden>
+        <div class="welcomeArt" aria-hidden="true"></div>
         <div class="auth">
-          <p class="eyebrow">个人书房</p>
+          <p class="loginBrand"><span class="bookLogo" aria-hidden="true"></span>家庭影视音乐小说库</p>
           <h1 id="accountTitle">登录</h1>
           <form id="credentials">
             <label id="setupCode" hidden
@@ -113,7 +133,7 @@
                 autocomplete="off"
                 spellcheck="false"
               /><small
-                >在项目目录运行
+                >Windows 桌面端可在「本机家庭库」复制初始化码。Docker 部署可运行
                 <code
                   >docker compose exec server reader-rs-server setup-code</code
                 >
@@ -123,12 +143,14 @@
             <label
               >账号<input
                 id="name"
+                placeholder="请输入账号"
                 required
                 autocomplete="username"
                 maxlength="128" /></label
             ><label
               >密码<input
                 id="password"
+                placeholder="请输入密码"
                 required
                 type="password"
                 autocomplete="current-password"
@@ -160,49 +182,45 @@
         <p id="statNote" role="status"></p>
       </section>
       <section id="collection" hidden>
-        <p class="eyebrow" id="owner"></p>
-        <div class="titleRow">
+        <div class="titleRow collectionHeading">
           <h1 id="collectionTitle"></h1>
-          <div>
-            <a href="/offline/">离线书房</a> <a href="/offline/?media=1">离线影音</a>
+          <div class="collectionActions">
             <button id="resumeNarration" hidden>回到上次朗读</button>
-            <button id="showNotes">我的笔记</button>
-            <button id="showBookmarks">我的书签</button>
             <button id="folderToggle" hidden>按目录浏览</button>
-            <button id="batchBooksOpen" hidden>批量编辑资料</button>
-            <button id="bookUploadEntry" hidden>上传书籍</button>
-            <button id="refresh">刷新</button>
+            <button id="bookUploadEntry" class="primary" data-icon="plus" hidden>上传书籍</button>
+            <details id="bookActions" class="flyout">
+              <summary aria-label="更多书籍操作" title="更多书籍操作" data-icon="dots"></summary>
+              <div>
+                <button id="showNotes" data-icon="note">我的笔记</button>
+                <button id="showBookmarks" data-icon="bookmark">我的书签</button>
+                <button id="batchBooksOpen" data-icon="library" hidden>批量编辑资料</button>
+                <button id="refresh" data-icon="refresh">刷新</button>
+              </div>
+            </details>
           </div>
         </div>
+        <section id="libraryUploader" hidden><button id="closeUploader" class="quiet">收起上传</button></section>
+        <section id="lastReading" hidden aria-label="最近阅读"></section>
         <section id="watchShelf" hidden aria-label="继续观看">
           <h2>继续观看</h2><div id="watchShelfCards" class="books"></div>
         </section>
+        <div id="catalogBar">
         <section id="shelfControls" hidden aria-label="书架筛选与排序">
-          <button id="changeMyPassword" class="quiet">修改我的密码</button>
-          <details id="opdsPanel" class="readerDetail"><summary>连接外部阅读器（OPDS）</summary>
-            <label>OPDS 目录地址<input id="opdsUrl" readonly></label>
-            <form id="opdsCreate"><label>客户端名称<input id="opdsName" required maxlength="80" placeholder="例如：我的墨水屏"></label><button>创建只读凭据</button></form>
-            <section id="opdsIssued" hidden><p>请将以下凭据填入阅读器。密码只显示这一次。</p>
-              <label>OPDS 用户名<input id="opdsUsername" readonly autocomplete="off"></label>
-              <label>OPDS 密码<input id="opdsPassword" readonly autocomplete="off" spellcheck="false"></label>
-              <button type="button" id="opdsDismiss">已保存，隐藏密码</button></section>
-            <ul id="opdsClients" aria-label="已连接的阅读器"></ul>
-            <details id="opdsBooks"><summary>选择对阅读器可见的书</summary>
-              <form id="opdsFilter"><label>书名或作者<input id="opdsSearch" maxlength="200"></label><button>查找书架书籍</button></form>
-              <ul id="opdsVisibility"></ul><div id="opdsPages"></div></details>
-          </details>
           <div id="shelfFilter" role="group" aria-label="阅读状态">
             <button data-status="" aria-pressed="true">全部</button><button data-status="reading" aria-pressed="false">在读</button><button data-status="want" aria-pressed="false">想读</button><button data-status="finished" aria-pressed="false">已读</button>
           </div>
+          <details id="shelfOptions" class="flyout"><summary data-icon="sliders" aria-label="筛选与排序" title="筛选与排序">筛选</summary>
+          <div>
           <label>排序 <select id="shelfSort"><option value="added">加入书架时间</option><option value="read">最近阅读</option><option value="title">书名</option><option value="author">作者</option></select></label>
           <label>顺序 <select id="shelfOrder"><option value="default">默认顺序</option><option value="desc">降序</option><option value="asc">升序</option></select></label>
           <label>分组 <select id="shelfGroup"><option value="">全部分组</option></select></label>
           <label>密度 <select id="shelfDensity"><option value="normal">标准</option><option value="compact">紧凑</option></select></label>
+          </div></details>
         </section>
         <label class="search" id="bookSearchLabel"
-          >查找书籍<input type="search" id="search" placeholder="书名、作者、系列或标签"
+          data-icon="search"><span class="visuallyHidden">查找书籍</span><input type="search" id="search" placeholder="在书架中查找"
         /></label>
-        <section id="libraryUploader" hidden></section>
+        </div>
         <section id="folderPanel" hidden>
           <div class="folderHead"><h2 id="folderPath">书库根目录</h2><button id="folderParent" hidden>上一级</button></div>
           <div class="folderTools">
@@ -398,6 +416,18 @@
       </section>
       <section id="sources" hidden>
         <h1>外部书库</h1>
+          <details id="opdsPanel" class="readerDetail"><summary>连接外部阅读器（OPDS）</summary>
+            <label>OPDS 目录地址<input id="opdsUrl" readonly></label>
+            <form id="opdsCreate"><label>客户端名称<input id="opdsName" required maxlength="80" placeholder="例如：我的墨水屏"></label><button>创建只读凭据</button></form>
+            <section id="opdsIssued" hidden><p>请将以下凭据填入阅读器。密码只显示这一次。</p>
+              <label>OPDS 用户名<input id="opdsUsername" readonly autocomplete="off"></label>
+              <label>OPDS 密码<input id="opdsPassword" readonly autocomplete="off" spellcheck="false"></label>
+              <button type="button" id="opdsDismiss">已保存，隐藏密码</button></section>
+            <ul id="opdsClients" aria-label="已连接的阅读器"></ul>
+            <details id="opdsBooks"><summary>选择对阅读器可见的书</summary>
+              <form id="opdsFilter"><label>书名或作者<input id="opdsSearch" maxlength="200"></label><button>查找书架书籍</button></form>
+              <ul id="opdsVisibility"></ul><div id="opdsPages"></div></details>
+          </details>
         <details id="remoteCatalogs" class="readerDetail"><summary>外部书库（OPDS）</summary>
           <label>外部目录<select id="remoteChoice"></select></label>
           <div class="actions"><button id="remoteOpen">浏览目录</button><button id="remoteBack" hidden>返回上一级</button></div>
@@ -513,7 +543,6 @@
             <ul id="videoResults"></ul>
             <ul id="videoTasks" aria-label="未完成上传"></ul>
           </details>
-          <p>可扫描 MP4、M4V、WebM 和 MKV。首次播放 H.264/AAC 的 MKV 时，服务器会准备 MP4 播放文件。</p>
           <details id="videoRules" class="readerDetail">
             <summary>目录识别规则与预览</summary>
             <h3 id="ruleLocation">视频根目录</h3>
@@ -614,7 +643,7 @@
         <p id="videoError" role="alert"></p>
       </section>
       <section id="manage" hidden>
-        <h1>书库管理</h1>
+        <h1>家庭库管理</h1>
         <details id="assistSettingsBox" class="readerDetail"><summary>AI 阅读辅助与影音分类设置</summary>
           <form id="assistSettings">
             <label><input type="checkbox" id="assistEnabled"> 允许家庭成员向此模型发送选区</label>
@@ -741,13 +770,20 @@
         </div>
       </section>
       <section id="reader" hidden>
-        <button id="enterReadingFocus" type="button" title="隐藏阅读工具，点正文中央可退出">专注阅读</button>
         <button id="exitReadingFocus" class="focusExit" type="button">退出专注</button>
-        <button id="back" class="quiet">← 返回书房</button>
-        <div class="reading">
+        <div class="readerBar">
+          <button id="back" class="quiet">← 返回书房</button>
           <p class="eyebrow" id="readBook"></p>
-          <label id="comicIssueBar" hidden>漫画分话<select id="comicIssue"></select></label>
+          <button id="toggleTools" type="button" data-icon="sliders" aria-expanded="false" aria-controls="readingOptions">工具</button>
+          <button id="enterReadingFocus" type="button" data-icon="focus" title="隐藏阅读工具，点正文中央可退出">专注阅读</button>
+        </div>
+        <div class="reading">
+          <div class="pageControl">
+            <label id="comicIssueBar" hidden><span class="visuallyHidden">漫画分话</span><select id="comicIssue"></select></label>
+            <div id="pdfJump" hidden><label><span class="visuallyHidden">原书页码</span><input id="pdfPage" type="number" min="1" /></label><button id="pdfTurn">跳页</button></div>
+          </div>
           <h1 id="chapter"></h1>
+          <div id="readingOptions" hidden>
           <div class="readerTools">
             <div id="tocGroup" class="catalogTools" hidden></div>
             <label>目录<select id="toc"></select></label
@@ -761,7 +797,6 @@
           <div id="bookNavigator" hidden></div>
           <a id="downloadBook" href="/offline/">下载到本机</a>
           <button id="openEdition" hidden>出版排版</button>
-          <div id="editionDialogs"></div>
           <details id="speechTools" class="readerDetail">
             <summary>朗读</summary>
             <div class="readerTools">
@@ -779,13 +814,6 @@
             <p id="speechEndpointNote" class="meta" hidden>所读句子将发送到管理员配置的语音服务。</p>
             <p id="speechStatus" role="status"></p>
           </details>
-          <div id="speechTransport" role="group" aria-label="朗读控制" hidden>
-            <button id="speechStart" class="primary">从当前位置朗读</button>
-            <button id="speechBackground" hidden>后台朗读</button>
-            <button id="speechSelection" disabled>从选区朗读</button>
-            <button id="speechPause" hidden>暂停朗读</button>
-            <button id="speechStop" hidden>停止朗读</button>
-          </div>
           <details id="txtRules" class="readerDetail" hidden>
             <summary>个人 TXT 目录</summary>
             <p>把以指定文字开头、最多 80 字的一行作为标题。留空恢复默认目录。</p>
@@ -842,12 +870,20 @@
             <div class="pdfBar">
               <label>阅读方式<select id="pdfMode"><option value="default">跟随全站</option><option value="original">原版页面</option><option value="reflow">文字重排</option></select></label>
               <label id="pdfOutlineLabel">原书书签<select id="pdfOutline"></select></label>
-              <label>原书页码<input id="pdfPage" type="number" min="1" /></label><button id="pdfTurn">跳页</button>
             </div>
             <div id="pdfOriginalTools"><label>原页缩放<select id="pdfZoom"><option value="1">适合宽度</option><option value="1.5">150%</option><option value="2">200%</option><option value="0.75">75%</option></select></label></div>
             <details id="pdfSearch"><summary>查找原页文字</summary><label>查找内容<input id="pdfQuery" type="search" maxlength="128" /></label><button id="pdfSearchGo">查找原页</button><button id="pdfSearchStop">停止查找</button><p id="pdfSearchStatus" role="status"></p><div id="pdfHits"></div></details>
-            <p id="pdfStatus" role="status"></p>
           </section>
+          </div>
+          <div id="editionDialogs"></div>
+          <div id="speechTransport" role="group" aria-label="朗读控制" hidden>
+            <button id="speechStart" class="primary">从当前位置朗读</button>
+            <button id="speechBackground" hidden>后台朗读</button>
+            <button id="speechSelection" disabled>从选区朗读</button>
+            <button id="speechPause" hidden>暂停朗读</button>
+            <button id="speechStop" hidden>停止朗读</button>
+          </div>
+          <p id="pdfStatus" role="status"></p>
           <div id="pdfScroll" hidden><div id="pdfCanvasArea"></div></div>
           <section id="comicReader" aria-label="漫画阅读" hidden></section>
           <article id="text" tabindex="-1"></article>

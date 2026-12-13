@@ -1,0 +1,153 @@
+"use strict";
+
+const room = (() => {
+  const paths = {
+    shelf: "M4 4v16M9 4v16M14 5l5 15M2 20h20",
+    library: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+    videos: "M5 4h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3V7q0-3 3-3ZM10 9l5 3-5 3Z",
+    music: "M9 17V6l12-3v12M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0ZM21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0Z",
+    headset: "M3 13v-1a9 9 0 0 1 18 0v1M3 13h5v7H6q-3 0-3-3Zm18 0h-5v7h2q3 0 3-3Z",
+    globe: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z",
+    chart: "M4 4v16h17M9 15V9m5 6V4m5 11v-4",
+    settings: "M12 2l3 1 1 3 3 0 2 4-2 2 2 3-2 3-3 0-1 3-3 1-3-1-1-3H5l-2-3 2-3-2-2 2-4h3l1-3ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
+    grid: "M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 0h6v6h-6Z",
+    search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
+    sliders: "M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+    download: "M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
+    film: "M3 4h18v16H3ZM7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4",
+    note: "M16 4H5v16h14v-8M10 14l1-4 8-8 3 3-8 8Z",
+    bookmark: "M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5Z",
+    key: "M14 12a6 6 0 1 1-3-3L18 2h4v5h-3v3h-3Z",
+    refresh: "M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5",
+    exit: "M11 4H4v16h7m-1-8h11m-5-5 5 5-5 5",
+    dots: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+    plus: "M12 5v14M5 12h14",
+    focus: "M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5",
+  };
+  const ns = "http://www.w3.org/2000/svg";
+  for (const node of document.querySelectorAll("[data-icon]")) {
+    const svg = document.createElementNS(ns,"svg");
+    const path = document.createElementNS(ns,"path");
+    svg.setAttribute("aria-hidden","true");
+    svg.setAttribute("viewBox","0 0 24 24");
+    path.setAttribute("d",paths[node.dataset.icon]);
+    svg.append(path);
+    node.prepend(svg);
+  }
+
+  function more(open) {
+    $("moreViews").setAttribute("aria-expanded", String(open));
+  }
+  function tools(open) {
+    $("toggleTools").setAttribute("aria-expanded", String(open));
+    $("readingOptions").hidden = !open;
+  }
+  function dismiss(except) {
+    for (const menu of document.querySelectorAll(".flyout[open]")) {
+      if (menu !== except) menu.open = false;
+    }
+  }
+  function panel(name) {
+    const browsing = name !== "account" && name !== "reader";
+    if (document.body.dataset.panel !== name) window.scrollTo(0,0);
+    document.body.dataset.panel = name;
+    $("rail").hidden = $("roomBar").hidden = !browsing;
+    const account = user?.name || "";
+    $("owner").textContent = account;
+    $("avatar").textContent = Array.from(account)[0]?.toUpperCase() || "";
+    dismiss();
+    more(false);
+    tools(false);
+  }
+  function init() {
+    $("speechTools").addEventListener("toggle", () => {
+      if ($("speechTools").open) tools(true);
+    });
+    $("moreViews").onclick = () => more($("moreViews").getAttribute("aria-expanded") !== "true");
+    $("toggleTools").onclick = () => tools($("readingOptions").hidden);
+    $("closeUploader").onclick = () => {
+      placeUploader(false);
+      $("bookUploadEntry").focus();
+    };
+    document.addEventListener("click", event => {
+      const target = event.target;
+      if (!target.closest("#moreViews,#extraViews")) more(false);
+      const menu = target.closest(".flyout");
+      dismiss(target.closest("a,button") && menu !== $("shelfOptions") ? null : menu);
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open]") || document.documentElement.dataset.readingFocus) return;
+      const menu = document.querySelector(".flyout[open]");
+      if (menu) {
+        dismiss();
+        menu.querySelector("summary").focus();
+      } else if ($("moreViews").getAttribute("aria-expanded") === "true") {
+        more(false);
+        $("moreViews").focus();
+      } else if (!$("readingOptions").hidden) {
+        tools(false);
+        $("toggleTools").focus();
+      }
+    });
+  }
+  function recent(books) {
+    const host = $("lastReading");
+    host.hidden = true;
+    host.replaceChildren();
+    let last;
+    for (const book of books) {
+      if (book.page != null && (!last || (book.shelf?.lastReadAt ?? 0) > (last.shelf?.lastReadAt ?? 0))) last = book;
+    }
+    if (!last || last.onShelf) return;
+    const issue = comicSeries.context(last);
+    const group = issue?.group;
+    const cover = group?.chapters.find(c => c.number === null);
+    const title = group ? group.folder.split("/").at(-1) : last.title;
+    const page = (last.displayPage ?? last.page) + 1;
+    const detail = (issue ? group.chapters[issue.index].label + " · " : "") + "第 " + page + " / " + last.pages + " 页";
+    const resume = button("继续阅读", () => openBook(last), "primary");
+    const add = button(group ? "加入整套到书架" : "加入书架", async () => {
+      if (group) await comicSeries.addToShelf(group);
+      else {
+        await api("/books/" + last.id + "/shelf", "PUT", {on:true});
+        await loadCollection();
+      }
+    });
+    const actions = element("div", "", "bookFoot");
+    actions.append(resume);
+    if (!group || comicSeries.outside(group).length <= 500) actions.append(add);
+    host.append(element("span","最近阅读"),element("h2",title),element("p",detail),actions);
+    bookCovers.mount(host, cover?.book || last, title, resume, Boolean(cover));
+    host.hidden = false;
+  }
+  function empty(grid, query, onShelf) {
+    const box = element("div", "", "empty");
+    if (query || onShelf && personalShelf.filtered()) {
+      box.textContent = query ? "没有匹配的书籍。" : "当前筛选条件下没有书。";
+    } else {
+      box.classList.add("emptyShelf");
+      box.append(element("h2", onShelf ? "书架还是空的" : "书库暂无书籍"));
+      if (onShelf) {
+        box.append(element("p","把喜欢的书加入书架，随时接着读。"));
+        const browse = element("button","去书库选书","primary");
+        browse.onclick = () => document.querySelector('[data-view="library"]').click();
+        box.append(browse);
+        if (!$("lastReading").hidden) {
+          box.className = "empty browseMore";
+          browse.textContent = "去书库选书 →";
+          browse.className = "quiet";
+          box.replaceChildren(element("p","还没有加入书架的书"), browse);
+        }
+      } else {
+        box.append(element("p","管理员可以上传书籍，或扫描已有的书籍目录。"));
+        if (user.admin) {
+          const upload = element("button","上传书籍","primary");
+          upload.onclick = () => $("bookUploadEntry").click();
+          box.append(upload);
+        }
+      }
+    }
+    grid.append(box);
+  }
+  return { init, panel, empty, recent };
+})();

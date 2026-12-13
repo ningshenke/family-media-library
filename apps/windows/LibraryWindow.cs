@@ -8,14 +8,15 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("家庭影视音乐小说库")]
 [assembly: AssemblyProduct("家庭影视音乐小说库")]
-[assembly: AssemblyVersion("0.111.0.0")]
-[assembly: AssemblyFileVersion("0.111.0.0")]
+[assembly: AssemblyVersion("0.112.0.0")]
+[assembly: AssemblyFileVersion("0.112.0.0")]
 
 internal sealed class LibraryWindow : Form
 {
     private readonly string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FamilyMediaLibrary", "Profile");
     private readonly TextBox address = new TextBox();
     private readonly Button connect = new Button();
+    private readonly TableLayoutPanel connectionBar = new TableLayoutPanel();
     private readonly WebView2 browser = new WebView2();
     private Uri server;
     private LocalServer host;
@@ -39,7 +40,21 @@ internal sealed class LibraryWindow : Form
         MinimumSize = new Size(640, 460);
         Size = new Size(1120, 800);
         StartPosition = FormStartPosition.CenterScreen;
-        var bar = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 4, AutoSize = true, Padding = new Padding(6) };
+        Font = new Font("Microsoft YaHei UI", 9F);
+        var menu = new MenuStrip { BackColor=Color.White, ForeColor=Color.FromArgb(23, 83, 71), Padding=new Padding(9,4,9,4) };
+        var room = menu.Items.Add("本机家庭库");
+        var change = menu.Items.Add("切换服务器");
+        var bar = connectionBar;
+        bar.Dock = DockStyle.Top;
+        bar.ColumnCount = 3;
+        bar.AutoSize = true;
+        bar.BackColor = Color.White;
+        bar.Padding = new Padding(12, 5, 12, 8);
+        bar.Visible = false;
+        change.Click += delegate {
+            bar.Visible = !bar.Visible;
+            if (bar.Visible) { address.Focus(); address.SelectAll(); }
+        };
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -51,13 +66,16 @@ internal sealed class LibraryWindow : Form
         connect.Text = "连接";
         connect.AutoSize = true;
         bar.Controls.Add(connect, 2, 0);
-        var room = new Button { Text="本机家庭库", AutoSize=true };
-        bar.Controls.Add(room,3,0);
         room.Click += delegate {
             try {
                 host=LocalServer.Ensure();
                 string phone=host.Lan==null ? "请先连接家庭 Wi-Fi。" : "手机地址：http://"+host.Lan+":5890";
-                string info="内容目录："+host.Content+"\n"+phone+"\n\n首次创建管理员时，选择「是」将初始化码复制到剪贴板。";
+                string info=phone+"\n\n内容目录："+host.Content;
+                if (!host.NeedsSetup()) {
+                    MessageBox.Show(this,info,"本机家庭库",MessageBoxButtons.OK);
+                    return;
+                }
+                info+="\n\n首次创建管理员时，选择「是」将初始化码复制到剪贴板。";
                 if(MessageBox.Show(this,info,Text,MessageBoxButtons.YesNo)==DialogResult.Yes) {
                     Clipboard.SetText(host.SetupCode());
                     MessageBox.Show(this,"初始化码已复制，有效期 15 分钟。",Text);
@@ -67,6 +85,8 @@ internal sealed class LibraryWindow : Form
         Controls.Add(browser);
         browser.Dock = DockStyle.Fill;
         Controls.Add(bar);
+        Controls.Add(menu);
+        MainMenuStrip = menu;
         connect.Click += delegate { Navigate(); };
         address.KeyDown += delegate(object sender, KeyEventArgs e) {
             if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Navigate(); }
@@ -130,6 +150,7 @@ internal sealed class LibraryWindow : Form
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
             uri.UserInfo.Length != 0 || uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0) {
             MessageBox.Show(this, "请输入家庭服务器的 HTTP 或 HTTPS 根地址。", Text);
+            connectionBar.Visible = true;
             address.Focus();
             return;
         }
@@ -137,6 +158,7 @@ internal sealed class LibraryWindow : Form
         try {
             File.WriteAllText(Path.Combine(home, "server.txt"), uri.GetLeftPart(UriPartial.Authority));
             browser.CoreWebView2.Navigate(uri.AbsoluteUri);
+            connectionBar.Visible = false;
         } catch (Exception error) {
             MessageBox.Show(this, "无法连接服务器：" + error.Message, Text);
         }

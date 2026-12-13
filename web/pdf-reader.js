@@ -234,7 +234,7 @@ async function paintPdf(state, target) {
     });
     await Promise.all([view.render.promise, view.layer.render()]);
     if (!current()) return;
-    $("pdfStatus").textContent = layer.textContent.trim()
+    $("pdfStatus").textContent = state.issue || layer.textContent.trim()
       ? ""
       : "此页没有文字层，可在原页查看扫描图像。";
     if (target?.pdfQuery)

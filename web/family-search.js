@@ -107,7 +107,7 @@ const familySearch = (() => {
     }
   }
   function init() {
-    const originButton = () => Array.from($("navigation").children).find(b=>b.dataset.view === origin);
+    const originButton = () => Array.from($("navigation").querySelectorAll("[data-view]")).find(b=>b.dataset.view === origin);
     $("backFamilySearch").onclick = () => originButton()?.click();
     $("familySearchForm").onsubmit = event => {
       event.preventDefault();

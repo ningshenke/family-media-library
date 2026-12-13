@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="FamilyLibrary" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#FDFBF5</item>
+        <item name="android:windowBackground">#FDFBF5</item>
+        <item name="android:colorAccent">#176354</item>
+    </style>
+</resources>

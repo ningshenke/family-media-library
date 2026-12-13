@@ -103,6 +103,7 @@ async function resetSession() {
   library = [];
   comicSeries.reset();
   $("books").replaceChildren();
+  $("lastReading").replaceChildren();
   $("text").textContent = "";
   delete $("text").readerProjection;
   correctionEditor.page();
@@ -115,17 +116,18 @@ async function resetSession() {
   $("uploadInfo").textContent = $("scanInfo").textContent = "";
 }
 function panel(name) {
+  room.panel(name);
   activityMeter.setBook(name==="reader" ? reading?.book.id : null);
   familySearch.panelChanged(name);
   if (name!=="statistics") statistics.close();
   if (name !== "manage") {backupPanel.close(); registration.close();}
-  if (name !== "collection" || collection !== "shelf") externalReaders.close();
+  if (name !== "sources") externalReaders.close();
   leaveHistoryPanels(name);
   if (name !== "videos") {videoMetadata.close(); directoryRules.close(); videoVersions.close();}
   if (name !== "nasLibrary") nasLibrary.leave();
   if (name !== "sources") opdsInput.close();
   if (name !== "reader") {chapterSummary.close();readingAssist.close();readingGestures.close();bookNavigator.close();txtRules.clear();onlineFinder?.reset();stopSpeech();resetPdfControls();comicReader.close();}
-  document.title = name === "reader" ? "阅读 · Reader RS" : "家庭影视音乐小说库";
+  document.title = name === "reader" ? $("readBook").textContent + " · 家庭书房" : "家庭影视音乐小说库";
   for (const id of [
     "account",
     "collection",
@@ -144,7 +146,7 @@ function panel(name) {
     $(id).hidden = id !== name;
   $("navigation").hidden = $("logout").hidden = !user;
   $("manageTab").hidden = !user?.admin;
-  for (const btn of $("navigation").children) {
+  for (const btn of $("navigation").querySelectorAll("[data-view]")) {
     btn.setAttribute(
       "aria-current",
       btn.dataset.view ===
@@ -175,7 +177,7 @@ async function loadCollection(view = collection) {
     comicSeries.load(series, books);
     collection = view;
     reading = null;
-    $("owner").textContent = user.name;
+    $("search").placeholder = view === "shelf" ? "在书架中查找" : "书名、作者、系列或标签";
     $("batchBooksOpen").hidden = !user.admin || view !== "library";
     $("collectionTitle").textContent = view === "shelf" ? "我的书架" : "全部书籍";
     drawBooks();
@@ -204,6 +206,8 @@ function drawBooks() {
   const grid = $("books");
   grid.replaceChildren();
   const query = $("search").value.trim().toLocaleLowerCase();
+  room.recent(collection === "shelf" && !query && !personalShelf.filtered() ? library : []);
+  $("catalogBar").hidden = collection === "shelf" && !library.some(b => b.onShelf) && !query && !personalShelf.filtered();
   const filtered = personalShelf.arrange(library.filter(
     (b) =>
       (collection === "library" || b.onShelf) &&
@@ -212,7 +216,7 @@ function drawBooks() {
   const grouped = comicSeries.cards(grid, query, collection, filtered);
   for (const b of filtered) {
     if (grouped.has(b.id)) continue;
-    const card = element("div", "", "book");
+    const card = element("div", "", "book volume");
     const meta = b.format === "network" ? "已缓存小说" :
       (b.format === "comic-dir" ? "目录漫画" : b.format.toUpperCase()) +
       " · " +
@@ -226,35 +230,27 @@ function drawBooks() {
     const description = bookMetadata.describe(b);
     if (description) card.append(element("p", description, "bookMetadata"));
     const foot = element("div", "", "bookFoot");
-    foot.append(
-      button(
-        b.page == null ? "阅读" : "继续阅读",
-        () => openBook(b),
-        "primary",
-      ),
+    const read = button(b.page == null ? "阅读" : "继续阅读", () => openBook(b), "primary");
+    const options = element("details", "", "flyout volumeActions");
+    const toggle = element("summary", "•••");
+    toggle.setAttribute("aria-label", b.title + "的更多操作");
+    const actions = element("div", "");
+    actions.append(
       button(b.onShelf ? "移出书架" : "加入书架", async () => {
         await api("/books/" + b.id + "/shelf", "PUT", { on: !b.onShelf });
         await loadCollection();
       }),
     );
-    if (b.metadata) foot.append(button(user.admin || b.format === "network" ? "编辑资料" : "查看资料", () => bookMetadata.open(b)));
-    if (b.onShelf && b.shelf) foot.append(personalShelf.control(b));
+    if (b.metadata) actions.append(button(user.admin || b.format === "network" ? "编辑资料" : "查看资料", () => bookMetadata.open(b)));
+    if (b.onShelf && b.shelf) actions.append(personalShelf.control(b));
+    options.append(toggle, actions);
+    foot.append(read,options);
     card.append(foot);
     grid.append(card);
-    bookCovers.add(card,b);
+    bookCovers.mount(card, b, b.title, read);
   }
   if (!grid.childElementCount) {
-    grid.append(
-      element(
-        "p",
-        query
-          ? "没有匹配的书籍。"
-          : collection === "shelf"
-            ? (personalShelf.filtered() ? "当前筛选条件下没有书。" : "书架还是空的。去书库选择想读的书。")
-            : "书库暂无书籍。管理员可上传书籍或扫描挂载目录。",
-        "empty",
-      ),
-    );
+    room.empty(grid, query, collection === "shelf");
   }
 }
 async function openBook(book, target = null) {
@@ -312,6 +308,7 @@ async function drawPage(result, offset, target) {
   $("history").open = false;
   $("visits").replaceChildren();
   const { book, toc } = reading;
+  $("pdfJump").hidden = !reading.pdf;
   $("downloadBook").href="/offline/?book="+encodeURIComponent(book.id);
   $("openEdition").textContent=reading.imagePublication ? "打开图册" : "出版排版";
   $("openEdition").hidden = !publicationFormat(book.format);
@@ -347,6 +344,7 @@ async function drawPage(result, offset, target) {
     $("text").hidden=$("findText").hidden=$("speechTools").hidden=$("textCorrections").hidden=$("pageNotes").hidden=$("size").closest("label").hidden=true;
   }
   if(result.picture){
+    $("reader").classList.add("graphic");
     $("text").hidden=$("textCorrections").hidden=$("findText").hidden=$("speechTools").hidden=$("pageNotes").hidden=$("size").closest("label").hidden=true;
     comicReader.show(result.picture,result.page,1,book.pages,book.title);
   }else comicReader.close();
@@ -554,6 +552,7 @@ comicReader.init({go:n=>action(()=>turn(n)),step:n=>action(()=>turnAdjacent(n)),
 initPdf({
   state: () => reading, open: openOnlinePdf, run: action, turn, notice,
   controls(original) {
+  $("reader").classList.toggle("graphic", original);
   $("textCorrections").hidden = original || !reading?.corrections;
   $("findText").hidden =
     $("speechTools").hidden =
@@ -626,6 +625,7 @@ async function connectActivity() {
     }
   }
 }
+room.init();
 notebookRestore.init();readingAssist.init();chapterSummary.init();mediaClasses.init();
 action(async () => {
   token = await readerDeviceSession.restore();

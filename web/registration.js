@@ -20,7 +20,8 @@ const registration = (() => {
     $("setupCode").hidden = !needsSetup;
     $("code").required = needsSetup;
     const title = needsSetup ? "创建管理员" : signingUp ? "注册成员账号" : "登录";
-    $("accountTitle").textContent = $("enter").textContent = title;
+    $("accountTitle").textContent = needsSetup || signingUp ? title : "欢迎回来";
+    $("enter").textContent = title;
     $("switchRegistration").textContent = signingUp ? "使用已有账号登录" : "注册成员账号";
     $("password").minLength = needsSetup || signingUp ? 10 : 1;
     $("password").autocomplete = needsSetup || signingUp ? "new-password" : "current-password";
