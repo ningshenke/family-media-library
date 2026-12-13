@@ -158,3 +158,105 @@ body:has(#bookPanel[open]) { overflow:hidden; }
   #libraryKinds { justify-content:space-between; }
   #libraryCount { font-size:13px; }
 }
+
+/* A personal shelf can be empty even when someone is already reading. */
+#books .startShelf {
+  display:flex; gap:16px; align-items:center; padding:22px 24px;
+  background:linear-gradient(105deg,#e6f0e9,#f0f2e7); border-radius:16px;
+}
+.shelfMark {
+  display:grid; place-items:center; color:var(--accent); background:#ffffffbf; width:48px; height:56px;
+  border-radius:6px 11px 11px 6px; border-left:4px double #9fbfaf; transform:rotate(-6deg); flex:none;
+  box-shadow:0 3px 6px #1641360c;
+}
+.shelfMark svg { width:23px; fill:#d4e9dc; stroke:currentColor; stroke-width:1.6; }
+.shelfCopy { min-width:0; margin-right:auto; }
+.shelfCopy h2 { color:var(--ink); font:650 18px/1.45 var(--serif); margin:0; }
+#books .shelfCopy p { margin:4px 0 0; color:#4c665a; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.firstPicks { display:flex; gap:9px; flex-wrap:wrap; }
+.firstPicks button { min-height:44px; padding:8px 16px; }
+#books .noWorks { padding:30px 0; text-align:center; }
+#books .noWorks p { margin:0 0 12px; font-size:15px; }
+#pickRow { display:flex; align-items:center; gap:8px; margin:-12px 0 10px; }
+#shelfCount { color:#52665e; font-size:14px; margin-right:auto; }
+#pickRow button { border:0; background:transparent; min-height:42px; color:var(--accent); padding:0 7px; }
+#pickRow #pickMore { gap:3px; }
+#libraryView #pickStart { background:var(--soft); padding:0 9px; font-weight:600; }
+#pickRow button:hover { background:var(--soft); }
+#collection.picking .collectionActions { display:none; }
+#pickBar,.pickTotals,.pickBottom,.pickPages {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px; color:var(--accent); font-size:14px;
+}
+#pickBar {
+  position:sticky; top:6px; z-index:5; margin:0 0 20px; background:#edf5ef; padding:8px;
+  border:1px solid #cdded3; border-radius:13px; box-shadow:0 4px 10px #2343360d;
+}
+#pickBar button,.pickBottom button,.pickPages button { min-height:42px; }
+.pickTotals { margin-left:auto; padding:0 10px; }
+#pickClear { color:var(--accent); padding:0 6px; text-decoration:underline; text-underline-offset:3px; }
+#books .volume:has(.pickTile) { scroll-margin-top:125px; }
+#books .pickTile { gap:4px; padding:3px; background:#e8ede9; color:#3d5b53; }
+#books .pickTile::after { content:""; position:absolute; inset:0; z-index:1; border-radius:8px; }
+#books .pickTile svg {
+  position:absolute; right:8px; top:9px; width:23px; height:23px; color:white; fill:none;
+  stroke:transparent; stroke-width:2.5; border-radius:50%; background:#fff; border:2px solid #d4dfd9;
+  box-shadow:0 2px 6px #0002;
+}
+#books .pickTile:disabled svg { display:none; }
+#books .volume:has(.pickTile:disabled) .volumeArt { opacity:.55; }
+#books .pickTile:is([aria-pressed=true],[aria-pressed=mixed]) { color:white; background:var(--accent); }
+#books .pickTile[aria-pressed=true] svg { background:var(--accent); stroke:white; }
+#books .pickTile[aria-pressed=mixed] svg { background:linear-gradient(white 40%,var(--accent) 40% 60%,white 60%); }
+#books .volume:has(.pickTile[aria-pressed=true]) .jacket { outline:3px solid var(--accent); outline-offset:2px; }
+#books .pickSome { position:relative; z-index:2; color:var(--accent); padding:0 6px; }
+#books.compactShelf .pickTile svg { display:none; }
+#books.compactShelf .pickTile { min-width:68px; padding-inline:7px; }
+#books.compactShelf .volume:has(.pickTile) .volumeText { flex:1; margin-bottom:0; }
+#books.compactShelf .volume:has(.pickTile) .volumeTools { flex:none; margin:0; }
+#pickIssues {
+  width:min(540px,94vw); padding:0 18px; max-height:85vh; max-height:85dvh; margin:auto;
+  overflow:hidden;
+}
+#pickIssues[open] { display:flex; flex-direction:column; }
+body:has(#pickIssues[open]) { overflow:hidden; }
+#pickIssues .bookPanelHead,#pickIssues input,.pickBottom,.pickPages { flex:none; }
+#pickIssues input { width:100%; min-height:42px; }
+.pickPages,.pickBottom { justify-content:space-between; padding:6px 0; }
+.pickBottom { padding:12px 0; border-top:1px solid var(--line); }
+.pickBottom span { margin-right:auto; }
+.pickNumbers {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:7px; overflow:auto; padding:7px;
+  overscroll-behavior:contain; align-content:start; margin:5px -6px;
+}
+.pickNumbers button { min-height:44px; padding:3px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.pickNumbers [aria-current] { border:2px solid var(--accent); font-weight:bold; }
+.pickNumbers [aria-pressed=true] { background:var(--accent); color:white; border-color:var(--accent); }
+@media(max-width:780px) {
+  #books .startShelf { display:grid; grid-template-columns:auto minmax(0,1fr); padding:18px; gap:16px 13px; }
+  .shelfMark { width:39px; height:46px; }
+  .firstPicks { grid-column:1/-1; gap:7px; }
+  .firstPicks button { flex:auto; padding-inline:6px; }
+  #pickRow { margin:-7px 0 8px; }
+  #collection.picking .collectionHeading { margin-bottom:5px; }
+  #collection.picking #catalogBar { margin-bottom:4px; }
+  #libraryView { gap:3px; flex-wrap:wrap; }
+  #libraryView :is(select,button) { padding-inline:4px; }
+  #pickBar { gap:5px; padding:6px 8px; margin-bottom:15px; }
+  #pickBar button { font-size:14px; padding:4px 8px; }
+  #pickApply { margin-left:auto; }
+  .pickTotals { order:2; margin:0; width:100%; padding:0 5px; justify-content:space-between; min-height:30px; }
+  #pickBar #pickClear { min-height:32px; }
+  #books .volume:has(.pickTile) .volumeTools { gap:4px; flex-wrap:wrap; }
+  #books .volume:has(.pickTile) .volumeTools button { min-height:42px; font-size:13px; }
+  #books .pickSome { flex:auto; padding:0 5px; }
+  #books.compactShelf .volume:has(.pickTile) { gap:9px; }
+  #books.compactShelf .volume:has(.pickTile) .volumeTools { max-width:108px; }
+  #pickIssues { padding:0 14px; }
+  .pickBottom button { padding-inline:8px; }
+}
+@media(max-height:480px) {
+  #pickIssues { max-height:98vh; max-height:98dvh; }
+  #pickIssues .bookPanelHead { padding:0; margin:0; border:0; }
+  #pickIssues .bookPanelHead h2 { font-size:16px; -webkit-line-clamp:1; }
+  .pickPages,.pickBottom { padding:0; }
+}

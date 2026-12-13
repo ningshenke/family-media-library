@@ -32,6 +32,7 @@ const room = (() => {
     exit: "M11 4H4v16h7m-1-8h11m-5-5 5 5-5 5",
     dots: "M5 12h.1m6.9 0h.1m6.9 0h.1",
     plus: "M12 5v14M5 12h14",
+    check: "m5 12 4 4L19 6",
     focus: "M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5",
   };
   const ns = "http://www.w3.org/2000/svg";
@@ -125,7 +126,7 @@ const room = (() => {
     host.append(element("h2","选话"),row,all);
     host.hidden = false;
   }
-  function recent(books, selected) {
+  function recent(books, selected, first) {
     const host = $("lastReading");
     $("homeIssues").hidden = true;
     $("homeIssues").replaceChildren();
@@ -139,16 +140,16 @@ const room = (() => {
       if(!distinct.has(key) || updated(book)>updated(distinct.get(key)))distinct.set(key,book);
     }
     const recent=[...distinct.values()].sort((a,b)=>updated(b)-updated(a)).slice(0,8);
-    if(!recent.length)return;
+    if(!recent.length && !first)return;
     const current=Math.max(0,recent.indexOf(selected));
-    const last=recent[current];
-    const issue = comicSeries.context(last);
+    const last=first?.book ?? recent[current];
+    const issue = first ? {group:first.group,index:first.recent.index} : comicSeries.context(last);
     const group = issue?.group;
     const cover = group?.chapters.find(c => c.number === null);
     const title = group ? group.folder.split("/").at(-1) : last.title;
     const page = (last.displayPage ?? last.page) + 1;
     const detail = (issue ? group.chapters[issue.index].label + " · " : "") + "第 " + page + " / " + last.pages + " 页";
-    const resume = button("继续阅读", () => openBook(last), "primary");
+    const resume = button(first?"开始阅读":"继续阅读", () => openBook(last,{issue}), "primary");
     const add = button(group ? "整套入架" : "加入书架", async () => {
       if (group) await comicSeries.addToShelf(group);
       else {
@@ -179,7 +180,9 @@ const room = (() => {
       }
     }
     const top=element("div","","recentHead");
-    const label=element("span","最近阅读");
+    const caption=first?"漫画合集":"最近阅读";
+    host.setAttribute("aria-label",caption);
+    const label=element("span",caption);
     label.prepend(icon("bookmark"));
     top.append(label);
     if(recent.length>1) {
@@ -201,7 +204,10 @@ const room = (() => {
     }
     const summary=element("div","","homeProgress");
     summary.append(meter,element("span",Math.round(meter.value*100)+"%"));
-    position.insertBefore(summary,position.querySelector("small"));
+    if (first) {
+      const count=group.chapters.filter(c=>c.number!=null).length;
+      position.replaceChildren(element("p","共 "+count+" 话 · 从"+first.recent.label+"开始"));
+    } else position.insertBefore(summary,position.querySelector("small"));
     resume.prepend(icon("library"));
     const heading=element("h2",title);
     heading.title=title;
@@ -209,33 +215,47 @@ const room = (() => {
     bookCovers.mount(host, cover?.book || last, title, resume, Boolean(cover));
     host.hidden = false;
     if (issue) issues(issue);
-    return {id:last.id,group};
+    return {id:last.id,group,first};
   }
-  function empty(grid, query, onShelf) {
-    const box = element("div", "", "empty");
+  function empty(grid, query, onShelf, recent) {
+    const box=element("div","","empty");
     if (query || onShelf && personalShelf.filtered()) {
-      box.textContent = query ? "没有匹配的书籍。" : "当前筛选条件下没有书。";
+      box.classList.add("noWorks");
+      box.append(element("p",query ? "没有匹配的书籍。" : "当前筛选条件下没有书。"),
+        button("清除筛选",()=>{
+          $("search").value="";
+          if (onShelf) personalShelf.clearFilters();
+          else bookGallery.allKinds();
+          drawBooks();
+        }));
+    } else if (onShelf && library.length) {
+      box.classList.add("startShelf");
+      const mark=element("div","","shelfMark");
+      mark.append(icon("bookmark"));
+      const copy=element("div","","shelfCopy");
+      const actions=element("div","","firstPicks");
+      if (recent?.group) {
+        const {group,id}=recent;
+        const issue=group.chapters.find(c=>c.book.id===id);
+        copy.append(element("h2","收藏喜欢的分话"),element("p",group.folder.split("/").at(-1)+" · "+issue.label));
+        actions.append(button(recent.first?"收藏第 "+issue.number+" 话":"只收本话",()=>bookGallery.batch([id],"add"),"primary"),
+          button("挑选分话",()=>shelfSelection.issues(group.folder.split("/").at(-1),group.chapters,issue)));
+      } else {
+        copy.append(element("h2","挑几本喜欢的书"),element("p","在这里收好想读的书，只有你能看到。"));
+      }
+      if (!recent?.group || homeShelf.multipleBooks())
+        actions.append(button("选书入架",shelfSelection.browse,recent?.group?"quiet":"primary"));
+      box.append(mark,copy,actions);
     } else {
       box.classList.add("emptyShelf");
-      box.append(element("h2", onShelf ? "书架还是空的" : "书库暂无书籍"));
-      if (onShelf) {
-        box.append(element("p","把喜欢的书加入书架，随时接着读。"));
-        const browse = element("button","去书库选书","primary");
-        browse.onclick = () => document.querySelector('[data-view="library"]').click();
-        box.append(browse);
-        if (!$("lastReading").hidden) {
-          box.className = "empty browseMore";
-          browse.textContent = "去书库选书 →";
-          browse.className = "quiet";
-          box.replaceChildren(browse);
-        }
+      box.append(element("h2","书库暂无书籍"));
+      if (!$("bookUploadInputs").hidden) {
+        box.append(element("p",user.admin ? "上传第一本书，或在管理页扫描书籍目录。" : "上传第一本书，开始阅读。"));
+        const upload=element("button","上传书籍","primary");
+        upload.onclick=()=>$("bookUploadEntry").click();
+        box.append(upload);
       } else {
-        box.append(element("p","管理员可以上传书籍，或扫描已有的书籍目录。"));
-        if (user.admin) {
-          const upload = element("button","上传书籍","primary");
-          upload.onclick = () => $("bookUploadEntry").click();
-          box.append(upload);
-        }
+        box.append(element("p","请管理员上传书籍或扫描书籍目录。"));
       }
     }
     grid.append(box);

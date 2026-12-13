@@ -362,7 +362,6 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
 .mediaContext { font-size:13px; color:var(--tone); }
 .mediaTime,.arrivalNote { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 #home .mediaInfo progress { margin-top:3px; height:3px; }
-#books .browseMore { display:flex; align-items:center; justify-content:flex-start; }
 .browseMore button { color:var(--accent); }
 
 .arrivalsHead { gap:16px; flex-wrap:wrap; margin-bottom:13px; }

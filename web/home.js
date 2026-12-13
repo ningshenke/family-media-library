@@ -8,7 +8,7 @@ const homeShelf = (() => {
   const labels = {library:"书籍",videos:"影视",music:"音乐",audioBooks:"有声书"};
   const host = document.getElementById("arrivals");
   let active="library", preferred="library", page=0, columns=0, sections={}, request, unavailable=false;
-  let releases=[],catalog;
+  let releases=[],catalog,latest=[];
 
   function artwork(node,kind,id) {
     const film=kind==="videos";
@@ -35,14 +35,14 @@ const homeShelf = (() => {
     albums.clear();
     sections={};
     catalog=null;
+    latest=[];
     unavailable=false;
     host.hidden=true;
     active="library";
     page=0;
   }
 
-  function books(list) {
-    if(catalog===list)return draw();
+  function prepareBooks(list) {
     catalog=list;
     // Rank a series by its newest file. Reopening a book and adding it to
     // the personal shelf must not change the shared arrival order.
@@ -54,11 +54,20 @@ const homeShelf = (() => {
       names.set(w.title,(names.get(w.title)||0)+1);
     }
     for(const w of works) w.duplicate=w.group && names.get(w.title)>1;
-    sections.library=works.sort((a,b)=>b.order-a.order).slice(0,12);
-    // A one-work library already displays its sole work in full at the top.
-    if(works.length===1 && !$("lastReading").hidden)
-      sections.library=[];
+    latest=works.sort((a,b)=>b.order-a.order).slice(0,12);
+  }
+
+  function books(list,selected) {
+    if(catalog!==list) prepareBooks(list);
+    const only=latest.length===1 ? latest[0] : null;
+    // A first visit to a single series can start at the first numbered
+    // issue, without inventing a reading position or adding it to the shelf.
+    const first=only?.group && only.recent.number!=null &&
+      !list.some(b=>b.onShelf || b.page!=null || b.shelf?.mark==="finished") ? only : null;
+    const recent=room.recent(list,selected,first);
+    sections.library=only && recent ? [] : latest;
     draw();
+    return recent;
   }
 
   async function load() {
@@ -169,5 +178,5 @@ const homeShelf = (() => {
       draw();
     }
   }).observe(host);
-  return {clear,books,load,artwork,detach:parent=>{posters.detach(parent);albums.detach(parent);}};
+  return {clear,books,load,artwork,multipleBooks:()=>sections.library?.length>1,detach:parent=>{posters.detach(parent);albums.detach(parent);}};
 })();

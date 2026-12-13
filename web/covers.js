@@ -106,9 +106,11 @@ const bookCovers = (() => {
     }
   }
   function mount(card, book, title, read, explicitCover = false) {
-    const art = element("button", "", "jacket");
-    art.setAttribute("aria-label", "打开《" + title + "》");
-    art.onclick = () => read.click();
+    const art = element(read ? "button" : "div", "", "jacket");
+    if (read) {
+      art.setAttribute("aria-label", "打开《" + title + "》");
+      art.onclick = () => read.click();
+    } else art.setAttribute("aria-hidden","true");
     art.dataset.tint = parseInt(book.id.slice(0,4),16) % 5;
     art.append(element("span", title, "spineTitle"));
     card.prepend(art);

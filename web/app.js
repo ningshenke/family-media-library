@@ -131,7 +131,7 @@ function panel(name) {
   room.panel(name);
   activityMeter.setBook(name==="reader" ? reading?.book.id : null);
   familySearch.panelChanged(name);
-  if (name!=="collection") bookGallery.close();
+  if (name!=="collection") {bookGallery.close();shelfSelection.reset();}
   if (name!=="audioBooks") soundLibrary.leave();
   if (name!=="statistics") statistics.close();
   if (name !== "manage") {backupPanel.close(); registration.close();}
@@ -186,8 +186,11 @@ async function loadCollection(view = collection) {
   const section = $("collection");
   section.inert = true;
   try {
-    const [books, series] = await Promise.all([api("/books"), api("/comic-series?gallery=1")]);
+    const account=token;
+    const [books, series] = await Promise.all([api("/books"), api("/comic-series?gallery=1"), updateBookTasks()]);
+    if (account!==token) return;
     bookGallery.close();
+    shelfSelection.reset();
     homeShelf.clear();
     library = books;
     comicSeries.load(series, books);
@@ -195,10 +198,8 @@ async function loadCollection(view = collection) {
     reading = null;
     $("search").placeholder = view === "shelf" ? "在书架中查找" : "书名、作者、系列或标签";
     $("batchBooksOpen").hidden = !user.admin || view !== "library";
-    $("collectionTitle").textContent = view === "shelf" ? "我的书架" : "全部书籍";
     drawBooks();
     await libraryFolders.display(view);
-    await updateBookTasks();
     panel("collection");
     if (view === "shelf") {
       loadWatchHistory(true);
@@ -225,14 +226,13 @@ function drawBooks(selected) {
   const grid = $("books");
   grid.replaceChildren();
   const query = $("search").value.trim().toLocaleLowerCase();
-  $("home").hidden = collection !== "shelf" || !!query || personalShelf.filtered();
-  const recent=room.recent($("home").hidden ? [] : library,selected);
-  if (!$("home").hidden) homeShelf.books(library);
+  $("home").hidden = shelfSelection.active || collection !== "shelf" || !!query || personalShelf.filtered();
+  const recent=$("home").hidden ? room.recent([]) : homeShelf.books(library,selected);
   $("catalogBar").hidden = collection === "shelf" && !library.some(b => b.onShelf) && !query && !personalShelf.filtered();
   const eligible = personalShelf.arrange(library.filter(b => collection === "library" || b.onShelf));
   bookGallery.draw(grid,comicSeries.works(eligible,query),recent);
   if (!grid.childElementCount) {
-    room.empty(grid, query, collection === "shelf");
+    room.empty(grid, query, collection === "shelf", recent);
   }
 }
 async function openBook(book, target = null) {

@@ -303,12 +303,27 @@
         </section>
         <div id="libraryView" hidden>
           <span id="libraryCount" role="status"></span>
+          <button id="pickStart" hidden></button>
           <select id="libraryOrder" aria-label="排列作品">
             <option value="title">按书名</option><option value="read">最近阅读</option>
             <option value="author">按作者</option>
           </select>
           <button id="bookDensity" data-icon="grid" aria-label="切换到列表">列表</button>
         </div>
+        <div id="pickRow" hidden>
+          <span id="shelfCount"></span>
+          <button id="pickMore" data-icon="plus">选书入架</button>
+        </div>
+        <section id="pickBar" aria-label="批量整理书架" hidden>
+          <button id="pickCancel" class="quiet">取消</button>
+          <button id="pickAll">全选结果</button>
+          <div class="pickTotals">
+            <span id="pickSummary" role="status"></span>
+            <button id="pickClear" class="quiet" hidden>清空</button>
+          </div>
+          <button id="pickApply" class="primary" disabled></button>
+        </section>
+        <dialog id="pickIssues" aria-labelledby="pickIssueTitle"></dialog>
         <div class="books" id="books"></div>
         <dialog id="bookPanel" aria-labelledby="bookPanelTitle">
           <div class="bookPanelHead">

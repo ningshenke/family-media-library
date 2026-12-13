@@ -22,6 +22,7 @@ const bookGallery=(()=>{
   }
   function reset() {
     close();
+    shelfSelection.reset();
     kind="all";
     $("libraryOrder").value="title";
     $("libraryCount").textContent="";
@@ -30,8 +31,11 @@ const bookGallery=(()=>{
   function visibility() {
     const hidden=collection!=="library" || $("books").hidden;
     $("libraryKinds").hidden=$("libraryView").hidden=hidden;
+    const shelf=collection==="shelf";
+    shelfSelection.controls(shelf,shelf ? library.some(b=>b.onShelf) : library.length>0);
   }
   function init() {
+    shelfSelection.init();
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
     $("closeBookPanel").onclick=close;
     $("libraryOrder").onchange=drawBooks;
@@ -46,21 +50,32 @@ const bookGallery=(()=>{
     };
   }
 
-  async function batch(ids,command) {
+  async function batch(ids,command,returnHome=false) {
     const account=token;
     const unique=[...new Set(ids)];
     if (!unique.length) return;
     if (command==="remove" && !confirm("从我的书架移出这 "+unique.length+" 项？原件和阅读位置会保留。")) return;
     close();
-    let applied=0,changed=0;
+    let applied=0,changed=0,responded=false;
     try {
       for (let i=0;i<unique.length && account===token;i+=500) {
         const result=await api("/library/browse/shelf","POST",{action:command,paths:[],bookIds:unique.slice(i,i+500)});
+        responded=true;
         applied+=result.applied;
         changed+=result.changed;
       }
+    } catch (error) {
+      if (account!==token || !applied) {
+        if (account===token) window.scrollTo(0,0);
+        throw error;
+      }
+      throw Error("已处理 "+applied+" 项，后续请求失败，请核对书架后重试。"+error.message);
     } finally {
-      if (account===token) await loadCollection();
+      if (account===token && (responded || !shelfSelection.active)) {
+        if (returnHome) $("search").value="";
+        await loadCollection(returnHome ? "shelf" : collection);
+        if (returnHome || responded) window.scrollTo(0,0);
+      }
     }
     if (account!==token) return;
     const missed=unique.length-applied;
@@ -142,6 +157,13 @@ const bookGallery=(()=>{
       state.title=where;
       description.append(state);
     }
+    const actions=element("div","","volumeTools");
+    const cover=element("div","","volumeArt");
+    card.append(cover,description,actions);
+    if (shelfSelection.active) {
+      shelfSelection.card(w,cover,actions);
+      return card;
+    }
     const menu=button("",()=>details(w),"volumeMenu");
     menu.setAttribute("aria-label",title+"的更多操作");
     menu.title="详情与整理";
@@ -152,9 +174,7 @@ const bookGallery=(()=>{
       main.title=main.textContent;
       main.replaceChildren(room.icon("grid"),element("span","选话"));
     }
-    const actions=element("div","","volumeTools");
     actions.append(main,menu);
-    const cover=element("div","","volumeArt");
     if (!same) {
       bookCovers.mount(cover,w.cover,title,main,!!group);
       cover.append(meter(w));
@@ -164,7 +184,6 @@ const bookGallery=(()=>{
       cover.append(room.icon("bookmark"));
       cover.title="最近阅读";
     }
-    card.append(cover,description,actions);
     return card;
   }
 
@@ -189,7 +208,8 @@ const bookGallery=(()=>{
     else if (sort==="author") works.sort((a,b)=>Number(!author(a))-Number(!author(b)) ||
       names.compare(author(a),author(b)) || byTitle(a,b));
     else works.sort((a,b)=>(b.book.shelf?.lastReadAt??0)-(a.book.shelf?.lastReadAt??0) || byTitle(a,b));
-    $("libraryCount").textContent=works.length+" 部作品";
+    $("libraryCount").textContent=$("shelfCount").textContent=works.length+" 部作品";
+    shelfSelection.prepare();
     const counts=new Map();
     for (const work of works) counts.set(work.title,(counts.get(work.title)||0)+1);
     for (const work of works) {
@@ -197,6 +217,7 @@ const bookGallery=(()=>{
       const current=last && (work.group ? last.group===work.group : last.id===work.book.id);
       grid.append(tile(work,current));
     }
+    if (shelfSelection.active) shelfSelection.update();
     if (!works.length && !shelf && kind!=="all") {
       const box=element("div","","empty");
       box.append(element("p","此分类中没有匹配的作品。"),
@@ -354,5 +375,200 @@ const bookGallery=(()=>{
     panel.scrollTop=0;
   }
 
-  return {draw,init,reset,close,visibility,batch,details};
+  return {draw,init,reset,close,visibility,batch,details,allKinds(){kind="all";}};
+})();
+
+// Selection belongs to this account and collection. Filters only change
+// the visible IDs. A series may share a file with another series.
+const shelfSelection=(()=>{
+  const chosen=new Set(), tiles=new Map();
+  const visible=new Set();
+  let active=false, fromHome=false;
+  function reset() {
+    active=fromHome=false;
+    chosen.clear();
+    tiles.clear();
+    visible.clear();
+    $("pickBar").hidden=true;
+    $("shelfCount").textContent="";
+    $("pickSummary").textContent="";
+    $("pickIssues").close();
+    $("pickIssues").replaceChildren();
+    $("collection").classList.remove("picking");
+  }
+
+  function begin(home=false) {
+    active=true;
+    fromHome=home;
+    drawBooks();
+    window.scrollTo(0,0);
+    ($("pickAll").disabled ? $("pickCancel") : $("pickAll")).focus({preventScroll:true});
+  }
+  async function browse() {
+    bookGallery.allKinds();
+    $("search").value="";
+    const account=token;
+    await loadCollection("library");
+    if (account===token) begin(true);
+  }
+  async function cancel() {
+    if (fromHome) {
+      $("search").value="";
+      await loadCollection("shelf");
+      window.scrollTo(0,0);
+      return;
+    }
+    reset();
+    drawBooks();
+    $("pickStart").focus();
+  }
+  function change(ids,on) {
+    for (const id of ids) {
+      if (on) chosen.add(id);
+      else chosen.delete(id);
+    }
+    update();
+  }
+  function update() {
+    const count=ids=>ids.reduce((n,id)=>n+Number(chosen.has(id)),0);
+    for (const [control,ids] of tiles) {
+      const n=count(ids);
+      control.setAttribute("aria-pressed",n===0?"false":n===ids.length?"true":"mixed");
+      control.querySelector("span").textContent=ids.length>1 ? n+" / "+ids.length+" 项" :
+        !ids.length ? "已在架" : n ? "已选" : "选择";
+    }
+    const current=count([...visible]);
+    const hidden=chosen.size-current;
+    $("pickAll").textContent=current && current===visible.size ? "取消全选" : "全选结果";
+    $("pickAll").disabled=!visible.size;
+    $("pickApply").disabled=!chosen.size;
+    $("pickSummary").textContent="已选 "+chosen.size+" 项"+(hidden?"，含其他结果 "+hidden+" 项":"");
+    $("pickClear").hidden=!chosen.size;
+  }
+
+  function init() {
+    $("pickStart").onclick=()=>action(()=>begin());
+    $("pickMore").onclick=()=>action(browse);
+    $("pickCancel").onclick=()=>action(cancel);
+    $("pickAll").onclick=()=>action(()=>change(visible,![...visible].every(id=>chosen.has(id))));
+    $("pickClear").onclick=()=>action(()=>change(chosen,false));
+    $("pickApply").onclick=()=>action(()=>bookGallery.batch(chosen,collection==="shelf"?"remove":"add",fromHome));
+    document.addEventListener("keydown",event=>{
+      if (active && !event.defaultPrevented && event.key==="Escape" && !event.isComposing &&
+          !document.querySelector("dialog[open],.flyout[open]") && event.target.type!=="search") {
+        event.preventDefault();
+        action(cancel);
+      }
+    },true);
+  }
+  function controls(shelf,hasBooks) {
+    const off=$("books").hidden || !hasBooks;
+    $("pickRow").hidden=off || active || !shelf;
+    $("pickBar").hidden=!active;
+    $("pickStart").hidden=off || active;
+    (shelf ? $("pickRow") : $("libraryView")).append($("pickStart"));
+    $("pickStart").textContent=shelf?"批量移出":"选书入架";
+    $("pickApply").textContent=shelf?"移出书架":"加入书架";
+    $("collection").classList.toggle("picking",active);
+    $("collectionTitle").textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":"全部书籍");
+  }
+
+  function card(w,cover,actions) {
+    const add=collection==="library";
+    const chapters=w.group ? w.subset.filter(c=>add ? !c.book.onShelf : c.book.onShelf) : null;
+    const ids=chapters ? [...new Set(chapters.map(c=>c.book.id))] :
+      (add && w.book.onShelf ? [] : [w.book.id]);
+    const choose=button("",()=>change(ids,!ids.every(id=>chosen.has(id))),"pickTile");
+    choose.disabled=!ids.length;
+    choose.setAttribute("aria-label",w.title+(ids.length?"，选择 "+ids.length+" 项":"，已在架"));
+    choose.append(room.icon("check"),element("span",""));
+    tiles.set(choose,ids);
+    for (const id of ids) visible.add(id);
+    actions.append(choose);
+    if (chapters?.length>1) {
+      const pick=button("分话",()=>issues(w.title,chapters,w.recent),"pickSome");
+      pick.setAttribute("aria-label","挑选《"+w.title+"》的分话");
+      actions.append(pick);
+    }
+    // Expose a single keyboard stop for the cover and caption.
+    bookCovers.mount(cover,w.cover,w.title,null,!!w.group);
+  }
+
+  // Changes stay local to the dialog until confirmation, including Escape.
+  function issues(title,chapters,recent) {
+    const dialog=$("pickIssues"), local=new Set(), size=48;
+    const ids=new Set(chapters.map(c=>c.book.id));
+    if (active) for (const id of ids) if (chosen.has(id)) local.add(id);
+    const head=element("div","","bookPanelHead");
+    const cancel=button("取消",()=>dialog.close(),"quiet");
+    const heading=element("h2",title);
+    heading.id="pickIssueTitle";
+    head.append(heading,cancel);
+    const find=element("input","");
+    find.type="search";
+    find.placeholder="输入话数或标题";
+    find.setAttribute("aria-label","查找可选分话");
+    const nav=element("div","","pickPages");
+    const grid=element("div","","pickNumbers");
+    const bar=element("div","","pickBottom");
+    const total=element("span","");
+    total.setAttribute("role","status");
+    const submit=button(active?"确定":"加入书架",()=>{
+      dialog.close();
+      if (!active) return bookGallery.batch(local,"add");
+      for (const id of ids) chosen.delete(id);
+      change(local,true);
+    },"primary");
+    const clear=button("清空",()=>{local.clear();render();},"quiet");
+    bar.append(total,clear,submit);
+    const at=chapters.findIndex(c=>c.index>=recent.index);
+    let page=Math.floor((at<0?chapters.length-1:at)/size);
+    const back=button("上一组",()=>{page--;render();},"quiet");
+    const next=button("下一组",()=>{page++;render();},"quiet");
+    const range=element("span","");
+    nav.append(back,range,next);
+    function summary() {
+      total.textContent="已选 "+local.size+" 项";
+      submit.disabled=!active && !local.size;
+      clear.disabled=!local.size;
+    }
+    function render() {
+      const key=find.value.normalize("NFKC").toLowerCase().replace(/\s/g,"");
+      const number=key.match(/^第?(\d+)[话話回]?$/);
+      const list=chapters.filter(c=>number ? c.number===Number(number[1]) :
+        c.label.normalize("NFKC").toLowerCase().replace(/\s/g,"").includes(key));
+      nav.hidden=list.length<=size;
+      range.textContent=(page+1)+" / "+Math.ceil(list.length/size);
+      back.disabled=!page;
+      next.disabled=(page+1)*size>=list.length;
+      grid.replaceChildren();
+      grid.scrollTop=0;
+      if (!list.length) grid.append(element("p","没有匹配的分话。","empty"));
+      for (const c of list.slice(page*size,(page+1)*size)) {
+        const id=c.book.id;
+        const pick=button(c.number==null?"封面":String(c.number),()=>{
+          if (local.has(id)) local.delete(id);
+          else local.add(id);
+          for (const node of grid.querySelectorAll("button"))
+            node.setAttribute("aria-pressed",String(local.has(node.dataset.book)));
+          summary();
+        });
+        pick.title=c.label;
+        pick.dataset.book=id;
+        pick.setAttribute("aria-label",c.label);
+        pick.setAttribute("aria-pressed",String(local.has(id)));
+        if (c===recent && c.book.page!=null) pick.setAttribute("aria-current","step");
+        grid.append(pick);
+      }
+      summary();
+    }
+    find.oninput=()=>{page=0;render();};
+    dialog.replaceChildren(head,find,nav,grid,bar);
+    render();
+    dialog.showModal();
+    dialog.scrollTop=0;
+    grid.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
+  }
+  return {init,reset,browse,issues,controls,card,update,
+    prepare(){tiles.clear();visible.clear();},get active(){return active;}};
 })();
