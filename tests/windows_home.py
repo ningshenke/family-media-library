@@ -21,6 +21,8 @@ from windows_comic_upgrade import windows_host
 def prepare(root, ffmpeg):
     group = root / "books" / "云海行舟"
     group.mkdir(parents=True)
+    (root / "books/林间手记.txt").write_text("第一章 林间\n" + "风穿过了枝叶。小船靠岸。\n" * 80,
+                                         encoding="utf-8")
     for index, title in enumerate(["封面"] + [f"第{i:03}话" for i in range(1, 7)]):
         (group / (title + ".pdf")).write_bytes(pdf(.1 + index / 10))
     for i, name in enumerate(["潮声", "林间", "第一章", "第二章", "第三章"]):
@@ -96,9 +98,11 @@ def exercise(args, root):
         print("PASS account isolation, chapter transition and progress after restart", flush=True)
         with browser_session(guest.base, root, login["password"]) as run:
             assert "homeResumed" in run(Path(__file__).with_name("home_browser.cjs"))
+        with browser_session(guest.base, root, login["password"]) as run:
+            assert "miniPlayer" in run(Path(__file__).with_name("mini_player_browser.cjs"))
         assert detail(admin)["tracks"] == queue["tracks"]
         assert member.call("/home") == dict(audio=[], videos=[])
-        print("PASS home playback, queue order, comic navigation and narrow layouts", flush=True)
+        print("PASS home playback, queue continuity, mini controls, comic navigation, video priority and sign-out", flush=True)
         (root / "videos/山河纪行.webm").rename(root / "held.webm")
         scan_video(admin)
         assert not admin.call("/home")["videos"]

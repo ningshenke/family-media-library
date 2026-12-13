@@ -75,7 +75,15 @@ const activityMeter = (() => {
       item.playing=playing;
       sample(true);
     }
-    player.addEventListener("playing",()=>change(true));
+    player.addEventListener("playing",()=>{
+      // A paused audio element can outlive a visit to the video player.
+      if (media!==item && !player.paused && player.isConnected) {
+        sample(true);
+        media=item;
+        item.playing=false;
+      }
+      change(true);
+    });
     for (const name of ["pause","ended","waiting","seeking","emptied","error"]) player.addEventListener(name,()=>change(false));
     sample(true);
   }

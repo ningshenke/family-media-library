@@ -455,3 +455,133 @@ body:has(#strip[open]) { overflow:hidden; }
   .pageControl button { padding-inline:8px; }
   #comicIssueBar select { width:100%; padding-inline:4px; }
 }
+
+/* Shared sound controls. The media element stays mounted between library views. */
+#miniPlayer, #audioPlayer {
+  --studio:#146052; --dark:#153c36; --warm:#f7d597; --fog:#e4efe9;
+  --surface:#fff; --muted:#586b66; --ink:#1d302e; --line:#dbe4df;
+  color:var(--ink); color-scheme:light;
+}
+#miniPlayer {
+  position:fixed; z-index:14; bottom:18px; left:calc(var(--rail) + var(--page-gap)); right:var(--page-gap);
+  max-width:880px; margin:auto; display:flex; align-items:center; gap:6px;
+  background:linear-gradient(105deg,#113a34,#215448); border-radius:17px; padding:12px 16px;
+  color:#fffdf4; box-shadow:0 12px 32px #0f28292b; overflow:hidden;
+}
+body[data-panel=reader] > #miniPlayer { left:var(--page-gap); }
+body:is([data-panel=watch],[data-panel=account]) #miniPlayer,
+html[data-reading-focus] #miniPlayer, #strip.immersive #miniPlayer { display:none; }
+body:has(> #miniPlayer:not([hidden])):not([data-panel=watch]) main { padding-bottom:140px; }
+body:has(> #miniPlayer:not([hidden])) #reader .turn { bottom:100px; }
+body:has(> #miniPlayer:not([hidden])) { scroll-padding-bottom:135px; }
+#miniPlayer #miniExpand { display:flex; flex:1; text-align:left; gap:13px; align-items:center; padding:0; }
+#miniPlayer button, .soundTransport button {
+  color:inherit; min-width:0; width:44px; height:44px; border-radius:50%;
+  padding:0; background:none; border:0; flex:none;
+}
+#miniPlayer #miniExpand { border-radius:10px; min-width:0; }
+#miniPlayer button:disabled { opacity:.42; }
+#miniPlayer button:enabled:hover { background:#ffffff1c; }
+#miniPlayer #miniToggle { background:var(--warm); color:var(--dark); }
+#miniPlayer #miniStop { margin-left:10px; color:#d1e2db; }
+#miniPlayer #miniStop svg { width:17px; }
+#miniTime { font-size:13px; color:#dbebe5; margin:0 18px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#miniProgress {
+  position:absolute; bottom:0; left:0; width:100%; height:3px; border:none; appearance:none;
+  background:#ffffff24; accent-color:var(--warm); border-radius:0;
+}
+#miniProgress::-webkit-progress-bar { background:transparent; }
+#miniProgress::-moz-progress-bar { background:var(--warm); }
+#miniProgress::-webkit-progress-value { background:var(--warm); }
+.soundBadge {
+  position:relative; flex:none; display:grid; place-items:center; width:46px; height:46px; border-radius:12px;
+  background:linear-gradient(145deg,#e9f1dc,#a1c7b8); color:var(--dark);
+}
+[data-kind=music] .soundBadge {
+  background:repeating-radial-gradient(circle at center,transparent 0 4px,#2a180a12 4px 5px),linear-gradient(125deg,#fce8c6,#dc9f69);
+  color:#633c26; border-radius:50%;
+}
+.soundBadge svg { width:49%; height:49%; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+.soundInfo { display:grid; gap:4px; min-width:0; }
+#miniPlayer .soundInfo > * { text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+#miniTitle { font-size:16px; font-weight:600; }
+#miniDetail { color:#d1e2db; font-size:13px; }
+:is(#audioPlayer,#miniPlayer) [data-icon=pause] svg { stroke-width:4; }
+:is(#audioPlayer,#miniPlayer) :is([data-icon=play],[data-icon=previous],[data-icon=next]) svg { fill:currentColor; }
+#strip:not(.immersive):has(#miniPlayer:not([hidden])) { grid-template-rows:auto minmax(0,1fr) auto auto; }
+#strip #miniPlayer {
+  position:relative; inset:auto; margin:0 auto; width:100%; padding:8px 13px max(8px,env(safe-area-inset-bottom));
+  box-shadow:none; border-radius:0;
+}
+#strip #miniPlayer button { border:0; padding:0; color:inherit; background:transparent; width:44px; }
+#strip #miniPlayer #miniToggle { background:var(--warm); color:var(--dark); }
+#strip #miniPlayer #miniExpand { min-width:0; }
+#strip #miniPlayer #miniStop { color:#d1e2db; }
+#strip:has(#miniPlayer:not([hidden])) footer { padding-bottom:6px; }
+#strip:has(#miniPlayer:not([hidden])) #stripMessage { bottom:135px; }
+
+/* Expanded sheet and in-library player */
+#audioPlayer { width:min(540px,94vw); max-height:90dvh; border:0; padding:24px; background:#fff; border-radius:22px; }
+#audioPlayer.inlinePlayer { position:relative; inset:auto; width:100%; max-width:720px; margin:0 auto 26px; border:1px solid var(--line); scroll-margin-top:12px; max-height:none; }
+#audioPlayer:not(.inlinePlayer)::backdrop { background:#091e1bbb; }
+body:has(#audioPlayer[open]:not(.inlinePlayer)) { overflow:hidden; }
+.soundHeading { display:flex; align-items:center; gap:18px; }
+.soundHeading .soundBadge { width:78px; height:78px; }
+.soundHeading .soundInfo { flex:1; overflow-wrap:anywhere; }
+.soundHeading p { margin:0; font-size:14px; color:var(--muted); }
+.soundHeading p:empty { display:none; }
+#audioTrack { margin:0; font-size:24px; line-height:1.35; }
+#audioClose { color:var(--studio); padding:6px 10px; white-space:nowrap; background:var(--fog); border:0; align-self:start; }
+.soundTimeline,.soundVolume { display:flex; gap:12px; align-items:center; color:var(--muted); margin:13px 0 0; font-variant-numeric:tabular-nums; font-size:13px; }
+#audioPlayer input[type=range] { flex:1; min-width:0; height:38px; margin:0; padding:0; border:none; cursor:pointer; accent-color:var(--studio); }
+.soundTransport { display:flex; justify-content:center; align-items:center; gap:25px; margin:0 0 19px; }
+.soundTransport button { background:var(--fog); color:var(--studio); }
+.soundTransport button:disabled { opacity:.45; }
+.soundTransport #audioToggle { background:var(--studio); color:white; width:55px; height:55px; }
+.soundTransport svg { width:23px; height:23px; }
+.soundChoices { display:flex; gap:10px; flex-wrap:wrap; }
+#audioPlayer label { color:var(--muted); font-size:13px; min-width:0; margin:0; gap:6px; }
+.soundChoices > label:first-child,.soundChoices > label:nth-child(2)[hidden] + label { flex:1; }
+.soundChoices > label:first-child { flex:2; }
+#audioPlayer :is(select,input) { width:100%; max-width:100%; font-size:14px; padding:9px; color:var(--ink); }
+#audioPlayer select { text-overflow:ellipsis; }
+#audioSurface .mediaSeek { margin:13px 0; }
+#audioSurface .mediaSeek label { flex:1; }
+#audioSurface .mediaSeek output:not(:empty) { width:100%; color:var(--muted); font-size:13px; }
+#audioSurface .mediaSeek :is(button,input) { height:42px; }
+#audioSurface .mediaSeek button { background:var(--fog); border-color:transparent; color:var(--studio); }
+#audioPlayer .soundVolume { margin:8px 0; gap:18px; }
+.soundActions { display:flex; justify-content:space-between; gap:8px; border-top:1px solid var(--line); padding-top:12px; align-items:start; }
+#audioSleep { margin:0; border:0; padding:0; min-width:0; color:var(--studio); background:transparent; flex:1; }
+#audioSleep summary { padding:11px 0; }
+#audioSleepForm { display:grid; gap:8px; }
+#audioStop { flex:none; padding-inline:6px; color:#874035; }
+#audioMessage:not(:empty) { margin:10px 0 0; color:#8d4726; }
+@media (max-width:900px) {
+  body > #miniPlayer { left:10px; right:10px; bottom:calc(70px + env(safe-area-inset-bottom)); }
+  body:has(> #miniPlayer:not([hidden])):not([data-panel=watch]) main { padding-bottom:calc(166px + env(safe-area-inset-bottom)); }
+  body[data-panel=reader] > #miniPlayer { left:10px; bottom:calc(8px + env(safe-area-inset-bottom)); }
+  body:has(> #miniPlayer:not([hidden])) #reader .turn { bottom:calc(78px + env(safe-area-inset-bottom)); }
+}
+@media (max-width:620px) {
+  #miniPlayer, #strip #miniPlayer { padding:8px 9px; gap:1px; }
+  #strip #miniPlayer { padding-bottom:max(8px,env(safe-area-inset-bottom)); }
+  #miniPlayer #miniExpand { gap:9px; }
+  #miniPlayer #miniStop { margin:0; width:34px; }
+  #miniPlayer .soundBadge { width:38px; height:38px; }
+  #miniTitle { font-size:14px; }
+  #miniDetail { font-size:12px; }
+  #miniTime { display:none; }
+  #audioPlayer { padding:18px; border-radius:17px; }
+  .soundHeading { gap:12px; }
+  .soundHeading .soundBadge { width:50px; height:50px; }
+  #audioTrack { font-size:20px; }
+  #audioClose { font-size:13px; padding:4px 7px; gap:2px; }
+  .soundChoices label { flex:1; }
+  .soundChoices > label:first-child { flex-basis:100%; }
+  .soundTransport { margin:0 0 13px; }
+}
+@media (max-width:362px) {
+  #miniPlayer .soundBadge, #audioClose svg { display:none; }
+  #miniPlayer button, #strip #miniPlayer button { width:39px; }
+}

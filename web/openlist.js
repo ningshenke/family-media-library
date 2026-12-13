@@ -42,6 +42,8 @@ const nasLibrary = (() => {
     const grant = await api(endpoint+"/play","POST");
     if (turn !== serial || $("nasLibrary").hidden || lib !== selected()) return;
     const media = document.createElement(item.mime.startsWith("audio/")?"audio":"video");
+    listening.pauseForMedia();
+    media.addEventListener("play",listening.pauseForMedia);
     media.controls = true; media.playsInline = true; media.preload = "auto"; media.style.maxWidth = "100%";
     const p = {media,endpoint,work:grant.work,finished:!!grant.finished,revision:grant.revision,saved:grant.positionMs,session:token,ready:false,last:0,conflict:false};
     if(grant.work){
@@ -165,7 +167,7 @@ const nasLibrary = (() => {
     stop(); hideForm(); await load(saved.id);
   }
   async function open() {
-    await leaveVideo(); await listening.leave(); panel("nasLibrary"); await load();
+    await leaveVideo(); panel("nasLibrary"); await load();
   }
   function init() {
     nasWorks.init(selected,play);

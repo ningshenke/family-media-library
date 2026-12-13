@@ -287,6 +287,7 @@ function startSpeech(selected = false) {
   if (selected && state.selectionOffset==null) return;
   const cursor=selected ? state.projection.view(state.selectionOffset) : narration?.cursor ?? state.projection.view(state.offset);
   if (cursor==null) return;
+  listening.pauseForMedia();
   const run={state,engine,voice,rate:Number($("speechRate").value),limit:$("speechTimer").value,
     cursor,playing:true,abort:new AbortController()};
   narration=run;
@@ -343,6 +344,7 @@ function initSpeech() {
       until:until?{page:until.page,offset:until.offset||0}:null
     });
     if(token!==account || reading!==state || document.hidden)return;
+    listening.pauseForMedia();
     if(speechBookKey){
       localStorage.setItem(speechBookKey,state.book.id);
       showSpeechBookmark();

@@ -7,7 +7,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from android_comic_release import controls, sign_in, wait_for
-from android_session import enter_room, install_emulator_apk
+from android_session import enter_room, install_emulator_apk, tap_control
 from audio_uploads import sample
 from music_lists import detail, edit
 from notebook import Client
@@ -16,7 +16,7 @@ from windows_comic_upgrade import windows_host
 
 def exercise(root, args):
     adb = install_emulator_apk(args)
-    for album, song, seconds in [("海岸", "潮声", 41), ("山林", "晚风", 42)]:
+    for album, song, seconds in [("海岸", "潮声", 121), ("山林", "晚风", 122)]:
         folder = root / "music" / album
         folder.mkdir(parents=True)
         (folder / (song + ".wav")).write_bytes(sample(seconds))
@@ -32,7 +32,7 @@ def exercise(root, args):
         player = Client(guest.base, grant["control"])
         revision = player.call("/music/player")["progress"]["revision"]
         player.call("/music/player", "PUT", dict(chapter=ids["晚风"], positionMs=13000,
-                                                 durationMs=42000, revision=revision))
+                                                 durationMs=122000, revision=revision))
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, account)
 
@@ -46,18 +46,49 @@ def exercise(root, args):
             return "PLAYING(3)" in output and any(
                 title in line and "description=" in line for line in output.splitlines())
 
-        try:
-            bounds = wait_for(card, "home queue card")
+        def mini(title):
+            for n in controls(adb):
+                if any("打开播放器" in n.get(k, "") and title in n.get(k, "") for k in ("text", "content-desc")):
+                    return n.get("bounds")
+
+        def tap(bounds):
             left, top, right, bottom = map(int, re.findall(r"\d+", bounds))
             adb("shell", "input", "tap", str((left+right)//2), str((top+bottom)//2))
+
+        try:
+            tap(wait_for(card, "home queue card"))
             wait_for(lambda: playing("晚风"), "native playback")
+            # Media3 updates the native SeekBar continuously. Android's UI
+            # dump waits for idle, so navigate with Back while playing.
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            wait_for(lambda: mini("晚风"), "mini player")
+            assert playing("晚风")
+            print("PASS native player minimized without stopping", flush=True)
+            tap_control(adb, "text", "书库")
+            wait_for(lambda: mini("晚风"), "mini player across navigation")
+            tap_control(adb, "text", "暂停")
+            wait_for(lambda: "PAUSED(2)" in adb("shell", "dumpsys", "media_session"), "mini pause")
+            tap_control(adb, "text", "播放")
+            wait_for(lambda: playing("晚风"), "mini resume")
+            tap(wait_for(lambda: mini("晚风"), "full player button"))
+            wait_for(lambda: any("ListeningActivity" in line and "topResumedActivity" in line
+                                 for line in adb("shell", "dumpsys", "activity", "activities").splitlines()),
+                     "reopen native player")
             adb("shell", "cmd", "media_session", "dispatch", "pause")
+            wait_for(lambda: any(n.get("text") == "收起播放器" for n in controls(adb)), "native player controls")
+            print("PASS mini pause, resume and expand", flush=True)
             wait_for(lambda: client.call("/home")["audio"][0]["positionMs"] > 13000, "resume offset")
             adb("shell", "cmd", "media_session", "dispatch", "next")
             adb("shell", "cmd", "media_session", "dispatch", "play")
             wait_for(lambda: playing("潮声"), "cross-album queue successor")
             assert [r["title"] for r in detail(client)["tracks"]] == ["晚风", "潮声"]
-            print("PASS signed APK home, native queue resume, pause and cross-album next")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            wait_for(lambda: mini("潮声"), "system next updates mini title")
+            tap_control(adb, "text", "上一首")
+            wait_for(lambda: playing("晚风"), "mini previous")
+            tap_control(adb, "text", "停止播放")
+            wait_for(lambda: not playing("晚风") and not mini("晚风"), "mini stop")
+            print("PASS signed APK home, native mini controls, full player and cross-album system next")
         finally:
             adb("shell", "am", "force-stop", "dev.readerrs.app")
 

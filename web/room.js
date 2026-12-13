@@ -4,6 +4,11 @@ const room = (() => {
   const paths = {
     home: "M3 10l9-7 9 7v10H15v-7H9v7H3Z",
     play: "M8 5v14l11-7Z",
+    pause: "M8 5v14M16 5v14",
+    previous: "M6 5v14M19 5v14L9 12Z",
+    next: "M18 5v14M5 5v14l10-7Z",
+    close: "M6 6l12 12M18 6 6 18",
+    collapse: "M5 9l7 7 7-7",
     shelf: "M4 4v16M9 4v16M14 5l5 15M2 20h20",
     library: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
     videos: "M5 4h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3V7q0-3 3-3ZM10 9l5 3-5 3Z",

@@ -120,6 +120,7 @@ async function resetSession() {
   $("uploadInfo").textContent = $("scanInfo").textContent = "";
 }
 function panel(name) {
+  listening.minimize();
   room.panel(name);
   activityMeter.setBook(name==="reader" ? reading?.book.id : null);
   familySearch.panelChanged(name);
@@ -480,7 +481,6 @@ $("navigation").onclick = (event) => {
     action(async () => {
       await leaveVideo();
       clearTimeout(scanTimer);
-      await listening.leave();
       if (view === "audioBooks" || view === "music") {
         $("audioScanInfo").textContent = "";
         return listening.show(view === "music");

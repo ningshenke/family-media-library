@@ -36,6 +36,7 @@ class ListeningService : MediaSessionService() {
     private var retryCount = 0
     private var writeEnabled = false
     private var ready = false
+    private var holdStart = false
     private var sleepDeadline = 0L
     private var afterPart = false
     private val timedPause = Runnable { checkDeadline() }
@@ -156,6 +157,7 @@ class ListeningService : MediaSessionService() {
         if (grant is ListeningGrant && (active as? ListeningGrant)?.control == grant.control) return START_NOT_STICKY
         finishGrant(true)
         active = grant
+        holdStart = false
         if(grant is DownloadedAudio){
             ListeningRecovery.clear(this,grant.server)
             try{grant.open(this)}catch(e:Exception){fail(e);return START_NOT_STICKY}
@@ -192,7 +194,7 @@ class ListeningService : MediaSessionService() {
                     }
                     measureTrack()
                     player.prepare()
-                    if ((grant as? ListeningGrant)?.expectedRevision == null) player.play()
+                    if (!holdStart && (grant as? ListeningGrant)?.expectedRevision == null) player.play()
                 }.onFailure { fail(it) }
             }
         }
@@ -403,6 +405,42 @@ class ListeningService : MediaSessionService() {
         fun mode(value:String){instance?.updateQueue(value)}
         fun refreshQueue(origin:String){instance?.takeIf { it.active?.server==origin }?.updateQueue()}
         fun hasQueue() = staged != null || instance?.active != null
+        internal fun mini(grant: ListeningGrant, action: String): org.json.JSONObject? {
+            if (staged?.second === grant) return org.json.JSONObject().put("pending", true)
+            val service = instance?.takeIf { it.active === grant && staged == null } ?: return null
+            val player = service.player
+            if (action == "stop") {
+                stopListening()
+                return null
+            }
+            if (action == "pause") {
+                service.holdStart = true
+                player.pause()
+            }
+            if (!service.ready) return org.json.JSONObject().put("pending", true)
+            when (action) {
+                "toggle" -> if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+                    player.pause()
+                } else {
+                    if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.play()
+                }
+                "prev" -> if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+                "next" -> if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+            }
+            val meta = player.mediaMetadata
+            return org.json.JSONObject()
+                .put("music", meta.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC)
+                .put("title", meta.title?.toString().orEmpty())
+                .put("album", meta.albumTitle?.toString().orEmpty())
+                .put("artist", meta.artist?.toString().orEmpty())
+                .put("position", player.currentPosition.coerceAtLeast(0L))
+                .put("duration", player.duration.coerceAtLeast(0L))
+                .put("playing", player.playWhenReady && player.playbackState != Player.STATE_ENDED)
+                .put("prev", player.hasPreviousMediaItem())
+                .put("next", player.hasNextMediaItem())
+        }
         fun speed(percent: Int) { instance?.changeRate(percent) }
         fun sleep(minutes: Int, afterPart: Boolean = false) {
             if (minutes in 0..240) instance?.takeIf { it.ready }?.setTimer(minutes,afterPart)

@@ -197,6 +197,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/listening-controls.js",get(|| async {javascript(include_str!("../../web/listening-controls.js"))}))
         .route("/track-metadata.js",get(||async {javascript(include_str!("../../web/track-metadata.js"))}))
         .route("/audiobooks.js",get(|| async {javascript(include_str!("../../web/audiobooks.js"))}))
+        .route("/now-playing.js",get(|| async {javascript(include_str!("../../web/now-playing.js"))}))
         .route("/music-lists.js", get(||async{javascript(include_str!("../../web/music-lists.js"))}))
         .route("/api/v1/music/lists",get(music_lists::catalog).post(music_lists::create))
         .route("/api/v1/music/lists/{id}",get(music_lists::detail).put(music_lists::edit))

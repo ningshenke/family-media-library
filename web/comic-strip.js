@@ -68,6 +68,7 @@ const comicStrip = (() => {
     clearTimeout(s.timer);
     s.resize.disconnect();
     cancelRender(s);
+    nowPlaying.inStrip(false);
     $("strip").close();
     $("stripIssue").replaceChildren();
     $("stripTail").textContent = "";
@@ -363,6 +364,7 @@ const comicStrip = (() => {
     $("stripIssue").hidden = !group;
     $("stripIssue").replaceChildren(...chapters.map((c,i)=>new Option(c.label,i)));
     $("strip").classList.remove("immersive");
+    nowPlaying.inStrip(true);
     $("strip").showModal();
     s.resize.observe(view());
     await jump(s,index,start?.page ?? detail.page,start?.imageY ?? detail.imageY ?? 0);

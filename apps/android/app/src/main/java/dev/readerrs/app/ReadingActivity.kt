@@ -21,6 +21,8 @@ class ReadingActivity : Activity() {
     private var audioPort: android.webkit.WebMessagePort? = null
     private fun attachAudio(view: WebView, origin: Uri) {
         val ports = view.createWebMessageChannel()
+        // Only this document can see and control the grant it opened.
+        var bound: ListeningGrant? = null
         audioPort = ports[0]
         ports[0].setWebMessageCallback(object : android.webkit.WebMessagePort.WebMessageCallback() {
             override fun onMessage(port: android.webkit.WebMessagePort, message: android.webkit.WebMessage) {
@@ -31,10 +33,24 @@ class ReadingActivity : Activity() {
                 val command = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return
                 when (command.optString("type")) {
                     "stop" -> {
+                        bound = null
                         ListeningRecovery.clear(this@ReadingActivity, origin.toString())
                         ListeningService.logout(origin.toString())
                     }
                     "queueChanged" -> ListeningService.refreshQueue(origin.toString())
+                    "mini" -> {
+                        val action = command.optString("command")
+                        if (!hasWindowFocus() && action != "pause") return
+                        val grant = bound ?: return
+                        val snapshot = ListeningService.mini(grant, action)
+                        if (action == "expand" && snapshot != null) {
+                            startActivity(Intent(this@ReadingActivity, ListeningActivity::class.java))
+                        }
+                        val reply = org.json.JSONObject().put("type", "mini")
+                            .put("generation", command.optLong("generation"))
+                            .put("state", snapshot ?: org.json.JSONObject.NULL)
+                        port.postMessage(android.webkit.WebMessage(reply.toString()))
+                    }
                     "ready" -> if (!ListeningService.hasQueue()) {
                         ListeningRecovery.read(this@ReadingActivity, origin.toString())?.let { id ->
                             port.postMessage(android.webkit.WebMessage(org.json.JSONObject()
@@ -48,6 +64,7 @@ class ReadingActivity : Activity() {
                         if (restored && (ListeningService.hasQueue() ||
                             ListeningRecovery.read(this@ReadingActivity, origin.toString()) != command.optString("id"))) return
                         val grant = ListeningGrant.from(origin.toString(), command, restored) ?: return
+                        bound = grant
                         if (!restored) ListeningRecovery.clear(this@ReadingActivity, origin.toString())
                         val request = ListeningService.stage(grant)
                         startActivity(Intent(this@ReadingActivity, ListeningActivity::class.java).putExtra("request", request))
@@ -85,7 +102,7 @@ class ReadingActivity : Activity() {
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && !ListeningService.hasQueue()) audioPort?.postMessage(android.webkit.WebMessage("""{"type":"foreground"}"""))
+        if (hasFocus) audioPort?.postMessage(android.webkit.WebMessage("""{"type":"foreground"}"""))
     }
 
     private var selection: ValueCallback<Array<Uri>>? = null
@@ -110,7 +127,7 @@ class ReadingActivity : Activity() {
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
-            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1"
+            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1"
             val generation = intent.getLongExtra("loginGeneration", 0L)
             if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
             javaScriptEnabled = true

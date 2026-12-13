@@ -392,6 +392,7 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
     pending: Promise.resolve(),
   };
   watching = s;
+  listening.pauseForMedia();
   activityMeter.attach(player,"video",video.id);
   $("backVideo").textContent = fromSearch ? "← 返回搜索结果" : fromShelf ? "← 返回首页" : "← 返回视频库";
   $("watchTitle").textContent = [video.versionGroup?.title || video.title,video.versionGroup ? videoVersions.label(video) : video.edition].filter(Boolean).join(" · ");

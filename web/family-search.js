@@ -119,7 +119,6 @@ const familySearch = (() => {
           $("backFamilySearch").textContent = "← 返回"+(originButton()?.textContent || "书架");
         }
         await leaveVideo();
-        await listening.leave();
         clearTimeout(scanTimer);
         reading = null;
         panel("familyResults");

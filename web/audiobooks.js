@@ -5,6 +5,24 @@ const listening = (() => {
   let active = null,
     port = null;
   let generation = 0;
+  let nativePlayer = false, nativeTimer, nativeKey;
+  const miniSupported = () => !!port && navigator.userAgent.includes("FamilyMiniPlayer/1");
+  function nativeCommand(command) {
+    if (!miniSupported() || !nativePlayer || !user || !token) return;
+    port.postMessage(JSON.stringify({type:"mini",command,generation}));
+  }
+  function nativeState(state) {
+    clearTimeout(nativeTimer);
+    nativePlayer = !!state;
+    if (!state) nativeKey = null;
+    if (!active && !state?.pending) nowPlaying.render(state ? {...state,key:nativeKey} : null);
+    if (state && !document.hidden) nativeTimer = setTimeout(()=>nativeCommand("state"),900);
+  }
+  function launch(message,book) {
+    nativeKey = message.queue ? "queue" : book?.id;
+    nativePlayer = miniSupported();
+    port.postMessage(JSON.stringify(message));
+  }
   function signedIn() {
     if (user && token) port?.postMessage(JSON.stringify({type:"ready"}));
   }
@@ -12,12 +30,16 @@ const listening = (() => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     if (channel !== port || !message) return;
-    if (message.type === "foreground") { signedIn(); refreshHomeMedia(); return; }
+    if (message.type === "foreground") { signedIn(); nativeCommand("state"); refreshHomeMedia(); return; }
+    if (message.type === "mini" && message.generation===generation && nativePlayer && user && token) {
+      nativeState(message.state);
+      return;
+    }
     if (message.type !== "recover" || !/^[a-f0-9]{64}$/.test(message.id) || !user || !token) return;
     const turn = ++generation;
     try {
       const grant = await api("/listen/recover","POST",{id:message.id});
-      if (turn === generation && channel === port) channel.postMessage(JSON.stringify({type:"resume",id:message.id,...grant}));
+      if (turn === generation && channel === port) launch({type:"resume",id:message.id,...grant});
     } catch (error) {
       if (turn !== generation || channel !== port) return;
       if ([403,404,409].includes(error.status)) {
@@ -46,6 +68,73 @@ const listening = (() => {
   }
 
   function playerPath(s){return s.queue?"/music/player":"/listen";}
+  function paint(s) {
+    if (!s || active!==s || !s.audio) return;
+    const item = s.chapters[s.index];
+    if (!item) return;
+    nowPlaying.render({
+      source:s.audio, key:s.queue ? "queue" : s.id,
+      title:item.title, album:item.album || s.title, artist:item.artist,
+      music:s.kind==="music", playing:!s.audio.paused && !s.audio.ended, failed:s.failed,
+      position:Math.round(s.audio.currentTime*1000), duration:Math.round(s.audio.duration*1000),
+      prev:s.index>0 || s.mode==="all", next:s.index+1<s.chapters.length || s.mode==="all"
+    });
+  }
+  function pauseForMedia() {
+    nativeCommand("pause");
+    if (!active) return;
+    active.held = true;
+    active.audio?.pause();
+    mediaKeys(null);
+  }
+  function beforePlay() {
+    pauseSpeech();
+    for (const el of $("nasPlayer").querySelectorAll("audio,video")) el.pause();
+  }
+  function mediaKeys(s) {
+    const session = navigator.mediaSession;
+    if (!session) return;
+    const item = s?.chapters[s.index];
+    if (typeof MediaMetadata!=="undefined") {
+      session.metadata = item ? new MediaMetadata({title:item.title,artist:item.artist || "",album:item.album || s.title}) : null;
+    }
+    for (const [key,command] of [["previoustrack","prev"],["nexttrack","next"]]) {
+      try {
+        session.setActionHandler(key,s ? ()=>{ if (active===s) action(()=>operate(command)); } : null);
+      } catch { /* Optional on WebView and older browsers. */ }
+    }
+  }
+  async function operate(command,value) {
+    const s = active;
+    if (!s) {
+      if (["toggle","prev","next"].includes(command)) beforePlay();
+      nativeCommand(command);
+      return;
+    }
+    if (command==="expand") return nowPlaying.expand();
+    if (command==="stop") {
+      await leave();
+      refreshHomeMedia();
+      return;
+    }
+    if (!s.audio || s.failed) return;
+    if (command==="seek") {
+      if (s.ready && Number.isFinite(value)) s.audio.currentTime = value/1000;
+      return;
+    }
+    if (command==="volume") { s.audio.volume = value/100; return; }
+    if (command==="toggle" && !s.audio.paused) {
+      s.audio.pause();
+      await record(s);
+      return;
+    }
+    beforePlay();
+    s.held = false;
+    if (command==="toggle") {
+      if (s.audio.ended) s.audio.currentTime = 0;
+      await s.audio.play();
+    } else await advance(s,command==="prev" ? -1 : 1);
+  }
   function record(s) {
     const audio = s?.audio;
     if (
@@ -92,6 +181,7 @@ const listening = (() => {
             }
             if (s === active) {
               $("audioMessage").textContent = error.message;
+              paint(s);
               if (!s.failed) {
                 clearTimeout(s.retryTimer);
                 s.retryTimer = setTimeout(() => { if (active === s) record(s).catch(() => {}); }, 5000);
@@ -115,11 +205,11 @@ const listening = (() => {
       s.audio.removeAttribute("src");
       s.audio.load();
     }
-    $("audioPlayer").hidden = true;
+    if (s) mediaKeys(null);
+    nowPlaying.render(null);
     $("audioSurface").replaceChildren();
     $("audioChapter").replaceChildren();
     $("audioMessage").textContent = "";
-    $("audioList").hidden = false;
   }
   async function leave() {
     const s = active;
@@ -128,7 +218,7 @@ const listening = (() => {
     try {
       if (!s.failed) await record(s);
     } finally {
-      detach();
+      if (active===s) detach();
     }
   }
   async function chapter(s, index, positionMs = 0) {
@@ -144,7 +234,6 @@ const listening = (() => {
     }
     const item = s.chapters[index],
       audio = document.createElement("audio");
-    if(s.kind==="music")$("audioTitle").textContent=item.album || s.title;
     s.index = index;
     s.audio = audio;
     audio.dataset.chapter=item.id;
@@ -154,10 +243,13 @@ const listening = (() => {
     $("audioPrev").disabled = index === 0 && s.mode!=="all";
     $("audioNext").disabled = index + 1 === s.chapters.length && s.mode!=="all";
     audio.defaultPlaybackRate = s.ratePercent / 100;
-    audio.controls = true;
+    audio.volume = $("audioVolume").valueAsNumber/100;
     audio.preload = "auto";
     audio.setAttribute("aria-label", item.title);
     const current = () => s === active && s.audio === audio && !s.failed;
+    for (const event of ["timeupdate","durationchange","play","pause","ended","error"]) {
+      audio.addEventListener(event,()=>{ if (active===s && s.audio===audio) paint(s); });
+    }
     const save = () => {
       if (current()) record(s).catch(() => {});
     };
@@ -170,7 +262,7 @@ const listening = (() => {
       s.ready = true;
       audio.playbackRate = s.ratePercent / 100;
       s.controls.checkDeadline();
-      if (s.controls.stops !== sleepStops) return;
+      if (s.controls.stops !== sleepStops || s.held) return;
       audio.play().catch((e) => {
         if (current())
           $("audioMessage").textContent =
@@ -180,7 +272,14 @@ const listening = (() => {
       });
     };
     audio.onpause = audio.onseeked = save;
-    audio.onplay = () => { if (current()) { s.controls.onPlay(); if(s.queue)save(); } };
+    audio.onplay = () => {
+      if (!current() || watching) { audio.pause(); return; }
+      beforePlay();
+      s.held=false;
+      mediaKeys(s);
+      s.controls.onPlay();
+      if (s.queue) save();
+    };
     audio.ontimeupdate = () => {
       if (!current()) return;
       s.controls.checkDeadline();
@@ -200,11 +299,15 @@ const listening = (() => {
       }
     };
     audio.onerror = () => {
-      if (current())
+      if (current()) {
+        s.failed=true;
         $("audioMessage").textContent =
           "音频载入失败，请检查连接、原文件或当前设备的格式支持。";
+        paint(s);
+      }
     };
     $("audioSurface").replaceChildren(audio,mediaTimeControl(audio));
+    paint(s);
     audio.src = "/api/v1/play/audio/" + s.stream + "/" + item.id;
     fetch(audio.src+"/guide",{cache:"no-store",redirect:"error"}).then(r=>r.ok?r.json():null).then(data=>{
       if(current() && data)$("audioSurface").append(audioGuide(audio,data));
@@ -234,48 +337,46 @@ const listening = (() => {
       if(!s.chapters.length){detach();notice("播放队列已清空");return;}
       if(idx<0){await chapter(s,Math.min(s.index,s.chapters.length-1));return;}
       s.index=idx;$("audioChapter").selectedIndex=idx;
+      paint(s);
       $("audioPrev").disabled=idx===0 && s.mode!=="all";$("audioNext").disabled=idx===s.chapters.length-1 && s.mode!=="all";
     }finally{s.refreshing=false;}
   }
-  async function open(book,track) {
-    if(musicMode && (!port || navigator.userAgent.includes("FamilyMusicQueue/1")))return openQueue({album:book.id,track});
-    return begin(book,track);
+  function open(book,track,origin="library",music=musicMode) {
+    if (music && (!port || navigator.userAgent.includes("FamilyMusicQueue/1"))) {
+      return openQueue({album:book.id,track},origin);
+    }
+    return begin(book,track,null,origin,music);
   }
-  async function openSearch(hit) {
+  function openSearch(hit) {
+    return open({id:hit.parent || hit.id},hit.parent ? hit.id : undefined,
+      "search",hit.type === "album" || hit.type === "track");
+  }
+  function openHome(item) {
+    if (nowPlaying.matches(item)) {
+      if (active) return nowPlaying.expand("home");
+      if (nativePlayer) return nativeCommand("expand");
+    }
+    // Reopening an existing queue must never replace it with a single album.
+    if (item.queue) return openQueue({},"home");
+    return begin({id:item.id},null,null,"home",item.music);
+  }
+  function openQueue(selection,origin="library") {
+    return begin(null,null,selection,origin,true);
+  }
+  async function begin(book,track,selection,origin,music) {
+    const turn = ++generation;
     await leave();
-    musicMode = hit.type === "album" || hit.type === "track";
-    await open({id:hit.parent || hit.id},hit.parent ? hit.id : undefined);
-    showPlayer("search");
-  }
-  async function openHome(item) {
-    await leave();
-    musicMode = item.music;
-    // An album selection replaces the queue. Resume its own grant instead.
-    if (item.queue) await openQueue({});
-    else await begin({id:item.id});
-    showPlayer("home");
-  }
-  function showPlayer(origin) {
-    if (!active) return; // Android shows the system player over the original page.
-    active.origin = origin;
-    $("audioBooks").dataset.view = musicMode ? "music" : "audioBooks";
-    $("audioLibraryTitle").textContent = musicMode ? "音乐" : "有声书";
-    $("offlineAudioLink").href="/offline/?media="+(musicMode ? "music" : "audiobook");
-    $("audioBrowsing").hidden = true;
-    $("audioClose").textContent = origin === "home" ? "返回首页" : "返回搜索结果";
-    panel("audioBooks");
-  }
-  function openQueue(selection){return begin(null,null,selection);}
-  async function begin(book,track,selection) {
-    ++generation;
-    await leave();
-    const grant = selection ? await api("/music/queue/play","POST",selection) : await api((musicMode ? "/music/albums/" : "/audiobooks/") + book.id + "/play", "POST",track ? {track} : undefined);
+    if (turn!==generation || !user) return;
+    const grant = selection ? await api("/music/queue/play","POST",selection) : await api((music ? "/music/albums/" : "/audiobooks/") + book.id + "/play", "POST",track ? {track} : undefined);
+    if (turn!==generation || !user) return;
     if(grant.queue)await musicLists.refresh();
+    if (turn!==generation || !user) return;
     if (port && (!grant.queue || navigator.userAgent.includes("FamilyMusicQueue/1"))) {
-      port.postMessage(JSON.stringify({ type: "open", ...grant }));
+      launch({ type:"open", ...grant },book);
       return;
     }
     const plan = await request(grant.control,"GET",undefined,playerPath(grant));
+    if (turn!==generation || !user) return;
     const s = { ...grant, ...plan, lastSave: Date.now() };
     active = s;
     s.controls = mountListeningControls(s,percent => request(s.control,"PUT",{percent},playerPath(s)+"/rate"),() => {
@@ -292,15 +393,9 @@ const listening = (() => {
       });
       s.refreshTimer=setInterval(()=>refreshQueue().catch(e=>{if(active===s)$("audioMessage").textContent=e.message;}),3000);
     }
-    $("audioTitle").textContent = plan.title;
-    $("audioPrev").textContent=musicMode ? "上一首" : "上一章";
-    $("audioNext").textContent=musicMode ? "下一首" : "下一章";
-    $("audioSelectLabel").textContent=musicMode ? "选择歌曲" : "选择章节";
-    $("audioClose").textContent=musicMode ? "返回音乐库" : "返回书目";
-    $("audioList").hidden = !s.queue;
-    $("audioPlayer").hidden = false;
+    $("audioSelectLabel").textContent=music ? "选择歌曲" : "选择章节";
     $("audioChapter").replaceChildren(
-      ...plan.chapters.map((c, i) => new Option(musicMode && c.artist ? c.title+" · "+c.artist : c.title, String(i))),
+      ...plan.chapters.map((c, i) => new Option(music && c.artist ? c.title+" · "+c.artist : c.title, String(i))),
     );
     const from = plan.playFrom || plan.progress;
     const at = plan.chapters.findIndex((c) => c.id === from.chapter);
@@ -309,6 +404,7 @@ const listening = (() => {
         ? "上次收听的章节暂缺，将从当前第一章开始。"
         : "";
     await chapter(s, Math.max(0, at), at < 0 ? 0 : from.positionMs);
+    if (active===s) nowPlaying.expand(origin);
   }
   async function tracksFor(album, list) {
     if (list.childElementCount) { list.hidden = !list.hidden; return; }
@@ -380,6 +476,7 @@ const listening = (() => {
     musicLists.reset();
     audioUploads.reset();
     ++generation;
+    nativeState(null);
     port?.postMessage(JSON.stringify({ type: "stop" }));
     detach();
     $("audioList").replaceChildren();
@@ -387,10 +484,12 @@ const listening = (() => {
     musicMode=false;
   }
   function init() {
+    nowPlaying.init(operate);
     trackMetadata.init();
     musicLists.init();
     audioUploads.init();
     document.addEventListener("visibilitychange",()=>{
+      if (!document.hidden) nativeCommand("state");
       if(!document.hidden && user && musicMode && !$("audioBooks").hidden)musicLists.refresh().catch(e=>notice(e.message));
     });
     window.addEventListener("message", (event) => {
@@ -406,7 +505,7 @@ const listening = (() => {
         signedIn();
       }
     });
-    $("musicSearch").onsubmit = event => { event.preventDefault(); action(async()=>{await leave(); await show(true);}); };
+    $("musicSearch").onsubmit = event => { event.preventDefault(); action(()=>show(true)); };
     $("scanAudio").onclick = () =>
       action(async () => {
         $("audioScanInfo").textContent = "正在扫描目录…";
@@ -418,20 +517,11 @@ const listening = (() => {
           result.errors.map((e) => e.path + "：" + e.message).join("，");
         await show();
       });
-    $("audioChapter").onchange = () =>
-      action(() => chapter(active, $("audioChapter").selectedIndex));
-    $("audioPrev").onclick = () =>
-      action(() => advance(active,-1));
-    $("audioNext").onclick = () =>
-      action(() => advance(active,1));
-    $("audioClose").onclick = () =>
-      action(async () => {
-        const origin=active?.origin;
-        await leave();
-        if(origin==="search")return familySearch.back();
-        if(origin==="home")return loadCollection("shelf");
-        await show();
-      });
+    $("audioChapter").onchange = () => action(()=>{
+      if (!active) return;
+      active.held = false;
+      return chapter(active, $("audioChapter").selectedIndex);
+    });
     addEventListener("pagehide", () => {
       if (active) record(active).catch(() => {});
     });
@@ -440,7 +530,7 @@ const listening = (() => {
   function openNas(grant) {
     if (!supportsNas() || !grant.nas) throw Error("当前应用无法启动家庭存储后台收听");
     ++generation;
-    port.postMessage(JSON.stringify({type:"open",...grant}));
+    launch({type:"open",...grant});
   }
-  return { init, reset, leave, show, signedIn, supportsNas, openNas, openQueue, openSearch, openHome, refreshQueue };
+  return { init, reset, leave, show, minimize:nowPlaying.minimize, pauseForMedia, signedIn, supportsNas, openNas, openQueue, openSearch, openHome, refreshQueue };
 })();

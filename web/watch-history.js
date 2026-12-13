@@ -60,6 +60,44 @@ function mediaCard(item, kind) {
   }
   card.setAttribute("aria-label",(video ? "继续观看" : "继续收听")+"《"+title+"》 "+context+" "+time);
   card.append(art,info,room.icon("play"));
+  if (!video) {
+    card.recording = item;
+    let live = false;
+    card.updatePlayback = state=>{
+      if (!state) {
+        if (live) {
+          card.title = info.querySelector("strong").textContent;
+          meta.textContent = label;
+          card.setAttribute("aria-label","继续收听《"+card.title+"》");
+          live = false;
+        }
+        return;
+      }
+      live = true;
+      const title = state.music ? state.title : state.album;
+      const extra = state.music ? state.artist || state.album : state.title;
+      const time = state.duration>0 ? clockTime(state.position)+" / "+clockTime(state.duration) : "载入中";
+      const status = state.playing ? "正在播放" : "已暂停";
+      const description = status+" · "+title+" · "+(extra || label);
+      if (card.title!==description) {
+        card.title = description;
+        card.setAttribute("aria-label","打开播放器 · "+description);
+        info.querySelector("strong").textContent = title;
+        meta.textContent = status+" · "+(extra || label);
+      }
+      info.querySelector(".mediaTime").textContent = time;
+      let meter = info.querySelector("progress");
+      if (!meter && state.duration>0) {
+        meter = element("progress","");
+        meter.setAttribute("aria-hidden","true");
+        info.append(meter);
+      }
+      if (meter && state.duration>0) {
+        meter.max = state.duration;
+        meter.value = state.position;
+      }
+    };
+  }
   return card;
 }
 
@@ -89,6 +127,7 @@ async function loadWatchHistory(shelf,before,refresh = false) {
       cards.replaceChildren(...media);
     } else cards.append(...data.items.filter(item => item.mime).map(historyCard));
     section.hidden = !cards.childElementCount;
+    if (shelf) nowPlaying.updateHome();
     if (!shelf && data.next != null) {
       more.hidden = false;
       more.onclick = () => loadWatchHistory(false,data.next);

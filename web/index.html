@@ -65,6 +65,7 @@
     <script src="/music-lists.js" defer></script>
     <script src="/offline/audio-guide.js" defer></script>
     <script src="/track-metadata.js" defer></script>
+    <script src="/now-playing.js" defer></script>
     <script src="/audiobooks.js" defer></script>
     <script src="/statistics.js" defer></script>
     <script src="/reading-ai.js" defer></script>
@@ -114,6 +115,51 @@
         </div>
       </details>
       </div>
+      <dialog id="audioPlayer" aria-labelledby="audioTrack">
+        <div class="soundHeading">
+          <div class="soundBadge" aria-hidden="true"></div>
+          <div class="soundInfo">
+            <p id="audioTitle"></p>
+            <h2 id="audioTrack"></h2>
+            <p id="audioArtist"></p>
+          </div>
+          <button id="audioClose" data-icon="collapse">收起</button>
+        </div>
+        <div class="soundTimeline">
+          <span id="audioElapsed"></span>
+          <input type="range" id="audioPosition" aria-label="收听位置" min="0" step="1" value="0">
+          <span id="audioDuration"></span>
+        </div>
+        <div class="soundTransport">
+          <button id="audioPrev" data-icon="previous" aria-label="上一章"></button>
+          <button id="audioToggle" data-icon="play" aria-label="播放"></button>
+          <button id="audioNext" data-icon="next" aria-label="下一章"></button>
+        </div>
+        <div class="soundChoices">
+          <label><span id="audioSelectLabel">选择章节</span><select id="audioChapter"></select></label>
+          <label id="playerModeLabel" hidden>播放模式<select id="playerMode"></select></label>
+          <label>播放速度<select id="audioRate"></select></label>
+        </div>
+        <div id="audioSurface"></div>
+        <label class="soundVolume">音量<input type="range" id="audioVolume" min="0" max="100" value="100"></label>
+        <div class="soundActions">
+          <details class="readerDetail" id="audioSleep">
+            <summary id="audioSleepSummary">睡眠定时 · 关闭</summary>
+            <form id="audioSleepForm">
+              <label>暂停时间<select id="audioSleepMode">
+                <option value="off">关闭定时</option><option value="part">播完本章</option>
+                <option value="15">15 分钟</option><option value="30">30 分钟</option>
+                <option value="45">45 分钟</option><option value="60">60 分钟</option>
+                <option value="90">90 分钟</option><option value="120">120 分钟</option><option value="custom">自定义分钟</option>
+              </select></label>
+              <label id="audioCustomMinutes" hidden>分钟数<input type="number" id="audioMinutes" min="1" max="240" step="1" value="15" disabled required></label>
+              <button>应用定时</button>
+            </form>
+          </details>
+          <button id="audioStop" class="quiet">停止播放</button>
+        </div>
+        <p id="audioMessage" role="status"></p>
+      </dialog>
       <section id="familyResults" hidden aria-labelledby="familyHeading">
         <button id="backFamilySearch" class="quiet">← 返回书架</button>
         <h1 id="familyHeading" tabindex="-1">搜索结果</h1>
@@ -497,30 +543,6 @@
         <p id="audioScanInfo" role="status"></p>
         <div id="audioList" class="books"></div>
         </div>
-        <section id="audioPlayer" hidden>
-          <h2 id="audioTitle"></h2>
-          <label id="playerModeLabel" hidden>播放模式<select id="playerMode"></select></label>
-          <label><span id="audioSelectLabel">选择章节</span><select id="audioChapter"></select></label>
-          <div id="audioSurface"></div>
-          <div class="readerTools">
-            <label>播放速度<select id="audioRate"></select></label>
-            <details class="readerDetail" id="audioSleep">
-              <summary id="audioSleepSummary">睡眠定时 · 关闭</summary>
-              <form id="audioSleepForm">
-                <label>暂停时间<select id="audioSleepMode">
-                  <option value="off">关闭定时</option><option value="part">播完本章</option>
-                  <option value="15">15 分钟</option><option value="30">30 分钟</option>
-                  <option value="45">45 分钟</option><option value="60">60 分钟</option>
-                  <option value="90">90 分钟</option><option value="120">120 分钟</option><option value="custom">自定义分钟</option>
-                </select></label>
-                <label id="audioCustomMinutes" hidden>分钟数<input type="number" id="audioMinutes" min="1" max="240" step="1" value="15" disabled required></label>
-                <button>应用定时</button>
-              </form>
-            </details>
-          </div>
-          <div class="readerTools"><button id="audioPrev">上一章</button><button id="audioNext">下一章</button><button id="audioClose">返回书目</button></div>
-          <p id="audioMessage" role="status"></p>
-        </section>
       </section>
       <section id="videos" hidden>
         <button type="button" class="quiet nasOpen">家庭网络存储</button>
@@ -971,5 +993,17 @@
       <button id="directoryChoose" class="primary">保存到此目录</button>
       <button id="directoryDefault">使用默认上传目录</button><button id="directoryClose">取消</button>
     </dialog>
+    <aside id="miniPlayer" hidden aria-label="迷你播放器">
+      <button id="miniExpand" aria-label="打开播放器">
+        <span class="soundBadge" aria-hidden="true"></span>
+        <span class="soundInfo"><strong id="miniTitle"></strong><span id="miniDetail"></span></span>
+      </button>
+      <span id="miniTime"></span>
+      <button id="miniPrev" data-icon="previous" aria-label="上一首"></button>
+      <button id="miniToggle" data-icon="play" aria-label="暂停"></button>
+      <button id="miniNext" data-icon="next" aria-label="下一首"></button>
+      <button id="miniStop" data-icon="close" aria-label="停止播放"></button>
+      <progress id="miniProgress" aria-label="播放进度"></progress>
+    </aside>
   </body>
 </html>

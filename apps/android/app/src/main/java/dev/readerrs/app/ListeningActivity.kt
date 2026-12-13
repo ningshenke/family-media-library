@@ -4,6 +4,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -20,7 +26,6 @@ class ListeningActivity : Activity() {
     private lateinit var future: ListenableFuture<MediaController>
     private var controller: MediaController? = null
     private lateinit var titleView: TextView
-    private lateinit var closePlayer: Button
     private lateinit var chapter: TextView
     private lateinit var time: TextView
     private lateinit var message: TextView
@@ -51,24 +56,56 @@ class ListeningActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        fun dp(value:Int) = (value * resources.displayMetrics.density).toInt()
+        val ink = Color.rgb(28,55,49)
+        val teal = Color.rgb(23,99,84)
+        val mist = Color.rgb(228,240,235)
+        val paper = Color.rgb(247,248,245)
+        val muted = Color.rgb(83,108,101)
+        fun rounded(fill:Int) = GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(14).toFloat()
+        }
+        fun skin(button:Button, fill:Int, textColor:Int) {
+            button.background = RippleDrawable(ColorStateList.valueOf(0x30176354),rounded(fill),null)
+            button.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),
+                intArrayOf(Color.rgb(130,148,141),textColor)))
+        }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true
-            val pad = (20 * resources.displayMetrics.density).toInt()
-            setPadding(pad,pad,pad,pad)
+            setPadding(dp(15),dp(20),dp(15),dp(20))
         }
-        fun label(size: Float) = TextView(this).also { it.textSize = size; layout.addView(it) }
+        fun label(size: Float) = TextView(this).also {
+            it.textSize = size
+            it.setTextColor(ink)
+            it.gravity = Gravity.CENTER
+            it.setPadding(dp(8),dp(5),dp(8),dp(5))
+            layout.addView(it)
+        }
         fun row() = LinearLayout(this).also { layout.addView(it) }
         fun button(name: String, parent: LinearLayout = layout, click: () -> Unit) = Button(this).also {
             it.text = name
+            it.textSize = 14f
+            it.minHeight = dp(48)
+            it.setPadding(dp(5),dp(8),dp(5),dp(8))
+            skin(it,Color.WHITE,ink)
             it.setOnClickListener { click() }
-            if (parent === layout) parent.addView(it)
-            else parent.addView(it,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+            val params = if (parent === layout) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0,-2,1f)
+            params.setMargins(dp(4),dp(4),dp(4),dp(4))
+            parent.addView(it,params)
         }
-        titleView = label(24f)
-        chapter = label(20f)
-        time = label(16f)
-        seek = SeekBar(this).also { layout.addView(it); it.contentDescription = "收听位置"; it.max = 10000 }
+        titleView = label(15f).apply { setTextColor(teal) }
+        chapter = label(26f).apply {
+            setTypeface(Typeface.SERIF,Typeface.BOLD)
+            setPadding(dp(8),dp(8),dp(8),dp(16))
+        }
+        time = label(14f).apply { setTextColor(muted) }
+        seek = SeekBar(this).also {
+            layout.addView(it); it.contentDescription = "收听位置"; it.max = 10000
+            it.thumbTintList = ColorStateList.valueOf(teal)
+            it.progressTintList = ColorStateList.valueOf(teal)
+            it.minimumHeight = dp(48)
+        }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onStartTrackingTouch(bar: SeekBar) { dragging = true }
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
@@ -79,14 +116,21 @@ class ListeningActivity : Activity() {
                 dragging = false
             }
         })
-        jump = button("跳转到时间") { chooseTime() }
-        toggle = button("播放") { controller?.let { p ->
+        val navigation = row()
+        prev = button("上一章",navigation) { controller?.seekToPreviousMediaItem() }
+        toggle = button("播放",navigation) { controller?.let { p ->
             if (p.isPlaying) p.pause() else {
                 if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
                 if (p.playbackState == Player.STATE_IDLE) p.prepare()
                 p.play()
             }
         } }
+        next = button("下一章",navigation) { controller?.seekToNextMediaItem() }
+        skin(prev,mist,teal)
+        skin(toggle,teal,Color.WHITE)
+        skin(next,mist,teal)
+        val location = row()
+        jump = button("跳转到时间",location) { chooseTime() }
         val settings = row()
         rate = button("播放速度",settings) { chooseRate() }
         sleep = button("睡眠定时",settings) { chooseSleep() }
@@ -98,10 +142,7 @@ class ListeningActivity : Activity() {
             }.show()
         }
         modeButton.visibility=View.GONE
-        val navigation = row()
-        prev = button("上一章",navigation) { controller?.seekToPreviousMediaItem() }
-        next = button("下一章",navigation) { controller?.seekToNextMediaItem() }
-        catalog = button("选章") { controller?.let { p ->
+        catalog = button("选章",location) { controller?.let { p ->
             val titles = Array(p.mediaItemCount) { p.getMediaItemAt(it).mediaMetadata.title.toString() }
             AlertDialog.Builder(this).setTitle(if (p.mediaMetadata.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC) "曲目" else "章节").setSingleChoiceItems(titles,p.currentMediaItemIndex) { d, at ->
                 p.seekToDefaultPosition(at); p.play(); d.dismiss()
@@ -116,12 +157,18 @@ class ListeningActivity : Activity() {
         sectionButton.visibility=View.GONE
         lyricButton.visibility=View.GONE
         message = label(16f)
-        closePlayer = button("返回书目") { finish() }
-        button("停止并关闭") {
+        val footer = row()
+        val closePlayer = button("收起播放器",footer) { finish() }
+        skin(closePlayer,mist,teal)
+        button("停止并关闭",footer) {
             ListeningService.stopListening()
             finish()
         }
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(layout) })
+        setContentView(ScrollView(this).apply {
+            fitsSystemWindows = true
+            setBackgroundColor(paper)
+            addView(layout)
+        })
         future = MediaController.Builder(this, SessionToken(this, ComponentName(this, ListeningService::class.java))).buildAsync()
         future.addListener({
             if (isDestroyed || isFinishing) return@addListener
@@ -176,7 +223,6 @@ class ListeningActivity : Activity() {
         rate.isEnabled = p.mediaItemCount > 0
         sleep.isEnabled = rate.isEnabled
         catalog.display(if (music) "选曲" else "选章")
-        closePlayer.display(if (music) "返回音乐库" else "返回书目")
         chapter.display(if (music) listOfNotNull(p.mediaMetadata.title, p.mediaMetadata.artist).joinToString(" · ") else p.mediaMetadata.title ?: "")
         updateGuide(p)
         message.display(ListeningService.status)
