@@ -2,6 +2,7 @@
 
 const room = (() => {
   const paths = {
+    list: "M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11",
     home: "M3 10l9-7 9 7v10H15v-7H9v7H3Z",
     play: "M8 5v14l11-7Z",
     pause: "M8 5v14M16 5v14",
@@ -149,16 +150,25 @@ const room = (() => {
     }
     const count = group ? comicSeries.outside(group).length : (last.onShelf ? 0 : 1);
     if (group) add.setAttribute("aria-label","加入整套到书架");
-    if (count && count <= 500) actions.append(add);
+    if (count) actions.append(add);
     const position = element("div","","readingPosition");
     const meter = element("progress","");
     meter.value = last.shelf?.progress ?? (page-1)/last.pages;
     meter.setAttribute("aria-label",issue ? "本话进度" : "全书进度");
     position.append(element("p",detail),meter);
+    if (issue) {
+      const overall=comicSeries.location(group,issue.index);
+      if (overall.at!=null) {
+        meter.value=overall.fraction;
+        meter.setAttribute("aria-label","全套位置");
+        position.append(element("small","全套第 "+(overall.at+1)+" / "+overall.total+" 页"));
+      }
+    }
     host.append(element("span","最近阅读"),element("h2",title),position,actions);
     bookCovers.mount(host, cover?.book || last, title, resume, Boolean(cover));
     host.hidden = false;
     if (issue) issues(issue);
+    return {id:last.id,group};
   }
   function empty(grid, query, onShelf) {
     const box = element("div", "", "empty");

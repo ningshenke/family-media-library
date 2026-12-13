@@ -51,7 +51,7 @@ const comicSeries = (() => {
     for (const row of rows) {
       const chapters = row.chapters.filter(c => catalog.has(c.book)).map((c,index) => ({...c, index, book:catalog.get(c.book)}));
       if (!chapters.length) continue;
-      const group = {folder:row.folder, chapters};
+      const group = {folder:row.folder, chapters,preview:catalog.get(row.preview)};
       groups.push(group);
       for (const [index, chapter] of chapters.entries()) {
         const id = chapter.book.id;
@@ -72,73 +72,78 @@ const comicSeries = (() => {
     return [...new Set(group.chapters.filter(c => !c.book.onShelf).map(c => c.book.id))];
   }
   async function addToShelf(group) {
-    await api("/library/browse/shelf","POST",{action:"add",paths:[],bookIds:outside(group)});
-    await loadCollection();
+    await bookGallery.batch(outside(group),"add");
   }
-  function picker(group,index,subset=group.chapters) {
+  function picker(group,index,subset=group.chapters,beforeOpen=()=>{}) {
     const count = subset.filter(c=>c.number!==null).length;
     const label = subset.length === group.chapters.length ? "全部 "+count+" 话" : "选话";
-    const trigger = button(label,() => issueBrowser.show({
+    const trigger = button(label,() => {
+      beforeOpen();
+      return issueBrowser.show({
       group,index,subset,
       select:(i,continuous) => continuous
         ? comicStrip.open(group.chapters[i].book,{group,index:i})
         : open(group,i)
-    }),"issuePicker");
+      });
+    },"issuePicker");
     trigger.prepend(room.icon("grid"));
     trigger.setAttribute("aria-haspopup","dialog");
     return trigger;
   }
-  function cards(grid, query, view, filtered) {
-    const hidden = new Set();
-    const matches = new Set(filtered.map(book => book.id));
+  // Shelf status and tag filters have already been applied. Match titles and
+  // issue numbers only inside that selection, including for a folder search.
+  function works(eligible,query) {
+    const matches=new Map(eligible.map((book,i)=>[book.id,i]));
+    const grouped=new Set(), previews=new Set(), result=[];
+    const key=query.normalize("NFKC").replace(/\s+/g,"").toLocaleLowerCase();
+    const number=key.match(/^第?0*(\d+)[话話回]?$/);
     for (const group of groups) {
-      const chapters = group.chapters;
-      const visible = chapters.filter(c => view !== "shelf" || c.book.onShelf);
-      if (!visible.length) continue;
-      const folderMatch = group.folder.toLocaleLowerCase().includes(query);
-      const narrowed = visible.filter(c => matches.has(c.book.id) || (query && folderMatch) ||
-        (query && c.label.toLocaleLowerCase().includes(query)));
-      if (!narrowed.length) continue;
-      if (view === "shelf" && !narrowed.some(c=>matches.has(c.book.id))) continue;
-      const start = narrowed.find(c => c.number !== null) ?? narrowed[0];
-      const recent = narrowed.reduce((a,b) => (b.book.shelf?.lastReadAt ?? -1) > (a.book.shelf?.lastReadAt ?? -1) ? b : a,start);
-      const card = element("div", "", "book seriesVolume");
-      const count = chapters.filter(c => c.number !== null).length;
-      const pages = chapters.reduce((sum,c) => sum + c.book.pages, 0);
-      card.append(element("h2", title(group), "bookTitle"),
-        element("p", "漫画合集 · "+count+" 话 · "+pages+" 页", "meta"));
-      if (recent.book.page != null) card.append(element("p", "读到"+recent.label+" · 第 "+(recent.book.page+1)+" 页","meta"));
-      const choose = picker(group,recent.index,narrowed);
-      const foot = element("div","","bookFoot");
-      const read = button(recent.book.page == null ? "阅读" : "继续阅读",()=>open(group,recent.index),"primary");
-      foot.append(read);
-      foot.append(button("连续阅读", () => {
-        return comicStrip.open(recent.book, {group, index:recent.index});
-      }));
-      const countOutside = outside(group).length;
-      if (countOutside && countOutside <= 500) foot.append(button("加入整套到书架", () => addToShelf(group)));
-      const details = element("details","","issueList");
-      details.append(element("summary","逐话查看和整理"));
-      details.ontoggle = () => {
-        if (!details.open || details.childElementCount>1) return;
-        for (const c of narrowed) {
-          const entry=element("div","","bookFoot");
-          entry.append(button(c.label,()=>open(group,c.index)),button(c.book.onShelf?"移出书架":"加入书架",async()=>{
-            await api("/books/"+c.book.id+"/shelf","PUT",{on:!c.book.onShelf});
-            await loadCollection();
-          }));
-          if(c.book.metadata)entry.append(button("书籍资料",()=>bookMetadata.open(c.book)));
-          if(c.book.onShelf && c.book.shelf)entry.append(personalShelf.control(c.book));
-          details.append(entry);
-        }
-      };
-      card.append(choose,foot,details);
-      grid.append(card);
-      const cover = chapters.find(c => c.number === null) || chapters[0];
-      bookCovers.mount(card, cover.book, title(group), choose, cover.number === null);
-      for(const c of narrowed)hidden.add(c.book.id);
+      const chapters=group.chapters;
+      if (group.preview) previews.add(group.preview.id);
+      const whole=group.folder.normalize("NFKC").replace(/\s+/g,"").toLocaleLowerCase().includes(key);
+      const subset=chapters.filter(c=>{
+        if (!matches.has(c.book.id)) return false;
+        grouped.add(c.book.id);
+        if (whole) return true;
+        if (number) return c.number===Number(number[1]);
+        return bookMetadata.matches(c.book,query) ||
+          c.label.normalize("NFKC").replace(/\s+/g,"").toLocaleLowerCase().includes(key);
+      });
+      if (!subset.length) continue;
+      // Keep separately shelved and in-progress preview books directly accessible.
+      if (group.preview && !group.preview.onShelf && group.preview.page==null)
+        grouped.add(group.preview.id);
+      const start=subset.find(c=>c.number!==null) || subset[0];
+      const recent=subset.reduce((a,b)=>b.book.page!=null &&
+        (a.book.page==null || (b.book.shelf?.lastReadAt??0)>(a.book.shelf?.lastReadAt??0)) ? b : a,start);
+      const jacket=chapters.find(c=>c.number===null)||chapters[0];
+      result.push({group,subset,recent,book:recent.book,cover:jacket.book,
+        position:subset.reduce((n,c)=>Math.min(n,matches.get(c.book.id)),Infinity),
+        title:title(group),kind:"comic"});
     }
-    return hidden;
+    for (const book of eligible) {
+      if (grouped.has(book.id) || !bookMetadata.matches(book,query)) continue;
+      const title=previews.has(book.id) ? book.title+" · 分话首图" : book.title;
+      result.push({book,title,cover:book,position:matches.get(book.id),
+        kind:comicFormat(book.format) ? "comic" : book.format==="pdf" ? "pdf" : "text"});
+    }
+    return result;
+  }
+
+  // This is a position, not a count of pages read. A jump to episode 60
+  // must never mark the preceding 59 episodes as completed.
+  function location(group,index) {
+    let total=0,before=0,count=0;
+    for (const chapter of group.chapters) {
+      if (chapter.number===null) continue;
+      if (chapter.index<index) before+=chapter.book.pages;
+      total+=chapter.book.pages;
+      count++;
+    }
+    const {number,book}=group.chapters[index];
+    const at=number===null || book.page==null ? null : before+book.page;
+    const fraction=at==null || !total ? 0 : (at+(book.imageY || 0)/10000)/total;
+    return {count,total,at,fraction};
   }
   function show(state) {
     const issue = state.issue, picker = $("comicIssue");
@@ -165,5 +170,5 @@ const comicSeries = (() => {
     const next=neighbor(state,step);
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1);
   }
-  return {reset,load,context,cards,show,neighbor,cross,outside,addToShelf,picker};
+  return {reset,load,context,works,location,show,neighbor,cross,outside,addToShelf,picker};
 })();

@@ -101,7 +101,14 @@ async page=>{
       headers:{Authorization:"Bearer "+token},data:{page:0,offset:0,imageY:1500,revision:0}});
     check(response.ok(),"conflict fixture");
     await page.context().setOffline(false);
-    await click(el("books").getByRole("button",{name:/处理冲突/}));
+    const conflict=el("books").getByRole("button",{name:/处理冲突/});
+    await conflict.waitFor({timeout:10000});
+    const covers=el("books").locator(".seriesCard details[open] .offlineCover");
+    check(await covers.count()>0 && await covers.evaluateAll(images=>images.every(img=>{
+      const thumb=img.getBoundingClientRect(), card=img.closest(".card").getBoundingClientRect();
+      return thumb.top>=card.top && thumb.bottom<=card.bottom && thumb.height<=110;
+    })),"chapter art escaped into controls");
+    await click(conflict);
     await button("使用服务器位置",el("conflicts")).waitFor({timeout:6000});
     const text=await el("conflicts").innerText();
     check(text.includes("图内 15%") && /图内 6[12]/.test(text),"positions indistinguishable "+text);

@@ -134,7 +134,7 @@ const offlineSeries=(()=>{
     dialog().append(select,body);
     function populate() {
       const group=catalog[select.selectedIndex];
-      const available=new Map(group.items.filter(item=>["cbz","pdf"].includes(item.format) && item.pages>0 &&
+      const available=new Map(group.items.filter(item=>(comicFormat(item.format) || item.format==="pdf") && item.pages>0 &&
         !seriesQueue.complete(byId.get(item.id),item)).map(item=>[item.id,item]));
       const selected=new Set();
       const count=node("p");

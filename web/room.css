@@ -127,12 +127,6 @@ main { max-width:1500px; margin:0 auto; padding:0 var(--page-gap) 80px; }
 #books .bookTitle { font-family:var(--serif); font-size:20px; line-height:1.45; }
 #books p { font-size:13px; line-height:1.65; margin:6px 0; color:var(--muted); }
 #books .bookFoot { gap:8px; }
-#books .volume .bookFoot { padding-top:8px; }
-#books .volume .bookFoot > button { flex:1; color:var(--accent); background:var(--surface); border-color:var(--line); }
-#books .volume .bookFoot > button:hover { background:var(--soft); }
-.volumeActions > summary { letter-spacing:1px; }
-.volumeActions > div { top:auto; bottom:calc(100% + 5px); }
-.volumeActions label { margin:6px; }
 .jacket {
   --cloth:#315c5b;
   display:grid; position:relative; place-items:center; overflow:hidden; width:100%; aspect-ratio:3/4; padding:0;
@@ -148,24 +142,9 @@ main { max-width:1500px; margin:0 auto; padding:0 var(--page-gap) 80px; }
 .jacket::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#0002,transparent 1%,#fff2 2%,transparent 3.5%,#0002 5%,transparent 7%); }
 .spineTitle { font:600 clamp(19px,1.7vw,26px)/1.5 var(--serif); letter-spacing:.1em; writing-mode:vertical-rl; max-height:72%; max-width:65%; overflow:hidden; }
 .jacket img.bookCover { position:absolute; inset:0; width:100%; height:100%; margin:0; object-fit:cover; border-radius:inherit; }
-#books .seriesVolume { grid-column:1/-1; display:grid; grid-template-columns:160px minmax(0,1fr); align-items:center; column-gap:32px; row-gap:6px; padding:28px 32px; border-radius:18px; background:linear-gradient(105deg,#ece8de 1%,#f0e8d7 38%,#f9eccbd9 54%,transparent 78%),url(/reading-room.webp) right 64% / 72% auto no-repeat,#eee7da; }
-.seriesVolume .jacket { grid-row:1 / span 6; margin:0; aspect-ratio:2/3; }
-#books .seriesVolume .bookTitle { font-size:clamp(24px,2.5vw,34px); align-self:end; }
-#books .seriesVolume > :not(.jacket) { grid-column:2; justify-self:start; max-width:100%; min-width:0; }
-#books .seriesVolume > p { color:#4a5854; margin:0; font-size:14px; }
 .issuePicker, #comicIssue { display:inline-flex; justify-content:center; gap:6px; align-items:center; white-space:nowrap; }
 .issuePicker { color:var(--accent); min-height:42px; font-size:14px; }
 .issuePicker svg, #comicIssue svg, #stripIssue svg, .issueHero svg { width:17px; height:17px; flex:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; fill:none; }
-.seriesVolume .bookFoot { margin:4px 0 0; }
-.seriesVolume .primary { min-width:108px; }
-.issueList { color:var(--accent); }
-.issueList summary { padding:5px 0; }
-#books .issueList[open] { grid-column:1/-1; width:100%; max-height:48vh; padding:14px; background:#fff; overflow:auto; border-radius:10px; }
-.issueList[open] > .bookFoot { border-top:1px solid var(--line); padding:8px 0; }
-#books.compactShelf .volume { flex-flow:row wrap; align-items:center; border-bottom:1px solid var(--line); padding-bottom:14px; gap:12px; }
-.compactShelf .volume .jacket { width:52px; margin:0; }
-.compactShelf .volume .spineTitle { font-size:11px; }
-#books.compactShelf .volume .bookFoot { margin:0 0 0 auto; padding:0; }
 #books .emptyShelf { padding:54px 5%; margin:0; min-height:clamp(260px,26vw,370px); display:flex; flex-direction:column; align-items:flex-start; justify-content:center; background:linear-gradient(95deg,#faeddb 0%,#f8ebd6eb 26%,#f8ebd600 67%),url(/reading-room.webp) right 66% / 82% auto no-repeat,#f9ebd5; border-radius:18px; }
 .emptyShelf h2 { margin:0; font-size:clamp(24px,2vw,32px); color:var(--ink); }
 #books .emptyShelf p { color:#475950; margin:12px 0 24px; font-size:15px; }
@@ -241,7 +220,6 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   :root { --rail:178px; --page-gap:26px; }
   #rail .bar { padding-inline:12px; }
   #rail .brand { font-size:19px; gap:8px; }
-  #books .seriesVolume { background-size:auto,cover; }
   #shelfOptions > div { right:-80px; }
 }
 @media (max-width:900px) {
@@ -264,7 +242,6 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   .auth { width:82%; }
   .loginBrand { font-size:18px; }
   #shelfOptions > div { right:-120px; }
-  #books .seriesVolume { background-size:auto,cover; }
 }
 @media (max-width:720px) {
   :root { --page-gap:16px; }
@@ -294,19 +271,10 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   #shelfFilter button { padding:8px clamp(7px,2.8vw,14px); }
   #shelfOptions > div { right:0; }
   #shelfOptions > summary { padding:0 10px; font-size:13px; }
-  #books .seriesVolume { padding:18px; background:linear-gradient(170deg,#f5e9d4,#edf0e8); column-gap:17px; grid-template-columns:clamp(89px,31vw,140px) minmax(0,1fr); row-gap:5px; }
-  .seriesVolume .jacket { grid-row:1/span 4; }
-  #books .seriesVolume > .bookFoot { grid-column:1/-1; width:100%; margin:12px 0 2px; }
-  .seriesVolume .bookFoot button { flex:1; min-width:fit-content; }
-  #books .seriesVolume > .issueList { grid-column:1/-1; }
-  #books .seriesVolume > p { font-size:13px; }
-  #books .seriesVolume .bookTitle { font-size:22px; }
   .issuePicker { align-self:start; }
   #books .emptyShelf { padding:24px; min-height:325px; justify-content:start; background:linear-gradient(#fbedd8 4%,#faebd6fa 29%,#f8ebd600 67%),url(/reading-room.webp) bottom center / 100% auto no-repeat,#faebd6; }
   #books .emptyShelf p { margin:6px 0 15px; font-size:14px; }
   .emptyShelf button { padding:10px 18px; }
-  .volumeActions > div { max-width:min(180px,44vw); min-width:0; }
-  .volumeActions label select { width:100%; }
   .readerBar { display:grid; grid-template-columns:1fr auto auto; gap:6px; min-height:0; padding:8px 0; }
   #readBook { grid-row:2; grid-column:1/-1; width:100%; text-align:center; font-size:13px; }
   .readerBar #back { justify-self:start; padding-left:0; }
@@ -331,7 +299,6 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   .collectionHeading h1 { font-size:22px; }
   #shelfFilter button { padding-inline:7px; }
   #shelfOptions > summary { padding-inline:6px; }
-  .seriesVolume .bookFoot button { padding-inline:9px; }
   .readerBar button { font-size:12px; padding-inline:6px; }
 }
 
@@ -383,8 +350,6 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
 #home .mediaInfo progress { margin-top:3px; height:3px; }
 #books .browseMore { display:flex; align-items:center; justify-content:flex-start; }
 .browseMore button { color:var(--accent); }
-#home:has(#lastReading:not([hidden])) ~ #books .seriesVolume { background:#edf1eb; grid-template-columns:105px minmax(0,1fr); padding:21px; }
-#home:has(#lastReading:not([hidden])) ~ #books .seriesVolume .bookTitle { font-size:22px; }
 @media (max-width:720px) {
   #lastReading { grid-template-columns:min(27vw,115px) minmax(0,1fr); gap:6px 16px; padding:16px; background:linear-gradient(160deg,#f6e7cd,#e5ece5); }
   #lastReading .jacket { grid-row:1/span 3; }
@@ -404,7 +369,6 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   .mediaTime { grid-row:2; grid-column:2; }
   .mediaInfo strong { grid-row:2; grid-column:1; }
   #home .mediaInfo progress { margin-top:1px; }
-  #home:has(#lastReading:not([hidden])) ~ #books .seriesVolume { grid-template-columns:29% minmax(0,1fr); padding:15px; }
 }
 @media (max-width:380px) {
   #lastReading { padding:14px; gap:6px 12px; }

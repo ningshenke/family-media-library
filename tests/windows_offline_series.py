@@ -12,11 +12,17 @@ from notebook import Client
 from windows_comic_upgrade import windows_host
 
 
-def prepare(root, count=26):
+def prepare(root, count=26, *, with_directory=False):
     group = root / "books" / "云海行舟"
     group.mkdir(parents=True)
     (group / "封面.pdf").write_bytes(pdf(.14))
     for n in range(1, count+1):
+        if with_directory and n == 3:
+            issue = group / "第003话"
+            issue.mkdir()
+            for i in range(3):
+                (issue / f"{i}.png").write_bytes(picture(20+n+i))
+            continue
         if n in (2, 25):
             (group / f"第{n:03}话.pdf").write_bytes(pdf(.21 + n/100))
             continue
@@ -27,7 +33,7 @@ def prepare(root, count=26):
 
 
 def exercise(root, host):
-    group = prepare(root)
+    group = prepare(root, with_directory=True)
     login = dict(name="馆员", password=secrets.token_hex(14))
     with windows_host(root, host, setup=True) as (guest, code):
         client = Client(guest.base, guest.call("/auth/setup", "POST", dict(login, code=code))["token"])
@@ -40,6 +46,9 @@ def exercise(root, host):
         assert len(chapters) == 27
         for i, item in enumerate(chapters):
             assert set(legacy["chapters"][i]) == {"label", "number", "book"}
+            if i == 3:
+                assert item["format"] == "comic-dir" and item["originalBytes"] is None
+                continue
             assert item["originalBytes"] == (group / (item["label"]+"."+item["format"])).stat().st_size
         with browser_session(guest.base, root, login["password"]) as run:
             assert "offlineSeries" in run(Path(__file__).with_name("offline_series_browser.cjs"))

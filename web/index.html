@@ -48,6 +48,7 @@
     <script src="/registration.js" defer></script>
     <script src="/backups.js" defer></script>
     <script src="/shelf.js" defer></script>
+    <script src="/book-gallery.js" defer></script>
     <script src="/family-search.js" defer></script>
     <script src="/browse.js" defer></script>
     <script src="/video-upload.js" defer></script>
@@ -75,6 +76,7 @@
     <script src="/chapter-summary.js" defer></script>
     <script src="/media-classes.js" defer></script>
     <link rel="stylesheet" href="/room.css" />
+    <link rel="stylesheet" href="/book-gallery.css" />
     <link rel="stylesheet" href="/film-library.css" />
     <link rel="stylesheet" href="/offline/cinema.css" />
     <script src="/room.js" defer></script>
@@ -261,6 +263,12 @@
         </div>
         <section id="libraryUploader" hidden><button id="closeUploader" class="quiet">收起上传</button></section>
         <div id="catalogBar">
+        <div id="libraryKinds" role="group" aria-label="作品类型" hidden>
+          <button data-kind="all" aria-pressed="true">全部</button>
+          <button data-kind="text" aria-pressed="false">文字</button>
+          <button data-kind="comic" aria-pressed="false">漫画</button>
+          <button data-kind="pdf" aria-pressed="false">PDF</button>
+        </div>
         <section id="shelfControls" hidden aria-label="书架筛选与排序">
           <div id="shelfFilter" role="group" aria-label="阅读状态">
             <button data-status="" aria-pressed="true">全部</button><button data-status="reading" aria-pressed="false">在读</button><button data-status="want" aria-pressed="false">想读</button><button data-status="finished" aria-pressed="false">已读</button>
@@ -289,7 +297,23 @@
           <button id="folderPrevious" hidden>上一页</button><button id="folderNext" hidden>下一页</button>
           <p id="folderReport" role="status"></p>
         </section>
+        <div id="libraryView" hidden>
+          <span id="libraryCount" role="status"></span>
+          <select id="libraryOrder" aria-label="排列作品">
+            <option value="title">按书名</option><option value="read">最近阅读</option>
+            <option value="author">按作者</option>
+          </select>
+          <button id="bookDensity" data-icon="grid" aria-label="切换到列表">列表</button>
+        </div>
         <div class="books" id="books"></div>
+        <dialog id="bookPanel" aria-labelledby="bookPanelTitle">
+          <div class="bookPanelHead">
+            <h2 id="bookPanelTitle"></h2>
+            <button id="closeBookPanel" data-icon="close" aria-label="关闭作品详情"></button>
+          </div>
+          <div id="bookOverview"></div>
+          <div id="bookDetails"></div>
+        </dialog>
       </section>
       <section id="noteLibrary" hidden>
         <button id="notesBack" class="quiet">← 返回书架</button>

@@ -58,7 +58,8 @@ async page => {
   await id("familyResults").waitFor();
   await check("林间");
   await navigate("library");
-  await page.locator("#books .seriesVolume").first().getByRole("button",{name:"连续阅读"}).click();
+  await page.locator("#books .seriesVolume .volumeMenu").first().click();
+  await page.locator("#bookPanel").getByRole("button",{name:"连续阅读"}).click();
   await id("strip").waitFor();
   await idle();
   await fits("miniPlayer");

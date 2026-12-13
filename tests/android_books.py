@@ -1,0 +1,65 @@
+"""Browse the book gallery and manage comic issues in the signed APK on a disposable portrait emulator."""
+import argparse
+from pathlib import Path
+import re
+import secrets
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk
+from windows_books import prepare, seed
+from windows_comic_upgrade import windows_host
+
+
+def exercise(root, args):
+    prepare(root)
+    adb = install_emulator_apk(args)
+
+    def bounds(label):
+        for n in controls(adb):
+            if (n.get("text") or n.get("content-desc") or "").startswith(label):
+                x, y, right, bottom = map(int, re.findall(r"\d+", n.get("bounds")))
+                if right > x and bottom > y:
+                    return x, y, right, bottom
+
+    def tap(label):
+        x, y, right, bottom = wait_for(lambda: bounds(label), label, 16)
+        if label.endswith("的更多操作") and bottom >= bounds("书房导航")[1]:
+            adb("shell", "input", "swipe", "480", "1630", "480", "1030", "330")
+            time.sleep(.6)
+            x, y, right, bottom = wait_for(lambda: bounds(label), label)
+        adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+
+    with windows_host(root, args.host, setup=True) as (guest, code):
+        account = dict(name="mobile", password=secrets.token_hex(10))
+        admin, _, group, _ = seed(root, guest, code, account)
+        origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
+        enter_room(adb, origin)
+        sign_in(adb, account)
+        wait_for(lambda: bounds("全套第 13 / 119 页"), "series progress")
+        tap("书库")
+        tap("漫画")
+        wait_for(lambda: bounds("4 部作品"), "grouped titles")
+        tap("切换到列表")
+        tap("云海行舟的更多操作")
+        tap("整套入架")
+        expected = {c["book"] for c in group}
+        wait_for(lambda: expected <= {b["id"] for b in admin.call("/books") if b["onShelf"]}, "series added")
+        tap("打开《云海行舟》")
+        wait_for(lambda: bounds("全部章节"), "issue browser")
+        tap("继续阅读")
+        wait_for(lambda: bounds("单页"), "strip mode")
+        wait_for(lambda: bounds("第005话"), "saved issue")
+        print("PASS Android shelf position, comic filter, list, series details, add all and resume")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, type=Path)
+    parser.add_argument("--apk", required=True, type=Path)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args())

@@ -88,6 +88,7 @@ async function resetSession() {
   originalManager.reset();
   libraryFolders.reset();
   personalShelf.reset();
+  bookGallery.reset();
   externalReaders.reset();
   backupPanel.close();
   registration.close();
@@ -126,6 +127,7 @@ function panel(name) {
   room.panel(name);
   activityMeter.setBook(name==="reader" ? reading?.book.id : null);
   familySearch.panelChanged(name);
+  if (name!=="collection") bookGallery.close();
   if (name!=="statistics") statistics.close();
   if (name !== "manage") {backupPanel.close(); registration.close();}
   if (name !== "sources") externalReaders.close();
@@ -179,7 +181,8 @@ async function loadCollection(view = collection) {
   const section = $("collection");
   section.inert = true;
   try {
-    const [books, series] = await Promise.all([api("/books"), api("/comic-series")]);
+    const [books, series] = await Promise.all([api("/books"), api("/comic-series?gallery=1")]);
+    bookGallery.close();
     library = books;
     comicSeries.load(series, books);
     collection = view;
@@ -214,49 +217,10 @@ function drawBooks() {
   grid.replaceChildren();
   const query = $("search").value.trim().toLocaleLowerCase();
   $("home").hidden = collection !== "shelf" || !!query || personalShelf.filtered();
-  room.recent($("home").hidden ? [] : library);
+  const recent=room.recent($("home").hidden ? [] : library);
   $("catalogBar").hidden = collection === "shelf" && !library.some(b => b.onShelf) && !query && !personalShelf.filtered();
-  const filtered = personalShelf.arrange(library.filter(
-    (b) =>
-      (collection === "library" || b.onShelf) &&
-      bookMetadata.matches(b,query),
-  ));
-  const grouped = comicSeries.cards(grid, query, collection, filtered);
-  for (const b of filtered) {
-    if (grouped.has(b.id)) continue;
-    const card = element("div", "", "book volume");
-    const meta = b.format === "network" ? "已缓存小说" :
-      (b.format === "comic-dir" ? "目录漫画" : b.format.toUpperCase()) +
-      " · " +
-      b.pages +
-      " 页" +
-      (b.page == null ? "" : " · 读到第 " + ((b.displayPage ?? b.page) + 1) + " 页");
-    card.append(
-      element("h2", b.title, "bookTitle"),
-      element("p", meta + personalShelf.describe(b), "meta"),
-    );
-    const description = bookMetadata.describe(b);
-    if (description) card.append(element("p", description, "bookMetadata"));
-    const foot = element("div", "", "bookFoot");
-    const read = button(b.page == null ? "阅读" : "继续阅读", () => openBook(b), "primary");
-    const options = element("details", "", "flyout volumeActions");
-    const toggle = element("summary", "•••");
-    toggle.setAttribute("aria-label", b.title + "的更多操作");
-    const actions = element("div", "");
-    actions.append(
-      button(b.onShelf ? "移出书架" : "加入书架", async () => {
-        await api("/books/" + b.id + "/shelf", "PUT", { on: !b.onShelf });
-        await loadCollection();
-      }),
-    );
-    if (b.metadata) actions.append(button(user.admin || b.format === "network" ? "编辑资料" : "查看资料", () => bookMetadata.open(b)));
-    if (b.onShelf && b.shelf) actions.append(personalShelf.control(b));
-    options.append(toggle, actions);
-    foot.append(read,options);
-    card.append(foot);
-    grid.append(card);
-    bookCovers.mount(card, b, b.title, read);
-  }
+  const eligible = personalShelf.arrange(library.filter(b => collection === "library" || b.onShelf));
+  bookGallery.draw(grid,comicSeries.works(eligible,query),recent);
   if (!grid.childElementCount) {
     room.empty(grid, query, collection === "shelf");
   }
@@ -619,6 +583,7 @@ initVideoUploads();
 initBookUploads();
 libraryFolders.init();
 personalShelf.init();
+bookGallery.init();
 externalReaders.init();
 passwords.init();
 registration.init();

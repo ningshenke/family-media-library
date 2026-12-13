@@ -18,7 +18,7 @@ run(async({evaluate,until})=>{
   await evaluate('document.querySelector("#originalManager summary").click()');
   await relocate("甲","临时");await relocate("临时","甲");
   await evaluate('document.querySelector("button[data-view=library]").click()');
-  const book='[...document.querySelectorAll("#books .book")].find(b=>b.textContent.includes("潮汐") && b.textContent.includes("目录漫画"))';
+  const book='[...document.querySelectorAll("#books .book")].find(b=>b.textContent.includes("潮汐") && b.textContent.includes("图片目录"))';
   await until(book+' && '+idle,"restored directory comic");await evaluate(book+'.querySelector("button.primary").click()');
   await until('document.querySelector("#comicReader img")?.naturalWidth===1',"rendered comic page");
 },{login:true,openVideos:false,path:"/"}).catch(e=>{console.error(e.message);process.exitCode=1});

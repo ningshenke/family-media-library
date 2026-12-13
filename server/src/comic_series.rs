@@ -22,6 +22,7 @@ pub struct Chapter {
 #[derive(Deserialize)]
 pub struct Options {
     offline: Option<u8>,
+    gallery: Option<u8>,
 }
 
 #[derive(Serialize)]
@@ -36,10 +37,16 @@ struct Download {
 pub struct Series {
     folder: String,
     chapters: Vec<Chapter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview: Option<String>,
 }
 
-fn chapter(name: &str, book: String) -> Option<Chapter> {
-    let label = Path::new(name).file_stem()?.to_str()?;
+fn chapter(name: &str, book: String, directory: bool) -> Option<Chapter> {
+    let label = if directory {
+        name
+    } else {
+        Path::new(name).file_stem()?.to_str()?
+    };
     let number = if label == "封面" || label.eq_ignore_ascii_case("cover") {
         None
     } else {
@@ -72,32 +79,55 @@ pub async fn list(
         user(db, &key)?;
         let offline = options.offline == Some(1);
         let root = if offline { books.canonicalize().ok() } else { None };
-        let mut query = db.prepare("SELECT l.path,l.book,b.format,b.pages FROM shared_locations l JOIN books b ON b.id=l.book WHERE b.format IN ('pdf','cbz') ORDER BY l.path")?;
+        let mut query = db.prepare("SELECT l.path,l.book,b.format,b.pages FROM shared_locations l JOIN books b ON b.id=l.book WHERE b.format IN ('pdf','cbz','comic-dir') ORDER BY l.path")?;
         let mut groups: BTreeMap<String, Vec<Chapter>> = BTreeMap::new();
+        let mut directories = BTreeMap::new();
+        let mut archives: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut rows = query.query([])?;
         while let Some(row) = rows.next()? {
             let path: String = row.get(0)?;
+            let format: String = row.get(2)?;
+            if options.gallery == Some(1) && format == "comic-dir" {
+                directories.insert(path.clone(), row.get::<_, String>(1)?);
+            }
             let Some((folder, name)) = path.rsplit_once('/') else { continue };
             if folder == "上传" { continue; }
-            if let Some(mut item) = chapter(name, row.get(1)?) {
+            // Only independently indexed directories have a book ID here. Volumes of
+            // one directory book stay in that book's own table of contents.
+            if let Some(mut item) = chapter(name, row.get(1)?, format == "comic-dir") {
+                if options.gallery == Some(1) && format == "cbz" {
+                    archives.entry(folder.to_owned()).or_default().push(name.to_owned());
+                }
                 if offline {
                     // Size is only an estimate. Don't read/hash whole PDFs for a selection UI.
-                    let original_bytes = root.as_ref().and_then(|dir| {
+                    let original_bytes = root.as_ref().filter(|_| format != "comic-dir").and_then(|dir| {
                         let file = dir.join(&path).canonicalize().ok()?;
                         if !file.starts_with(dir) { return None; }
                         let meta = file.metadata().ok()?;
                         meta.is_file().then_some(meta.len())
                     });
-                    item.download = Some(Download {format: row.get(2)?, pages: row.get(3)?, original_bytes});
+                    item.download = Some(Download {format, pages: row.get(3)?, original_bytes});
                 }
                 groups.entry(folder.to_owned()).or_default().push(item);
             }
         }
         let mut series = Vec::new();
+        // A CBZ-only folder also has a legacy directory book made of the first
+        // image from each archive. Fold it only on an exact path set match.
+        let mut pages = db.prepare("SELECT file,entry IS NOT NULL FROM comic_pages WHERE book=? ORDER BY file")?;
         for (folder, mut chapters) in groups {
             if chapters.iter().filter(|c| c.number.is_some()).take(2).count() < 2 { continue; }
             chapters.sort_by(|a,b| a.number.cmp(&b.number).then_with(||crate::comic::natural(&a.label,&b.label)));
-            series.push(Series { folder, chapters });
+            let preview = match (directories.get(&folder), archives.get(&folder)) {
+                (Some(id), Some(names)) if names.len() == chapters.len() => {
+                    let files = pages.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?
+                        .collect::<std::result::Result<Vec<_>,_>>()?;
+                    (files.len() == names.len() && files.iter().zip(names)
+                        .all(|((file,entry),name)| *entry && file == name)).then(|| id.clone())
+                }
+                _ => None,
+            };
+            series.push(Series { folder, chapters, preview });
         }
         Ok(Json(series))
     }).await

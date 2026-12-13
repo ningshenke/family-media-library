@@ -21,7 +21,7 @@ def exercise(root, args):
     def tap(label):
         tap_control(adb, "text", label)
 
-    prepare(root, 3)
+    prepare(root, 3, with_directory=True)
     with windows_host(root, args.host, setup=True) as (guest, code):
         account = dict(name="mobile", password=secrets.token_hex(10))
         admin = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
@@ -70,7 +70,7 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
         if visible("1 / 3") or visible("2 / 3"):
             break
-    wait_for(lambda: visible("第003话 ▾"), "volume key crossed from PDF to CBZ")
+    wait_for(lambda: visible("第003话 ▾"), "volume key crossed from PDF to image directory")
     page = next(n.get("text") for n in controls(adb) if n.get("text") in ("1 / 3", "2 / 3", "3 / 3"))
     enter_room(adb, origin, offline=True)
     tap("阅读 · 第003话")

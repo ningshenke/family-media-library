@@ -57,7 +57,8 @@ async page => {
     await el("back").click();
     await el("collection").waitFor();
     await page.locator('button[data-view="library"]').click();
-    await card.getByRole("button",{name:"继续阅读",exact:true}).click();
+    await card.locator(".volumeMenu").click();
+    await el("bookPanel").getByRole("button",{name:"继续阅读",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#readBook").textContent.includes("第002话") && document.querySelector("#position").textContent.startsWith("2 / "));
     await drawn();
     return {resumed:true,chapters:options.length+1};

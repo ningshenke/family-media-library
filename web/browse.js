@@ -111,6 +111,7 @@ const libraryFolders = (() => {
     $("folderToggle").textContent = active ? "全部书籍" : "按目录浏览";
     $("folderPanel").hidden = !active;
     $("bookSearchLabel").hidden = $("books").hidden = active;
+    bookGallery.visibility();
     if (active) await load();
   }
   async function apply(command) {
@@ -138,9 +139,7 @@ const libraryFolders = (() => {
       ),
     ].join(" ");
     selected.clear();
-    library = await api("/books");
-    drawBooks();
-    await load();
+    await loadCollection();
   }
   function init() {
     $("folderToggle").onclick = () =>
