@@ -756,9 +756,12 @@ async function synchronize(background=false) {
     list("notes", owner),
   ]);
   const books = await list("books", owner);
-  const count = positions.concat(notes).filter((n) => n.conflict).length +
+  const media=await downloadShelf.mediaSnapshot(account);
+  if(!sameLogin() || account!==owner)return;
+  const points=Array.from(media.points.values());
+  const count = positions.concat(notes,points).filter((n) => n.conflict).length +
     books.filter(b=>b.shelfDraft?.conflict).length;
-  const pending = positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
+  const pending = media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
     books.some(b=>b.shelfDraft || b.pendingOpen);
   tell(count ? "有 " + count + " 项在另一端也发生了变化，请处理冲突。" :
     pending ? "本机仍有变更等待同步。" : "已与服务器同步。");

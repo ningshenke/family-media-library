@@ -34,6 +34,7 @@
     <script src="/offline/cinema.js" defer></script>
     <script src="/offline/media-time.js" defer></script>
     <script src="/offline/media-store.js" defer></script>
+    <script src="/offline/media-sets.js" defer></script>
     <script src="/offline/audio-guide.js" defer></script>
     <script src="/offline/media.js" defer></script>
     <script src="/offline/book-transfer.js" defer></script>
@@ -86,6 +87,16 @@
           <div id="localTypes" role="group" aria-label="下载分类"></div>
         </div>
         <div id="books"></div>
+        <dialog id="setDialog" aria-labelledby="setTitle">
+          <div class="setHead"><h2 id="setTitle"></h2><button id="setClose" aria-label="关闭目录" autofocus>×</button></div>
+          <div class="setTools">
+            <input type="search" id="setQuery" aria-label="在下载中查找" />
+            <select id="setSeason" aria-label="选择季"></select>
+            <button id="setRecent">上次播放</button>
+          </div>
+          <div id="setInfo" aria-live="polite"></div>
+          <div id="setRows"></div>
+        </dialog>
         <div id="localEmpty" hidden></div>
       </section>
       <section id="media" hidden>
@@ -93,8 +104,8 @@
         <h1>离线影音</h1>
         <button id="mediaResumeListening" hidden>继续上次后台收听</button>
         <div id="mediaNow"></div>
+        <p id="mediaStatus" role="status"></p>
         <p id="mediaSpace"></p>
-        <ul id="mediaSaved"></ul><button id="mediaResumeAll" hidden>继续全部未完成下载</button>
         <div id="mediaConflicts"></div><button id="mediaSync">同步影音进度</button>
         <h2>下载影音</h2>
         <form id="mediaSearch"><label>媒体库<select id="mediaKind"><option value="music">音乐</option><option value="audiobook">有声书</option><option value="video">影片</option><option value="nas">家庭网络存储</option></select></label>
@@ -102,7 +113,9 @@
         <ul id="mediaMatches"></ul><button id="mediaMore" hidden>更多结果</button>
         <label><input type="checkbox" id="mediaCompatible"> 下载兼容影片（H.264，首次转换需要等待）</label>
         <button id="mediaDownload" disabled>下载所选</button><button id="mediaPause" hidden>暂停下载</button>
-        <p id="mediaStatus" role="status"></p>
+        <h2>本机文件</h2>
+        <button id="mediaResumeAll" hidden>继续全部未完成下载</button>
+        <ul id="mediaSaved"></ul>
       </section>
       <section id="choose" hidden>
         <button id="chooseBack">← 我的下载</button>

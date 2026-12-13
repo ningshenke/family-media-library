@@ -1,5 +1,5 @@
 /* Local collection, transfer queue and space manager. Keep reading pages independent. */
-body:has(#shelf:not([hidden])), #spaceDialog {
+body:has(#shelf:not([hidden]),#media:not([hidden])), #spaceDialog,#setDialog {
   --paper:#f6f6f1; --surface:#fff; --ink:#172e2a; --hint:#546b63; --wash:#e3efe8;
   --line:#dbe4df; --action:#196151; --row:#eef2ee; --base:#fff;
   color:var(--ink); background:var(--paper);
@@ -99,7 +99,28 @@ body:has(#shelf:not([hidden])) #message:empty { display:none; }
 }
 #books .localMedia .downloadArt { grid-row:1/5; }
 #books .localMedia .downloadArt span { display:none; }
-#books .localMedia[data-kind=music] .downloadArt { border-radius:50%; box-shadow:inset 0 0 0 5px #1b22272e,inset 0 0 0 7px #ffffff24; }
+#books .mediaArt { isolation:isolate; }
+#books [data-kind=music] .mediaArt i {
+  position:absolute; inset:6px -12px -7px 11px; border-radius:50%;
+  background:radial-gradient(circle,#fff8d9 1px,#a24e42 2px 11px,transparent 12px),
+    repeating-radial-gradient(circle,#14171c55 0 1px,transparent 1px 3px),conic-gradient(#12171a,#484047,#12171a,#37323b,#12171a);
+}
+#books [data-kind=music] .mediaArt svg { display:none; }
+#books [data-kind=video] .mediaArt {
+  background:radial-gradient(circle at 72% 31%,#fae4b2 0 7px,transparent 8px),
+    linear-gradient(#425876,#b5b9b5 58%,#476067);
+}
+#books [data-kind=video] .mediaArt i {
+  position:absolute; inset:0; background:#213a48;
+  clip-path:polygon(0 48%,24% 34%,57% 64%,78% 50%,100% 62%,100% 100%,0 100%);
+}
+#books [data-kind=video] .mediaArt::before {
+  inset:0; width:auto; height:auto; transform:none; background:#506f76;
+  clip-path:polygon(0 45%,35% 19%,62% 50%,95% 31%,100% 38%,100% 100%,0 100%);
+}
+#books [data-kind=video] .mediaArt svg { position:absolute; bottom:6px; left:8px; width:18px; height:18px; }
+#books [data-kind=audiobook] .mediaArt { width:55px; height:74px; margin-left:4px; border-radius:4px 9px 9px 4px; box-shadow:inset 5px 0 #192a2640,0 3px 5px #172e2a25; }
+#books [data-kind=audiobook] .mediaArt i { position:absolute; inset:6px; border-block:1px solid #ffdda77a; }
 #shelf .downloadArt svg { width:28px; height:28px; stroke-width:1.35; }
 .downloadArt > .offlineCover { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; margin:0; background:var(--surface); }
 #books .localBook > :is(.actions,details,progress) { grid-column:1/-1; }
@@ -120,8 +141,56 @@ body:has(#shelf:not([hidden])) #message:empty { display:none; }
 #localEmpty strong { display:block; font-size:17px; color:var(--ink); margin:12px 0; }
 #spaceDialog { padding:20px; width:min(94vw,580px); border:0; border-radius:20px; max-height:92dvh; }
 #spaceDialog[open] { display:flex; flex-direction:column; gap:12px; }
-#spaceDialog::backdrop { background:#0a211f91; }
-body:has(#spaceDialog[open]) { overflow:hidden; }
+#spaceDialog::backdrop,#setDialog::backdrop { background:#0a211f91; }
+body:has(#spaceDialog[open],#setDialog[open]) { overflow:hidden; }
+#books .mediaSet > .setActions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+#books .setActions button { color:var(--action); padding:5px 10px; margin-left:-10px; background:none; border:0; font-weight:600; }
+#books .setActions small,#setInfo,#setRows small { color:var(--hint); font-size:13px; }
+#books .mediaSet > .localPosition { color:var(--action); }
+#setDialog { max-height:88dvh; width:min(94vw,560px); padding:16px 20px; border:0; border-radius:20px; }
+#setDialog[open] { display:flex; flex-direction:column; gap:10px; }
+.setHead,.setTools { display:flex; gap:8px; align-items:center; }
+#setTitle { flex:1; font-size:20px; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#shelf #setClose { font-size:24px; background:none; padding:0; width:42px; border:0; }
+#setQuery { flex:1; min-width:5em; font-size:16px; color:var(--ink); border:1px solid var(--line); border-radius:11px; min-height:44px; background:var(--surface); }
+#setSeason { max-width:32%; width:auto; }
+#shelf .setTools button,#shelf .setTools select { padding-inline:7px; }
+#setRows { min-height:0; overflow:auto; overscroll-behavior:contain; }
+.setRow { display:flex; align-items:center; border-top:1px solid var(--line); }
+#shelf .setRow button { display:flex; align-items:center; border:0; background:none; padding:8px; min-width:44px; justify-content:center; }
+#shelf .setRow button:first-child { flex:1; min-width:0; text-align:left; gap:12px; min-height:58px; }
+.setRow button > span:first-child { color:var(--hint); text-align:center; font-size:13px; min-width:1.7em; }
+.setRow button > span:last-child { flex:1; min-width:0; overflow-wrap:anywhere; }
+.setRow strong { font-size:15px; font-weight:550; }
+.setRow small { display:block; margin-top:4px; }
+.setRow[aria-current],.setRow:focus-within { background:var(--wash); border-radius:10px; border-color:transparent; }
+.setRow[aria-current] strong { color:var(--action); }
+#media h1 { font:700 26px/1.3 system-ui,sans-serif; }
+#media :is(#mediaBack,#mediaSync,#mediaResumeListening) { background:var(--wash); color:var(--action); border:0; }
+#media > button,#media li button,#mediaSearch :is(button,input,select),#mediaNow > button { min-height:42px; border-radius:10px; font-size:14px; margin:3px; }
+#mediaSearch button,#media #mediaDownload { background:var(--action); color:var(--base); border-color:transparent; }
+#mediaSearch { display:flex; align-items:end; gap:8px; flex-wrap:wrap; }
+#mediaSearch label { margin:0; flex:1; min-width:min(100%,10rem); color:var(--hint); font-size:14px; }
+#mediaSearch :is(input,select) { margin-inline:0; display:block; width:100%; font-size:16px; }
+#mediaSaved li,#mediaMatches li { border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+#mediaSaved li > p,#mediaSpace { font-size:14px; color:var(--hint); }
+#mediaSaved li button:last-child { color:var(--hint); border:0; background:none; }
+#mediaMatches label:has(>input[type=checkbox]) { display:flex; align-items:center; gap:10px; min-height:44px; margin:0; }
+#mediaMatches input[type=checkbox],#mediaCompatible { flex:none; height:20px; width:20px; accent-color:var(--action); }
+#mediaNow:not(:empty) { padding:14px; background:var(--surface); border-radius:16px; scroll-margin-top:52px; overflow-wrap:anywhere; }
+#mediaNow > p { font-size:14px; margin:0; color:var(--hint); }
+#media:has(#mediaNow:not(:empty)) > :is(h1,#mediaResumeListening) { display:none; }
+#mediaNow:not(:empty) ~ :is(h2,#mediaSearch,#mediaMatches,#mediaMore,label,#mediaDownload,#mediaResumeAll,#mediaSaved) { display:none; }
+#mediaNow:not(:empty) { margin-top:12px; }
+#mediaNow > button { background:var(--wash); color:var(--action); border:0; }
+#mediaNow > button:first-of-type { background:none; color:var(--hint); }
+#mediaBack { scroll-margin-top:12px; }
+#mediaStatus:empty { display:none; }
+#mediaStatus { color:var(--action); overflow-wrap:anywhere; }
+#media li:focus-within { background:var(--wash); }
+@media (hover:hover) {
+  .setRow:hover { background:var(--wash); border-radius:10px; }
+}
 #spaceTitle { margin:0; font-size:20px; }
 #spaceSummary > strong { display:block; font-size:21px; font-variant-numeric:tabular-nums; }
 #spaceSummary > span,#spaceInfo,#spaceList small,.usageLegend { font-size:13px; color:var(--hint); }
@@ -158,7 +227,11 @@ body:has(#spaceDialog[open]) { overflow:hidden; }
   #books > .localMedia { gap:3px 10px; }
   #shelf #books .localMedia > button:last-child { min-height:36px; }
   #books > .localBook { padding:14px; }
-  #spaceDialog { margin:auto 0 0; width:100%; max-width:none; max-height:96dvh; padding:16px; border-radius:20px 20px 0 0; }
+  #spaceDialog,#setDialog { margin:auto 0 0; width:100%; max-width:none; max-height:96dvh; padding:16px; border-radius:20px 20px 0 0; }
+  #setDialog { max-height:86dvh; padding-bottom:max(16px,env(safe-area-inset-bottom)); }
+  #mediaSearch label:last-of-type { flex-basis:100%; }
+  #mediaSearch button { margin:0; width:100%; }
+  body:has(#media:not([hidden])) header { flex-wrap:wrap; overflow-wrap:anywhere; font-size:14px; }
 }
 @media(max-height:530px) {
   #spaceDialog[open] { display:block; }
@@ -167,7 +240,7 @@ body:has(#spaceDialog[open]) { overflow:hidden; }
   .spaceEnd { position:sticky; bottom:-16px; padding:8px 0; background:var(--paper); }
 }
 @media(prefers-color-scheme:dark) {
-  body:has(#shelf:not([hidden])),#spaceDialog {
+  body:has(#shelf:not([hidden]),#media:not([hidden])),#spaceDialog,#setDialog {
     --paper:#13201d; --surface:#1e302c; --ink:#eef4ee; --hint:#b5c9bf; --action:#93d5bc;
     --base:#113b32; --wash:#27483d; --line:#365247; --row:#283832;
   }

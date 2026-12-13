@@ -8,6 +8,13 @@ pub(super) fn routes() -> Router<Store> {
         .route("/api/v1/nas/{id}/files/{file}/download-progress", put(save))
 }
 
+fn series(id: &str, title: &str, season: Option<u16>, episode: Option<u16>) -> Value {
+    match (season, episode) {
+        (Some(s), Some(e)) => json!({"id":id,"title":title,"season":s,"episode":e}),
+        _ => Value::Null,
+    }
+}
+
 pub(crate) fn catalog(
     db: &Connection,
     uid: i64,
@@ -18,7 +25,7 @@ pub(crate) fn catalog(
 ) -> Result<Json<Value>> {
     let sql = format!(
         "SELECT f.id,l.id,l.name,f.name,f.mime,w.id,w.title,coalesce(w.audio_kind,w.kind),i.ordinal,
-        EXISTS(SELECT 1 FROM nas_sidecar_links j JOIN nas_sidecar_files a ON a.id=j.sidecar WHERE j.file=f.id AND a.format='ASS')
+        EXISTS(SELECT 1 FROM nas_sidecar_links j JOIN nas_sidecar_files a ON a.id=j.sidecar WHERE j.file=f.id AND a.format='ASS'),i.season,i.episode
         FROM nas_files f JOIN nas_libraries l ON l.id=f.library
         JOIN nas_work_items i ON i.file=f.id JOIN nas_works w ON w.id=i.work
         WHERE {ACCESS} AND f.available AND (?3 IS NULL OR f.id=?3)
@@ -40,8 +47,10 @@ pub(crate) fn catalog(
         } else {
             "audiobook"
         };
+        let title: String = row.get(6)?;
         items.push(json!({"id":fid,"library":row.get::<_,String>(1)?,"detail":row.get::<_,String>(2)?,
-            "title":row.get::<_,String>(3)?,"mime":mime,"collectionId":work,"collection":row.get::<_,String>(6)?,
+            "title":row.get::<_,String>(3)?,"mime":mime,"collectionId":work,"collection":title,
+            "series":series(&work,&title,row.get(10)?,row.get(11)?),
             "canReadEmbedded":embedded && embedded::supported(&mime),
             "kind":kind,"ordinal":row.get::<_,i64>(8)?,"hasStyledSubtitles":matches!(mime.as_str(),
             "video/mp4" | "video/quicktime" | "video/x-matroska" | "video/webm") && row.get::<_,bool>(9)?,"work":fid,"progress":point(db,uid,&work,&fid)?}));
@@ -54,23 +63,40 @@ pub(crate) fn catalog(
 }
 fn point(db: &Connection, uid: i64, work: &str, fid: &str) -> Result<Value> {
     let (ms, revision, finished) = listen::position(db, uid, fid)?;
+    let order: Option<i64> = db
+        .query_row(
+            "SELECT seq FROM nas_play_events WHERE user_id=? AND file=? AND revision=?",
+            params![uid, fid, revision],
+            |r| r.get(0),
+        )
+        .optional()?;
     Ok(
-        json!({"chapter":fid,"positionMs":ms,"revision":revision,"finished":finished,
+        json!({"chapter":fid,"positionMs":ms,"revision":revision,"finished":finished,"playOrder":order,
         "durationMs":0,"workRevision":listen::latest(db,uid,work)?,"collectionId":work}),
     )
 }
-pub(crate) fn read_position(db: &Connection, key: &str, lib: &str, fid: &str) -> Result<Value> {
+pub(crate) fn read_position(
+    db: &Connection,
+    key: &str,
+    lib: &str,
+    fid: &str,
+) -> Result<(Value, Value)> {
     let uid = access(db, key, lib)?;
-    let work: String = db
+    let (work, meta) = db
         .query_row(
-            "SELECT i.work FROM nas_work_items i JOIN nas_files f ON f.id=i.file
+            "SELECT i.work,w.title,i.ordinal,i.season,i.episode FROM nas_work_items i JOIN nas_files f ON f.id=i.file JOIN nas_works w ON w.id=i.work
         WHERE f.available AND f.library=? AND i.file=?",
             params![lib, fid],
-            |r| r.get(0),
+            |r| {
+                let id:String=r.get(0)?;
+                let title:String=r.get(1)?;
+                let info=series(&id,&title,r.get(3)?,r.get(4)?);
+                Ok((id,json!({"collection":title,"ordinal":r.get::<_,i64>(2)?,"series":info})))
+            },
         )
         .optional()?
         .ok_or_else(missing)?;
-    point(db, uid, &work, fid)
+    Ok((point(db, uid, &work, fid)?, meta))
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,7 +119,7 @@ async fn save(
     }
     s.work(move |db| {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let current = read_position(&tx, &key, &lib, &fid)?;
+        let (current, _) = read_position(&tx, &key, &lib, &fid)?;
         if current["revision"] != p.revision
             || current["workRevision"] != p.work_revision
             || current["collectionId"] != p.collection_id

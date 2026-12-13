@@ -49,6 +49,7 @@ const downloadShelf=(()=>{
     }
   }
   function reset(){
+    mediaSets.close();
     records=[];summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";
     $("localQuery").value="";$("localOrder").value="recent";
     $("spaceDialog").close();
@@ -63,7 +64,10 @@ const downloadShelf=(()=>{
     const cover=el.querySelector(":scope > .offlineCover") || seriesCover?.cloneNode();
     const seed=Array.from(title).reduce((n,c)=>(n*31+c.codePointAt(0))%5,0);
     thumb.dataset.tone=String(seed);
-    thumb.append(icon(kind),node("span",names[kind]));
+    if(el.classList.contains("localMedia")){
+      thumb.classList.add("mediaArt");
+      thumb.append(node("i"),icon(kind));
+    }else thumb.append(icon(kind),node("span",names[kind]));
     if(cover){cover.onerror=()=>cover.remove();thumb.append(cover);}
     el.prepend(thumb);
   }
@@ -87,11 +91,11 @@ const downloadShelf=(()=>{
     const box=card(m.title);
     box.classList.add("localBook","localMedia");box.dataset.kind=m.kind;
     art(box,m.kind,m.title);
-    box.append(node("p",[m.collection,m.detail,names[m.kind],size(m.bytes)].filter(Boolean).join(" · ")));
+    box.append(node("p",[m.series?mediaSets.label(m):m.collection,m.detail,m.series?"":names[m.kind],size(m.bytes)].filter(Boolean).join(" · ")));
     const here=point?.chapter===m.id,at=here?point.positionMs:m.positionMs;
     const parts=[];
     if(m.unavailable)parts.push("原件暂不可用");
-    else if(here && point.finished)parts.push("已完成");
+    else if(here && mediaStore.finished(point))parts.push("已完成");
     else if(at>0)parts.push("上次 "+cinema.clock(at/1000));
     if(point?.conflict)parts.push("进度待核对");else if(point?.dirty)parts.push("进度待同步");
     if(parts.length)box.append(node("div",parts.join(" · "),"localPosition"));
@@ -149,7 +153,7 @@ const downloadShelf=(()=>{
   }
   function filter(){
     const q=fold($("localQuery").value.trim()), order=$("localOrder").value;
-    const matches=summaries.filter(r=>r.words.includes(q));
+    const matches=summaries.filter(r=>r.filter?r.filter(q):r.words.includes(q));
     for(const b of $("localTypes").children){
       const key=b.dataset.type;
       const count=matches.filter(v=>key==="all" || v.kind===key).length;
@@ -198,14 +202,19 @@ const downloadShelf=(()=>{
     }
     summaries=[...groups.values()];
     for(const row of summaries)bookCard(row);
-    for(const m of media.items.filter(ready)){
-      const point=media.points.get(mediaStore.work(m));
-      const row={item:m,title:m.title,kind:m.kind,bytes:m.bytes,
-        reason:point?.conflict?"有冲突":point?.dirty?"待同步":""};
-      copies.push(row);
-      summaries.push({...row,el:mediaCard(m,point),words:fold([m.title,m.collection,m.detail].join(" ")),
-        used:latest(m,point?.chapter===m.id?point:null),downloaded:m.downloaded || 0});
+    const local=mediaSets.collect(media);
+    for(const row of local.copies)copies.push(row);
+    for(const set of local.sets){
+      if(set.rows.length>1)set.el=mediaSets.cardFor(set,art,icon);
+      else {
+        const {item,point}=set.best;
+        set.title=item.title;
+        set.words=fold([item.title,item.collection,item.series?.title,mediaSets.label(item),item.detail].join(" "));
+        set.el=mediaCard(item,point);
+      }
+      summaries.push(set);
     }
+    mediaSets.refresh(local.sets);
     records=copies;
     const partial=bookJobs.map(b=>({kind:bookKind(b),bytes:bytes(b)})).concat(media.items.filter(m=>!ready(m)));
     const used=sum(copies)+sum(partial);
@@ -255,7 +264,8 @@ const downloadShelf=(()=>{
     snapshot=[...records].sort((a,b)=>b.bytes-a.bytes || compare(a,b)).map(r=>{
       const line=node("label"),input=node("input"),detail=node("span");
       input.type="checkbox";input.disabled=!!r.reason;input.onchange=selection;
-      detail.append(node("strong",r.title),node("small",[names[r.kind],r.item?.collection,r.reason].filter(Boolean).join(" · ")));
+      detail.append(node("strong",r.title),node("small",[names[r.kind],r.item?.series?.title || r.item?.collection,
+        r.item && mediaSets.label(r.item),r.reason].filter(Boolean).join(" · ")));
       line.append(input,detail,node("span",size(r.bytes)));list.append(line);
       return {...r,line,input};
     });
@@ -292,6 +302,7 @@ const downloadShelf=(()=>{
     }
   }
   function init(){
+    mediaSets.init();
     for(const b of document.querySelectorAll("#shelf [data-symbol]"))b.prepend(icon(b.dataset.symbol));
     $("localQuery").parentElement.prepend(icon("search"));
     for(const key of Object.keys(names)){

@@ -25,8 +25,10 @@ const mediaStore=(()=>{
   }
   const key=m=>(m.library?"nas":m.kind)+"/"+m.id;
   const work=m=>(m.library?"nas":m.kind)+"/"+m.work;
-  const sameAlbum=(a,b)=>a.kind===b.kind && (a.library || b.library?
-    a.library===b.library && a.collectionId===b.collectionId:a.work===b.work);
+  const albumId=m=>m.library?m.collectionId:m.work;
+  const sameAlbum=(a,b)=>a.owner===b.owner && a.kind===b.kind && a.library===b.library &&
+    Boolean(albumId(a)) && albumId(a)===albumId(b);
+  const byTrack=(a,b)=>a.ordinal-b.ordinal || a.title.localeCompare(b.title,"zh-CN",{numeric:true}) || a.id.localeCompare(b.id);
   const rows=(table,owner)=>tx([table],false,s=>read(s.getAll(prefix(owner))));
   function page(table,owner,after,limit,select){
     const range=after ? IDBKeyRange.bound([owner,after],[owner,[]],true) : prefix(owner);
@@ -62,13 +64,14 @@ const mediaStore=(()=>{
         if(m.generation && row?.generation!==m.generation)throw Error("这份下载已变化，请刷新后重试。");
         if(!row){
           if(!m.progress)throw Error("下载任务已被移除，请重新选择。");
-          row={owner,key:k,id:m.id,kind:m.kind,work:m.work,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal,
+          row={owner,key:k,id:m.id,kind:m.kind,work:m.work,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal,series:m.series,
             library:m.library,collectionId:m.collectionId,subtitle:m.subtitle || null,pictureLabel:m.pictureLabel,compatible:!m.library && m.kind==="video" && compatible,bytes:0,size:null,generation:uid()};
           await read(items.add(row));
         }else if(m.library && m.progress && (row.subtitle || null)!==(m.subtitle || null)){
           throw Error("「"+m.title+"」在设备上已有另一种下载版本。如要更换字幕，请先移除这份本机下载。");
-        }else if((m.library || m.kind==="music") && m.progress && row.work===m.work){
+        }else if(m.progress && row.work===m.work){
           Object.assign(row,{collectionId:m.collectionId,kind:m.kind,unavailable:false,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal});
+          if("series" in m)row.series=m.series;
           await read(items.put(row));
         }
         if(m.progress){
@@ -123,7 +126,7 @@ const mediaStore=(()=>{
       const blob=new Blob(chunks.map(c=>c.blob),{type:m.type});
       if(blob.size!==m.size)throw Error("本机下载不完整，请重新下载。");
       const p=await read(points.get([owner,work(m)]));
-      return {m,blob,ms:p?.finished?0:p?.chapter===m.id?p.positionMs:(m.positionMs || 0)};
+      return {m,blob,ms:p?.chapter===m.id?(finished(p)?0:p.positionMs):(m.positionMs || 0)};
     });
   }
   async function checkpoint(m,positionMs,durationMs,expected,finished=false){
@@ -136,7 +139,7 @@ const mediaStore=(()=>{
       const p=await read(points.get([m.owner,work(m)]));
       if(expected && (p.conflict || p.chapter!==expected.chapter || p.positionMs!==expected.positionMs || p.durationMs!==expected.durationMs))
         throw Error("收听位置已经变更，请返回离线影音核对");
-      if(p.chapter===m.id && p.positionMs===positionMs && p.durationMs===durationMs && (!m.library || p.finished===finished))return;
+      if(p.chapter===m.id && p.positionMs===positionMs && p.durationMs===durationMs && Boolean(p.finished)===finished)return;
       latest.positionMs=positionMs;
       latest.openedAt=Date.now();
       await read(items.put(latest));
@@ -164,12 +167,22 @@ const mediaStore=(()=>{
     });
   }
   const point=(owner,key)=>tx(["points"],false,points=>read(points.get([owner,key])));
-  async function availability(owner,key,unavailable){
+  const finished=p=>p.library?Boolean(p.finished):p.durationMs>0 && p.positionMs>=p.durationMs;
+  async function availability(owner,key,unavailable,meta,remote){
     return tx(["items"],true,async items=>{
       const row=await read(items.get([owner,key]));
-      if(row && Boolean(row.unavailable)!==unavailable){
-        row.unavailable=unavailable;await read(items.put(row));
+      if(!row)return;
+      let changed=Boolean(row.unavailable)!==unavailable;
+      if(meta && !unavailable){
+        const patch={series:meta.series};
+        if(row.library && remote?.collectionId)Object.assign(patch,{
+          collectionId:remote.collectionId,collection:meta.collection,ordinal:meta.ordinal
+        });
+        for(const [k,v] of Object.entries(patch)){
+          if(v!==undefined && JSON.stringify(v)!==JSON.stringify(row[k])){row[k]=v;changed=true;}
+        }
       }
+      if(changed)await read(items.put({...row,unavailable}));
     });
   }
   async function acknowledge(sent,remote,choice,requireCurrent=false){
@@ -213,12 +226,12 @@ const mediaStore=(()=>{
         throw Error("选中的音频尚未下载或已更换");
       const tracks=(await read(items.getAll(prefix(scope.owner)))).filter(m=>
         !m.unavailable && sameAlbum(m,first) && m.size>0 && m.bytes===m.size)
-        .sort((a,b)=>a.ordinal-b.ordinal || a.title.localeCompare(b.title,"zh-CN",{numeric:true}) || a.id.localeCompare(b.id));
+        .sort(byTrack);
       const point=await read(points.get([scope.owner,work(first)]));
       if(!point || point.conflict)throw Error("请先核对离线收听进度");
-      const byTrack={};
-      if(first.library)for(const m of tracks)byTrack[m.id]=await read(points.get([scope.owner,work(m)]));
-      return {first,tracks,point,byTrack};
+      const trackPoints={};
+      if(first.library)for(const m of tracks)trackPoints[m.id]=await read(points.get([scope.owner,work(m)]));
+      return {first,tracks,point,byTrack:trackPoints};
     });
   }
   async function storedSlice(m,offset,count,partial=false){
@@ -235,5 +248,5 @@ const mediaStore=(()=>{
     if(!part || start<0 || start>=part.blob.size)throw Error("设备上的影音分片不完整");
     return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
   }
-  return {guide,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState};
+  return {guide,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState,albumId,byTrack,finished};
 })();

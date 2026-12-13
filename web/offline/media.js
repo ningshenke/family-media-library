@@ -46,7 +46,7 @@ const offlineMedia=(()=>{
     p.last=Date.now();
     const duration=Math.round(p.el.duration*1000),pos=Math.min(duration,Math.max(0,Math.round(p.el.currentTime*1000)));
     const finished=p.el.ended;
-    if(p.lastPosition===pos && (!p.m.library || p.finished===finished))return lastSave;
+    if(p.lastPosition===pos && p.finished===finished)return lastSave;
     p.finished=finished;
     p.lastPosition=pos;
     lastSave=lastSave.catch(()=>{}).then(()=>mediaStore.checkpoint(p.m,pos,duration,undefined,finished)).catch(e=>{p.lastPosition=null;status(e.message);});
@@ -62,13 +62,11 @@ const offlineMedia=(()=>{
     if(!live(m.owner))return;
     if(nativeFor(m))return background(m);
     nativePort?.postMessage('{"type":"stop"}');
-    const who=owner;playerStop();await lastSave;
-    const ticket=++generation;
+    const who=owner,ticket=++generation;playerStop();await lastSave;
     const data=await mediaStore.playback(who,m.key);
     if(data.m.generation!==m.generation)throw Error("这份下载已更换，请重新选择。");
-    const album=m.kind==="video"?[]:(await mediaStore.rows("items",who)).filter(v=>!v.unavailable && mediaStore.sameAlbum(v,m) && v.size===v.bytes)
-      .sort((a,b)=>a.ordinal-b.ordinal || a.title.localeCompare(b.title,"zh-CN",{numeric:true}) || a.id.localeCompare(b.id));
-    const at=album.findIndex(v=>v.id===m.id);
+    m=data.m;
+    const {prev,next:following}=mediaSets.neighbors(await mediaStore.rows("items",who),m);
     if(!live(who) || generation!==ticket || viewName!=="media")return;
     const el=document.createElement(m.kind==="video"?"video":"audio"),url=URL.createObjectURL(data.blob);
     const p={m:data.m,el,url,subtitleUrls:[],last:0,ready:false,finished:false,lastPosition:null};playing=p;
@@ -87,12 +85,25 @@ const offlineMedia=(()=>{
     el.onended=async()=>{
       if(playing!==p)return;
       await storePosition();
-      if(playing===p && album[at+1])play(album[at+1]).catch(e=>status(e.message));
+      if(playing===p && following){
+        try{
+          const now=await mediaStore.rows("items",who);
+          const current=now.find(t=>t.key===m.key && t.generation===m.generation && !t.unavailable);
+          const upcoming=current && mediaSets.neighbors(now,current).next;
+          if(upcoming?.generation!==following.generation)return;
+          const target=await mediaStore.point(who,mediaStore.work(following));
+          if(playing!==p || !live(who))return;
+          if(target?.conflict){status("下一项有进度冲突，请先核对。");return;}
+          await play(following);
+        }catch(e){if(live(who))status(e.message);}
+      }
     };
     el.onerror=()=>{if(playing===p)status(m.library?"设备无法解码家庭存储中的这个原件。":m.kind==="video"?"设备无法解码此下载。可移除后勾选「下载兼容影片」重新下载。":"设备无法解码此音频。");};
     $("mediaNow").replaceChildren(node("h2",m.title),el,control("关闭播放",async()=>{playerStop();await lastSave;await render();}));
-    if(at>0)$("mediaNow").append(control("上一首或章",()=>play(album[at-1])));
-    if(at>=0 && album[at+1])$("mediaNow").append(control("下一首或章",()=>play(album[at+1])));
+    if(m.series)$("mediaNow").prepend(node("p",m.series.title+" · "+mediaSets.label(m)));
+    if(prev)$("mediaNow").append(control(m.series?"上一集":"上一首或章",()=>play(prev)));
+    if(following)$("mediaNow").append(control(m.series?"下一集":"下一首或章",()=>play(following)));
+    $("mediaBack").scrollIntoView({block:"start"});
     {
       const guide=await mediaStore.guide(m).catch(()=>null);
       if(playing!==p)return;
@@ -117,7 +128,7 @@ const offlineMedia=(()=>{
           field.append(select);jump.after(field);panes.tracks=field;
         }
         p.view=cinema.mount(screen,el,{title:m.title,panes});
-        screen.scrollIntoView({block:"nearest"});
+        if(screen.getBoundingClientRect().bottom>innerHeight)screen.scrollIntoView({block:"nearest"});
       }
     }
     el.src=url;
@@ -178,7 +189,7 @@ const offlineMedia=(()=>{
       const selected=chosen.get(key) || m;
       input.type="checkbox";input.checked=chosen.has(key);
       input.onchange=()=>{if(input.checked)chosen.set(key,selected);else chosen.delete(key);updateSelection();};
-      label.append(input,document.createTextNode(" "+[m.title,m.collection,m.detail].filter(Boolean).join(" · ")));
+      label.append(input,document.createTextNode(" "+[m.title,m.collection,mediaSets.label(m),m.detail].filter(Boolean).join(" · ")));
       li.append(label);$("mediaMatches").append(li);
       if(m.hasStyledSubtitles || m.canReadEmbedded){
         if(target || selected.subtitle){
@@ -336,8 +347,8 @@ const offlineMedia=(()=>{
         const group=points.slice(offset,offset+100).map(({kind,work,library})=>({kind,work,library}));
         const response=await call("/offline/media/positions","POST",group);
         for(const entry of response){
-          if(entry.key.startsWith("nas/")){
-            await mediaStore.availability(who,entry.key,Boolean(entry.unavailable));
+          if(entry.key.startsWith("nas/") || entry.meta){
+            await mediaStore.availability(who,entry.key,Boolean(entry.unavailable),entry.meta,entry.progress);
             if(entry.unavailable && playing?.m.owner===who && playing.m.key===entry.key)playerStop(false);
           }
           remotePoints.set(entry.key,entry.progress);
@@ -390,7 +401,7 @@ const offlineMedia=(()=>{
     let bytes=0;
     for(const m of rows.sort((a,b)=>a.title.localeCompare(b.title,"zh-CN",{numeric:true}))){
       bytes+=m.bytes;
-      const li=node("li");li.dataset.key=m.key;li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.pictureLabel,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
+      const li=node("li");li.dataset.key=m.key;li.append(node("strong",m.title),node("p",[kindName[m.kind],m.series?.title||m.collection,mediaSets.label(m),m.detail,m.pictureLabel,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
       if(m.unavailable)li.append(node("p","此帐号目前无法访问原件。下载保留在本机，恢复授权后可用。"));
       else if(m.bytes===m.size)li.append(control(nativeFor(m)?"后台收听":"离线播放",()=>play(m)));
       else li.append(control("继续下载",()=>queue([m],m.compatible)));
