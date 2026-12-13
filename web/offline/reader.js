@@ -74,6 +74,8 @@ function panel(name) {
     name === "reader" ? "阅读 · Reader RS" : "离线书房 · Reader RS";
 }
 function lockShelf() {
+  ++shelfRequest;
+  downloadShelf.reset();
   comicStrip.reset();
   seriesQueue.reset();
   offlineSeries.reset();
@@ -114,6 +116,7 @@ function lockShelf() {
   tell("请先登录在线书房，再打开此账号的离线下载。", true);
 }
 function size(bytes) {
+  if (bytes < 1024) return bytes+" B";
   if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2)+" GiB";
   return bytes >= 1048576
     ? (bytes / 1048576).toFixed(1) + " MiB"
@@ -143,24 +146,26 @@ async function shelf() {
 async function renderShelf() {
   if (!owner || viewName !== "shelf") return;
   const request = ++shelfRequest;
-  const [books, jobs, positions, notes, estimate, batch] = await Promise.all([
+  const account=owner;
+  const [books, jobs, positions, notes, estimate, batch, media] = await Promise.all([
     ...["books", "jobs", "positions", "notes"].map((n) => list(n, owner)),
     navigator.storage?.estimate?.().catch(() => null),
     seriesQueue.current(owner),
+    downloadShelf.mediaSnapshot(account),
   ]);
-  if (request !== shelfRequest || !owner || viewName !== "shelf") return;
+  if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   clearShelfCovers();
   $("downloads").replaceChildren();
   $("books").replaceChildren();
   seriesQueue.render(batch);
-  const bytes = books.concat(jobs).reduce((sum, b) => sum + b.bytes + (b.cover?.blob?.size || 0), 0);
-  $("disk").textContent =
-    books.length +
-    " 本已下载 · 下载内容 " +
-    size(bytes) +
-    (estimate?.quota
-      ? " · 此站点可用约 " + size(Math.max(0, estimate.quota - estimate.usage))
-      : "");
+  const noteMap=new Map();
+  for(const n of notes){
+    if(!noteMap.has(n.id))noteMap.set(n.id,[]);
+    noteMap.get(n.id).push(n);
+  }
+  const at=new Map(positions.map(p=>[p.id,p]));
+  const work=new Map(jobs.map(j=>[j.id,j]));
+  const cards=new Map();
   for (const job of jobs) {
     if (seriesQueue.owns(batch,job.id)) continue;
     const el = card(job.title),
@@ -168,7 +173,7 @@ async function renderShelf() {
     el.append(
       node(
         "p",
-        (running ? "下载中" : "等待继续") +
+        (running ? "下载中" : job.failed ? "下载失败" : "等待继续") +
           " · " +
           job.cursor +
           " / " +
@@ -180,6 +185,12 @@ async function renderShelf() {
             : ""),
       ),
     );
+    if(!running && job.failed && job.failure)el.append(node("p",job.failure));
+    const meter=node("progress");
+    meter.max=job.plan.count+(job.assetCount || 0);
+    meter.value=job.cursor+(job.assetCursor || 0);
+    meter.setAttribute("aria-label",job.title+" 下载进度");
+    el.append(meter);
     const control = button(running ? "暂停" : "继续下载", () =>
       running ? transfers.get(job.id)?.abort() : launchDownload(job),
     );
@@ -198,8 +209,9 @@ async function renderShelf() {
   const seriesContainers = offlineSeries.shelf(books,positions,notes);
   for (const book of books) {
     const el = card(book.title),
-      pos = positions.find((p) => p.id === book.id),
-      ns = notes.filter((n) => n.id === book.id);
+      pos = at.get(book.id),
+      ns = noteMap.get(book.id) || [];
+    const protection=bookProtection(book,pos,ns,work.get(book.id));
     if (book.cover?.blob) {
       const url=URL.createObjectURL(book.cover.blob);
       shelfCoverUrls.add(url);
@@ -258,26 +270,21 @@ async function renderShelf() {
     controls.push(
       button("更改下载范围", () => choose(book.id)),
       button("移除下载", async () => {
-        if (
-          !confirm(
-            "从本设备移除《" +
-              book.title +
-              "》及其离线记录？" +
-              (pending ? "其中有 " + pending + " 项尚未同步。" : ""),
-          )
-        )
-          return;
-        transfers.get(book.id)?.abort();
-        await eraseBook(owner, book.id);
+        const kept=protection==="有本机保留记录";
+        if(protection && !kept)throw Error(protection+"，请先处理再移除。");
+        if(!confirm("从本机移除《"+book.title+"》的下载？服务器原件会保留。"+
+          (kept?"本机保留的位置或私人批注会一起删除，无法恢复。":"")))return;
+        const removed=await eraseBook(book,kept ? {kept:pos?.kept} : false);
         await renderShelf();
+        tell(removed?"已移除本机下载。":"记录已变化，本次没有移除。",!removed);
       }),
     );
     actions(el, ...controls);
-    (seriesContainers.get(book.id) ?? $("books")).append(el);
+    const container=seriesContainers.get(book.id);
+    (container ?? $("books")).append(el);
+    cards.set(book.id,{el:container?.parentElement || el,pos,protection,cover:el.querySelector(".offlineCover")});
   }
-  if (!books.length && !jobs.length && !batch)
-    $("books").textContent =
-      "这台设备还没有下载。连接服务器后可选择整书或一段章节。";
+  downloadShelf.render({books,jobs,cards,media,estimate,batch,account});
 }
 
 async function choose(id) {
@@ -358,15 +365,20 @@ function launchDownload(job) {
   transfers.set(job.id, ctrl);
   renderShelf().catch((e) => tell(e.message, true));
   download(job, ctrl.signal)
-    .then(() => tell("已下载《" + job.title + "》。"))
-    .catch((e) =>
+    .then(() => {if(owner===job.owner && sameLogin())tell("已下载《" + job.title + "》。");})
+    .catch(async(e) =>{
+      if(!ctrl.signal.aborted)await transaction(["jobs"],"readwrite",async({jobs})=>{
+        const live=await read(jobs.get([job.owner,job.id]));
+        if(live?.gen===job.gen)await read(jobs.put({...live,failed:true,failure:downloadShelf.failure(e)}));
+      }).catch(()=>{});
+      if(owner!==job.owner || !sameLogin())return;
       tell(
         ctrl.signal.aborted ? "下载已暂停。" : "下载未完成：" + e.message,
         !ctrl.signal.aborted,
-      ),
-    )
+      );
+    })
     .finally(() => {
-      transfers.delete(job.id);
+      if(transfers.get(job.id)===ctrl)transfers.delete(job.id);
       renderShelf().catch((e) => tell(e.message, true));
     });
 }
@@ -834,6 +846,7 @@ async function start() {
   if (boot) tell(boot);
   else if (!id.online) tell("已离线，可阅读已下载的内容。");
 }
+downloadShelf.init();
 offlineMedia.init();
 $("signOut").onclick = () =>
   run(async () => {

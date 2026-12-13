@@ -40,6 +40,13 @@ def exercise(root, args):
     # enter_room force-stops the application. The server is no longer running.
     enter_room(adb, origin, offline=True)
     wait_for(lambda: visible("离线选话"), "cold offline shelf")
+    tap("空间管理")
+    wait_for(lambda: visible("全选本组"), "device storage")
+    tap("全选本组")
+    wait_for(lambda: any(n.get("text", "").startswith("已选 4 项") for n in controls(adb)), "selected copies")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: visible("离线选话"), "closed storage with no changes")
+    print("PASS offline storage selection and Back without removal", flush=True)
     tap("离线选话")
     tap("第001话")
     wait_for(lambda: visible("1 / 3 页"), "CBZ first page")

@@ -40,6 +40,8 @@
     <script src="/offline/series-queue.js" defer></script>
     <script src="/offline/series.js" defer></script>
     <script src="/offline/comic-strip.js" defer></script>
+    <link rel="stylesheet" href="/offline/downloads.css" />
+    <script src="/offline/downloads.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
   </head>
@@ -51,16 +53,40 @@
     <main>
       <p id="message" role="status" aria-live="polite"></p>
       <section id="shelf">
-        <h1>离线书房</h1>
-        <p id="disk"></p>
-        <p id="entryHint" hidden></p>
-        <div class="actions">
-          <button id="sync">同步进度与笔记</button
-          ><button id="catalog">下载书籍</button><button id="seriesCatalog" disabled>下载漫画</button><button id="mediaOpen">离线影音</button>
+        <div class="shelfTitle">
+          <h1>离线书房</h1>
+          <button id="manageSpace" data-symbol="drive" disabled>空间管理</button>
         </div>
-        <div id="seriesTask" hidden></div>
-        <div id="downloads"></div>
+        <div id="disk"></div>
+        <p id="entryHint" hidden></p>
+        <div class="shelfTools">
+          <button id="catalog" data-symbol="book">下载书籍</button>
+          <button id="seriesCatalog" data-symbol="comic" disabled>下载漫画</button>
+          <button id="mediaOpen" data-symbol="video">离线影音</button>
+          <button id="sync" data-symbol="sync" aria-label="同步进度与笔记">同步</button>
+        </div>
+        <div id="taskArea" hidden>
+          <button id="taskSwitch" aria-expanded="true" aria-controls="taskRows"></button>
+          <div id="taskRows">
+            <div id="seriesTask" hidden></div>
+            <div id="downloads"></div>
+            <div id="mediaJobs"></div>
+          </div>
+        </div>
+        <div id="libraryBar" hidden>
+          <div class="shelfFind">
+            <label><input type="search" id="localQuery" placeholder="搜索本机下载" aria-label="搜索本机下载" /></label>
+            <select id="localOrder" aria-label="下载排序">
+              <option value="recent">最近使用</option>
+              <option value="new">最近下载</option>
+              <option value="name">名称排序</option>
+              <option value="size">占用空间</option>
+            </select>
+          </div>
+          <div id="localTypes" role="group" aria-label="下载分类"></div>
+        </div>
         <div id="books"></div>
+        <div id="localEmpty" hidden></div>
       </section>
       <section id="media" hidden>
         <button id="mediaBack">← 离线书房</button>
@@ -173,6 +199,15 @@
         </form>
       </dialog>
     </main>
+    <dialog id="spaceDialog" aria-labelledby="spaceTitle">
+      <div class="spaceHead"><h2 id="spaceTitle">空间管理</h2><button id="closeSpace">关闭</button></div>
+      <div id="spaceSummary"></div>
+      <div class="spaceFilter"><select id="spaceType" aria-label="按类别查看占用"></select>
+        <button id="spaceToggle">全选可清理项</button></div>
+      <div id="spaceList"></div>
+      <div id="spaceInfo" role="status"></div>
+      <div class="spaceEnd"><strong id="spaceSelected"></strong><button id="spaceRemove" disabled>移除所选</button></div>
+    </dialog>
     <dialog id="seriesDialog" aria-labelledby="seriesHeading"></dialog>
     <dialog id="strip" aria-label="连续阅读">
       <header>

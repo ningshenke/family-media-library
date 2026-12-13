@@ -233,6 +233,7 @@ async function publish(job, remote, notes, epoch, cover, corrections) {
         s.books.put({
           ...live, series: live.series ?? previous?.series,
           navigation:bookNavigation(live.format,remote), title: remote.title || live.title, notesEpoch: uid(), downloaded: Date.now(),
+          openedAt:previous?.openedAt,
           ...(remote.txtLayout ? {toc:downloadedToc(remote,live.plan),layoutRevision:remote.txtLayout.revision} : {}),
           corrections:(previous?.corrections?.revision ?? -1) > (corrections?.revision ?? -1) ? previous.corrections : corrections,
           cover:previous?.cover, coverRevision:previous?.coverRevision,
@@ -264,15 +265,35 @@ async function discardJob(owner, id, gen) {
     await read(s.jobs.delete([owner, id]));
   });
 }
-async function eraseBook(owner, id) {
-  await transaction(
+function bookProtection(book,pos,notes,job) {
+  if (job) return "有下载任务";
+  if (pos?.conflict || book.shelfDraft?.conflict || notes.some(n=>n.conflict)) return "有冲突";
+  if (pos?.dirty || book.pendingOpen || book.shelfDraft || notes.some(n=>n.dirty)) return "待同步";
+  if (pos?.kept || notes.some(n=>n.localOnly)) return "有本机保留记录";
+  return "";
+}
+async function eraseBook(snapshot,discardLocal=false) {
+  const {owner:account,id,gen}=snapshot;
+  return transaction(
     ["books", "pages", "assets", "positions", "jobs", "notes"],
     "readwrite",
     async (s) => {
-      for (const name of ["books", "positions", "jobs"])
-        await read(s[name].delete([owner, id]));
+      // Recheck after confirmation, in the same transaction as the deletion.
+      // A new generation or a draft from another window always wins.
+      const key=[account,id];
+      const [live,pos,notes,job]=await Promise.all([
+        read(s.books.get(key)),read(s.positions.get(key)),
+        read(s.notes.getAll(prefix(...key))),read(s.jobs.get(key))
+      ]);
+      if (account!==owner || !sameLogin() || live?.gen!==gen) return false;
+      const reason=bookProtection(live,pos,notes,job);
+      if (reason && !(discardLocal && reason==="有本机保留记录" && live.notesEpoch===snapshot.notesEpoch &&
+          JSON.stringify(pos?.kept)===JSON.stringify(discardLocal.kept))) return false;
+      for (const name of ["books", "positions"])
+        await read(s[name].delete(key));
       for (const name of ["pages", "assets", "notes"])
-        await read(s[name].delete(prefix(owner, id)));
+        await read(s[name].delete(prefix(...key)));
+      return true;
     },
   );
 }
@@ -286,8 +307,7 @@ async function saveLocalPosition(owner, id, page, offset, {imageY=null, gen, exp
     // different, newly pulled position must not be silently overwritten.
     if (expected && !samePos(pos,expected) && !samePos(pos,{page,offset,imageY}))
       throw Error("另一端已更新阅读位置，请返回书房查看。");
-    if (visit && book.shelfState)
-      await read(s.books.put({...book,pendingOpen:Math.max(book.pendingOpen || 0,Date.now())}));
+    if (visit) await read(s.books.put(visited(book)));
     if (samePos(pos,{page,offset,imageY}) && (!book.series || pos.revision || pos.dirty)) return pos;
     const next = { ...pos, page, offset, imageY, dirty: true, stamp: uid() };
     await read(s.positions.put(next));
@@ -375,10 +395,13 @@ async function resolveShelfMark(book, local) {
   });
 }
 
+function visited(book) {
+  const openedAt=Math.max(book.pendingOpen || 0,Date.now());
+  return {...book,openedAt,pendingOpen:book.shelfState ? openedAt : book.pendingOpen};
+}
 async function rememberOpen(book) {
   await transaction(["books"], "readwrite", async ({books}) => {
     const live = await read(books.get([book.owner, book.id]));
-    if (live?.gen === book.gen && live.shelfState)
-      await read(books.put({...live,pendingOpen:Math.max(live.pendingOpen || 0, Date.now())}));
+    if (live?.gen === book.gen) await read(books.put(visited(live)));
   });
 }

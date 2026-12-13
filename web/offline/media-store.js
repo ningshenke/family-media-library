@@ -59,6 +59,7 @@ const mediaStore=(()=>{
       for(const m of selection){
         const k=key(m);
         let row=await read(items.get([owner,k]));
+        if(m.generation && row?.generation!==m.generation)throw Error("这份下载已变化，请刷新后重试。");
         if(!row){
           if(!m.progress)throw Error("下载任务已被移除，请重新选择。");
           row={owner,key:k,id:m.id,kind:m.kind,work:m.work,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal,
@@ -97,6 +98,7 @@ const mediaStore=(()=>{
       if(!blob.size || current.bytes+blob.size>current.size)throw Error("分片长度无效。");
       await read(parts.add({owner:row.owner,key:row.key,offset:current.bytes,blob}));
       current.bytes+=blob.size;
+      if(current.bytes===current.size)current.downloaded=Date.now();
       await read(items.put(current));
       return current;
     });
@@ -136,19 +138,29 @@ const mediaStore=(()=>{
         throw Error("收听位置已经变更，请返回离线影音核对");
       if(p.chapter===m.id && p.positionMs===positionMs && p.durationMs===durationMs && (!m.library || p.finished===finished))return;
       latest.positionMs=positionMs;
+      latest.openedAt=Date.now();
       await read(items.put(latest));
       Object.assign(p,{chapter:m.id,title:m.title,positionMs,durationMs,finished,dirty:true,stamp:uid(),changedAt:Date.now()});
       await read(points.put(p));
     });
   }
-  async function remove(row){
+  async function transferState(row,failure){
+    await tx(["items"],true,async items=>{
+      const current=await read(items.get([row.owner,row.key]));
+      if(current?.generation===row.generation && (failure || current.failed))
+        await read(items.put({...current,failed:!!failure,failure:failure || ""}));
+    });
+  }
+  async function remove(row,cleanOnly=false){
     return tx(["parts","items","points"],true,async(parts,items,points)=>{
       const current=await read(items.get([row.owner,row.key]));
-      if(!current || current.generation!==row.generation)return;
+      if(!current || current.generation!==row.generation || row.owner!==owner || !sameLogin())return false;
+      const point=await read(points.get([row.owner,work(current)]));
+      if(cleanOnly && (point?.dirty || point?.conflict || current.bytes!==current.size))return false;
       await read(parts.delete(prefix(row.owner,row.key)));await read(items.delete([row.owner,row.key]));
-      const point=await read(points.get([row.owner,work(row)]));
       if(point && !point.dirty && !(await read(items.getAll(prefix(row.owner)))).some(m=>work(m)===point.key))
         await read(points.delete([row.owner,point.key]));
+      return true;
     });
   }
   const point=(owner,key)=>tx(["points"],false,points=>read(points.get([owner,key])));
@@ -223,5 +235,5 @@ const mediaStore=(()=>{
     if(!part || start<0 || start>=part.blob.size)throw Error("设备上的影音分片不完整");
     return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
   }
-  return {guide,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum};
+  return {guide,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState};
 })();

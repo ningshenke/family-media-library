@@ -224,6 +224,14 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "sha256.js" => {
             crate::javascript(include_str!("../../web/vendor/js-sha256/sha256.js")).into_response()
         }
+        "downloads.js" => {
+            crate::javascript(include_str!("../../web/offline/downloads.js")).into_response()
+        }
+        "downloads.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/offline/downloads.css"),
+        )
+            .into_response(),
         "style.css" => (
             [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
             include_str!("../../web/offline/style.css"),

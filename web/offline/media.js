@@ -59,11 +59,13 @@ const offlineMedia=(()=>{
     nativePort.postMessage(JSON.stringify({type:"open",scope:{id:m.id,gen:m.generation,owner:m.owner,tag:sha256(sessionToken),kind:m.kind,nas:Boolean(m.library)}}));
   }
   async function play(m){
+    if(!live(m.owner))return;
     if(nativeFor(m))return background(m);
     nativePort?.postMessage('{"type":"stop"}');
     const who=owner;playerStop();await lastSave;
     const ticket=++generation;
     const data=await mediaStore.playback(who,m.key);
+    if(data.m.generation!==m.generation)throw Error("这份下载已更换，请重新选择。");
     const album=m.kind==="video"?[]:(await mediaStore.rows("items",who)).filter(v=>!v.unavailable && mediaStore.sameAlbum(v,m) && v.size===v.bytes)
       .sort((a,b)=>a.ordinal-b.ordinal || a.title.localeCompare(b.title,"zh-CN",{numeric:true}) || a.id.localeCompare(b.id));
     const at=album.findIndex(v=>v.id===m.id);
@@ -224,6 +226,7 @@ const offlineMedia=(()=>{
     const head=await fetchFile("HEAD"),etag=head.headers.get("etag"),size=Number(head.headers.get("content-length")),type=head.headers.get("content-type");
     if(!etag || !Number.isSafeInteger(size) || size<=0 || !/^(audio|video)\//.test(type))throw Error("媒体大小或格式无效。");
     let row=await mediaStore.begin(m,{etag,size,type,pictureLabel});
+    downloadShelf.mediaProgress(row);
     while(row.bytes<size){
       const end=Math.min(row.bytes+2*1024*1024,size)-1;
       const r=await fetchFile("GET",{Range:"bytes="+row.bytes+"-"+end,...(m.library?{"If-Match":etag}:{"If-Range":etag})});
@@ -233,6 +236,7 @@ const offlineMedia=(()=>{
       const data=await r.blob();check();
       if(data.size!==end-row.bytes+1)throw Error("分片未接收完整，可以续传。");
       row=await mediaStore.append(row,data);
+      downloadShelf.mediaProgress(row);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
     }
     if(!row.subtitle && !(row.kind==="video" && pictureLabel)){
@@ -287,13 +291,27 @@ const offlineMedia=(()=>{
       await render();
       while(pending.length && !task.controller.signal.aborted && live(task.who)){
         const m=pending.shift();
-        try{await download(m,task);}
-        catch(e){if(e.name!=="AbortError"){failed++;reason=m.title+" · "+e.message;}}
+        task.current=m;
+        try{
+          await mediaStore.transferState(m,false);
+          downloadShelf.mediaProgress(m);
+          await download(m,task);
+        }catch(e){
+          if(!task.controller.signal.aborted && e.name!=="AbortError"){
+            failed++;reason=m.title+" · "+e.message;
+            await mediaStore.transferState(m,downloadShelf.failure(e));
+          }
+        }finally{task.current=null;}
         if(live(task.who))await render();
       }
     }catch(e){failed++;reason=e.message;}finally{
       if(transfer===task){transfer=null;pending=[];$("mediaPause").hidden=true;updateSelection();
-        if(live(task.who)){status(task.controller.signal.aborted?"已暂停。本机已保存收到的完整分片。":failed?failed+" 项未完成："+reason:task.guides.length?"影音已下载，以下播放资料需要重试："+task.guides.join("、"):"所选影音已下载，可断网播放。");await render();}
+        if(live(task.who)){
+          const message=task.controller.signal.aborted?"已暂停。本机已保存收到的完整分片。":failed?failed+" 项未完成："+reason:task.guides.length?"影音已下载，以下播放资料需要重试："+task.guides.join("、"):"所选影音已下载，可断网播放。";
+          status(message);
+          if(viewName==="shelf")tell(message,!!failed);
+          await render();
+        }
       }
     }
   }
@@ -364,6 +382,7 @@ const offlineMedia=(()=>{
   }
   async function render(){
     const who=owner;
+    if(live(who) && viewName==="shelf")return renderShelf();
     if(!live(who) || viewName!=="media")return;
     const [rows,points]=await Promise.all(["items","points"].map(n=>mediaStore.rows(n,who)));
     if(!live(who) || viewName!=="media")return;
@@ -371,7 +390,7 @@ const offlineMedia=(()=>{
     let bytes=0;
     for(const m of rows.sort((a,b)=>a.title.localeCompare(b.title,"zh-CN",{numeric:true}))){
       bytes+=m.bytes;
-      const li=node("li");li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.pictureLabel,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
+      const li=node("li");li.dataset.key=m.key;li.append(node("strong",m.title),node("p",[kindName[m.kind],m.collection,m.detail,m.pictureLabel,m.size===null?"等待下载":mb(m.bytes)+(m.bytes<m.size?" / "+mb(m.size):"")].filter(Boolean).join(" · ")));
       if(m.unavailable)li.append(node("p","此帐号目前无法访问原件。下载保留在本机，恢复授权后可用。"));
       else if(m.bytes===m.size)li.append(control(nativeFor(m)?"后台收听":"离线播放",()=>play(m)));
       else li.append(control("继续下载",()=>queue([m],m.compatible)));
@@ -433,7 +452,7 @@ const offlineMedia=(()=>{
     });
     document.addEventListener("visibilitychange",()=>{if(nativeAudio && !document.hidden && owner)render().catch(e=>status(e.message));});
     $("mediaOpen").onclick=()=>run(open);
-    $("mediaBack").onclick=()=>run(async()=>{playerStop();await lastSave;await shelf();});
+    $("mediaBack").onclick=()=>run(async()=>{playerStop();await lastSave;tell();await shelf();});
     $("mediaSearch").onsubmit=e=>{e.preventDefault();search().catch(e=>status(e.message));};
     $("mediaKind").onchange=()=>search().catch(e=>status(e.message));
     $("mediaMore").onclick=()=>search(true).catch(e=>status(e.message));
@@ -449,5 +468,16 @@ const offlineMedia=(()=>{
     document.addEventListener("visibilitychange",()=>{if(document.hidden)storePosition();});
     window.addEventListener("pagehide",()=>storePosition());
   }
-  return {init,open,reset,sync,search,resumeMoved};
+  async function playSaved(row){
+    if(!live(row.owner))return;
+    await open();
+    try{await play(row);}
+    catch(e){status(e.message);}
+  }
+  function resume(items){
+    if(!transfer && items.length && items.every(m=>live(m.owner) && !m.unavailable))
+      queue(items,false).catch(e=>tell(e.message,true));
+  }
+  return {init,open,reset,sync,search,resumeMoved,playSaved,resume,nativeFor,
+    pause:()=>transfer?.controller.abort(),busy:()=>!!transfer,current:()=>transfer?.current};
 })();
