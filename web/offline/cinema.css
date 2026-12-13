@@ -137,7 +137,6 @@ html.filmExpanded, html:has(.filmSheet[open]) { overflow:hidden; }
 .filmSheet .mediaSeek input { min-width:0; width:100%; }
 .filmSheet .mediaSeek label { flex:1; min-width:100px; }
 .filmSheet .mediaSeek output { width:100%; }
-.filmSheet #episodeTiles { max-height:none; }
 
 body[data-panel=watch] { background:#101716; color:#edf8f4; min-height:100dvh; }
 body[data-panel=watch] :is(#rail,#roomBar) { display:none; }
@@ -159,14 +158,22 @@ body[data-panel=watch] #status:not(:empty) { background:#273b35; color:#fff; }
 #watch .filmSection label { display:inline-flex; align-items:center; gap:6px; margin:0 0 0 auto; white-space:nowrap; }
 #watchAutoNext { margin:0; accent-color:var(--filmMint); }
 #watch #watchNext { color:var(--filmMint); background:none; border:none; padding:4px; }
-#watch :is(#watchSeasons,#episodeTiles) { display:flex; gap:9px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-#watch #watchSeasons { margin:14px 0; }
-#watch #watchSeasons button { flex:none; border-radius:22px; }
-#watch #episodeTiles { position:relative; flex-wrap:wrap; max-height:12rem; }
-#watch #episodeTiles button { min-width:49px; font-size:15px; font-variant-numeric:tabular-nums; }
-#watch #episodeTiles .filmVariant { width:100%; overflow-wrap:anywhere; }
-#watch :is(#watchEpisodeField,#watchVersionField):not([hidden]) { display:block; margin:14px 0 0; }
-#watch :is(#watchEpisodeField,#watchVersionField) select { display:block; width:100%; margin-top:5px; }
+#watch #watchSeasons { margin:10px 0 12px; }
+#watch .seasonTabs button { border-radius:22px; }
+#watch #watchSeasons .episodeHere { background:transparent; color:var(--filmMint); padding:4px; border:none; }
+#watch #watchSeasons .episodeFind :is(input,select) { min-width:0; padding-inline:8px; }
+#watch #watchSeasons .episodeFind select { max-width:48%; }
+#watch #episodeTiles button { font-size:15px; padding:6px; }
+#watch #episodeTiles .filmVariant { overflow-wrap:anywhere; }
+#watch #watchSeasons input::placeholder { color:var(--filmMuted); }
+#watch #episodeTiles progress {
+  appearance:none; position:absolute; bottom:0; left:0; width:100%; height:3px; border:none; background:#ffffff1f;
+}
+#watch #episodeTiles progress::-webkit-progress-bar { background:transparent; }
+#watch #episodeTiles progress::-webkit-progress-value { background:var(--filmMint); }
+#watch #episodeTiles [aria-current] progress::-webkit-progress-value { background:#237863; }
+#watch #watchVersionField:not([hidden]) { display:block; margin:14px 0 0; }
+#watch #watchVersionField select { display:block; width:100%; margin-top:5px; }
 #watch .watchDetails { margin:16px 0; flex-wrap:wrap; font-size:13px; color:var(--filmMuted); }
 #watch .watchDetails strong { font-size:16px; color:var(--filmInk); }
 #watch :is(#watchProgress,#videoMode,#episodeTitle,#videoError):empty { display:none; }

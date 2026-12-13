@@ -70,12 +70,14 @@ def exercise(root, args):
             admin.call("/videos/" + films[title] + "/poster", status=204)
         print("PASS authenticated and resized posters, invalid, oversized and root fallback", flush=True)
         with browser_session(guest.base, root, login["password"]) as run:
-            assert "galleryOK" in run(Path(__file__).with_name("gallery_browser.cjs"))
+            assert "galleryOK" in run(Path(__file__).with_name("gallery_browser.cjs")).split("### Ran Playwright code")[0]
         assert any(v.get("series", {}).get("favorite") for v in admin.call("/videos"))
-        assert not any(v.get("series", {}).get("favorite") for v in reader.call("/videos"))
+        member_items = reader.call("/videos")
+        assert not any(v.get("series", {}).get("favorite") for v in member_items)
+        assert all(v["watchOrder"] == 0 and v["progress"]["revision"] == 0 for v in member_items)
         assert admin.call("/videos?id=" + first)[0]["progress"]["positionMs"] > 7000
         with browser_session(guest.base, root, member["password"]) as run:
-            assert "memberOK" in run(Path(__file__).with_name("gallery_member.cjs"))
+            assert "memberOK" in run(Path(__file__).with_name("gallery_member.cjs")).split("### Ran Playwright code")[0]
         (root / "videos/长夏.webm").write_bytes(b"changed")
         admin.call("/videos/" + films["长夏"] + "/poster", status=204)
         print("PASS grouped series, filters, edition grouping, playback, upload and scan controls, account isolation and stale originals")

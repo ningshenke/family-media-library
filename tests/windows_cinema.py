@@ -57,7 +57,7 @@ def exercise(directory, args):
     with windows_host(directory, args.host, setup=True) as (guest, code):
         admin, paths = seed(guest, code, login)
         with browser_session(guest.base, directory, login["password"]) as run:
-            assert "offlineCues" in run(Path(__file__).with_name("cinema_browser.cjs"))
+            assert "offlineCues" in run(Path(__file__).with_name("cinema_browser.cjs")).split("### Ran Playwright code")[0]
         expected = [(14700, 15500), (47900, 48000), (10000, 13000)]
         videos = {v["id"]: v["progress"] for v in admin.call("/videos")}
         for path, (low, high) in zip(paths, expected):

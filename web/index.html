@@ -731,7 +731,8 @@
         </div>
         <div id="videoList"></div>
         <dialog id="filmWork" aria-labelledby="filmWorkTitle">
-          <div class="filmTitles"><h2 id="filmWorkTitle"></h2><button id="closeFilmWork" aria-label="关闭影片详情" data-icon="close"></button></div>
+          <button id="closeFilmWork" aria-label="关闭影片详情" data-icon="close"></button>
+          <div id="filmHero"><h2 id="filmWorkTitle"></h2><div id="filmWorkMeta"></div></div>
           <div id="filmWorkContent"></div>
         </dialog>
         <dialog id="versionEditor" aria-labelledby="versionHeading">
@@ -803,7 +804,6 @@
               </div>
               <div id="watchSeasons"></div>
               <div id="episodeTiles"></div>
-              <label id="watchEpisodeField" hidden>选集<select id="watchEpisode" aria-label="选集"></select></label>
             </div>
             <div id="watchTracks">
               <strong>播放设置</strong>

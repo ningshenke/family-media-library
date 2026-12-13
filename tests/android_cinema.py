@@ -6,6 +6,7 @@ import secrets
 import tempfile
 import time
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 from android_comic_release import controls, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk
@@ -66,15 +67,28 @@ def exercise(root, args):
         time.sleep(.65)
         assert abs(progress(0)-first-10000) < 400, (first, progress(0))
         tap("全屏")
-        # A fresh API 35 emulator may show Android's one-time immersive tutorial.
-        if not bounds("退出全屏"):
+        # The emulator can display the immersive tutorial after fullscreen
+        # has already appeared. Check both system packages on each poll.
+        def fullscreen():
             xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
-            if "Viewing full screen" in xml and 'package="com.android.systemui"' in xml:
-                button = re.search(r'text="Got it"[^>]*bounds="([^"]+)"', xml)
-                if button:
-                    x, y, right, bottom = map(int, re.findall(r"\d+", button[1]))
-                    adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
-        wait_for(lambda: bounds("退出全屏"), "full screen")
+            start, end = xml.find("<hierarchy"), xml.rfind("</hierarchy>")
+            if start < 0 or end < 0:
+                return False
+            nodes = list(ElementTree.fromstring(xml[start:end+len("</hierarchy>")]).iter("node"))
+            for package in ("android", "com.android.systemui"):
+                system = [n for n in nodes if n.get("package") == package]
+                if any(n.get("resource-id") == "android:id/immersive_cling_title" or
+                       n.get("text") == "Viewing full screen" for n in system):
+                    for n in system:
+                        if n.get("resource-id") == "android:id/ok" or n.get("text") == "Got it":
+                            x, y, right, bottom = map(int, re.findall(r"\d+", n.get("bounds")))
+                            adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+                            break
+                    return False
+            return any(n.get("package") == "dev.readerrs.app" and
+                       "退出全屏" in (n.get("text"), n.get("content-desc")) for n in nodes)
+
+        wait_for(fullscreen, "full screen")
         tap("字幕与音轨")
         wait_for(lambda: bounds("关闭面板"), "subtitle sheet")
         back()

@@ -89,7 +89,7 @@ const filmPosters = (()=>{
 const filmLibrary = (() => {
   let filter = "all", selected = null, scanMessage = "", returnY=0;
   const collator = new Intl.Collator("zh-CN",{numeric:true,sensitivity:"base"});
-  const progress = item => item.progress.updatedAt || 0;
+  const watchOrder = item => item.watchOrder ?? item.progress.updatedAt ?? 0;
   const keyOf = v => v.series ? "series/"+v.series.id : v.versionGroup ? "film/"+v.versionGroup.id : "file/"+v.id;
   const titleOf = v => v.series?.title || v.versionGroup?.title || v.title;
   const byEpisode = group => [...seasonsOf(group).values()].flat();
@@ -105,7 +105,7 @@ const filmLibrary = (() => {
     const ordered=series ? byEpisode(rows) : versions ? byVersion(rows) : rows;
     const match = query ? ordered.filter(v=>matches(v,query)) : ordered;
     const playable = ordered.filter(v=>v.available);
-    const best = playable.reduce((best,v)=>!best || progress(v)>progress(best) ? v : best,null);
+    const best = playable.reduce((best,v)=>!best || watchOrder(v)>watchOrder(best) ? v : best,null);
     const favorite = !!series?.favorite || rows.some(v=>v.favorite);
     const seasons = series && seasonsOf(rows);
     const count = series && [...seasons.values()].reduce((sum,episodes)=>
@@ -118,14 +118,15 @@ const filmLibrary = (() => {
   }
 
   async function playFromHome(item) {
-    if (!item.series && !item.group) return openVideo(item,true);
+    if (!item.series && !item.group) return openVideo(item,true,true);
     // The newest file supplies the artwork, not necessarily the episode to resume.
     const query = new URLSearchParams(item.group ? {group:item.group} : {series:item.series});
     const rows = await api("/videos?"+query);
     if (!rows.length) throw Error("这部作品已移出当前库，请刷新。");
     const work = describe(keyOf(rows[0]),rows,"");
     if (!work.best) throw Error("这部作品暂无可播放的文件。");
-    return openVideo(work.best,true);
+    const next=work.series && finishedVideo(work.best) && followingEpisode(work.rows,work.best);
+    return openVideo(next || work.best,true,true);
   }
 
   function episodeRow(v,variant,match,expanded) {
@@ -136,16 +137,22 @@ const filmLibrary = (() => {
     line.disabled=!v.available;
     const status=v.available ? v.progress.revision ?
       clockTime(v.progress.positionMs)+" / "+clockTime(v.progress.durationMs) : "" : "文件暂缺";
-    const title=number+" · "+name;
+    const plain=!variant && name.replace(/[. _-]S\d+E\d+$/i,"")===v.series.title;
+    const title=plain ? number : number+" · "+name;
     line.setAttribute("aria-label",(v.available ? "播放" : "文件暂缺")+" "+title);
     line.title=title;
     const caption=element("span","");
     caption.append(element("strong",title),element("small",
-      [match && "搜索匹配",v.favorite && "已收藏",v.edition,status,v.mime.slice(6).toUpperCase()].filter(Boolean).join(" · ")));
+      [match && "搜索匹配",v.favorite && "已收藏",v.edition,finishedVideo(v) && "已看完",status,v.mime.slice(6).toUpperCase()].filter(Boolean).join(" · ")));
     line.append(room.icon("play"),caption);
     const menu=element("details","","episodeTools");
     menu.dataset.key="episode/"+v.id;
     menu.open=expanded.has(menu.dataset.key);
+    menu.ontoggle=()=>{
+      if(!menu.isConnected)return;
+      if(menu.open)expanded.add(menu.dataset.key);
+      else expanded.delete(menu.dataset.key);
+    };
     const toggle=element("summary","");
     toggle.setAttribute("aria-label",number+" 更多操作");
     toggle.append(room.icon("dots"));
@@ -159,53 +166,115 @@ const filmLibrary = (() => {
     return row;
   }
 
+  let episodeState=null, detailsRequest;
+
+  function describeFilm(video,body){
+    const item=element("div","","filmStory");
+    body.append(item);
+    const request=detailsRequest=new AbortController();
+    const account=token;
+    api("/videos/"+video.id+"/metadata","GET",undefined,request.signal).then(data=>{
+      if(request!==detailsRequest || account!==token || !item.isConnected)return;
+      const synopsis=data.synopsis?.trim() || data.detected?.synopsis?.trim();
+      if(!synopsis)return;
+      const text=element("p",synopsis);
+      item.append(text);
+      if(text.scrollHeight>text.clientHeight+1){
+        const more=element("button","展开简介");
+        more.setAttribute("aria-expanded","false");
+        more.onclick=()=>{
+          const open=item.classList.toggle("showStory");
+          more.setAttribute("aria-expanded",String(open));
+          more.textContent=open?"收起简介":"展开简介";
+        };
+        item.append(more);
+      }
+    }).catch(()=>{}); // A missing optional synopsis must not prevent playback.
+  }
+
+  function workHeader(work,content){
+    const hero=$("filmHero"),meta=$("filmWorkMeta"),v=work.best || work.cover;
+    filmPosters.detach(hero);
+    hero.querySelector(".filmArt")?.remove();
+    hero.prepend(filmPosters.art(work.cover,work.title,true));
+    $("filmWorkTitle").textContent=work.title;
+    const kind=work.series?"剧集":"电影";
+    meta.textContent=[kind,work.tag!==kind && work.tag,work.series?.folder!==work.title && work.series?.folder]
+      .filter(Boolean).join(" · ");
+    const controls=element("div","","workButtons");
+    if(work.best){
+      const next=work.series && finishedVideo(v) && followingEpisode(work.rows,v);
+      const target=next || v;
+      const label=target.series?seasonLabel(seasonOf(target))+" 第 "+target.series.episode+" 集":
+        target.versionGroup?videoVersions.label(target):"";
+      const verb=finishedVideo(target)?"重新观看":target.progress.positionMs?"继续观看":next?"播放下一集":"播放";
+      const play=button("",()=>openVideo(target,true,true),"primary");
+      play.append(room.icon("play"),element("span",[verb,label].filter(Boolean).join(" · ")));
+      controls.append(play);
+      if(v.progress.revision){
+        const mark=element("div","","workProgress");
+        const time=clockTime(v.progress.positionMs)+" / "+clockTime(v.progress.durationMs);
+        const caption=v.series?seasonLabel(seasonOf(v))+" 第 "+v.series.episode+" 集":
+          work.versions?videoVersions.label(v):"";
+        mark.append(element("span",[caption,finishedVideo(v)?"已看完":"上次观看"].filter(Boolean).join(" · ")),
+          element("span",time));
+        const bar=element("progress","");
+        bar.max=v.progress.durationMs;bar.value=v.progress.positionMs;
+        bar.setAttribute("aria-hidden","true");
+        mark.append(bar);
+        content.append(mark);
+      }
+    }else controls.append(element("span","文件暂缺","meta"));
+    const favorite=work.series ? videoVersions.favoriteControl("剧集",work.series.favorite,"series",work.series.id) :
+      work.versions ? videoVersions.favoriteControl("影片",work.favorite,"group",work.versions.id,work.versions.revision) :
+      videoVersions.favoriteControl("影片",v.favorite,"video",v.id);
+    favorite.className="workFavorite";
+    controls.append(favorite);content.append(controls);
+    if(!work.series)describeFilm(v,content);
+  }
+
   function openWork(work, updating=false) {
     const dialog=$("filmWork"), content=$("filmWorkContent");
-    const expanded = new Set([...content.querySelectorAll("details[open]")].map(node=>node.dataset.key));
+    const expanded=new Set([...content.querySelectorAll("details[open]")].map(node=>node.dataset.key));
     const scroll=updating ? dialog.scrollTop : 0;
     selected=work.key;
-    $("filmWorkTitle").textContent=work.title;
+    detailsRequest?.abort();
     content.replaceChildren();
+    workHeader(work,content);
     if (work.series) {
-      const s=work.series;
-      const actions=element("div","","actions");
-      if (work.best) {
-        const v=work.best, info=v.series;
-        const name=(v.progress.revision ? "继续观看" : "播放")+" · "+seasonLabel(info.seasonName ?? info.season)+" 第 "+info.episode+" 集";
-        actions.append(button(name,()=>openVideo(v,true,true),"primary"));
-      }
-      actions.append(videoVersions.favoriteControl("剧集",s.favorite,"series",s.id));
-      content.append(element("p",[work.tag,s.folder].filter(Boolean).join(" · "),"meta"),actions);
       const matches=new Set(work.match);
       const limited=matches.size<work.rows.length;
-      if (limited) content.append(element("p","与搜索匹配的分集已标出。","meta"));
-      for (const [season,episodes] of seasonsOf(work.rows)) {
-        const section=element("details","","seriesSeason");
-        section.dataset.key=JSON.stringify(season);
-        section.open=updating ? expanded.has(section.dataset.key) : limited ? episodes.some(v=>matches.has(v))
-          : episodes.includes(work.best||work.rows[0]);
-        const count=new Set(episodes.map(v=>v.series.episode)).size;
-        section.append(element("summary",seasonLabel(season)+" · "+count+" 集"));
-        for (const [i,v] of episodes.entries()) {
-          const n=v.series.episode;
-          const variant=episodes[i-1]?.series.episode===n || episodes[i+1]?.series.episode===n;
-          section.append(episodeRow(v,variant,limited && matches.has(v),expanded));
-        }
-        content.append(section);
-      }
+      if(!updating)episodeState={list:limited || work.rows.length<=8};
+      if(limited)content.append(element("p","已标出匹配的分集","meta"));
+      const nav=element("div","","workSeasons"),tiles=element("div","","workEpisodes");
+      content.append(nav,tiles);
+      episodeBrowser(nav,tiles,seasonsOf(work.rows),{
+        current:work.best,initial:limited?work.match[0]:work.best||work.rows[0],state:episodeState,
+        row:(v,variant)=>episodeRow(v,variant,limited && matches.has(v),expanded),
+        play:v=>action(()=>openVideo(v,true,true))
+      });
     } else if (work.versions) {
       if (work.match.length<work.rows.length) expanded.add("versions/"+work.versions.id);
       content.append(videoVersions.card(work.rows,expanded));
-    } else content.append(videoCard(work.rows[0]));
+    } else {
+      const v=work.rows[0], file=element("div","","workFile");
+      const format={"video/x-matroska":"MKV","video/quicktime":"MOV"}[v.mime] || v.mime.slice(6).toUpperCase();
+      file.append(element("span",format+" · "+(v.size/1048576).toFixed(1)+" MiB","meta"));
+      if(user.admin)file.append(button("整理版本",()=>videoVersions.edit(v)));
+      file.append(button(user.admin?"编辑影片资料":"影片资料",()=>videoMetadata.open(v)));
+      content.append(file);
+    }
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop=scroll;
   }
 
   function closeWork() {
     if ($("filmWork").open) $("filmWork").close();
-    selected=null;
-    $("filmWorkContent").replaceChildren();
-    $("filmWorkTitle").textContent="";
+    detailsRequest?.abort();
+    detailsRequest=episodeState=selected=null;
+    filmPosters.detach($("filmHero"));
+    $("filmHero").querySelector(".filmArt")?.remove();
+    for(const id of ["filmWorkContent","filmWorkTitle","filmWorkMeta"])$(id).replaceChildren();
   }
 
   function tile(work, duplicate) {
@@ -213,8 +282,8 @@ const filmLibrary = (() => {
     const multi = series || versions;
     const entry=element("div","","book filmTile");
     const play=best && !multi;
-    const verb=play ? (best.progress.revision ? "继续观看" : "打开视频") : (series ? "选集" : versions ? "选择版本" : "影片资料");
-    const poster=button("",()=>play ? openVideo(best) : openWork(work),"primary filmPoster");
+    const verb=play ? (finishedVideo(best) ? "重新观看" : best.progress.revision ? "继续观看" : "打开视频") : (series ? "选集" : versions ? "选择版本" : "影片资料");
+    const poster=button("",()=>play ? openVideo(best,false,true) : openWork(work),"primary filmPoster");
     const note=duplicate && series ? " · "+(series.folder || "视频根目录") : "";
     poster.setAttribute("aria-label",verb+"《"+title+"》"+note);
     poster.append(filmPosters.art(cover,title));
@@ -260,7 +329,7 @@ const filmLibrary = (() => {
     }
     const compare={
       added:(a,b)=>b.added-a.added,
-      recent:(a,b)=>(b.best ? progress(b.best):0)-(a.best ? progress(a.best):0),
+      recent:(a,b)=>(b.best ? watchOrder(b.best):0)-(a.best ? watchOrder(a.best):0),
       title:(a,b)=>collator.compare(a.title,b.title),
       year:(a,b)=>b.year-a.year
     }[$("filmSort").value];

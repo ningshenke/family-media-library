@@ -56,7 +56,11 @@ async page=>{
     await click(id("clearFilmSearch"));await click(id("favoriteVideosOnly"));
     check(await tiles.count()===1,"favorites only");
     await click(tiles.locator(".filmPoster"));
-    check(await work.locator(".filmEpisode").count()===4,"missing seasons after filtering");
+    check(await work.locator(".seasonTabs button").count()===2,"missing seasons after filtering");
+    for(const season of ["第 2 季","第 1 季"]){
+      await click(button(work,season));
+      check(await work.locator(".filmEpisode").count()===2,"missing episodes of "+season);
+    }
     step="resume and return";
     await click(work.locator("button.primary"));
     await page.waitForFunction(()=>document.querySelector("#movie")?.currentTime>7.3,null,{timeout:10000});
@@ -76,7 +80,8 @@ async page=>{
     await click(card("星港典藏").locator(".filmPoster"));
     await click(work.locator("summary"));
     check(await button(work,"播放此版本").count()===2,"version choice");
-    await click(button(work,"整理版本"));page.once("dialog",dlg=>dlg.accept());
+    await click(button(work,"整理版本"));
+    await page.evaluate(()=>{window.confirm=message=>message.startsWith("拆开「星港典藏」");});
     await click(id("splitVersions"));
     check(await tiles.count()===9,"split action");
     step="long scroll";

@@ -63,6 +63,10 @@ pub struct Video {
     id: String,
     #[serde(rename = "libraryOrder")]
     library_order: i64,
+    // Timestamps are only precise to a second. Use the viewer's existing
+    // history sequence for rapid episode changes and resumed editions.
+    #[serde(rename = "watchOrder")]
+    watch_order: i64,
     title: String,
     mime: String,
     size: i64,
@@ -126,8 +130,9 @@ pub async fn list(
                     v.group_id,v.group_title,v.group_revision,v.label,v.position,
                     fav.video IS NOT NULL,sf.series IS NOT NULL,
                     CASE WHEN ?5 THEN (SELECT min(path) FROM video_files WHERE video=v.id) END,
-                    (SELECT rowid FROM videos WHERE id=v.id)
+                    (SELECT rowid FROM videos WHERE id=v.id),coalesce(h.sequence,0)
              FROM video_editions v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?1
+             LEFT JOIN watch_history h ON h.user_id=?1 AND h.video=v.id
              LEFT JOIN video_favorites fav ON fav.video=v.id AND fav.user_id=?1
              LEFT JOIN video_series_favorites sf ON sf.series=v.series_key AND sf.user_id=?1
              WHERE (EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id) OR p.user_id IS NOT NULL OR fav.video IS NOT NULL OR v.group_id IS NOT NULL OR sf.series IS NOT NULL)
@@ -143,7 +148,7 @@ pub async fn list(
                 None=>None,
             };
             Ok(Video {
-                library_order: row.get(28)?,
+                library_order: row.get(28)?, watch_order: row.get(29)?,
                 series, version_group, favorite:row.get(25)?, original_path:row.get(27)?, edition: row.get(18)?, order: row.get(19)?,
                 id: row.get(0)?, title: row.get(1)?, mime: row.get(2)?, size: row.get(3)?,
                 available: row.get(4)?, year: row.get(9)?, genre: row.get(10)?, progress: Progress::row(row, 5)?,

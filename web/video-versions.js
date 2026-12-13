@@ -18,13 +18,7 @@ const videoVersions = (() => {
   function card(versions,expanded) {
     const items = ordered(versions);
     const first = items[0], g = first.versionGroup;
-    const box = element("div","","book");
-    box.append(element("h2",g.title,"bookTitle"));
-    const playable = items.filter(v=>v.available);
-    const pick = playable.sort((a,b)=>(b.progress.updatedAt || 0)-(a.progress.updatedAt || 0))[0];
-    box.append(element("p",items.length+" 个版本"+(playable.length===items.length ? "" : " · "+playable.length+" 个可播放"),"meta"));
-    if (pick) box.append(button((pick.progress.revision ? "继续观看" : "播放")+" · "+label(pick),()=>openVideo(pick),"primary"));
-    box.append(favoriteControl("影片",items.some(v=>v.favorite),"group",g.id,g.revision));
+    const box=element("div","","workVersions");
     if(user.admin) box.append(button("整理版本",()=>edit(first)));
     const detail=document.createElement("details");
     detail.dataset.key="versions/"+g.id;
@@ -34,7 +28,7 @@ const videoVersions = (() => {
       const row=element("div","","versionRow");
       row.append(element("strong",label(v)),element("p",[v.versionGroup.position===0?"默认版本":"",v.title,v.mime.split("/")[1].toUpperCase(),
         (v.size/1048576).toFixed(1)+" MiB",v.progress.revision?"已看到 "+clockTime(v.progress.positionMs):"",v.available?"":"文件暂缺"].filter(Boolean).join(" · "),"meta"));
-      if(v.available)row.append(button("播放此版本",()=>openVideo(v)));
+      if(v.available)row.append(button("播放此版本",()=>openVideo(v,true,true)));
       row.append(favoriteControl("此版本",v.favorite,"video",v.id),button(user.admin?"编辑影片资料":"影片资料",()=>videoMetadata.open(v)));
       detail.append(row);
     }

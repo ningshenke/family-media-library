@@ -470,9 +470,6 @@ article.large {
 #videoList .seriesCard { display: block; }
 .seriesCard summary { cursor: pointer; padding-block: .55rem; overflow-wrap: anywhere; }
 .seriesCard > summary { font-size: 1.15rem; font-weight: 650; }
-.seriesSeason { margin-inline-start: .5rem; }
-.seriesSeason > .book { margin-block: .45rem; }
-#watchEpisode { min-width: 0; max-width: 100%; }
 
 
 #ruleFields { min-width: 0; border: 0; padding: 0; }
