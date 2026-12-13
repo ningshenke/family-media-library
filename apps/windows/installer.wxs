@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="家庭影视音乐小说库" Language="2052" Codepage="936" Version="0.133.0" Manufacturer="Family Media Library" UpgradeCode="5E693EA8-328C-494F-B217-C1ED33115B30">
+  <Product Id="*" Name="家庭影视音乐小说库" Language="2052" Codepage="936" Version="0.134.0" Manufacturer="Family Media Library" UpgradeCode="5E693EA8-328C-494F-B217-C1ED33115B30">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" SummaryCodepage="936"/>
     <MajorUpgrade DowngradeErrorMessage="此电脑已经安装较新版本。"/>
     <MediaTemplate EmbedCab="yes"/>
@@ -32,6 +32,16 @@
         <File Source="$(var.Payload)\Host\node.exe"/>
         <File Source="$(var.Payload)\Host\Node-LICENSE.txt"/>
         <File Source="$(var.Payload)\Host\pdf-runtime.zip"/>
+        <File Source="$(var.Payload)\Host\reader-video-captions.exe"/>
+        <File Source="$(var.Payload)\Host\reader-video-remux.exe"/>
+        <File Source="$(var.Payload)\Host\avcodec-59.dll"/>
+        <File Source="$(var.Payload)\Host\avformat-59.dll"/>
+        <File Source="$(var.Payload)\Host\avutil-57.dll"/>
+        <File Source="$(var.Payload)\Host\swresample-4.dll"/>
+        <File Source="$(var.Payload)\Host\swscale-6.dll"/>
+        <File Source="$(var.Payload)\Host\ffmpeg-5.1.11.tar.xz"/>
+        <File Source="$(var.Payload)\Host\FFmpeg-LICENSE.txt"/>
+        <File Source="$(var.Payload)\Host\FFmpeg-build.sh"/>
         <File Source="$(var.Payload)\Host\THIRD_PARTY_NOTICES.md"/>
         <RemoveFolder Id="RemoveHostDir" On="uninstall"/>
         <RegistryValue Root="HKCU" Key="Software\FamilyMediaLibrary\Desktop" Name="HostInstalled" Type="integer" Value="1" KeyPath="yes"/>

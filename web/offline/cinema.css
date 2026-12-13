@@ -18,6 +18,14 @@ html.filmExpanded, html:has(.filmSheet[open]) { overflow:hidden; }
   display:block; position:absolute; inset:0; width:100%; height:100%; max-height:none; max-width:none;
   background:#000; object-fit:contain;
 }
+.cinema video::cue { font-size:clamp(16px,3cqw,34px); background-color:rgba(0,0,0,.75); color:#fff; }
+.cinema:not(.filmIdle) video::-webkit-media-text-track-container { transform:translateY(-85px); }
+@container (max-width: 590px) {
+  .cinema:not(.filmIdle) video::-webkit-media-text-track-container {transform:translateY(-68px);}
+}
+@container (max-width: 420px) {
+  .cinema:not(.filmFull):has(video track) .filmTransport { top:31%; }
+}
 .cinema .filmTouch { position:absolute; inset:0; touch-action:none; user-select:none; -webkit-user-select:none; }
 .cinema button[data-film] {
   display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box;
@@ -190,6 +198,28 @@ body[data-panel=watch] #status:not(:empty) { background:#273b35; color:#fff; }
 #watch #watchTracks label:has(input[type=file])::before { content:"＋"; }
 #watch #watchTracks label:has(input[type=file]):focus-within { outline:2px solid var(--filmMint); }
 #watch #watchTracks input[type=file] { width:100%; height:100%; position:absolute; inset:0; opacity:0; cursor:pointer; }
+#watch #audioChoices {
+  display:grid; width:100%; gap:5px; max-height:min(320px,42dvh); overflow:auto;
+  overscroll-behavior:contain; padding:3px; margin:-3px;
+}
+#watch .audioChoice {
+  width:100%; display:grid; grid-template-columns:minmax(0,1fr) 20px; align-items:center;
+  text-align:left; gap:3px 8px; padding:10px 12px; min-height:52px;
+  border:1px solid transparent; border-radius:10px; background:#ffffff09; color:var(--filmInk);
+}
+#watch .audioChoice span, #watch .audioChoice small {
+  grid-column:1; white-space:normal; overflow-wrap:anywhere; line-height:1.4;
+}
+#watch .audioChoice small { color:var(--filmMuted); font-size:12px; }
+#watch .audioChoice small:empty { display:none; }
+#watch .audioChoice[aria-pressed=true] {
+  border-color:#98e3c680; color:var(--filmMint); background:#98e3c615;
+}
+#watch .audioChoice[aria-pressed=true]::after, #watch .audioChoice.pending::after {
+  content:"✓"; grid-area:1/2/3/3; text-align:center; font-size:18px;
+}
+#watch .audioChoice.pending::after { content:"…"; }
+#watch #audioChoices[aria-busy=true] button { cursor:progress; }
 #watch #videoCompatible { width:100%; margin-top:8px; }
 #watch .mediaSeek label { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 #watch .mediaSeek output { color:var(--filmMuted); font-size:13px; }

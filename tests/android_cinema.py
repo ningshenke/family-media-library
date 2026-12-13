@@ -15,7 +15,7 @@ from windows_comic_upgrade import windows_host
 
 
 def exercise(root, args):
-    prepare(root, args.ffmpeg)
+    prepare(root, args.ffmpeg, transcode=args.transcode)
     adb = install_emulator_apk(args)
 
     def bounds(label):
@@ -48,6 +48,10 @@ def exercise(root, args):
     with windows_host(root, args.host, setup=True) as (guest, code):
         account = dict(name="mobile", password=secrets.token_hex(10))
         admin, paths = seed(guest, code, account)
+
+        if args.transcode:
+            for path in paths[:2]:
+                assert admin.call(path+"/play", "POST")["mode"] == "video-transcode"
 
         def progress(i):
             items = admin.call("/videos?id="+paths[i].split("/")[-1])
@@ -109,6 +113,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", required=True, type=Path)
     parser.add_argument("--ffmpeg", required=True, type=Path)
+    parser.add_argument("--transcode", action="store_true")
     parser.add_argument("--apk", required=True, type=Path)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")

@@ -1,6 +1,6 @@
 param(
     [string]$ToolCache = (Join-Path $PSScriptRoot '../../.runtime/windows-tools'),
-    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.133.0')
+    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.134.0')
 )
 $ErrorActionPreference = 'Stop'
 $ToolCache = [IO.Path]::GetFullPath($ToolCache)
@@ -48,6 +48,13 @@ try {
     if ((Get-FileHash $license).Hash -ne '537308465103A306D0E3EECF42632B4FF1B48AAAEC044E9FC10A78C81FD00B34') { throw 'Node.js license digest differs' }
     Copy-Item $license (Join-Path $native 'Node-LICENSE.txt')
     Copy-Item THIRD_PARTY_NOTICES.md $native
+    # Only the build machine needs WSL. The installed helpers are native win64.
+    $sdk = $env:FAMILY_MEDIA_SDK
+    if (!$sdk) { $sdk = '~/.cache/family-media/ffmpeg-5.1.11' }
+    $dest = & wsl.exe -d Ubuntu-24.04 -- wslpath -a ($native -replace '\\','/')
+    if ($LASTEXITCODE -or !$dest) { throw 'WSL could not resolve the media payload directory' }
+    & wsl.exe -d Ubuntu-24.04 -- bash apps/windows/media/build.sh $sdk $dest $env:FAMILY_MINGW_ROOT
+    if ($LASTEXITCODE) { throw 'Native video helper build failed' }
     python (Join-Path $PSScriptRoot 'bundle_pdf.py') (Join-Path $native 'pdf-runtime.zip')
     if ($LASTEXITCODE) { throw 'PDF runtime packaging failed' }
 } finally { Pop-Location }
@@ -56,7 +63,7 @@ if ($LASTEXITCODE) { throw 'Desktop compilation failed' }
 $obj = Join-Path $ToolCache 'family-desktop.wixobj'
 & (Join-Path $wix 'candle.exe') -nologo "-dPayload=$payload" -out $obj (Join-Path $PSScriptRoot 'installer.wxs')
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.133.0-windows-x64.msi'
+$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.134.0-windows-x64.msi'
 & (Join-Path $wix 'light.exe') -nologo -spdb -out $msi $obj
 if ($LASTEXITCODE) { throw 'MSI linking failed' }
 Get-FileHash -LiteralPath $msi

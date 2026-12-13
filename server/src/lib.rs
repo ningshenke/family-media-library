@@ -34,6 +34,7 @@ mod kindle_html;
 mod library;
 mod locator;
 mod matroska_tracks;
+mod media_art;
 mod media_settings;
 mod metadata;
 mod missing_media;
@@ -67,7 +68,6 @@ mod video;
 mod video_audio;
 mod video_filename;
 mod video_metadata;
-mod media_art;
 mod video_preview;
 mod video_recognition;
 mod video_remux;
@@ -77,6 +77,7 @@ mod video_stream;
 mod video_subtitle;
 mod video_upload;
 mod video_versions;
+mod video_worker;
 mod watch_history;
 pub use auth::setup_code;
 use axum::{
@@ -453,7 +454,7 @@ async fn instance(
             "uploads": true,
             "networkSources": false,
             "watchHistoryVersion": 1,
-            "localAc3Version": u8::from(matroska_tracks::supported() && std::path::Path::new(video_remux::PROCESSOR).is_file()),
+            "localAc3Version": u8::from(matroska_tracks::supported() && video_worker::Worker::Remux.available()),
             "localAudioTrackVersion": u8::from(matroska_tracks::supported()),
             "embeddedSubtitlesVersion": u8::from(matroska_tracks::supported()),
             "localSubtitlesVersion": 1,
@@ -462,8 +463,8 @@ async fn instance(
             "missingMedia": true,
             "offlineMedia": true,
             "familySearchVersion": 1,
-            "localVideoTranscodeVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
-            "localMkvRemuxVersion": u8::from(cfg!(target_os = "linux") && std::path::Path::new(video_remux::PROCESSOR).is_file()),
+            "localVideoTranscodeVersion": u8::from(matroska_tracks::supported() && video_worker::Worker::Remux.available()),
+            "localMkvRemuxVersion": u8::from(matroska_tracks::supported() && video_worker::Worker::Remux.available()),
             "readerNavigationVersion": 1,
             "deviceSessionVersion": 1,
             "offline": true,

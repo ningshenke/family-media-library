@@ -5,6 +5,9 @@
 #include <libavutil/mem.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <io.h>
+#endif
 
 enum { MAX_STREAMS = 64 };
 
@@ -13,7 +16,13 @@ typedef struct { int fd; int64_t offset, size; } MediaInput;
 
 static int pull(void *opaque, uint8_t *buf, int size) {
     MediaInput *in = opaque;
+#ifdef _WIN32
+    /* Both demuxers are driven synchronously on the same worker thread. */
+    if (_lseeki64(in->fd, in->offset, SEEK_SET) < 0) return AVERROR(errno);
+    int n = _read(in->fd, buf, size);
+#else
     ssize_t n = pread(in->fd, buf, size, in->offset);
+#endif
     if (n <= 0) return n == 0 ? AVERROR_EOF : AVERROR(errno);
     in->offset += n;
     return (int)n;
@@ -45,12 +54,18 @@ static AVFormatContext *open_input(MediaInput *in, const char *demuxer,
 }
 
 static AVFormatContext *open_media(int *fd, const char *demuxer) {
+#ifdef _WIN32
+    int64_t size = _filelengthi64(*fd);
+    if (size < 0) return NULL;
+#else
     struct stat st;
     if (fstat(*fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0) return NULL;
+    int64_t size = st.st_size;
+#endif
     MediaInput *in = av_mallocz(sizeof(*in));
     if (!in) return NULL;
     in->fd = *fd;
-    in->size = st.st_size;
+    in->size = size;
     return open_input(in, demuxer, pull);
 }
 #endif

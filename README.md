@@ -6,7 +6,9 @@
 
 在 [GitHub Releases](https://github.com/ningshenke/family-media-library/releases/latest) 下载 Windows x64 的 MSI 或 Android 的 APK。同一发布页提供 SHA-256 校验文件。Windows 安装包包含 Rust 服务端、SQLite、Node.js 和 PDF.js。打开开始菜单中的应用就会启动本机家庭库，登录 Windows 后也会在后台启动。首次使用请设置自己的管理员账号密码，桌面程序会为本机初始化填写一次性码。「本机家庭库」显示内容目录以及手机连接地址。桌面窗口使用 Microsoft Edge WebView2；缺少运行时可用默认浏览器访问本机服务。手机与服务器在同一局域网时，在 Android 客户端填写服务器的局域网地址。两端登录同一账号即可接着读。
 
-Windows 默认在当前用户的文档目录建立专用的「家庭影视音乐小说库」，其中分设书籍、影片、音乐和有声书目录。数据库和运行缓存保存在用户的本地应用数据目录。手机连接同一 Wi-Fi，填入桌面程序显示的地址和端口 5890。Windows 防火墙提示时，请按家庭网络的实际范围允许内置服务接收入站连接。如果要拔下内容盘，请先注销 Windows 或关机。关闭桌面窗口后，手机仍可访问后台服务。Windows 自带服务支持本地书库、分话 PDF 漫画、音乐和可由设备直接播放的影片。当前 Windows 包尚缺 Linux 版的 Kindle 解包、FFmpeg 转码与高级字幕辅助程序。
+Windows 默认在当前用户的文档目录建立专用的「家庭影视音乐小说库」，其中分设书籍、影片、音乐和有声书目录。数据库和运行缓存保存在用户的本地应用数据目录。手机连接同一 Wi-Fi，填入桌面程序显示的地址和端口 5890。Windows 防火墙提示时，请按家庭网络的实际范围允许内置服务接收入站连接。如果要拔下内容盘，请先注销 Windows 或关机。关闭桌面窗口后，手机仍可访问后台服务。Windows 自带服务支持本地书库、分话 PDF 漫画、音乐和影片。播放 MKV 时可转封装为 MP4，遇到不兼容的画面或音轨时，可由电脑生成 H.264 或 AAC 播放副本。首次转换可能需要等待。打开播放器的「字幕与音轨」即可切换语言，选「自动」时优先使用影片中可播放的默认音轨。影片原件会保留。
+
+Windows 包自带 FFmpeg 动态库和本地处理程序。H.264 编码依赖 Windows Media Foundation，缺少媒体功能的系统版本可能无法生成视频副本。Windows 可显示内嵌 SRT 和 ASS 的文字，添加外置字幕请使用 SRT 或 VTT。ASS 原排版、文字烧录、NAS 内嵌字幕合成和 Kindle 解包仍需 Linux 版。
 
 ## 从首页继续
 
@@ -243,7 +245,9 @@ cd apps/android
 ./gradlew :app:assembleDebug
 ```
 
-Windows x64 桌面安装包可用 PowerShell 运行 `./apps/windows/build.ps1` 构建。Android 在 Windows 上使用 `gradlew.bat`。安装 `app/build/outputs/apk/debug/app-debug.apk` 后输入书房根地址。最低支持 Android API 26。包名 `dev.readerrs.app` 和既有客户端协议兼容。签名材料由构建者在本机管理。
+Windows x64 桌面安装包可用 PowerShell 运行 `./apps/windows/build.ps1` 构建。构建机另需 WSL 的 Ubuntu-24.04，安装 gcc-mingw-w64-x86-64、binutils-mingw-w64-x86-64、make、nasm、perl、curl 和 xz-utils。脚本在 WSL 用户缓存下校验并编译 FFmpeg，再链接原生 x64 辅助程序。安装成品的电脑无需 WSL。详见 [第三方组成](THIRD_PARTY_NOTICES.md)。
+
+Android 在 Windows 上使用 `gradlew.bat`。安装 `app/build/outputs/apk/debug/app-debug.apk` 后输入书房根地址。最低支持 Android API 26。包名 `dev.readerrs.app` 和既有客户端协议兼容。签名材料由构建者在本机管理。
 
 ## 开发
 

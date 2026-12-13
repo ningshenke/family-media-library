@@ -1,11 +1,8 @@
 use super::*;
-use crate::matroska_tracks::{PROBE_BYTES, PROCESSOR};
+use crate::matroska_tracks::PROBE_BYTES;
 use axum::{body::Bytes, http::header};
 use std::{collections::VecDeque, process::Stdio, time::Duration};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
-};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 // FFmpeg reads in small bursts and can seek between track metadata and samples.
 // Hold four pages locally; cap all upstream reads, including pages fetched again.
@@ -110,7 +107,8 @@ async fn probe(
         .filter(|n| *n > 0)
         .ok_or_else(invalid)?;
     let demuxer = crate::video_remux::demuxer(&film.mime).ok_or_else(missing)?;
-    let mut child = Command::new(PROCESSOR)
+    let mut child = crate::video_worker::Worker::Captions
+        .command()?
         .args([demuxer, "range-list"])
         .arg(size.to_string())
         .stdin(Stdio::piped())

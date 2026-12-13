@@ -90,7 +90,8 @@ fn rendition(tracks: &[AudioTrack], selected: Option<u8>) -> Result<Option<u8>> 
         return tracks
             .iter()
             .filter(|t| t.playable)
-            .min_by_key(|t| (t.transcode, !t.default))
+            // A film's default language takes priority over avoiding AAC conversion.
+            .min_by_key(|t| (!t.default, t.transcode))
             .map(|t| Some(t.index))
             .ok_or_else(|| {
                 Error(
@@ -114,7 +115,7 @@ pub(crate) async fn grant(
     let lookup_key = key.clone();
     let requested = playback.compatible || update.is_some();
     let requested_picture = playback.picture.clone();
-    let styled = playback.styled;
+    let styled = playback.styled && crate::video_worker::STYLED;
     // Web players can switch timed text on the original stream. Download clients
     // request a self-contained MP4 using the existing selected-rendition protocol.
     let render_text = styled && !playback.text_tracks;

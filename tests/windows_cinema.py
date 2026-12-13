@@ -15,11 +15,12 @@ from originals import scan_video
 from windows_comic_upgrade import windows_host
 
 
-def prepare(root, ffmpeg):
+def prepare(root, ffmpeg, *, transcode=False):
     folder = root / "videos" / "群山来信"
     folder.mkdir(parents=True, exist_ok=True)
     for i, episode in enumerate(["S01E01", "S01E02", "S02E01", "S02E02"]):
-        path = folder / f"群山来信.{episode}.webm"
+        suffix, codec = ("mkv", "mpeg4") if transcode else ("webm", "libvpx")
+        path = folder / f"群山来信.{episode}.{suffix}"
         frames = io.BytesIO()
         for t in range(48):
             frame = Image.new("RGB", (640, 360), (220, 192, 152))
@@ -34,7 +35,7 @@ def prepare(root, ffmpeg):
                 draw.polygon(pts+[(640, 360), (0, 360)], (68-17*j, 120-22*j, 135-23*j))
             frame.save(frames, "JPEG")
         subprocess.run([ffmpeg, "-v", "error", "-f", "image2pipe", "-framerate", "1",
-                        "-c:v", "mjpeg", "-i", "pipe:0", "-c:v", "libvpx", "-threads", "3", str(path)],
+                        "-c:v", "mjpeg", "-i", "pipe:0", "-c:v", codec, "-threads", "3", str(path)],
                        input=frames.getvalue(), check=True, timeout=40)
         path.with_suffix(".zh.srt").write_text("1\n00:00:00,500 --> 00:00:41,000\n山那边就是海。\n", encoding="utf8")
 

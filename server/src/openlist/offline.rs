@@ -52,7 +52,7 @@ pub(crate) fn catalog(
             "title":row.get::<_,String>(3)?,"mime":mime,"collectionId":work,"collection":title,
             "series":series(&work,&title,row.get(10)?,row.get(11)?),
             "canReadEmbedded":embedded && embedded::supported(&mime),
-            "kind":kind,"ordinal":row.get::<_,i64>(8)?,"hasStyledSubtitles":matches!(mime.as_str(),
+            "kind":kind,"ordinal":row.get::<_,i64>(8)?,"hasStyledSubtitles":crate::video_worker::STYLED && matches!(mime.as_str(),
             "video/mp4" | "video/quicktime" | "video/x-matroska" | "video/webm") && row.get::<_,bool>(9)?,"work":fid,"progress":point(db,uid,&work,&fid)?}));
     }
     let more = items.len() > 40;

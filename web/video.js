@@ -282,8 +282,7 @@ function discardPlayer(swapping=false) {
   if(!swapping){
     for(const id of ["watchTitle","watchProgress","episodeTitle","videoMode","videoError","watchJump",
         "watchSeasons","episodeTiles","watchVersion","videoSubtitles"])$(id).replaceChildren();
-    $("videoAudio").querySelector("select").replaceChildren();
-    $("videoAudio").querySelector("select").onchange=null;
+    $("audioChoices").replaceChildren();
     $("videoAudio").querySelector("output").textContent="";
     $("watchVersion").onchange=null;
     for(const id of ["watchNext","watchFavorite","videoCompatible","cancelAudioSwitch","jumpToTime"])$(id).onclick=null;
@@ -386,6 +385,7 @@ async function compatibleVideo(s) {
     s.streamSrc = data.src;
     showPlaybackMode(s,data);
     attachAudioChoices(s,data.audio);
+    s.subtitles?.clearTrack();
     s.player.src = data.src;
     s.subtitles?.refreshSource();
   } catch (e) {
@@ -569,26 +569,43 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
 }
 function attachAudioChoices(s, audio) {
   const host = $("videoAudio");
+  $("audioChoices").removeAttribute("aria-busy");
+  $("audioChoices").replaceChildren();
   host.hidden = !audio || audio.tracks.length < 2;
   if (host.hidden) return;
-  const select = host.querySelector("select");
+  const choices = $("audioChoices");
   const feedback = host.querySelector("output");
-  const cancel = host.querySelector("button");
+  const cancel = $("cancelAudioSwitch");
   cancel.hidden = true;
   feedback.textContent = "";
-  select.replaceChildren(new Option("自动（采用默认可用音轨）", ""));
-  for (const track of audio.tracks) {
-    const option = new Option(track.label, track.index);
-    option.disabled = !track.playable;
-    select.add(option);
+  function markSelection() {
+    for (const button of choices.children) {
+      button.setAttribute("aria-pressed", String(button.value === String(audio.selected ?? "")));
+    }
   }
-  select.disabled = false;
-  select.value = audio.selected ?? "";
-  select.onchange = async () => {
-    if (watching !== s || s.closing || s.videoRequest) return;
+  function option(index, title, note, enabled) {
+    const button = element("button", "", "audioChoice");
+    button.type = "button";
+    button.value = index ?? "";
+    button.disabled = !enabled;
+    button.append(element("span", title), element("small", note));
+    button.onclick = () => choose(index, button);
+    choices.append(button);
+  }
+  option(null, "自动", "优先使用影片默认音轨", true);
+  audio.tracks.forEach((track, i) => {
+    const title = track.name || (track.codec ? "音轨 " + (i + 1) : track.label);
+    const note = [track.codec, track.default && "默认", !track.playable ? "暂不支持" :
+      track.transcode && "转为 AAC"].filter(Boolean).join(" · ");
+    option(track.index, title, note, track.playable);
+  });
+  markSelection();
+  async function choose(selected, button) {
+    if (watching !== s || s.closing || s.videoRequest || s.audioRequest ||
+        (audio.selected ?? null) === selected) return;
     const request = s.audioRequest = new AbortController();
-    const selected = select.value === "" ? null : Number(select.value);
-    select.disabled = true;
+    choices.setAttribute("aria-busy", "true");
+    button.classList.add("pending");
     cancel.hidden = false;
     cancel.onclick = () => request.abort();
     feedback.textContent = "正在准备音轨…";
@@ -606,6 +623,7 @@ function attachAudioChoices(s, audio) {
       s.ready = false;
       s.streamSrc = data.src;
       showPlaybackMode(s,data);
+      s.subtitles?.clearTrack();
       s.player.src = data.src;
       s.subtitles?.refreshSource();
       feedback.textContent = "";
@@ -613,14 +631,15 @@ function attachAudioChoices(s, audio) {
       if (watching === s) feedback.textContent = request.signal.aborted ? "已取消切换" : error.message;
     } finally {
       if (s.audioRequest === request) s.audioRequest = null;
-      if (watching === s && !s.closing) {
+      if (watching === s && !s.closing && choices.contains(button)) {
         cancel.hidden = true;
         cancel.onclick = null;
-        select.value = audio.selected ?? "";
-        select.disabled = false;
+        button.classList.remove("pending");
+        choices.removeAttribute("aria-busy");
+        markSelection();
       }
     }
-  };
+  }
 }
 
 function initVideos() {

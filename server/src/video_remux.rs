@@ -17,10 +17,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{
-    process::Command,
-    sync::{Mutex, Semaphore},
-};
+use tokio::sync::{Mutex, Semaphore};
 
 pub(crate) const MIME: &str = "video/x-matroska";
 pub(crate) fn demuxer(mime: &str) -> Option<&'static str> {
@@ -35,7 +32,6 @@ pub(crate) fn needs_mp4(mime: &str) -> bool {
     matches!(mime, MIME | "video/quicktime")
 }
 
-pub(crate) const PROCESSOR: &str = "/usr/local/bin/reader-video-remux";
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Profile {
     #[default]
@@ -387,8 +383,7 @@ impl Cache {
         } else {
             300
         };
-        let mut command = Command::new(PROCESSOR);
-        command.env_remove("READER_ASS_SCRIPT");
+        let mut command = crate::video_worker::Worker::Remux.command()?;
         if let Some(path) = script {
             command.env("READER_ASS_SCRIPT", path);
         }
@@ -406,7 +401,7 @@ impl Cache {
             .map_err(|_| {
                 Error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "当前服务缺少视频转换组件，请使用正式 Docker 镜像".into(),
+                    "无法启动视频转换组件，请检查家庭库安装".into(),
                 )
             })?;
         let wall_seconds = if audio.is_some() || profile.encodes() {
@@ -437,6 +432,12 @@ impl Cache {
                 }
             }
             return Err(match status.code() {
+                #[cfg(windows)]
+                Some(7) => Error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "无法启动 Windows 的 H.264 编码器。请检查媒体功能包，或改用可直接播放的版本。"
+                        .into(),
+                ),
                 Some(3) => Error(
                     StatusCode::UNSUPPORTED_MEDIA_TYPE,
                     "无法准备此影片的播放副本，请检查画面编码、分辨率和所选音轨".into(),

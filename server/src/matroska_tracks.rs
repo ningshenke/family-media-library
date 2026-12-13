@@ -8,23 +8,18 @@ use axum::{body::Bytes, http::StatusCode};
 use std::{
     collections::VecDeque,
     io::{Read, Seek},
-    path::Path,
     process::Stdio,
     sync::Mutex,
     time::Duration,
 };
-use tokio::{
-    process::Command,
-    sync::{Mutex as AsyncMutex, Semaphore},
-};
+use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 
-pub(crate) const PROCESSOR: &str = "/usr/local/bin/reader-video-captions";
 pub(crate) const PROBE_BYTES: usize = 65536;
 const CACHE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_TRACKS: u8 = 64;
 
 pub fn supported() -> bool {
-    cfg!(target_os = "linux") && Path::new(PROCESSOR).is_file()
+    crate::video_worker::Worker::Captions.available()
 }
 
 pub fn index(video: &str, id: &str) -> Option<u8> {
@@ -57,6 +52,8 @@ impl Default for Worker {
 pub struct AudioTrack {
     pub index: u8,
     pub label: String,
+    pub name: String,
+    pub codec: String,
     pub playable: bool,
     pub transcode: bool,
     pub default: bool,
@@ -116,7 +113,8 @@ impl Cache {
             PROBE_BYTES
         };
         let mut output = tempfile::tempfile()?;
-        let mut child = Command::new(PROCESSOR)
+        let mut child = crate::video_worker::Worker::Captions
+            .command()?
             .arg(
                 crate::video_remux::demuxer(&source.mime)
                     .ok_or_else(|| Error::bad("不支持的视频容器"))?,
@@ -134,7 +132,7 @@ impl Cache {
             .map_err(|_| {
                 Error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "正式镜像的影片轨道组件不可用".into(),
+                    "影片轨道组件不可用，请检查家庭库安装".into(),
                 )
             })?;
         let seconds = if track.is_some() { 300 } else { 30 };
@@ -258,6 +256,7 @@ impl Cache {
             if !title.is_empty() && title != language {
                 names.push(title);
             }
+            let description_end = names.len();
             names.push(if let Some(codec) = audio {
                 codec.to_ascii_uppercase()
             } else if let Some(picture) = codec.strip_prefix("picture/") {
@@ -298,6 +297,8 @@ impl Cache {
                 }
                 tracks.audio.push(AudioTrack {
                     index,
+                    name: names[1..description_end].join(" · "),
+                    codec: codec.to_ascii_uppercase(),
                     label: names.join(" · "),
                     playable,
                     transcode,

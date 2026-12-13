@@ -18,7 +18,11 @@ static int write_encoded(VideoConvert *v, const AVFrame *frame) {
 int video_convert_open(VideoConvert *v, AVStream *src, AVStream *dst, AVFormatContext *mp4) {
     const AVCodecParameters *par = src->codecpar;
     const AVCodec *decoder = avcodec_find_decoder(par->codec_id);
+#ifdef _WIN32
+    const AVCodec *encoder = avcodec_find_encoder_by_name("h264_mf");
+#else
     const AVCodec *encoder = avcodec_find_encoder_by_name("libx264");
+#endif
     if (!decoder || !encoder || par->width < 2 || par->height < 2 ||
         (int64_t)par->width * par->height > 4096LL * 2304) return AVERROR_INVALIDDATA;
     v->decoder = avcodec_alloc_context3(decoder);
@@ -52,13 +56,22 @@ int video_convert_open(VideoConvert *v, AVStream *src, AVStream *dst, AVFormatCo
     enc->color_range = AVCOL_RANGE_MPEG;
     enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     AVDictionary *options = NULL;
+#ifdef _WIN32
+    enc->bit_rate = av_clip(enc->width * enc->height * 4, 384000, 3600000);
+    enc->profile = FF_PROFILE_H264_BASELINE;
+#else
     av_dict_set(&options, "preset", "veryfast", 0);
     av_dict_set(&options, "tune", "zerolatency", 0);
     av_dict_set(&options, "profile", "baseline", 0);
     av_dict_set(&options, "crf", "23", 0);
+#endif
     ret = avcodec_open2(enc, encoder, &options);
     av_dict_free(&options);
+#ifdef _WIN32
+    if (ret < 0) return AVERROR_ENCODER_NOT_FOUND;
+#else
     if (ret < 0) return ret;
+#endif
     dst->time_base = enc->time_base;
     if ((ret = avcodec_parameters_from_context(dst->codecpar, enc)) < 0) return ret;
     size_t matrix_size = 0;
@@ -104,10 +117,12 @@ int video_convert_packet(VideoConvert *v, const AVPacket *packet) {
                 ret = picture_subtitle_draw(v->subtitles, out, ms, frame->width, frame->height, v->encoder->colorspace);
                 if (ret < 0) return ret;
             }
+#ifndef _WIN32
             if (v->styled) {
                 int64_t ms = av_rescale_q(frame->best_effort_timestamp, v->input->time_base, (AVRational){1,1000});
                 if ((ret=styled_draw(v->styled,out,frame,ms))<0) return ret;
             }
+#endif
             out->pts = pts;
             if ((ret = write_encoded(v, out)) < 0) return ret;
             v->last_pts = pts;

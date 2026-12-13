@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 
-enum { INVALID = 2, CODEC = 3, LIMIT = 4, UNAVAILABLE = 5, OUTPUT_FULL = 6 };
+enum { INVALID = 2, CODEC = 3, LIMIT = 4, UNAVAILABLE = 5, OUTPUT_FULL = 6, ENCODER_UNAVAILABLE = 7 };
 
 static bool media_error;
 
@@ -29,7 +29,16 @@ static void note_error(void *ctx, int level, const char *fmt, va_list args) {
     if (level <= AV_LOG_ERROR) media_error = true;
 }
 
+#ifdef _WIN32
+static int64_t output_limit;
+#endif
+
 static int push(void *opaque, uint8_t *buf, int size) {
+#ifdef _WIN32
+    int64_t at = _telli64(*(int *)opaque);
+    if (at < 0) return AVERROR(EIO);
+    if (size > output_limit - at) return AVERROR(EFBIG);
+#endif
     int done = 0;
     while (done < size) {
         ssize_t n = write(*(int *)opaque, buf + done, size - done);
@@ -41,11 +50,17 @@ static int push(void *opaque, uint8_t *buf, int size) {
 
 static int64_t seek_file(void *opaque, int64_t offset, int whence) {
     int fd = *(int *)opaque;
+#ifdef _WIN32
+    int64_t pos = whence == AVSEEK_SIZE ? _filelengthi64(fd)
+        : _lseeki64(fd, offset, whence & ~AVSEEK_FORCE);
+    if (pos > output_limit) return AVERROR(EFBIG);
+#else
     if (whence == AVSEEK_SIZE) {
         struct stat st;
         return fstat(fd, &st) == 0 ? st.st_size : AVERROR(errno);
     }
     off_t pos = lseek(fd, offset, whence & ~AVSEEK_FORCE);
+#endif
     return pos < 0 ? AVERROR(errno) : pos;
 }
 
@@ -80,7 +95,11 @@ static int configure_tracks(AVFormatContext *input, AVFormatContext *output, int
         AVStream *dst = avformat_new_stream(output, NULL);
         if (!dst) return LIMIT;
         if (codec->codec_type == AVMEDIA_TYPE_VIDEO && encode) {
-            if (video_convert_open(video, src, dst, output) < 0) return CODEC;
+            int result = video_convert_open(video, src, dst, output);
+#ifdef _WIN32
+            if (result == AVERROR_ENCODER_NOT_FOUND) return ENCODER_UNAVAILABLE;
+#endif
+            if (result < 0) return CODEC;
         } else if (codec->codec_type == AVMEDIA_TYPE_AUDIO && codec->codec_id != AV_CODEC_ID_AAC) {
             if (audio_convert_open(convert, src, dst, output) < 0) return CODEC;
         } else {
@@ -134,12 +153,17 @@ int main(int argc, char **argv) {
         seconds = strtoul(deadline, &end, 10);
         if (*end || seconds < 10 || seconds > 7200) return UNAVAILABLE;
     }
+#ifdef _WIN32
+    output_limit = (int64_t)budget;
+    if (styled_file || styled_slot >= 0) return UNAVAILABLE;
+#else
     StyledSubtitle *styled=NULL;
     if (styled_file || styled_slot>=0) {
         const char *script=styled_file?getenv("READER_ASS_SCRIPT"):NULL;
         if ((styled_file && !script) || !(styled=styled_resources(script))) return UNAVAILABLE;
     }
     signal(SIGXFSZ, SIG_IGN);
+#endif
     if (!confine(1024ULL * 1024 * 1024, seconds, budget)) return UNAVAILABLE;
     av_log_set_level(AV_LOG_ERROR);
     av_log_set_callback(note_error);
@@ -153,8 +177,10 @@ int main(int argc, char **argv) {
     AudioConvert convert = {0};
     VideoConvert video = {0};
     if (picture >= 0 && !(video.subtitles = picture_subtitle_open(in_fd,(unsigned)picture))) return CODEC;
+#ifndef _WIN32
     if (styled && styled_open(styled,input,in_fd,styled_slot,argv[3])<0) return CODEC;
     video.styled = styled;
+#endif
     int result = configure_tracks(input, output, map, audio, &convert, &video, encode, modern);
     if (result) return result;
     if (avformat_write_header(output, NULL) < 0) return INVALID;

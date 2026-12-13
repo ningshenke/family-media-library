@@ -143,6 +143,10 @@ static int extract(AVFormatContext *input, unsigned index, bool mov) {
             if (++count > MAX_CUES) return LIMIT;
             int error = cue(pkt, st, decoder, encoder, text);
             if (error) return error;
+#ifdef _WIN32
+            long written = ftell(stdout);
+            if (written < 0 || written > MAX_OUTPUT) return LIMIT;
+#endif
         }
         av_packet_unref(pkt);
     }
@@ -189,7 +193,9 @@ int main(int argc, char **argv) {
         index = strtoul(argv[2], &end, 10);
         if (!*argv[2] || *end || index >= MAX_STREAMS) return UNSUPPORTED;
     }
+#ifndef _WIN32
     signal(SIGXFSZ, SIG_IGN);
+#endif
     if (!confine(512u * 1024 * 1024, probe ? 15 : 180, probe ? 65536 : MAX_OUTPUT)) return UNAVAILABLE;
     av_log_set_level(AV_LOG_ERROR);
     av_log_set_callback(note_error);

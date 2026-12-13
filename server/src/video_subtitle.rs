@@ -153,6 +153,8 @@ pub struct Catalog {
     revision: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     warning: Option<String>,
+    #[serde(rename = "styledAvailable")]
+    styled_available: bool,
 }
 
 fn list(db: &Connection, uid: i64, video: &str) -> Result<Catalog> {
@@ -187,6 +189,7 @@ fn list(db: &Connection, uid: i64, video: &str) -> Result<Catalog> {
         selected,
         revision,
         warning: None,
+        styled_available: crate::video_worker::STYLED,
     })
 }
 
@@ -255,8 +258,9 @@ pub async fn catalog(
                 crate::video_stream::original(&tx, &root, &video)?;
             }
             let mut result = list(&tx, uid, &video)?;
-            result.tracks.retain(|t| formats.styled || !t.styled);
-            if formats.styled {
+            let styled = formats.styled && crate::video_worker::STYLED;
+            result.tracks.retain(|t| styled || !t.styled);
+            if styled {
                 for track in &mut embedded {
                     if track.styled {
                         track.label = track.label.replace("ASS 文本", "ASS 原排版");

@@ -43,9 +43,17 @@ async function attachVideoSubtitles(s) {
     select.value = id || "";
     remove.hidden = !uploads.has(id);
   }
-  function show(id) {
-    activeNode?.remove();
+  function clearTrack() {
+    if (!activeNode) return;
+    // Remove the active cues before the native player starts loading the
+    // next rendition, otherwise Chromium can repaint a stale cue on resize.
+    activeNode.track.mode = "disabled";
+    activeNode.remove();
     activeNode = null;
+  }
+  state.clearTrack = clearTrack;
+  function show(id) {
+    clearTrack();
     pick(id);
     const item = tracksById.get(id);
     if (!item || item.picture || item.styled) return;
@@ -102,6 +110,7 @@ async function attachVideoSubtitles(s) {
         s.streamSrc = data.src;
         showPlaybackMode(s,data);
         attachAudioChoices(s,data.audio);
+        clearTrack();
         s.player.src = data.src;
         feedback.textContent = "";
       } catch (error) {
@@ -127,7 +136,7 @@ async function attachVideoSubtitles(s) {
   if (!user.admin) return;
   const upload = document.createElement("input");
   upload.type = "file";
-  upload.accept = ".srt,.vtt,.ass,.ssa";
+  upload.accept = catalog.styledAvailable === false ? ".srt,.vtt" : ".srt,.vtt,.ass,.ssa";
   const attach = element("label", "添加字幕 ");
   attach.append(upload);
   host.append(attach, remove);

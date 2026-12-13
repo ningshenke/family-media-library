@@ -1,5 +1,11 @@
 # 第三方组成
 
+## Windows 影音组件
+
+Windows 版使用 [FFmpeg 5.1.11](https://ffmpeg.org/releases/ffmpeg-5.1.11.tar.xz)，按 [GNU LGPL 2.1 或更新版本](https://ffmpeg.org/legal.html) 分发。独立的 reader-video-remux.exe 和 reader-video-captions.exe 动态加载 avcodec、avformat、avutil、swresample 和 swscale。它们使用 Windows Media Foundation 的 H.264 编码器。未编入网络、文件协议、GPL 组件或 FFmpeg 命令行程序。
+
+安装目录 Host 包含可替换的 DLL、完整许可 FFmpeg-LICENSE.txt、未修改的上游源码 ffmpeg-5.1.11.tar.xz 及构建脚本 FFmpeg-build.sh。在 Ubuntu 24.04 的空目录放入源码压缩包和脚本，准备 gcc-mingw-w64-x86-64、binutils-mingw-w64-x86-64、make、nasm、perl、xz-utils 后执行 `bash FFmpeg-build.sh`。脚本调整生成的计时配置以使用 Windows API，输出位于 ffbuild/stage/opt/fml/bin。关闭本机服务后可替换兼容 DLL，允许为调试对这些库的修改进行逆向工程。
+
 Android 目录中的 `gradlew`、`gradlew.bat` 与 `gradle/wrapper/gradle-wrapper.jar` 来自 Gradle 官方 v8.11.1：<https://github.com/gradle/gradle/tree/v8.11.1>，保留原文件声明，Apache License 2.0 正文见 `apps/android/gradle/wrapper/LICENSE.txt`。
 
 Wrapper JAR 的官方 SHA-256 为 `2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046`，下载后已实际核对。分发包的官方校验值写入 `gradle-wrapper.properties`，由 Wrapper 下载时执行校验。

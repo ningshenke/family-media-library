@@ -809,7 +809,8 @@
               <strong>播放设置</strong>
               <label id="watchVersionField" hidden>播放版本<select id="watchVersion"></select></label>
               <div id="videoAudio" hidden>
-                <label>音轨 <select aria-label="音轨"></select></label>
+                <span id="audioChoiceTitle">音轨</span>
+                <div id="audioChoices" role="group" aria-labelledby="audioChoiceTitle"></div>
                 <button type="button" class="quiet" id="cancelAudioSwitch" hidden>取消切换</button>
                 <output aria-live="polite"></output>
               </div>

@@ -2,7 +2,10 @@ use super::*;
 use crate::{matroska_tracks, video_remux::Profile};
 
 pub(super) fn supported(mime: &str) -> bool {
-    crate::video_remux::demuxer(mime).is_some() && matroska_tracks::supported()
+    // NAS downloads burn text into video and require the libass worker.
+    crate::video_worker::STYLED
+        && crate::video_remux::demuxer(mime).is_some()
+        && matroska_tracks::supported()
 }
 
 // Keep the 64-hex download identity understood by installed Android clients.
