@@ -722,9 +722,6 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   #homeResume:not(.mediaFirst) #lastReading h2 { font-size:clamp(21px,6.5vw,29px); }
   #homeResume:not(.mediaFirst) #lastReading .readingPosition { min-width:0; }
 }
-#books .startShelf.seriesShelf {
-  padding:0; background:none; display:flex; align-items:center; flex-wrap:wrap; gap:10px;
-}
 .seriesSave { display:flex; flex-wrap:wrap; gap:8px; }
 #home .previousIssues h2 { font:650 20px/1.4 var(--serif); color:var(--ink); margin:0 0 6px; }
 .previousIssues button strong { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -735,19 +732,7 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   width:18px; height:18px; flex:none; stroke:currentColor; stroke-width:1.8;
   fill:none; stroke-linecap:round; stroke-linejoin:round;
 }
-#books .seriesEntry {
-  display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%;
-  border-radius:15px; background:#edf2ed; padding:12px 14px; text-align:left;
-}
-.seriesEntry > div { display:grid; min-width:0; gap:3px; }
-.seriesEntry strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:16px; color:#203d32; }
-.seriesEntry span { color:#53695f; font-size:13px; }
-#books .seriesEntry button {
-  flex:none; display:flex; gap:6px; align-items:center; margin:0; min-height:44px;
-  border:0; background:white; color:#135746; font-weight:600; padding:8px 14px; border-radius:12px;
-}
-#books .seriesEntry button:hover { background:var(--soft); }
-.seriesEntry svg,.nearbyIssues svg {
+.nearbyIssues svg {
   width:18px; height:18px; flex:none; stroke:currentColor; stroke-width:1.8; fill:none;
   stroke-linecap:round; stroke-linejoin:round;
 }
@@ -767,14 +752,12 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   #lastReading .nearbyIssues button:hover { background:#7c968522; }
   .nearbyIssues span { font-size:13px; opacity:.84; }
   .nearbyIssues svg { width:16px; height:16px; }
-  #books .seriesShelf>button { width:100%; }
   #home .previousIssues { margin-top:10px; }
 }
 @media(max-width:355px) {
   .nearbyIssues svg { width:12px; }
   #lastReading .nearbyIssues button { gap:3px; font-size:13px; }
   .nearbyIssues span { font-size:12px; }
-  #books .seriesEntry { padding:9px 10px; }
 }
 
 
@@ -887,13 +870,14 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 /* Phones keep just the resume action, directory and optional shelf entry.
    The desktop shortcuts remain available immediately after a resize. */
 #home .homePick { display:none; }
-.bookHeading:has(.homeDownload) #collectionTitle { display:none; }
-.bookHeading .homeDownload {
+.bookHeading:has(.homeDownload,.chooseShelf) #collectionTitle { display:none; }
+.bookHeading :is(.homeDownload,.chooseShelf) {
+  background:none; padding:0; border:0;
   display:inline-flex; align-items:center; gap:7px; min-height:44px; color:var(--accent);
   font:500 15px/1.4 system-ui,sans-serif; text-decoration:none;
 }
-.homeDownload svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.7; }
-#collection.personal .collectionHeading:has(.homeDownload) {
+:is(.homeDownload,.chooseShelf) svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.7; }
+#collection.personal .collectionHeading:has(.homeDownload,.chooseShelf) {
   border-top:1px solid var(--line); padding-top:10px; flex-wrap:wrap;
 }
 #home .issuePageList span { overflow-wrap:anywhere; }
@@ -1085,14 +1069,12 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 #home #otherReading { margin:0 0 24px; }
 #home .previousIssues .previousCopy > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #home .previousIssues button {
-  display:grid; grid-template-columns:42px minmax(0,1fr) 20px; align-items:center;
+  display:grid; grid-template-columns:46px minmax(0,1fr) 20px; align-items:center;
   min-height:70px; padding:9px 0; gap:13px; border:0; border-radius:7px;
   text-align:left; background:none; color:var(--ink);
 }
 #home .previousIssues button:hover strong { color:var(--accent); }
-#home .previousIssues .jacket { margin:0; width:100%; height:56px; border-radius:4px; }
 #home .previousIssues .previousCopy { display:grid; gap:2px; min-width:0; }
-#home .previousIssues progress { height:3px; margin-top:3px; }
 #home .previousIssues svg:not(.bookLandscape) { width:17px; height:17px; stroke:var(--accent); fill:none; stroke-width:1.6; }
 #home .previousIssues strong { color:var(--ink); }
 .firstMedia {
@@ -1162,7 +1144,6 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 #homeResume #lastReading.soloSeries .readingAlternate + .homeAdd { margin-left:0; }
 #lastReading.soloSeries .readingAlternate:enabled:hover { background:#77968a38; }
 #lastReading.soloSeries .overallPercent { white-space:nowrap; }
-#homeIssues .previewHeading, #homeIssues .logPreview { display:none; }
 @media(max-width:720px) {
   #homeResume:not(.mediaFirst) #lastReading.soloSeries {
     background:linear-gradient(90deg,#092323eb,#102c2da6 48%,#102b2e12 89%),
@@ -1205,30 +1186,57 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   }
   #home .nearIssues .issuePageList button[aria-current] small { display:none; }
   #home .nearIssues .issuePageList button small { font-size:11px; white-space:normal; }
-  #home .issuePages .issueLog { border:0; margin-top:12px; }
-  #home .issuePages .issueLog summary { padding:0; gap:5px; }
-  #home .issuePages .issueLog summary :is(strong,.logLast) { display:none; }
-  #home .issuePages .previewHeading {
-    display:block; order:-1; margin-right:auto; font-size:18px; font-weight:700;
+}
+
+/* Keep a whole book and an individual issue distinct. The latter already
+   has a title in the banner and only needs a number, a page and a picture. */
+.arrivalRail.canSwipe, #lastReading:has(.readingSwitch) { touch-action:pan-y pinch-zoom; }
+#home .issuePages .issueLog { border:0; margin-top:12px; }
+#home .issuePages .issueLog summary { padding:0; gap:5px; }
+#home .issuePages .issueLog summary :is(strong,.logLast) { display:none; }
+#home .issuePages .previewHeading {
+  display:block; order:-1; margin-right:auto; font:700 20px/1.4 system-ui,sans-serif;
+}
+#home .issuePages .issueLog:not([open]) .logCount::before { content:"全部 "; }
+#home .issuePages .issueLog[open] .logCount::before { content:"收起 "; }
+#home .issuePages .issueLog.shortLog:not([open]) { display:none; }
+#home .issuePages .logPreview { display:none; }
+#home .issuePages .issueLog:not([open]):not([hidden]) + .logPreview {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 14px; container:resumeIssues / inline-size;
+}
+#home .issuePages .logPreview h2 { display:block; grid-column:1/-1; margin:18px 0 3px; }
+#home .logPreview button {
+  display:flex; align-items:center; gap:11px; min-width:0; min-height:68px; border:0; border-radius:10px;
+  background:none; padding:5px 0; text-align:left; color:var(--ink); font-variant-numeric:tabular-nums;
+}
+#home .logPreview .issueArt {
+  margin:0; flex:none; width:48px; aspect-ratio:4/5; border-radius:7px; position:relative;
+  overflow:hidden; box-shadow:0 1px 3px #11251d18; padding:0;
+}
+#home .logPreview .issueArt img { width:100%; height:100%; object-fit:cover; object-position:50% 18%; }
+#home .logPreview .previousCopy { display:grid; gap:3px; min-width:0; flex:1; }
+#home .logPreview strong { font-size:16px; line-height:1.4; overflow-wrap:anywhere; white-space:normal; }
+#home .logPreview .previousCopy span { font-size:13px; line-height:1.4; color:var(--muted); overflow-wrap:anywhere; }
+#home :is(.logPreview,.previousIssues) progress {
+  --tone:#3e8a74; margin:3px 0 0; width:100%; height:4px; border-radius:4px;
+}
+#home :is(.logPreview,.previousIssues) button:enabled:hover { background:var(--soft); color:var(--accent); }
+#home :is(.logPreview,.previousIssues) button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+#home .previousIssues .jacket { margin:0; width:46px; height:66px; border-radius:4px 6px 6px 4px; }
+#home .previousIssues .currentChapter { color:var(--ink); }
+#home .issuePages .logPreview button:nth-of-type(n+3) { display:none; }
+#home #homeIssues.issuePages { container:issueShelf / inline-size; }
+@container issueShelf (min-width:700px) {
+  #home .issuePages .issueLog:not([open]):not([hidden]) + .logPreview {
+    grid-template-columns:repeat(4,minmax(0,1fr)); column-gap:20px;
   }
-  #home .issuePages .issueLog:not([open]):not([hidden]) + .logPreview { display:block; }
-  #home .issuePages .issueLog.shortLog:not([open]) { display:none; }
-  #home .issuePages .logPreview h2 { display:block; margin:18px 0 4px; font:700 18px/1.5 system-ui,sans-serif; }
-  #home .issuePages .issueLog:not([open]) .logCount::before { content:"全部 "; }
-  #home .issuePages .issueLog[open] .logCount::before { content:"收起 "; }
-  #home .logPreview button {
-    width:100%; padding:10px 0; margin:0; min-height:68px; border:0; border-radius:0;
-    background:none; display:grid; grid-template-columns:67px minmax(0,1fr) 18px;
-    column-gap:13px; row-gap:2px; align-items:center; text-align:left; color:var(--ink);
-  }
-  #home .logPreview button + button { border-top:1px solid var(--line); }
-  #home .logPreview button:hover { color:var(--accent); background:var(--soft); }
-  #home .logPreview .jacket { grid-row:1/3; aspect-ratio:4/3; border-radius:8px; margin:0; box-shadow:none; }
-  #home .logPreview .jacket .bookLandscape { height:100%; }
-  #home .logPreview .jacket::after, #home .logPreview .spineTitle { display:none; }
-  #home .logPreview button > svg { grid-area:1/3/3/4; width:17px; height:17px; color:var(--muted); fill:none; stroke:currentColor; stroke-width:1.8; }
-  #home .logPreview button > span:not(.jacket) { align-self:start; font-size:13px; color:var(--muted); }
-  #home .logPreview strong { align-self:end; font-size:15px; white-space:normal; overflow-wrap:anywhere; }
+  #home .issuePages .logPreview button:nth-of-type(n+3) { display:flex; }
+}
+@container resumeIssues (max-width:335px) {
+  #home .logPreview .issueArt { width:39px; }
+  #home .logPreview button { gap:7px; }
+  #home .logPreview strong { font-size:14px; }
+  #home .logPreview .previousCopy span { font-size:12px; }
 }
 @media(max-width:355px) {
   #homeResume:not(.mediaFirst) #lastReading.soloSeries { padding:6px 12px 12px; column-gap:9px; }

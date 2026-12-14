@@ -42,6 +42,12 @@ def exercise(root, host):
         for i in (1, 3):
             assert admin.call("/books/" + issues[i])["revision"] == 1
 
+        admin.call("/books/" + books["在架"] + "/shelf", "PUT", dict(on=False), 204)
+        check("discoverOK")
+        assert [b["id"] for b in admin.call("/books") if b["onShelf"]] == [issues[3]]
+        assert admin.call("/books/" + books[titles[0]])["offset"] == 57
+        assert all(admin.call("/books/" + issues[i])["revision"] == 1 for i in (1, 3))
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

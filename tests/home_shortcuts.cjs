@@ -27,6 +27,50 @@ async page=>{
     check(!errors.length,errors.join(","));
     return "emptyRoutesOK";
   }
+  const gesture=async(selector,dx,dy=0,cancel=false)=>{
+    await idle();
+    const prevented=await $(selector).first().evaluate((node,[dx,dy,cancel])=>{
+      const fire=(name,x,y)=>{
+        const t=new Touch({target:node,identifier:8,clientX:x,clientY:y});
+        const touches=name==="touchstart"?[t]:[];
+        const e=new TouchEvent(name,{bubbles:true,cancelable:true,changedTouches:[t],touches});
+        node.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      fire("touchstart",180,100);
+      if(cancel)fire("touchcancel",180+dx,100+dy);
+      return fire("touchend",180+dx,100+dy);
+    },[dx,dy,cancel]);
+    await idle();return prevented;
+  };
+  const hero=()=>$("#lastReading h2").innerText();
+  const target="#lastReading .primary";
+  if(await $(".chooseShelf").isVisible()){
+    check(!await $(".startShelf").count() && await $("#home + #arrivals").count(),"empty prompt above arrivals");
+    await page.setViewportSize({width:390,height:844});
+    const titles=()=>$(".arrivalName").allTextContents();
+    await wait(()=>document.querySelectorAll(".arrivalName").length===3);
+    const initial=await titles();
+    await gesture(".arrivalName",0,170);
+    check((await titles()).join()===initial.join(),"vertical scroll changed arrivals");
+    await gesture(".arrivalName",-95);
+    const end=await titles();
+    check(end.length===1 && new Set([...initial,...end]).size===4,"swipe did not reach last arrival");
+    await gesture(".arrivalName",100);
+    check((await titles()).join()===initial.join() && !await $("#bookPanel").isVisible(),"swipe back opened a book");
+    await click($(".chooseShelf"));
+    check(await $("#pickBar").isVisible(),"pick from empty personal shelf");
+    await click($("#pickCancel"));
+    await $(".chooseShelf").waitFor({timeout:6000});
+    const read=$("#lastReading");
+    for(let i=0;i<4 && !(await hero()).includes("云海行舟");i++)await gesture(target,-110);
+    check((await hero()).includes("云海行舟") && !await $(".seriesEntry").count(),"repeated current work");
+    await click(read.locator(".homeAdd"));
+    await click($("#readingMenu").getByRole("button",{name:"只收本话",exact:true}));
+    check(await $("#shelfCount").isVisible() && !await $(".chooseShelf").count(),"empty controls retained");
+    check(await page.evaluate(()=>library.filter(b=>b.onShelf).length===1),"wrong number of shelf items");
+    return "discoverOK";
+  }
   await $("#otherReading").waitFor({timeout:5000});
   const others=$("#otherReading button");
   for(const width of [320,390,768,1120,1440]){
@@ -43,6 +87,15 @@ async page=>{
     }),"layout "+width);
   }
   check(await others.count()===2,"another issue, featured or shelved book repeated");
+  const start=await hero();
+  const revision=()=>page.evaluate(()=>JSON.stringify(library.map(b=>[b.id,b.progressRevision,b.onShelf])));
+  const before=await revision();
+  check(!await gesture(target,-25) && !await gesture(target,-100,210) && !await gesture(target,-100,0,true) &&
+    await hero()===start,"tap, scroll or cancelled gesture switched books");
+  check(await gesture(target,-120) && (await hero()).includes("在架"),"swipe left did not switch");
+  check(await gesture(target,112) && await hero()===start,"swipe right did not return");
+  check(await revision()===before && !await $("#reader").isVisible(),"swiping changed a book");
+  check((await others.nth(1).locator(".currentChapter").innerText()).includes("雨后"),"missing recent chapter");
   const rows=await others.allInnerTexts();
   check(rows[0].includes("云海行舟") && rows[0].includes("第003话") &&
     rows[1].includes("风起"),"order or work grouping");

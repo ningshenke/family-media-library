@@ -14,9 +14,52 @@ async page=>{
     check(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1 &&
       [...el.querySelectorAll("button")].every(b=>!b.getClientRects().length ||
         (b.scrollWidth<=b.clientWidth+1 && b.offsetHeight>=40))),"overflow "+width);
-    check(await preview.count()===(width<=720?2:0),"wrong preview length "+width);
+    const wide=await panel.evaluate(el=>el.clientWidth>=700);
+    check(await preview.count()===(wide?4:2),"wrong preview length "+width);
+    check(await preview.evaluateAll(buttons=>buttons.every(b=>{
+      const r=b.getBoundingClientRect(),meter=b.querySelector("progress");
+      return r.width>120 && meter?.value>0 && meter.value<1 && r.top===buttons[0].getBoundingClientRect().top;
+    })),"clipped history meter or line break "+width);
     check(await panel.locator("[aria-current]").getAttribute("aria-label")==="第038话","rotation lost current");
   }
+  // The history row shares the home artwork setting, but must not fetch
+  // the whole log. Check the pixels displayed against the actual book.
+  const art=preview.first().locator(".issueArt img");
+  await art.waitFor({timeout:7000});
+  check(await preview.first().evaluate(async b=>{
+    const pic=b.querySelector("img");
+    if(!pic?.naturalWidth || !pic.src.startsWith("blob:"))return false;
+    const saved=library.find(x=>x.id===b.dataset.book);
+    const response=await fetch(root+"/books/"+saved.id+"/cover",{headers:{Authorization:"Bearer "+token}});
+    if(!response.ok)return false;
+    const original=await createImageBitmap(await response.blob());
+    try{
+      if(original.width!==pic.naturalWidth || original.height!==pic.naturalHeight)return false;
+      const canvas=document.createElement("canvas");
+      canvas.width=original.width;canvas.height=original.height;
+      const ctx=canvas.getContext("2d");
+      function pixels(src){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(src,0,0);
+        return ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      }
+      const actual=pixels(pic);
+      return pixels(original).every((v,i)=>v===actual[i]);
+    }finally{original.close();}
+  }),"history artwork does not belong to the saved issue");
+  const src=await art.getAttribute("src");
+  await click(panel.locator(".issueSettings"));await click($("#readingMenu .issueArtToggle"));
+  check(!await preview.locator(".issueArt").count() && (await preview.count())===2,"number-only mode");
+  check(await page.evaluate(value=>{const image=new Image();image.src=value;return image.decode().then(()=>false,()=>true);},src),"history artwork retained");
+  const key=await preview.first().getAttribute("data-book");
+  await page.reload();await preview.first().waitFor({timeout:6000});
+  check(!await preview.locator(".issueArt").count(),"opt out lost");
+  const missing="**/books/"+key+"/cover**";
+  await page.route(missing,r=>r.abort());
+  await click(panel.locator(".issueSettings"));await click($("#readingMenu .issueArtToggle"));
+  await preview.nth(1).locator(".issueArt img").waitFor({timeout:5500});
+  check(!await art.count() && (await preview.first().innerText()).includes("第022话"),"missing art hid the label");
+  await page.unroute(missing);
   const before=await preview.allInnerTexts();
   check(before[0].includes("第022话") && before[1].includes("第012话"),"not in recent order");
   check(!await log.locator(".logEntry").count(),"eagerly rendered full history");

@@ -115,9 +115,7 @@ async function resetSession() {
   library = [];
   comicSeries.reset();
   $("books").replaceChildren();
-  $("lastReading").replaceChildren();
-  $("homeIssues").replaceChildren();
-  $("otherReading").replaceChildren();
+  room.recent([]);
   $("home").hidden = true;
   $("text").textContent = "";
   delete $("text").readerProjection;

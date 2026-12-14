@@ -56,7 +56,7 @@ async page=>{
   check(!whole.length && url.startsWith("blob:"),"full file instead of JPEG preview");
   await click("#issueBrowser .directoryArt");
   check(!await directory.locator(".issueArt").count(),"disabled previews retained");
-  check(await page.evaluate(src=>fetch(src).then(()=>false,()=>true),url),"stale object URL");
+  check(await page.evaluate(value=>{const image=new Image();image.src=value;return image.decode().then(()=>false,()=>true);},url),"stale object URL");
   await click("#issueBrowser .issueClose");
   check(await art().count()===5,"closing directory disturbed home");
   const requests=previews.length;
@@ -67,8 +67,10 @@ async page=>{
   check(previews.length===requests && !(await art().count()),"opt out lost after reload");
   await click(".issueSettings");await click(".issueMode");
   check(await tiles.count()===8 && !(await art().count()),"number-only groups");
+  check(await find("#lastReading[data-book]").count() && await find(".homeDownload").count(),"missing private links");
   await click("#moreViews");await click("#logout");
-  check(!await tiles.count(),"private tiles after logout");
+  check(!await tiles.count() && !await find("#lastReading[data-book],.homeDownload,.previewIssue").count(),
+    "private shortcuts after logout");
   await signIn("家人");
   await art().nth(4).waitFor();
   check(previews.length===requests+5 && await tiles.count()===5,"another member inherited display or cache");

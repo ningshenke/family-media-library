@@ -140,7 +140,9 @@ const homeShelf = (() => {
     host.hidden=!kinds.length && !unavailable;
     if(host.hidden || $("home").hidden)return;
     // Keep keyboard order consistent with the visible shelves.
-    const anchor=!library.length && kinds.length ? $("home") : $("expandShelf");
+    const hasShelf=library.some(b=>b.onShelf);
+    const anchor=!hasShelf && kinds.length && (!library.length || !$("lastReading").hidden)
+      ? $("home") : $("expandShelf");
     if(host.previousElementSibling!==anchor)anchor.after(host);
     columns=capacity();
     if(kinds.length) {
@@ -169,8 +171,12 @@ const homeShelf = (() => {
       const rows=sections[active], pages=Math.ceil(rows.length/columns);
       page=Math.min(page,pages-1);
       const tools=element("div","","arrivalsNav");
+      const turn=step=>{
+        page=(page+step+pages)%pages;
+        draw("flip");
+      };
       if(pages>1) {
-        const flip=button("换一组",()=>{page=(page+1)%pages;draw("flip");});
+        const flip=button("换一组",()=>turn(1));
         flip.prepend(room.icon("refresh"));
         flip.dataset.kind="flip";
         tools.append(flip);
@@ -185,6 +191,12 @@ const homeShelf = (() => {
       rail.style.setProperty("--columns",columns);
       rail.dataset.kind=active;
       rail.setAttribute("aria-live","polite");
+      if(pages>1){
+        rail.classList.add("canSwipe");
+        rail.setAttribute("role","group");
+        rail.setAttribute("aria-label",labels[active]+"，第 "+(page+1)+" 组，共 "+pages+" 组");
+        room.swipe(rail,turn);
+      }
       for(const item of rows.slice(page*columns,(page+1)*columns))rail.append(entry(item));
       host.append(head,rail);
       if(focus)head.querySelector('[data-kind="'+focus+'"]')?.focus({preventScroll:true});
@@ -199,7 +211,7 @@ const homeShelf = (() => {
       draw();
     }
   }).observe(host);
-  return {clear,books,load,artwork,multipleBooks:()=>sections.library?.length>1,detach:parent=>{posters.detach(parent);albums.detach(parent);}};
+  return {clear,books,load,artwork,detach:parent=>{posters.detach(parent);albums.detach(parent);}};
 })();
 
 // Recent work belongs to the signed-in household member. Keep the compact
@@ -217,11 +229,11 @@ const resumeDesk = (() => {
     return label && label.revision===book.progressRevision ? label.title : "";
   }
   function showChapter(){
-    const line=$("lastReading").querySelector(".currentChapter");
-    if(!line)return;
-    const title=chapterTitle(line.book);
-    line.textContent=line.title=title;
-    line.hidden=!title;
+    for(const line of $("home").querySelectorAll(".currentChapter")){
+      const title=chapterTitle(line.book);
+      line.textContent=line.title=title;
+      line.hidden=!title;
+    }
   }
   function reading(list) {
     showChapter();

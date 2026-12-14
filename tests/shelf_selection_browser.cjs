@@ -26,7 +26,9 @@ async page=>{
   await page.locator("#books:visible,#homeIssues:visible").first().waitFor({timeout:6000});
   await idle();
   if(await id("books").locator(".emptyShelf").count()) {
-    check(!await id("books").locator("button").count() && !await id("pickRow").isVisible(),"unusable empty buttons "+(await id("books").innerHTML()));
+    check((await id("books").locator("button").allInnerTexts()).join()==="影视,音乐,有声书" &&
+      !await id("pickRow").isVisible() && !await id("bookUploadEntry").isVisible(),
+      "empty library should expose media routes only");
     return {emptyOK:true};
   }
   if(await page.locator(".bookHeading .homeDownload").count()) {
