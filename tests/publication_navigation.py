@@ -30,7 +30,7 @@ DOCK="灯船靠岸。"
 HOME="船员撑开黄雨伞。"
 PREFACE="卷首的独立序言。"
 
-def sample(ncx=False,broken=False,duplicate=False):
+def sample(ncx=False,broken=False,duplicate=False,dock_repeats=1):
     targets=TARGETS.copy()
     if broken:targets[2]="voyage.xhtml#absent"
     def link(i):
@@ -49,7 +49,7 @@ def sample(ncx=False,broken=False,duplicate=False):
         pubnav=('<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>'+point(0,''.join(point(i) for i in (1,2,3)))+point(4)+'</navMap></ncx>') if ncx else ('<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li>'+link(0)+'<ol>'+''.join('<li>'+link(i)+'</li>' for i in (1,2,3))+'</ol></li><li>'+link(4)+'</li></ol></nav></body></html>')
         z.writestr("OEBPS/"+nav,pubnav)
         def html(body):return '<html xmlns="http://www.w3.org/1999/xhtml"><body>'+body+'</body></html>'
-        z.writestr("OEBPS/voyage.xhtml",html('<p>'+PREFACE+'</p><h1 id="dock">进港</h1><p>'+DOCK+'</p><p>'+"沿途观测海面风浪。"*115+'</p><a name="果篮"></a><h2>清点</h2><p>'+FRUIT+'</p><h2 xml:id="accounts">分账</h2><p>'+ACCOUNTS+'</p>'+('<a id="果篮"></a>' if duplicate else '')))
+        z.writestr("OEBPS/voyage.xhtml",html('<p>'+PREFACE+'</p><h1 id="dock">进港</h1><p>'+DOCK*dock_repeats+'</p><p>'+"沿途观测海面风浪。"*115+'</p><a name="果篮"></a><h2>清点</h2><p>'+FRUIT+'</p><h2 xml:id="accounts">分账</h2><p>'+ACCOUNTS+'</p>'+('<a id="果篮"></a>' if duplicate else '')))
         z.writestr("OEBPS/home.xhtml",html('<h1>返航篇</h1><p>'+HOME+'</p>'))
     return title,out.getvalue()
 

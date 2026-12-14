@@ -495,7 +495,8 @@ async function openBook(book, edge, paged=false) {
   downloadSpeech.show();
   if(["txt","epub","kindle","network"].includes(current.format) && !current.imagePublication){
     bookNavigator.open(current.navigation || {partial:true,count:current.plan.count,order:Array.from({length:current.plan.count},(_,i)=>numberAt(current.plan,i)),chapters:current.toc.map(c=>[c.page,c.offset||0]),units:[]},
-      current.toc.map(ch=>includesPage(current.plan,ch.page)?ch:{...ch,page:numberAt(current.plan,0),offset:0}));
+      current.toc.map(ch=>includesPage(current.plan,ch.page)?ch:{...ch,page:numberAt(current.plan,0),offset:0}),
+      page=>includesPage(current.plan,page));
   } else bookNavigator.close();
   tell();
   await turnPage(

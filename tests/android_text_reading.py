@@ -70,6 +70,9 @@ def exercise(directory, args):
         wait_for(lambda: client.call(path)["offset"] < saved["offset"], "reverse screen")
         print("PASS Android volume advances within page 1, settings block navigation, Back and reverse", flush=True)
         tap("目录")
+        tap("正序")
+        wait_for(lambda: visible("倒序"), "chapter order")
+        tap("当前章")
         tap("第2章　渡月")
         wait_for(lambda: client.call(path)["page"] > 0, "chapter selection")
         page = client.call(path)["page"]
