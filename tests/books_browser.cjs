@@ -19,6 +19,7 @@ async page=>{
     check(await work(group).locator(".jacket").count()===1,"shelf cover missing or duplicated");
     check((await id("lastReading").innerText()).includes("全套第 13 / 119 页"),"position or cover");
     await click(page.locator('#shelfFilter [data-status="finished"]'));
+    await id("familyQuery").click();
     await click(id("findOnShelf"));
     await id("search").fill("云海");
     await click(work(group).locator(".issuePicker"));

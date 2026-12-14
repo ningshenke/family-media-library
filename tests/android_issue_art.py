@@ -32,6 +32,19 @@ def exercise(root, args):
         def tap(text):
             tap_control(adb, "text", text)
 
+        wait_for(lambda: find("选话显示"), "home")
+        assert not find("全库")
+        tap_control(adb, "class", "android.widget.EditText")
+        wait_for(lambda: find("全库"), "home search scopes")
+        adb("shell", "input", "text", "test")
+        # The first Back may be consumed by the on-screen keyboard.
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        if find("全库"):
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: find("选话显示") and not find("全库"), "home search Back")
+        assert not any("test" in n.get("text", "") for n in controls(adb)
+                       if n.get("class") == "android.widget.EditText")
+        print("PASS home search opens on focus and Back restores the same page", flush=True)
         tap("选话显示")
         wait_for(lambda: find("每组八话"), "display controls")
         tap("每组八话")

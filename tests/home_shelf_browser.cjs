@@ -41,12 +41,15 @@ async page=>{
   const titles=await shelf.locator(".bookTitle").allTextContents();
   check(await visible.count()===8 && await toggle.getAttribute("aria-expanded")==="true","Expansion failed");
   await click(toggle);
+  await id("familyQuery").click();
   await click(id("findOnShelf"));
   check(await search.evaluate(n=>document.activeElement===n) && await id("familyQuery").isHidden() &&
     await id("home").isHidden() && await id("arrivals").isHidden(),"Scoped search still shows feed");
   await search.fill(titles.at(-1));
   check(await visible.count()===1 && (await visible.innerText()).includes(titles.at(-1)),"Only searched preview");
   await click(id("closeShelfSearch"));
+  check(await id("lastReading").locator("h2").innerText()===chosen,
+    "Search cancellation reset the selected work");
   check(await id("familyQuery").isVisible() && await visible.count()===3 &&
     await tab("library").getAttribute("aria-pressed")==="true","Search did not restore home");
   await click(id("shelfOptions").locator("summary"));

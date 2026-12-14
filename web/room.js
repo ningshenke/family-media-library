@@ -944,6 +944,10 @@ const room = (() => {
       menu.querySelector("summary").focus({preventScroll:true});
       return true;
     }
+    if(!$("closeFamilySearch").hidden){
+      $("closeFamilySearch").click();
+      return true;
+    }
     if(!$("libraryUploader").hidden){
       $("closeUploader").click();
       return true;

@@ -97,6 +97,11 @@
     <!-- Shared bookplate illustrations. Each thumbnail references just one scene. -->
     <svg id="bookScenes" width="0" height="0" aria-hidden="true">
       <defs>
+        <symbol id="homeLogo" viewBox="0 0 30 30">
+          <path fill="#11685a" d="M1 11 14 2v26L1 24z"/>
+          <path fill="#438e79" d="m16 12 13-5v17l-13 4z"/>
+          <circle cx="21" cy="5" r="4" fill="#d4894a"/>
+        </symbol>
         <g id="inkBirds" fill="none" stroke="var(--pine)" stroke-width="1.3" stroke-linecap="round">
           <path d="M0 4Q5 2 9 7Q11 1 17 0M19 10Q22 9 25 12Q26 8 30 7M-9 13Q-6 12 -4 15Q-2 12 1 12"/>
         </g>
@@ -148,7 +153,7 @@
     </svg>
     <header id="rail" hidden>
       <div class="bar">
-        <a class="brand" href="/" aria-label="家庭影视音乐小说库"><span class="bookLogo" aria-hidden="true"></span>家庭书房</a>
+        <a class="brand" href="/" aria-label="家庭影视音乐小说库"><svg width="32" height="32" aria-hidden="true"><use href="#homeLogo"/></svg>家庭库</a>
         <nav id="navigation" hidden aria-label="书房导航">
           <button data-view="shelf" data-icon="home">首页</button>
           <button data-view="library" data-icon="library">书库</button>
@@ -199,10 +204,9 @@
     </header>
     <main>
       <div id="roomBar" hidden>
-      <div id="searchScope" role="group" aria-label="搜索范围" hidden>
-        <button id="scopeFamily" type="button" aria-pressed="true" aria-controls="familySearchForm">全库</button>
-        <button id="findOnShelf" type="button" aria-pressed="false" aria-controls="bookFind" title="搜索我的书架">书架</button>
-      </div>
+      <span id="homeMark" hidden>
+        <svg aria-hidden="true"><use href="#homeLogo"/></svg>家庭库
+      </span>
       <div id="bookFind" hidden>
         <label class="search" id="bookSearchLabel" data-icon="search"><span class="visuallyHidden">查找书籍</span><input type="search" id="search" placeholder="在书架中查找"></label>
         <button type="button" id="closeShelfSearch" hidden aria-label="取消书架搜索">取消</button>
@@ -210,9 +214,14 @@
       </div>
       <form id="familySearchForm" class="familySearchForm" role="search" aria-label="家庭库搜索" hidden>
         <label for="familyQuery" class="visuallyHidden">搜索家庭库</label>
-        <input id="familyQuery" type="search" maxlength="150" placeholder="搜索书籍、影视、音乐或有声书" required>
+        <input id="familyQuery" type="search" enterkeyhint="search" maxlength="150" placeholder="搜索书籍、影视、音乐或有声书" required>
         <button type="submit" data-icon="search" aria-label="搜索"></button>
       </form>
+      <div id="searchScope" role="group" aria-label="搜索范围" hidden>
+        <button id="scopeFamily" type="button" aria-pressed="true" aria-controls="familySearchForm">全库</button>
+        <button id="findOnShelf" type="button" aria-pressed="false" aria-controls="bookFind" title="搜索我的书架">书架</button>
+      </div>
+      <button id="closeFamilySearch" type="button" hidden aria-label="取消全库搜索">取消</button>
       <button id="findBooks" type="button" class="quiet" hidden>返回书库</button>
       <details id="profileMenu" class="flyout">
         <summary aria-label="我的账号"><span id="avatar"></span><span id="owner"></span></summary>
@@ -321,7 +330,7 @@
       <section id="account" hidden>
         <div class="welcomeArt" aria-hidden="true"></div>
         <div class="auth">
-          <p class="loginBrand"><span class="bookLogo" aria-hidden="true"></span>家庭影视音乐小说库</p>
+          <p class="loginBrand"><svg width="36" height="36" aria-hidden="true"><use href="#homeLogo"/></svg>家庭影视音乐小说库</p>
           <h1 id="accountTitle">登录</h1>
           <form id="credentials">
             <label id="setupCode" hidden

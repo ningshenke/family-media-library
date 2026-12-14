@@ -5,11 +5,13 @@ const familySearch = (() => {
   const types = {book:"电子书", comic:"合集", film:"影片", series:"剧集", episode:"单集", album:"专辑", track:"歌曲", audiobook:"整本", chapter:"章节",nasfile:"存储文件",naswork:"作品"};
   let query = "", request = null, lastButton = null, origin = "shelf";
 
-  let searchingShelf=false, returnY=0, refreshLast=null;
+  let expanded=false, searchingShelf=false, returnY=0, refreshLast=null;
+  let priorPick=null;
   const art={books:"library",comics:"shelf",videos:"videos",music:"music",audiobooks:"headset",nas:"folder",nasworks:"grid"};
   function reset() {
     activeTrack=null;
-    searchingShelf=false;
+    expanded=searchingShelf=false;
+    priorPick=null;
     request?.abort();
     request = lastButton = refreshLast = null;
     origin = "shelf";
@@ -22,14 +24,21 @@ const familySearch = (() => {
   // is composing, even when a title match changes the entire shelf.
   function bookScope() {
     const shelf=collection==="shelf";
-    if(!shelf)searchingShelf=false;
+    if(!shelf){
+      searchingShelf=false;
+      priorPick=null;
+    }
     const local=document.body.dataset.panel==="collection" && !$("books").hidden &&
       (!shelf || shelfSelection.active || searchingShelf || !!$("search").value);
     const scoped=shelf && local && !shelfSelection.active;
     const panel=document.body.dataset.panel;
     const switchable=panel==="familyResults" ? origin==="shelf" :
       panel==="collection" && shelf && !$("books").hidden && !shelfSelection.active;
-    $("searchScope").hidden=!switchable;
+    const home=switchable && panel==="collection" && !local;
+    if(!home)expanded=false;
+    $("homeMark").hidden=!home || expanded;
+    $("closeFamilySearch").hidden=!home || !expanded;
+    $("searchScope").hidden=!switchable || (home && !expanded);
     $("findOnShelf").setAttribute("aria-pressed",String(scoped));
     $("scopeFamily").setAttribute("aria-pressed",String(!scoped));
     $("familyQuery").placeholder=switchable ? "搜索家庭库" : "搜索书籍、影视、音乐或有声书";
@@ -40,6 +49,7 @@ const familySearch = (() => {
     $("roomBar").classList.toggle("bookLookup",local);
   }
   function panelChanged(name) {
+    expanded=false;
     bookScope();
     $("familySearchForm").hidden = !user || !["collection","videos","audioBooks","familyResults","sources"].includes(name);
     if (name !== "familyResults") request?.abort();
@@ -393,7 +403,11 @@ const familySearch = (() => {
   function cancelShelf(){
     searchingShelf=false;
     $("search").value=$("familyQuery").value="";
-    drawBooks();
+    // A local filter doesn't change progress. Only restore the prior carousel
+    // choice if it belongs to the same snapshot. A reload may have newer data.
+    const selected=priorPick;
+    priorPick=null;
+    drawBooks(selected);
     window.scrollTo(0,0);
   }
   function widen(){
@@ -411,6 +425,28 @@ const familySearch = (() => {
     else $("familyQuery").focus();
   }
   function init(){
+    const input=$("familyQuery"), submit=$("familySearchForm").querySelector("button");
+    input.addEventListener("focus",()=>{
+      if($("homeMark").hidden)return;
+      expanded=true;
+      bookScope();
+    });
+    // An empty magnifier opens search without a native "required" prompt.
+    submit.addEventListener("click",event=>{
+      if(!input.value.trim()){
+        event.preventDefault();
+        input.focus();
+      }
+    });
+    const close=()=>{
+      expanded=false;
+      bookScope();
+      submit.focus({preventScroll:true});
+    };
+    $("closeFamilySearch").onclick=()=>{
+      input.value="";
+      close();
+    };
     trackCovers=mediaThumbnails(id=>"/audio-tracks/"+id+"/cover",".soundArt");
     soundCovers=mediaThumbnails(id=>"/audio-covers/"+id,".soundArt");
     posters=mediaThumbnails(id=>"/videos/"+id+"/poster",".filmArt");
@@ -431,6 +467,7 @@ const familySearch = (() => {
       if(!$("bookFind").hidden){$("search").focus();return;}
       const term=$("familyQuery").value;
       action(async()=>{
+        priorPick=library.find(b=>b.id===$("lastReading").dataset.book);
         searchingShelf=true;
         $("search").value=term;
         if(!$("familyResults").hidden)await loadCollection("shelf");
@@ -445,7 +482,7 @@ const familySearch = (() => {
     };
     $("closeShelfSearch").onclick=()=>{
       cancelShelf();
-      $("findOnShelf").focus({preventScroll:true});
+      close();
     };
     $("search").addEventListener("keydown",event=>{
       if(event.isComposing || $("closeShelfSearch").hidden)return;
@@ -460,9 +497,19 @@ const familySearch = (() => {
     $("findFamily").onclick=widen;
     $("findBooks").onclick=()=>{bookScope();$("search").focus();};
     document.addEventListener("keydown",event=>{
+      if((event.ctrlKey || event.metaKey) && event.key?.toLowerCase()==="k" &&
+         !event.target.closest?.("textarea,[contenteditable=true],input:not(#familyQuery)") &&
+         (!$("homeMark").hidden || expanded) && !event.isComposing && !event.defaultPrevented &&
+         !document.querySelector("dialog[open],.flyout[open],#moreViews[aria-expanded=true]")){
+        event.preventDefault();
+        input.focus();
+        input.select();
+        return;
+      }
       if(event.key!=="Escape" || event.isComposing || event.defaultPrevented ||
          document.querySelector("dialog[open],.flyout[open],#moreViews[aria-expanded=true]"))return;
-      const back=!$("familyResults").hidden ? $("backFamilySearch") :
+      const back=!$("closeFamilySearch").hidden ? $("closeFamilySearch") :
+        !$("familyResults").hidden ? $("backFamilySearch") :
         !$("findBooks").hidden ? $("findBooks") : null;
       if(back){event.preventDefault();back.click();}
     });
@@ -486,5 +533,5 @@ const familySearch = (() => {
       });
     };
   }
-  return {init,reset,panelChanged,back,bookScope,widen,playback,scoped:()=>searchingShelf,leaveShelf(){searchingShelf=false;}};
+  return {init,reset,panelChanged,back,bookScope,widen,playback,scoped:()=>searchingShelf,leaveShelf(){searchingShelf=false;priorPick=null;}};
 })();

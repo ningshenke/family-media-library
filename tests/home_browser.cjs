@@ -111,6 +111,32 @@ async page => {
     }
   }
   if(await id("search").isVisible() || !await id("familyQuery").isVisible())throw Error("Duplicate search");
+  const input=id("familyQuery"),scopes=id("searchScope");
+  if(!await id("homeMark").isVisible() || await scopes.isVisible())throw Error("Search scope shown before search");
+  await page.keyboard.press("Control+k");
+  if(!await input.evaluate(el=>el===document.activeElement) || !await scopes.isVisible())throw Error("Search shortcut");
+  await input.fill("山");
+  await input.dispatchEvent("keydown",{key:"Escape",isComposing:true,bubbles:true});
+  if(await input.inputValue()!=="山" || !await scopes.isVisible())throw Error("Composition cancelled");
+  await input.press("Escape");
+  if(await scopes.isVisible() || await input.inputValue())throw Error("Escape did not restore home");
+  await id("familySearchForm").getByRole("button").click();
+  if(!await input.evaluate(el=>el===document.activeElement))throw Error("Empty magnifier lost focus");
+  await input.fill("青鸟");
+  for(const width of [320,390,768,1280,320]){
+    await page.setViewportSize({width,height:840});
+    if(!await page.evaluate(()=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect();
+      const field=rect("#familyQuery"), cancel=rect("#closeFamilySearch");
+      return field.width>=85 && field.left>=rect("#searchScope").right &&
+        cancel.width>=36 && cancel.left>=field.right && cancel.right<=innerWidth &&
+        document.documentElement.scrollWidth<=innerWidth;
+    }))throw Error("Expanded search overflow at "+width);
+    if(await input.inputValue()!=="青鸟")throw Error("Query lost on resize");
+  }
+  await id("closeFamilySearch").click();
+  if(await input.inputValue() || await scopes.isVisible())throw Error("Cancel search");
+  await input.click();
   await id("findOnShelf").click();
   if(await id("familyQuery").isVisible() || !await id("search").isVisible())throw Error("Wrong scope");
   await id("search").fill("不存在");

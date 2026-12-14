@@ -1372,8 +1372,8 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 #homeResume:not(.mediaFirst) #lastReading.soloSeries .homeProgress { margin-bottom:8px; }
 @media(max-width:720px) and (min-height:630px) {
   #homeResume:not(.mediaFirst) #lastReading.soloSeries {
-    padding:12px 20px 21px; row-gap:7px; column-gap:16px;
-    grid-template-columns:minmax(0,1fr) clamp(80px,25vw,118px);
+    padding:10px 19px 18px; row-gap:4px; column-gap:16px;
+    grid-template-columns:minmax(0,1fr) clamp(65px,19vw,96px);
     background:linear-gradient(90deg,#071e20df,#112d2f8a 58%,transparent 98%),
       linear-gradient(0deg,#071b21ee,transparent 75%),url(/river-evening.webp) 69% center / cover,#123236;
   }
@@ -1436,4 +1436,52 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 }
 @container libraryHome (max-width:315px) {
   #home .issuePageList.illustrated button { font-size:13px; }
+}
+
+/* Give the active work the only strong background. The remaining media
+   rows share one hierarchy regardless of file type. */
+#home #watchShelfCards .resumeLine { --tone:var(--accent); --pale:#deeee7; }
+#home #watchShelfCards .resumeLine .mediaInfo :is(.mediaTime,.mediaContext) { color:#51665f; }
+#home #watchShelfCards .resumeLine > svg { color:var(--tone); background:var(--pale); }
+#home #watchShelfCards .resumeLine:enabled:hover > svg { color:white; background:var(--tone); box-shadow:none; }
+#home #watchShelfCards .resumeLine .mediaInfo progress { --tone:#408877; }
+#home #watchShelfCards .resumeLine:focus-visible { outline-offset:1px; }
+#homeResume:not(.mediaFirst) #lastReading .homeProgress progress { --tone:#f7d398; }
+#homeResume:not(.mediaFirst) #lastReading .homeProgress { color:#fff; }
+#homeResume:not(.mediaFirst) #lastReading .recentHead { color:#f0f6ef; }
+#home #watchShelf .resumeHeading h2,
+#home #otherReading h2,
+#home .issuePages .logPreview h2,
+#arrivals .arrivalsHead h2,
+#collection.personal #collectionTitle { font:700 20px/1.4 system-ui,sans-serif; letter-spacing:.015em; }
+@media(max-width:720px) and (min-height:660px) {
+  #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries) {
+    grid-template-columns:minmax(0,1fr) clamp(62px,19vw,95px);
+    gap:6px 16px; padding:12px 19px 19px;
+    background:linear-gradient(90deg,#092a29db 0%,#122d2f80 57%,transparent 95%),
+      linear-gradient(0deg,#071b21db,transparent 80%),url(/river-evening.webp) 76% center / cover,#123236;
+  }
+  #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries) .jacket {
+    grid-area:2/2/4/3; width:100%; align-self:center;
+  }
+  #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries) .recentHead {
+    grid-area:1/1/2/-1; width:100%; min-height:38px;
+  }
+  #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries) h2 { grid-area:2/1; align-self:end; font-size:clamp(24px,7vw,32px); }
+  #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries) .readingPosition {
+    grid-area:3/1; align-self:start; min-width:0; max-width:100%;
+  }
+  #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries) .bookFoot { margin-top:10px; gap:9px; }
+  #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries) .bookFoot .primary { flex:1.5; }
+  #homeResume:not(.mediaFirst) #lastReading .readingSwitch { background:#102e337d; border:1px solid #ffffff45; }
+  #home #watchShelfCards:not(.screening) { background:none; border:0; padding:0; }
+  #home #watchShelfCards .resumeLine { gap:13px; grid-template-columns:52px minmax(0,1fr) 38px; padding:10px 0; }
+  #home #watchShelfCards .resumeLine .mediaArt { height:52px; border-radius:10px; }
+  #home #watchShelfCards .resumeLine .mediaInfo { row-gap:3px; }
+  #home #watchShelfCards .resumeLine .mediaInfo strong { font-size:16px; }
+  #home #watchShelfCards .resumeLine > svg { width:38px; height:38px; padding:9px; }
+  #home #watchShelfCards .resumeLine .mediaInfo .mediaTime { font-size:12px; }
+  #home #watchShelfCards .resumeLine .mediaInfo progress { margin-top:2px; }
+  #home #watchShelfCards .resumeLine .mediaInfo .mediaContext { font-size:13px; }
+  #home #watchShelfCards > :is(.resumeVideoRow,.resumeLine) { border:0; }
 }
