@@ -7,7 +7,7 @@ const homeShelf = (() => {
   const albums = mediaThumbnails(id=>"/audio-covers/"+id,".homeAlbum");
   const labels = {library:"书籍",videos:"影视",music:"音乐",audioBooks:"有声书"};
   const host = document.getElementById("arrivals");
-  let active="library", preferred="library", page=0, columns=0, sections={}, request, unavailable=false;
+  let active="library", preferred=null, page=0, columns=0, sections={}, request, unavailable=false;
   let releases=[],catalog,latest=[];
 
   function artwork(node,kind,id) {
@@ -28,7 +28,7 @@ const homeShelf = (() => {
 
   function clear(signOut=false) {
     resumeDesk.reset();
-    if(signOut)preferred="library";
+    if(signOut)preferred=null;
     request?.abort();
     request=null;
     discardCards();
@@ -63,7 +63,7 @@ const homeShelf = (() => {
     // issue, without inventing a reading position or adding it to the shelf.
     const first=only?.group && only.recent.number!=null &&
       !list.some(b=>b.onShelf || b.page!=null || b.shelf?.mark==="finished") ? only : null;
-    const recent=room.recent(list,selected,first);
+    const recent=room.recent(list,selected,first,!!only);
     resumeDesk.reading(list);
     sections.library=only && recent ? [] : latest;
     draw();
@@ -128,8 +128,13 @@ const homeShelf = (() => {
     if(host.hidden || $("home").hidden)return;
     columns=capacity();
     if(kinds.length) {
-      if(kinds.includes(preferred))active=preferred;
-      if(!kinds.includes(active)){active=kinds[0];page=0;}
+      // When every recent title is already on the shelf above, open a
+      // different category first. An explicit tab choice always wins.
+      const covered=sections.library?.length && sections.library.every(w=>
+        w.group ? w.subset.some(c=>c.book.onShelf) : w.book.onShelf);
+      const next=kinds.includes(preferred) ? preferred :
+        (covered && kinds.find(k=>k!=="library")) || kinds[0];
+      if(active!==next){active=next;page=0;}
       const head=element("div","","arrivalsHead");
       head.append(element("h2","最近入库"));
       const tabs=element("div","","arrivalKinds");

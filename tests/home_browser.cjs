@@ -76,9 +76,13 @@ async page => {
       throw Error("Third resume control obscured by bottom navigation");
     }
   }
+  if(await id("search").isVisible() || !await id("familyQuery").isVisible())throw Error("Duplicate search");
+  await id("findOnShelf").click();
+  if(await id("familyQuery").isVisible() || !await id("search").isVisible())throw Error("Wrong scope");
   await id("search").fill("不存在");
   if (await id("home").isVisible()) throw Error("Home interfered with filtering");
-  await id("search").fill("");
+  await id("search").press("Escape");
+  if(!await id("familyQuery").isVisible() || await id("search").inputValue())throw Error("Search not cleared");
   await page.locator('#shelfFilter [data-status="want"]').click();
   if (await id("home").isVisible()) throw Error("Home interfered with shelf status filter");
   await page.locator('[data-view="shelf"]').click();
@@ -123,7 +127,7 @@ async page => {
   await id("profileMenu").locator("summary").click();
   await id("logout").click();
   await id("enter").waitFor();
-  if (await id("home").locator("button,select").count()) throw Error("Private content left after logout");
+  if (await page.locator("#home button,#home select,#arrivals button").count()) throw Error("Private content left after logout");
   if (errors.length) throw Error(errors.join(", "));
   return {homeResumed:true};
 }

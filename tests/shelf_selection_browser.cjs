@@ -5,6 +5,11 @@ async page=>{
   const click=async locator=>{await idle();await locator.click({timeout:4500});await idle();};
   const button=(area,name)=>area.getByRole("button",{name,exact:true});
   const search=word=>id("search").fill(word);
+  const remove=async()=>{
+    check(!await id("pickStart").isVisible(),"Removal exposed on the home page");
+    await click(id("bookActions").locator("summary"));
+    await click(button(id("bookActions"),"批量移出"));
+  };
   const card=name=>page.locator("#books .volume").filter({has:page.getByRole("heading",{name,exact:true})});
   const volume=name=>card(name).locator(".pickTile");
   const dialog=id("pickIssues");
@@ -46,7 +51,7 @@ async page=>{
     await click(button(dialog,"第003话"));
     await click(button(dialog,"加入书架"));
     check((await id("books").innerText()).includes("在架 2 / 56 话"),"picked across pages");
-    await click(id("pickStart"));
+    await remove();
     await click(id("pickAll"));
     await page.evaluate(()=>{window.confirm=message=>message.includes("阅读位置会保留");});
     await click(id("pickApply"));
@@ -161,7 +166,7 @@ async page=>{
   await click(id("pickApply"));
   check(await id("pickBar").isVisible() && await id("pickApply").isEnabled(),"lost failed batch");
   await click(id("pickApply"));
-  await click(id("pickStart"));
+  await remove();
   await search("第 52 话");
   await click(id("pickAll"));
   await click(id("pickReview"));
@@ -182,7 +187,7 @@ async page=>{
   await page.keyboard.press("Escape");
   await idle();
   check(await id("pickRow").isVisible(),"cancel from home");
-  await click(id("pickStart"));
+  await remove();
   await click(id("pickAll"));
   await click(page.locator("#profileMenu summary"));
   await click(id("logout"));

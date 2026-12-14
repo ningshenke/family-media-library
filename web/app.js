@@ -227,7 +227,8 @@ function drawBooks(selected) {
   const grid = $("books");
   grid.replaceChildren();
   const query = $("search").value.trim().toLocaleLowerCase();
-  $("home").hidden = shelfSelection.active || collection !== "shelf" || !!query || personalShelf.filtered();
+  $("home").hidden = shelfSelection.active || collection !== "shelf" || !!query ||
+    familySearch.scoped() || personalShelf.filtered();
   const recent=$("home").hidden ? room.recent([]) : homeShelf.books(library,selected);
   $("catalogBar").hidden = collection === "shelf" && !library.some(b => b.onShelf) && !query && !personalShelf.filtered();
   const eligible = personalShelf.arrange(library.filter(b => collection === "library" || b.onShelf));
@@ -473,6 +474,8 @@ $("navigation").onclick = (event) => {
       if (view === "sources") { reading = null; return panel("sources"); }
       if (view === "videos") return showVideos();
       $("search").value = "";
+      familySearch.leaveShelf();
+      bookGallery.fold();
       if (view === "shelf") {
         personalShelf.clearFilters();
         window.scrollTo(0,0);

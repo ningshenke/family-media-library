@@ -15,10 +15,11 @@ async page=>{
   try {
     await page.setViewportSize({width:390,height:844});
     await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);await click(id("enter"));
-    check(await cards.count()===2 && await page.locator("#books .seriesVolume.shelfCurrent").count()===1,"wrong grouping");
-    check(!await work(group).locator(".jacket").count(),"duplicate cover");
+    check(await cards.count()===2 && await page.locator("#books .seriesVolume").count()===1,"wrong grouping");
+    check(await work(group).locator(".jacket").count()===1,"shelf cover missing or duplicated");
     check((await id("lastReading").innerText()).includes("全套第 13 / 119 页"),"position or cover");
     await click(page.locator('#shelfFilter [data-status="finished"]'));
+    await click(id("findOnShelf"));
     await id("search").fill("云海");
     await click(work(group).locator(".issuePicker"));
     const tiles=directory.locator(".issueTiles button");

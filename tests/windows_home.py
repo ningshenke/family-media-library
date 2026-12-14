@@ -140,6 +140,15 @@ def exercise(args, root):
         assert detail(admin)["tracks"] == queue["tracks"]
         assert member.call("/home") == dict(audio=[], videos=[])
         print("PASS home playback, queue continuity, mini controls, comic navigation, video priority and sign-out", flush=True)
+        for book in admin.call("/books"):
+            if book["format"] == "txt":
+                admin.call("/books/" + book["id"] + "/shelf", "PUT", dict(on=True), 204)
+        before = {b["id"]: (b["onShelf"], b["page"]) for b in admin.call("/books")}
+        with browser_session(guest.base, root, login["password"]) as run:
+            assert "shelfPreviewOK" in run(Path(__file__).with_name("home_shelf_browser.cjs")).split("### Ran Playwright code")[0]
+        assert before == {b["id"]: (b["onShelf"], b["page"]) for b in admin.call("/books")}
+        assert not any(b["onShelf"] for b in member.call("/books"))
+        print("PASS personal shelf, responsive covers, search, compact layout and management", flush=True)
         (root / "videos/山河纪行.webm").rename(root / "held.webm")
         scan_video(admin)
         assert not admin.call("/home")["videos"]

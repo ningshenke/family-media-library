@@ -23,6 +23,7 @@ const room = (() => {
     grid: "M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 0h6v6h-6Z",
     search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
     sliders: "M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+    upload: "M12 16V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     download: "M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     film: "M3 4h18v16H3ZM7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4",
     note: "M16 4H5v16h14v-8M10 14l1-4 8-8 3 3-8 8Z",
@@ -114,13 +115,78 @@ const room = (() => {
       }
     });
   }
-  function issues({group,index}) {
+  function issuePages(host,group,numbered,index,all) {
+    // Keep the actual chapter index. Numbers may be duplicated or missing.
+    const size=8;
+    const current=numbered.findIndex(c=>c.index===index);
+    // Mark both copies even if a repeated number straddles the page break.
+    const ranks=new Map(),first=new Map();
+    for(const c of numbered){
+      const previous=first.get(c.number);
+      if(!previous)first.set(c.number,{chapter:c,count:1});
+      else{
+        ranks.set(previous.chapter,1);
+        ranks.set(c,++previous.count);
+      }
+    }
+    const start=Math.max(0,Math.floor(current/size));
+    let page=start;
+    const bar=element("div","","issuePageBar");
+    const heading=element("h2","选话");
+    const locate=button("回到本话",()=>{page=start;render();row.querySelector("[aria-current]")?.focus();});
+    const row=element("div","","issuePageList");
+    const change=(step,name,key)=>{
+      const control=button("",()=>{page+=step;render();});
+      control.setAttribute("aria-label",name);
+      control.title=name;
+      control.append(icon(key));
+      return control;
+    };
+    const prev=change(-1,"上一组选话","left"), next=change(1,"下一组选话","right");
+    function render(){
+      prev.disabled=page===0;
+      next.disabled=(page+1)*size>=numbered.length;
+      locate.hidden=page===start || current<0;
+      row.replaceChildren();
+      for(const c of numbered.slice(page*size,(page+1)*size)){
+        const rank=ranks.get(c);
+        const b=c.book;
+        const open=button("",()=>openBook(b,{issue:{group,index:c.index}}));
+        const state=comicReadingState(b.shelf,b.page);
+        const label=state==="finished" ? "已读" : b.page!=null ? "第 "+((b.displayPage??b.page)+1)+" 页" :
+          state==="reading" ? "在读" : b.onShelf ? "已在架" : "";
+        open.dataset.state=state;
+        open.title=rank ? c.label+" · "+b.title : c.label;
+        open.setAttribute("aria-label",rank ? c.label+"，第 "+rank+" 项，"+b.title : c.label);
+        open.append(element("span",c.number+" 话"+(rank?" · "+rank:"")));
+        if(label){
+          open.append(element("small",label));
+          open.setAttribute("aria-description",label);
+        }
+        if(c.index===index)open.setAttribute("aria-current","step");
+        row.append(open);
+      }
+    }
+    row.setAttribute("aria-live","polite");
+    bar.append(heading,locate);
+    if(numbered.length>size)bar.append(prev,next);
+    bar.append(all);
+    host.append(bar,row);
+    render();
+  }
+  function issues({group,index},single) {
     const host = $("homeIssues");
     const chapters = group.chapters;
     const jump = i => openBook(chapters[i].book,{issue:{group,index:i}});
     const all = comicSeries.picker(group,index);
     const row = element("div","","issueShortcuts");
     const numbered=chapters.filter(c=>c.number!==null);
+    host.classList.toggle("issuePages",single && numbered.length>4);
+    if(host.classList.contains("issuePages")){
+      issuePages(host,group,numbered,index,all);
+      host.hidden=false;
+      return all;
+    }
     const at=numbered.findIndex(c=>c.index===index);
     const start=Math.max(0,Math.min(at-1,numbered.length-4));
     for (const chapter of numbered.slice(start,start+4)) {
@@ -136,7 +202,7 @@ const room = (() => {
     host.hidden = false;
     return all;
   }
-  function recent(books, selected, first) {
+  function recent(books, selected, first, single) {
     const host = $("lastReading");
     $("homeIssues").hidden = true;
     $("homeIssues").replaceChildren();
@@ -226,7 +292,7 @@ const room = (() => {
     const heading=element("h2",title);
     heading.title=title;
     host.append(top,heading,position,actions);
-    const details=issue ? issues(issue) : null;
+    const details=issue ? issues(issue,single) : null;
     bookCovers.mount(host,cover?.book || last,title,details || resume,Boolean(cover));
     host.hidden=false;
     if(details){

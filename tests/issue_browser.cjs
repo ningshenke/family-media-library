@@ -22,6 +22,20 @@ async page => {
     "Wrong issue on the home page");
   check(await id("lastReading").locator("progress").evaluate(p=>Math.abs(p.value-(37*3+1.325)/407)<.00001),
     "Home position lost the saved in-page anchor");
+  const shortcuts=id("homeIssues").locator(".issuePageList button");
+  const pageAction=name=>click(id("homeIssues").getByRole("button",{name,exact:true}));
+  check(await shortcuts.count()===8 && (await shortcuts.nth(4).innerText()).includes("已读") &&
+    (await shortcuts.nth(5).innerText()).includes("第 2 页"),"Home shortcuts lost state");
+  for(let i=0;i<4;i++)await pageAction("下一组选话");
+  const labels=await shortcuts.allInnerTexts();
+  check(labels[5]==="70 话" && labels[6]==="72 话 · 1" && labels[7]==="72 话 · 2","Invented or combined chapter");
+  await page.setViewportSize({width:320,height:568});
+  check(await id("homeIssues").evaluate(row=>row.scrollWidth<=row.clientWidth &&
+    [...row.querySelectorAll("button")].every(b=>b.offsetHeight>=36 && b.scrollWidth<=b.clientWidth+1)),"Clipped shortcut");
+  await pageAction("上一组选话");
+  await pageAction("回到本话");
+  check(await shortcuts.nth(5).evaluate(b=>b===document.activeElement),"Lost focus returning to current chapter");
+  await page.setViewportSize({width:390,height:844});
   await click(id("lastReading").getByRole("button",{name:"最近使用"}));
   const recent=id("recentActivity");
   await recent.waitFor();

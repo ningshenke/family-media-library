@@ -5,7 +5,9 @@ const familySearch = (() => {
   const types = {book:"电子书", film:"影片", series:"剧集", episode:"单集", album:"专辑", track:"歌曲", audiobook:"整本", chapter:"章节",nasfile:"存储文件",naswork:"作品"};
   let query = "", request = null, lastButton = null, origin = "shelf";
 
+  let searchingShelf=false;
   function reset() {
+    searchingShelf=false;
     request?.abort();
     request = lastButton = null;
     origin = "shelf";
@@ -14,18 +16,19 @@ const familySearch = (() => {
     $("familyStatus").textContent = "";
     $("familyGroups").replaceChildren();
   }
-  // Move the same input so a redraw never loses focus or a composing IME.
-  // Shelf search stays beside the shelf when the home feed is showing.
+  // Both scopes use the top bar. Keep the local input mounted while an IME
+  // is composing, even when a title match changes the entire shelf.
   function bookScope() {
+    const shelf=collection==="shelf";
+    if(!shelf)searchingShelf=false;
     const local=document.body.dataset.panel==="collection" && !$("books").hidden &&
-      (collection==="library" || shelfSelection.active);
-    const label=$("bookSearchLabel"), target=$(local?"bookFind":"catalogBar");
-    if (label.parentElement!==target) {
-      if (local) target.prepend(label);
-      else target.append(label);
-    }
+      (!shelf || shelfSelection.active || searchingShelf || !!$("search").value);
+    const scoped=shelf && local && !shelfSelection.active;
+    $("findOnShelf").hidden=shelfSelection.active;
+    $("findOnShelf").setAttribute("aria-expanded",String(scoped));
     $("bookFind").hidden=!local;
-    $("findFamily").hidden=shelfSelection.active;
+    $("closeShelfSearch").hidden=!scoped;
+    $("findFamily").hidden=shelf || shelfSelection.active;
     $("findBooks").hidden=true;
     $("roomBar").classList.toggle("bookLookup",local);
   }
@@ -128,6 +131,26 @@ const familySearch = (() => {
       if (origin==="library") return action(()=>loadCollection("library"));
       originButton()?.click();
     };
+    $("findOnShelf").onclick=()=>{
+      searchingShelf=true;
+      drawBooks();
+      window.scrollTo(0,0);
+      $("search").focus();
+    };
+    $("closeShelfSearch").onclick=()=>{
+      searchingShelf=false;
+      $("search").value="";
+      drawBooks();
+      const back=$("findOnShelf");
+      if(back.getClientRects().length)back.focus();
+      else $("familyQuery").focus();
+    };
+    $("search").addEventListener("keydown",event=>{
+      if(event.key==="Escape" && !event.isComposing && !$("closeShelfSearch").hidden){
+        event.preventDefault();
+        $("closeShelfSearch").click();
+      }
+    });
     $("findFamily").onclick=()=>{
       if (busy) return;
       const term=$("search").value.trim();
@@ -162,5 +185,5 @@ const familySearch = (() => {
       });
     };
   }
-  return {init,reset,panelChanged,back,bookScope};
+  return {init,reset,panelChanged,back,bookScope,scoped:()=>searchingShelf,leaveShelf(){searchingShelf=false;}};
 })();

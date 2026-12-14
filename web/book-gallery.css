@@ -507,3 +507,98 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   .quickHeading :is(select,button) { font-size:13px; padding-inline:5px; }
   .quickGrid { gap:6px; }
 }
+
+/* One personal shelf before shared arrivals. Keep the same dimensions for
+   the disclosure and the gallery so zooming never leaves a clipped row. */
+#home[hidden] ~ #arrivals { display:none; }
+#arrivals { margin:30px 0 8px; }
+#arrivals h2 { margin:0; font:700 clamp(20px,1.75vw,26px)/1.4 var(--serif); }
+#collection.personal .collectionHeading { gap:6px; margin-bottom:7px; }
+.personal .bookHeading { gap:9px; }
+.personal #collectionTitle { font:700 clamp(21px,1.75vw,26px)/1.4 var(--serif); }
+.personal #collectionActions { gap:5px; }
+.personal #pickRow { margin:0; }
+.personal #collectionActions :is(#bookUploadEntry,#pickMore,#bookActions>summary),
+#findOnShelf,#shelfOptions > summary,#closeShelfSearch {
+  padding:0 9px; min-height:42px; min-width:42px; border:0;
+  color:var(--accent); font-size:14px; background:transparent; gap:5px;
+}
+.personal #collectionActions :is(#bookUploadEntry,#pickMore,#bookActions>summary):hover,
+#findOnShelf:is(:hover,[aria-expanded=true]),#shelfOptions > summary:hover { background:var(--soft); }
+#collectionActions #moreBookActions #pickStart {
+  color:var(--ink); font-weight:400; background:transparent; border:0;
+}
+#collectionActions #moreBookActions #pickStart:hover { background:var(--soft); }
+.personal #catalogBar { display:block; margin-bottom:15px; }
+.personal #shelfControls { gap:3px; border-bottom:1px solid var(--line); }
+.personal #shelfFilter { gap:clamp(6px,2.3vw,27px); margin-right:auto; }
+.personal #shelfFilter button {
+  position:relative; padding:0 2px; min-width:42px; min-height:43px;
+  font-size:15px; border-radius:0; background:transparent;
+}
+.personal #shelfFilter button[aria-pressed=true]::after {
+  content:""; position:absolute; height:3px; width:23px; bottom:0; left:calc(50% - 11px);
+  border-radius:3px; background:currentColor;
+}
+.personal #shelfOptions>div { right:0; }
+#books.shelfGallery { grid-template-columns:repeat(var(--columns,3),minmax(0,1fr)); gap:20px clamp(12px,1.65vw,24px); }
+#books.shelfGallery .galleryTile .bookTitle { font-size:16px; }
+#books.shelfGallery .volumeFormat { display:none; }
+#books.shelfGallery .spineTitle { font-size:clamp(16px,1.5vw,23px); }
+#books.shelfGallery .volumeMenu { right:-4px; bottom:0; }
+#expandShelf, #home .issuePageList button, .issuePageBar button {
+  display:flex; align-items:center; justify-content:center; gap:5px;
+}
+#expandShelf svg, .issuePageBar button svg {
+  width:18px; height:18px; stroke:currentColor; stroke-width:1.8;
+  fill:none; stroke-linecap:round; stroke-linejoin:round;
+}
+#expandShelf {
+  width:100%; font-size:14px; margin:10px 0 0; min-height:42px; padding:0 12px;
+  background:transparent; border:0; color:var(--accent);
+}
+#expandShelf:hover { background:var(--soft); }
+#closeShelfSearch { margin-right:4px; padding-inline:12px; }
+#home #homeIssues.issuePages {
+  display:block; padding:14px 0 0; background:none; border-radius:0; margin-bottom:21px;
+}
+#home #lastReading:has(+.issuePages:not([hidden])) { border-radius:19px; }
+#home .issuePages .issuePageBar { display:flex; align-items:center; gap:4px; margin:0 0 9px; }
+#home .issuePages .issuePageBar h2 { display:block; margin-right:auto; font-size:21px; }
+#home .issuePages .issuePageBar button {
+  min-width:40px; min-height:40px; margin:0; padding:0 6px; gap:4px;
+  background:transparent; border:0; color:var(--accent); font-size:14px;
+}
+#home .issuePages .issuePageBar button:disabled { opacity:.36; }
+#home .issuePages .issuePageBar button:enabled:hover { background:var(--soft); }
+#home .issuePageList { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:10px; }
+#home .issuePageList button {
+  min-width:0; min-height:58px; color:var(--ink); font-size:15px; padding:4px;
+  background:#edf0ed; border:none; display:flex; gap:2px; flex-direction:column;
+}
+#home .issuePageList button[data-state=finished] { background:#e0ede6; color:#47675e; }
+#home .issuePageList button[data-state=reading] { color:var(--accent); background:#d9ebe3; }
+#home .issuePageList button[aria-current] { background:var(--accent); color:white; font-weight:600; }
+#home .issuePageList button:hover { box-shadow:inset 0 0 0 1px var(--accent); }
+#home .issuePageList small { color:inherit; font-size:12px; font-weight:400; }
+@container (max-width:695px) {
+  #home .issuePageList { grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
+}
+@media(max-width:720px){
+  .personal #collectionActions { gap:1px; }
+  .personal:has(#pickRow:not([hidden])) #collectionActions #bookUploadEntry > span { display:none; }
+  .personal #collectionActions #pickMore { padding:0 4px; }
+  .personal #collectionActions :is(#bookUploadEntry,#bookActions>summary) { padding:0 5px; }
+  #books.shelfGallery .galleryTile .bookTitle { font-size:15px; }
+  #books.shelfGallery .volumeText .meta { font-size:12px; }
+  #arrivals { margin-top:21px; }
+  #home #homeIssues.issuePages { margin-bottom:12px; padding-top:11px; }
+  #home .issuePages .issuePageBar button { font-size:13px; padding:0 4px; }
+  #home .issuePages .issuePageBar { gap:1px; }
+  .personal #shelfOptions > summary { padding-inline:4px; }
+}
+@media(max-width:365px) {
+  .personal #shelfCount { display:none; }
+  .personal #shelfFilter { gap:2px; }
+  #home .issuePageBar .issuePicker svg { display:none; }
+}

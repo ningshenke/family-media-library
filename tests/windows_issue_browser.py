@@ -47,6 +47,16 @@ def exercise(root, host):
         for index in (0, 70, 71, 72, 75, 134):
             assert admin.call(path(index))["revision"] == 0
         print("PASS direct lookup, range order, filtered shelf, reader changes and retained anchors")
+        account = dict(name="家人", password=secrets.token_hex(16))
+        admin.call("/users", "POST", account)
+        member = Client(guest.base, guest.call("/auth/login", "POST", account)["token"])
+        with browser_session(guest.base, root, account["password"]) as run:
+            result = run(Path(__file__).with_name("home_issue_jump.cjs"))
+            assert "secondCopyOK" in result.split("### Ran Playwright code")[0]
+        assert member.call(path(71))["revision"] == 0
+        assert member.call(path(72))["revision"] > 0
+        assert admin.call(path(72))["revision"] == 0
+        print("PASS second duplicate rendered, saved to the correct book and isolated by member")
 
 
 if __name__ == "__main__":

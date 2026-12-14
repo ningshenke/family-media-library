@@ -5,7 +5,7 @@
 const bookGallery=(()=>{
   const names=new Intl.Collator("zh-CN",{numeric:true,sensitivity:"base"});
   let kind="all",compact=localStorage.getItem("reader.libraryView")==="list";
-  let releaseCover, pending;
+  let releaseCover, pending, preview=null, expanded=false;
   const pageOf=b=>(b.displayPage ?? b.page ?? 0)+1;
   const issueOf=w=>w.group ? {group:w.group,index:w.recent.index} : null;
   const format=b=>b.format==="comic-dir" ? "图片目录" : b.format==="cbz" ? "漫画包" :
@@ -23,6 +23,9 @@ const bookGallery=(()=>{
   function reset() {
     close();
     shelfSelection.reset();
+    expanded=false;
+    preview=null;
+    $("expandShelf").replaceChildren();
     kind="all";
     $("libraryOrder").value="title";
     $("libraryCount").textContent="";
@@ -32,6 +35,7 @@ const bookGallery=(()=>{
     const hidden=collection!=="library" || $("books").hidden;
     $("libraryCount").hidden=$("libraryKinds").hidden=$("libraryView").hidden=hidden;
     $("collection").classList.toggle("galleryMode",!hidden);
+    $("collection").classList.toggle("personal",collection==="shelf");
     familySearch.bookScope();
     const shelf=collection==="shelf";
     shelfSelection.controls(shelf,shelf ? library.some(b=>b.onShelf) : library.length>0);
@@ -39,6 +43,17 @@ const bookGallery=(()=>{
   function init() {
     shelfSelection.init();
     initCoverMenu();
+    new ResizeObserver(()=>layoutShelf()).observe($("books"));
+    $("expandShelf").onclick=()=>{
+      expanded=!expanded;
+      layoutShelf(true);
+      if(!expanded){
+        $("collectionTitle").scrollIntoView({block:"start"});
+      }else{
+        const grid=$("books");
+        grid.children[Number(grid.dataset.limit)]?.querySelector("button")?.focus();
+      }
+    };
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
     $("closeBookPanel").onclick=close;
     $("libraryOrder").onchange=drawBooks;
@@ -316,7 +331,7 @@ const bookGallery=(()=>{
           description.append(summary);
         }
       }
-    } else if (collection==="library" && !compact) {
+    } else if (!compactView() && !same) {
       main.classList.add("volumeName");
       main.textContent=title;
       heading.replaceChildren(main);
@@ -354,6 +369,26 @@ const bookGallery=(()=>{
     return card;
   }
 
+  function layoutShelf(force=false) {
+    const grid=$("books"),toggle=$("expandShelf");
+    if(!grid.classList.contains("shelfGallery"))return;
+    const width=grid.clientWidth;
+    const limit=width>=1050?7:width>=875?6:width>=710?5:width>=505?4:width>=302?3:2;
+    if(!force && +grid.dataset.limit===limit)return;
+    grid.style.setProperty("--columns",limit);
+    grid.dataset.limit=limit;
+    if(!preview)return;
+    // Create only the visible row on first load. Growing or expanding the
+    // shelf preserves both the chosen resume card and loaded cover images.
+    const count=expanded ? preview.length : Math.min(limit,preview.length);
+    for(let i=grid.childElementCount;i<count;i++)grid.append(tile(preview[i],false,false));
+    for(let i=0;i<grid.childElementCount;i++)grid.children[i].hidden=i>=count;
+    toggle.hidden=preview.length<=limit;
+    toggle.setAttribute("aria-expanded",String(expanded));
+    toggle.replaceChildren(element("span",expanded?"收起书架":"展开全部 "+preview.length+" 部"),
+      room.icon(expanded?"up":"down"));
+  }
+
   function draw(grid,works,last) {
     close();
     visibility();
@@ -377,7 +412,11 @@ const bookGallery=(()=>{
       names.compare(author(a),author(b)) || byTitle(a,b));
     else works.sort((a,b)=>(b.book.shelf?.lastReadAt??0)-(a.book.shelf?.lastReadAt??0) || byTitle(a,b));
     $("libraryCount").textContent=works.length+" 部";
-    $("shelfCount").textContent=works.length+" 部作品";
+    $("shelfCount").textContent=works.length+" 部";
+    const gallery=shelf && !shelfSelection.active && !compactView();
+    grid.classList.toggle("shelfGallery",gallery);
+    preview=gallery && !$("home").hidden && works.length>1 ? works : null;
+    $("expandShelf").hidden=true;
     $("libraryOrder").parentElement.title=$("libraryOrder").selectedOptions[0].text;
     $("bookDensity").title=$("bookDensity").getAttribute("aria-label");
     shelfSelection.prepare();
@@ -385,15 +424,17 @@ const bookGallery=(()=>{
     for (const work of works) counts.set(work.title,(counts.get(work.title)||0)+1);
     for (const work of works) {
       work.duplicate=work.group && counts.get(work.title)>1;
+      if(preview)continue;
       const current=last && (work.group ? last.group===work.group : last.id===work.book.id);
       const solo=!shelf && works.length===1 && work.group && work.subset.some(c=>c.number!=null);
       // On the reading tab the shortcut should open the current chapter,
       // but the directory should also let readers advance to unread ones.
       const browse=work.group && !shelf && kind==="reading" && !shelfSelection.active && !$("search").value.trim()
         ? {...work,subset:work.group.chapters} : work;
-      grid.append(tile(browse,current,solo));
+      grid.append(tile(browse,current && (works.length===1 || compactView()),solo));
       if (solo) grid.append(issueIndex(browse));
     }
+    layoutShelf(true);
     if (shelfSelection.active) shelfSelection.update();
     if (!works.length && !shelf && kind!=="all") {
       const box=element("div","","empty");
@@ -563,7 +604,7 @@ const bookGallery=(()=>{
     }
     return comicSeries.works(eligible,query);
   }
-  return {draw,works,init,reset,close,visibility,batch,details,allKinds(){kind="all";}};
+  return {draw,works,init,reset,close,visibility,batch,details,fold(){expanded=false;},allKinds(){kind="all";}};
 })();
 
 // Selection belongs to this account and collection. Filters only change
@@ -611,7 +652,7 @@ const shelfSelection=(()=>{
     }
     reset();
     drawBooks();
-    $("pickStart").focus();
+    (collection==="shelf"?$("bookActions").querySelector("summary"):$("pickStart")).focus();
   }
   function change(ids,on) {
     for (const id of ids) {
@@ -663,15 +704,16 @@ const shelfSelection=(()=>{
   }
   function controls(shelf,hasBooks) {
     const off=$("books").hidden || !hasBooks;
-    $("pickRow").hidden=off || active || !shelf;
+    $("shelfCount").hidden=$("pickRow").hidden=off || active || !shelf;
     $("pickBar").hidden=!active;
     $("pickStart").hidden=off || active;
-    const parent=$(shelf?"pickRow":"collectionActions");
+    const parent=$(shelf?"moreBookActions":"collectionActions");
     if ($("pickStart").parentElement!==parent) {
       if (shelf) parent.append($("pickStart"));
       else parent.insertBefore($("pickStart"),$("bookActions"));
     }
-    $("pickStart").textContent=shelf?"批量移出":"选书入架";
+    if(shelf)$("pickStart").replaceChildren(room.icon("minus"),element("span","批量移出"));
+    else $("pickStart").textContent="选书入架";
     $("pickApply").textContent=shelf?"移出书架":"加入书架";
     $("collection").classList.toggle("picking",active);
     $("collectionTitle").textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":$("books").hidden?"书籍目录":"书库");
