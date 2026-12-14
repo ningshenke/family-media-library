@@ -271,7 +271,22 @@ const filmLibrary = (() => {
       work.versions ? videoVersions.favoriteControl("影片",work.favorite,"group",work.versions.id,work.versions.revision) :
       videoVersions.favoriteControl("影片",v.favorite,"video",v.id);
     favorite.className="workFavorite";
-    controls.append(favorite);content.append(controls);
+    favorite.title=favorite.textContent;
+    favorite.setAttribute("aria-label",favorite.title);
+    favorite.replaceChildren(room.icon("heart"),element("span",work.favorite?"已收藏":"收藏"));
+    controls.append(favorite);
+    // Older Android builds serve the offline page from their own APK.
+    if(work.best && (!navigator.userAgent.includes("ReaderRSOfflinePDF/") || navigator.userAgent.includes("FamilyFilmPicker/1"))){
+      const target=playbackTarget(work);
+      const download=button("",()=>{
+        location.assign("/offline/?"+new URLSearchParams({media:"video",film:target.id,family:work.key}));
+      },"workDownload");
+      download.title=work.series?"选集下载":work.versions?"选择版本下载":"下载影片";
+      download.setAttribute("aria-label",download.title);
+      download.append(room.icon("download"),element("span","下载"));
+      controls.append(download);
+    }
+    content.append(controls);
     if(!work.series)describeFilm(work.target || v,content);
   }
 

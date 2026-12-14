@@ -799,10 +799,15 @@ async function start() {
   if(mediaKind!==null){
     if(["video","music","audiobook","nas"].includes(mediaKind))$("mediaKind").value=mediaKind;
     await offlineMedia.open(id.online);
-    const resume=new URLSearchParams(location.search).get("resume");
-    if(resume && id.online)offlineMedia.resumeMoved(resume).catch(e=>{$("mediaStatus").textContent=e.message;});
+    const params=new URLSearchParams(location.search),resume=params.get("resume");
+    if(mediaKind==="video" && params.has("film")){
+      history.replaceState(null,"","/offline/");
+      if(id.online)await filmPicker.open(params.get("film"),params.get("family"));
+      else $("mediaStatus").textContent="选择影片需要连接家庭库。已下载的影片可以离线观看。";
+    }else if(resume && id.online){
+      offlineMedia.resumeMoved(resume).catch(e=>{$("mediaStatus").textContent=e.message;});
+    }
     if(id.online && mediaKind==="nas"){
-      const params=new URLSearchParams(location.search);
       const target=params.has("subtitle")?{file:params.get("file"),subtitle:params.get("subtitle")}:null;
       if(target && ![target.file,target.subtitle].every(v=>/^[a-f0-9]{64}$/.test(v)))throw Error("字幕下载链接无效。");
       await offlineMedia.search(false,target).catch(e=>{$("mediaStatus").textContent=e.message;});

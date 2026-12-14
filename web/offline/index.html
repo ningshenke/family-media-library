@@ -39,6 +39,8 @@
     <script src="/offline/media-store.js" defer></script>
     <script src="/offline/media-sets.js" defer></script>
     <script src="/offline/audio-guide.js" defer></script>
+    <link rel="stylesheet" href="/offline/film-picker.css" />
+    <script src="/offline/film-picker.js" defer></script>
     <script src="/offline/media.js" defer></script>
     <script src="/offline/book-transfer.js" defer></script>
     <script src="/offline/series-queue.js" defer></script>
@@ -108,6 +110,40 @@
         </dialog>
         <div id="localEmpty" hidden></div>
       </section>
+      <dialog id="filmPick" aria-labelledby="filmPickTitle">
+        <div class="fpHead">
+          <strong>下载到本机</strong>
+          <button id="fpClose" aria-label="关闭下载选择" autofocus>×</button>
+        </div>
+        <div class="fpBody">
+          <div class="fpHero">
+            <svg aria-hidden="true" viewBox="0 0 240 90" preserveAspectRatio="xMaxYMax slice">
+              <circle cx="179" cy="25" r="13" fill="#edac53" opacity=".58"/>
+              <path fill="currentColor" opacity=".14" d="M0 54Q22 58 68 40L94 49 134 27 143 29 151 24 173 42 183 42 220 25 240 31V90H0Z"/>
+              <path fill="currentColor" opacity=".17" d="M15 72L61 57 91 54 116 45 129 49 151 54 168 47 176 48 188 40 194 42 240 16V90H0Z"/>
+              <path fill="currentColor" opacity=".26" d="M49 90L106 68 130 70Q176 66 186 58L196 58 215 47 227 48 240 41V90Z"/>
+            </svg>
+            <h2 id="filmPickTitle"></h2><p id="fpSummary"></p>
+          </div>
+          <div id="fpSeasons" role="group" aria-label="选择季"></div>
+          <div class="fpTools">
+            <select id="fpRange" aria-label="集数范围"></select>
+            <button id="fpLocate">定位当前</button>
+            <button id="fpAll">全选本页</button>
+          </div>
+          <div id="fpItems"></div>
+          <div id="fpPages">
+            <button id="fpPrev" aria-label="上一页">‹</button><span id="fpPage"></span><button id="fpNext" aria-label="下一页">›</button>
+          </div>
+          <p id="fpNote" role="status"></p>
+        </div>
+        <div class="fpFoot" hidden>
+          <div><button id="fpTotal" aria-live="polite"></button><button id="fpClear">清空</button></div>
+          <div><label><input type="checkbox" id="fpCompatible">兼容模式</label>
+            <button id="fpStart" disabled>下载所选</button></div>
+          <p id="fpHint"></p>
+        </div>
+      </dialog>
       <section id="media" hidden>
         <button id="mediaBack">← 离线书房</button>
         <h1>离线影音</h1>

@@ -1,0 +1,116 @@
+/* Keep the batch, selection review and format choice in one reachable sheet. */
+html:has(#filmPick[open]) { overflow:hidden; }
+#filmPick {
+  --fp-green:#176350; --fp-tint:#f9f8f2;
+  color:var(--ink); background:var(--fp-tint); padding:0; border:0; border-radius:22px;
+  width:min(580px,100%); max-width:100%; max-height:min(92dvh,860px);
+  font:15px/1.45 system-ui,sans-serif; box-shadow:0 16px 70px #061c2140;
+}
+#filmPick[open] { display:flex; flex-direction:column; overflow:hidden; }
+#filmPick::backdrop { background:#0b2528a6; backdrop-filter:blur(6px); }
+#filmPick :is(button,select) { min-height:44px; background:none; border:0; padding:4px 8px; color:var(--action); }
+#filmPick :focus-visible { outline:2px solid var(--action); outline-offset:-3px; }
+#filmPick button:disabled { opacity:1; color:var(--hint); }
+.fpHead,.fpTools,#fpSeasons,#fpPages,.fpFoot>div,.fpFoot label {
+  display:flex; align-items:center; gap:8px;
+}
+.fpHead { justify-content:center; flex:none; position:relative; min-height:52px; font-size:17px; }
+#filmPick #fpClose { position:absolute; right:8px; font-size:25px; color:var(--ink); width:44px; }
+.fpBody { padding:0 22px 16px; overflow:auto; overscroll-behavior:contain; min-height:0; }
+.fpHero { position:relative; padding:14px 0 19px; isolation:isolate; }
+.fpHero svg {
+  position:absolute; z-index:-2; width:62%; height:100%; bottom:0; right:-10px; color:var(--action);
+  mask-image:linear-gradient(transparent,#000 22% 66%,transparent);
+}
+.fpHero::before {
+  content:""; position:absolute; inset:0 -20px 0 15%; z-index:-1;
+  background:linear-gradient(90deg,var(--fp-tint),transparent 85%);
+}
+#filmPickTitle { font:700 29px/1.3 Georgia,"Songti SC","SimSun",serif; margin:0; overflow-wrap:anywhere; }
+#fpSummary,#fpNote,#fpHint { color:var(--hint); margin:5px 0 0; font-size:14px; overflow-wrap:anywhere; }
+#fpNote:empty,#fpHint:empty { display:none; }
+#fpSeasons { border-bottom:1px solid var(--line); overflow:auto; scrollbar-width:thin; gap:16px; }
+#filmPick #fpSeasons button {
+  border-radius:0; flex:none; font-size:16px; border-bottom:3px solid transparent; color:var(--hint);
+  max-width:100%; overflow-wrap:anywhere;
+}
+#filmPick #fpSeasons [aria-pressed=true] { border-color:var(--action); color:var(--action); font-weight:700; }
+.fpTools { margin:9px 0; gap:3px; font-size:14px; }
+#filmPick #fpRange { width:auto; min-width:96px; background:var(--surface); border:1px solid var(--line); color:var(--ink); padding:4px; }
+#filmPick #fpAll { margin-left:auto; }
+#filmPick .fpTools button { flex:none; padding:4px; }
+#fpItems { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:9px; }
+#fpItems.fpList { grid-template-columns:minmax(0,1fr); }
+#filmPick #fpItems button {
+  position:relative; background:var(--surface); color:var(--ink);
+  border:1px solid #91a09980; border-radius:11px; display:flex; align-items:center;
+}
+#filmPick .fpTile { flex-direction:column; justify-content:center; min-height:62px; gap:1px; padding:5px 0; }
+.fpTile strong { font-size:19px; font-weight:600; line-height:1.1; font-variant-numeric:tabular-nums; }
+#filmPick #fpItems small { color:inherit; }
+.fpTile small { font-size:12px; }
+.fpTile progress { position:absolute; bottom:3px; appearance:none; width:65%; height:3px; color:#db793b; border:none; }
+.fpTile progress::-webkit-progress-bar { background:#db793b38; }
+.fpTile progress::-webkit-progress-value { background:#db793b; }
+#filmPick #fpItems [aria-current] { border:2px solid var(--action); }
+#filmPick #fpItems [aria-pressed=true] { background:var(--fp-green); color:#fff; border-color:transparent; }
+#filmPick #fpItems button:disabled { background:var(--row); color:var(--hint); border:1px solid transparent; }
+#filmPick #fpItems button[aria-pressed=true]:focus-visible { outline-color:white; }
+#fpItems button[aria-pressed=true]::after { content:"✓"; font-weight:bold; }
+#fpItems .fpTile[aria-pressed=true]::after { position:absolute; top:0; right:3px; font-size:13px; }
+#filmPick .fpRow { text-align:left; gap:12px; min-height:66px; padding:10px 14px; }
+.fpRow span { flex:1; overflow-wrap:anywhere; }
+.fpRow small { display:block; margin-top:3px; }
+#fpPages { justify-content:center; gap:17px; margin-top:9px; }
+#filmPick #fpPages button { font-size:23px; width:44px; background:var(--row); line-height:1; }
+#filmPick #fpPages button:disabled { opacity:.5; }
+.fpFoot { flex:none; padding:2px 22px max(16px,env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
+.fpFoot>div { justify-content:space-between; }
+#filmPick :is(#fpTotal,#fpClear) { padding-inline:0; font-size:14px; }
+#filmPick #fpTotal { text-align:left; }
+.fpFoot label { cursor:pointer; margin:0; min-height:46px; flex:none; }
+#filmPick #fpCompatible { width:20px; height:20px; margin:0; accent-color:var(--fp-green); }
+#filmPick #fpStart { background:var(--fp-green); color:white; border-radius:12px; min-height:48px; min-width:52%; font-weight:650; }
+#filmPick .fpFoot label[hidden]+#fpStart { width:100%; }
+#filmPick #fpStart:disabled { background:var(--line); color:var(--hint); }
+#fpHint { font-size:13px; }
+@media(max-width:600px) {
+  #filmPick { max-height:100dvh; border-radius:20px 20px 0 0; margin:auto auto 0; }
+  .fpBody { padding-inline:16px; }
+  .fpFoot { padding-inline:16px; }
+  #fpItems { gap:7px; }
+  .fpHero svg {
+  position:absolute; z-index:-2; width:62%; height:100%; bottom:0; right:-10px; color:var(--action);
+  mask-image:linear-gradient(transparent,#000 22% 66%,transparent);
+}
+.fpHero::before { right:-16px; }
+}
+@media(max-width:359px) {
+  #filmPick .fpTile strong { font-size:16px; }
+  .fpBody,.fpFoot { padding-inline:12px; }
+  .fpHero svg {
+  position:absolute; z-index:-2; width:62%; height:100%; bottom:0; right:-10px; color:var(--action);
+  mask-image:linear-gradient(transparent,#000 22% 66%,transparent);
+}
+.fpHero::before { right:-12px; }
+  .fpTools { font-size:13px; }
+}
+@media(max-height:490px) {
+  .fpHead { min-height:44px; }
+  #filmPick { max-height:100dvh; }
+  .fpFoot { padding-block:0 4px; }
+  .fpHero { padding:4px 0; display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
+  .fpHero svg,.fpHero::before { display:none; }
+  #filmPickTitle { font-size:19px; }
+  #fpSummary { margin:0; }
+  .fpTools { margin:3px 0; }
+  #filmPick .fpTile { min-height:48px; }
+  #fpItems:not(.fpList) { grid-template-columns:repeat(auto-fit,minmax(46px,1fr)); gap:5px; }
+}
+@media(min-width:720px) and (max-height:490px) {
+  #filmPick { width:700px; }
+  #fpItems:not(.fpList) { grid-template-columns:repeat(10,minmax(0,1fr)); }
+}
+@media(prefers-color-scheme:dark) {
+  #filmPick { --fp-tint:var(--paper); --fp-green:#196653; }
+}

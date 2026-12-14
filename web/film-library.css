@@ -192,7 +192,20 @@
 .workButtons .primary { flex:1; display:flex; justify-content:center; align-items:center; gap:6px; min-width:0; }
 .workButtons .primary span { overflow-wrap:anywhere; }
 .workButtons .primary svg { width:20px; height:20px; fill:currentColor; flex:none; }
-.workButtons .workFavorite { flex:none; margin-left:auto; }
+.workButtons .workFavorite { margin-left:auto; }
+#filmWork .workButtons :is(.workFavorite,.workDownload) {
+  display:flex; flex:none; align-items:center; justify-content:center; gap:6px;
+  color:var(--accent); padding:4px 14px;
+}
+.workButtons :is(.workFavorite,.workDownload) svg {
+  width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round;
+}
+.workButtons .workFavorite[aria-pressed=true] svg { fill:currentColor; }
+@media(max-width:540px) {
+  #filmWork .workButtons :is(.workFavorite,.workDownload) {
+    flex-direction:column; width:49px; font-size:12px; gap:1px; line-height:1.2; padding:3px 0;
+  }
+}
 #filmWork .workButtons button { font-size:15px; }
 .workFavorite[aria-pressed=true] { background:var(--soft); color:var(--accent); border-color:transparent; }
 .filmStory p {

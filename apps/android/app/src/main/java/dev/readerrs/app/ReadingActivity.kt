@@ -221,7 +221,7 @@ class ReadingActivity : Activity() {
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
-            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1"
+            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1"
             val generation = intent.getLongExtra("loginGeneration", 0L)
             if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
             javaScriptEnabled = true
@@ -242,9 +242,9 @@ class ReadingActivity : Activity() {
                     "/offline/" -> "index.html" to "text/html"
                     "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/style.css" -> "style.css" to "text/css"
-                    "/offline/text-tools.css", "/offline/book-picker.css", "/offline/downloads.css", "/offline/cinema.css", "/offline/listening.css" -> url.lastPathSegment!! to "text/css"
+                    "/offline/text-tools.css", "/offline/film-picker.css", "/offline/book-picker.css", "/offline/downloads.css", "/offline/cinema.css", "/offline/listening.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/text-tools.js", "/offline/reading-presets.js", "/offline/book-picker.js", "/offline/downloads.js", "/offline/comic-strip.js", "/offline/cinema.js", "/offline/media-time.js",
-                    "/offline/media-sets.js" -> url.lastPathSegment!! to "text/javascript"
+                    "/offline/film-picker.js", "/offline/media-sets.js" -> url.lastPathSegment!! to "text/javascript"
                     "/offline/series-queue.js", "/offline/series.js", "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/book-transfer.js", "/offline/narration.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {

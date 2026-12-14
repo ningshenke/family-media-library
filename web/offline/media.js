@@ -50,6 +50,7 @@ const offlineMedia=(()=>{
   const probes=new Set();
   function cancelProbes(){for(const probe of probes)probe.abort();}
   function reset(){
+    filmPicker.close();
     cancelProbes();
     nativePort?.postMessage('{"type":"logout"}');
     generation++;searchRequest++;
@@ -519,6 +520,13 @@ const offlineMedia=(()=>{
     if(!transfer && items.length && items.every(m=>live(m.owner) && !m.unavailable))
       queue(items,false).catch(e=>tell(e.message,true));
   }
-  return {init,open,reset,sync,search,resumeMoved,playSaved,resume,nativeFor,
+  async function downloadFilms(account,items,compatible){
+    if(!live(account) || transfer || !items.length)return;
+    await shelf();
+    if(!live(account) || transfer)return;
+    window.scrollTo(0,0);
+    await queue(items,compatible);
+  }
+  return {init,open,reset,sync,search,downloadFilms,resumeMoved,playSaved,resume,nativeFor,
     pause:()=>transfer?.controller.abort(),busy:()=>!!transfer,current:()=>transfer?.current};
 })();

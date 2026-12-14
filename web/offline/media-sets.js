@@ -17,6 +17,9 @@ const mediaSets=(()=>{
   };
   function order(a,b){
     if(a.kind!=="video")return mediaStore.byTrack(a,b);
+    return episodeOrder(a,b);
+  }
+  function episodeOrder(a,b){
     const l=a.series,r=b.series;
     return Number(!!l.seasonName)-Number(!!r.seasonName) || l.season-r.season ||
       number(l.seasonName||"",r.seasonName||"") || l.episode-r.episode ||
@@ -228,5 +231,5 @@ const mediaSets=(()=>{
     $("setQuery").oninput=$("setSeason").onchange=()=>{limit=60;draw();$("setRows").scrollTop=0;};
     $("setRecent").onclick=()=>{$("setQuery").value=$("setSeason").value="";draw(true);};
   }
-  return {init,collect,cardFor,refresh,close,neighbors,label};
+  return {init,collect,cardFor,refresh,close,neighbors,label,episodeOrder,season};
 })();

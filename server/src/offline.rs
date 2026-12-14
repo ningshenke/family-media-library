@@ -241,6 +241,14 @@ pub async fn asset(Path(name): Path<String>) -> Response {
             include_str!("../../web/offline/text-tools.css"),
         )
             .into_response(),
+        "film-picker.js" => {
+            crate::javascript(include_str!("../../web/offline/film-picker.js")).into_response()
+        }
+        "film-picker.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/offline/film-picker.css"),
+        )
+            .into_response(),
         "book-picker.js" => {
             crate::javascript(include_str!("../../web/offline/book-picker.js")).into_response()
         }
