@@ -49,13 +49,33 @@ const personalShelf = (() => {
     );
     $("shelfGroup").onchange = drawBooks;
     $("shelfSort").onchange = $("shelfOrder").onchange = drawBooks;
-    $("shelfDensity").value =
-      localStorage.getItem("reader.shelfDensity") === "compact"
-        ? "compact"
-        : "normal";
-    $("shelfDensity").onchange = () => {
-      localStorage.setItem("reader.shelfDensity", $("shelfDensity").value);
-      drawBooks();
+    const density = $("shelfDensity"), view = $("shelfView");
+    const stored = localStorage.getItem("reader.shelfDensity");
+    let covers = localStorage.getItem("reader.shelfCovers") === "large" ? "large" : "normal";
+    density.value = stored === "compact" ? stored : covers;
+    function viewLabel() {
+      const list = density.value === "compact";
+      const label = list ? "封面" : "列表";
+      view.replaceChildren(room.icon(list ? "grid" : "list"), element("span", label));
+      view.title = "切换到" + label;
+      view.setAttribute("aria-label", view.title);
+    }
+    viewLabel();
+    view.onclick = () => {
+      density.value = density.value === "compact" ? covers : "compact";
+      density.onchange();
+    };
+    density.onchange = () => {
+      if (density.value !== "compact") {
+        covers = density.value;
+        localStorage.setItem("reader.shelfCovers", covers);
+      }
+      localStorage.setItem("reader.shelfDensity", density.value);
+      viewLabel();
+      const id = $("lastReading").dataset.book;
+      const y = view.getBoundingClientRect().top;
+      drawBooks(library.find(b => b.id === id));
+      window.scrollBy(0, view.getBoundingClientRect().top - y);
     };
   }
   function clearFilters() {

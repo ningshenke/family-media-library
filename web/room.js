@@ -340,6 +340,7 @@ const room = (() => {
     const host = $("lastReading");
     $("homeIssues").hidden = true;
     $("homeIssues").replaceChildren();
+    delete host.dataset.book;
     host.hidden = true;
     host.replaceChildren();
     const distinct=new Map();
@@ -353,6 +354,7 @@ const room = (() => {
     if(!recent.length && !first)return;
     const current=Math.max(0,recent.indexOf(selected));
     const last=first?.book ?? recent[current];
+    host.dataset.book=last.id;
     const issue = first ? {group:first.group,index:first.recent.index} : comicSeries.context(last);
     const group = issue?.group;
     const cover = group?.chapters.find(c => c.number === null);

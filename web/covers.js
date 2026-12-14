@@ -38,9 +38,8 @@ const bookCovers = (() => {
     const response = await request(path(book.id) + "?" + query, { signal });
     if (response.status === 204) return null;
     const blob=await response.blob();
-    const id=response.headers.get("x-reader-cover");
+    const id=response.headers.get("x-reader-cover") || cover.image;
     if(signal.aborted) throw new DOMException("请求已取消","AbortError");
-    if (!original) remember(id, blob);
     return {blob,id};
   }
   function remember(id, blob) {
@@ -87,8 +86,36 @@ const bookCovers = (() => {
     if (signal.aborted) return null;
     const blob=await comicPdfCover(data,lib,signal);
     if(!blob || signal.aborted)return null;
-    remember(id,blob);
     return {blob};
+  }
+  // The fallback is local to the view. A renamed file keeps its palette,
+  // and neither the server's cover record nor the original book changes.
+  function bookplate(art, id, title) {
+    const seed = parseInt(id.slice(0, 8), 16) || 0;
+    art.dataset.tint = seed % 8;
+    const ns = "http://www.w3.org/2000/svg";
+    const scene = document.createElementNS(ns, "svg");
+    scene.setAttribute("aria-hidden", "true");
+    scene.setAttribute("viewBox", "0 0 180 130");
+    scene.setAttribute("preserveAspectRatio", "none");
+    scene.classList.add("bookLandscape");
+    const drawing = document.createElementNS(ns, "use");
+    const scenes = ["#inkFerry", "#inkSummit", "#inkPagoda"];
+    drawing.setAttribute("href", scenes[(seed >>> 8) % scenes.length]);
+    scene.append(drawing);
+    // Reserve the end for volume numbers on very long labels. The full
+    // title always stays on the button and in the work's details.
+    const width = text => Array.from(text).reduce((n, c) => n + (c.codePointAt(0) < 128 ? 0.6 : 1), 0);
+    let short = title;
+    if (width(title) > 26) {
+      const letters = Array.from(title);
+      const first = letters.slice(0, 14).join("").trimEnd().replace(/\s+\w+$/, "");
+      const last = letters.slice(-8).join("").trimStart().replace(/^\w+\s+/, "");
+      short = first + "…" + last;
+    }
+    const size = width(short);
+    art.dataset.length = size > 14 ? "long" : size > 8 ? "medium" : size > 4 ? "short" : "mini";
+    art.append(scene, element("span", short, "spineTitle"));
   }
   function mount(card, book, title, read, explicitCover = false) {
     const art = element(read ? "button" : "div", "", "jacket");
@@ -96,8 +123,7 @@ const bookCovers = (() => {
       art.setAttribute("aria-label", "打开《" + title + "》");
       art.onclick = () => read.click();
     } else art.setAttribute("aria-hidden","true");
-    art.dataset.tint = parseInt(book.id.slice(0,4),16) % 5;
-    art.append(element("span", title, "spineTitle"));
+    bookplate(art, book.id, title);
     card.prepend(art);
     const cover = book.cover;
     const signal = cards.signal;
@@ -118,6 +144,16 @@ const bookCovers = (() => {
           const url = URL.createObjectURL(got.blob);
           urls.add(url);
           img.src = url;
+          // HTTP success alone does not make a usable cover. Keep the
+          // previous image ID and pending state until the bytes decode.
+          try {
+            await img.decode();
+          } catch (error) {
+            if (urls.delete(url)) URL.revokeObjectURL(url);
+            throw error;
+          }
+          if (signal.aborted || !urls.has(url) || !card.isConnected) return;
+          remember(fromPdf ? "pdf:" + book.id : got.id, got.blob);
           img.hidden = false;
         }
         if (!fromPdf && book.cover === cover)
@@ -170,6 +206,19 @@ const bookCovers = (() => {
       img.alt = book.title + "的封面";
       current.url = URL.createObjectURL(got.blob);
       img.src = current.url;
+      try {
+        await img.decode();
+      } catch {
+        if (editor === current && seq === current.sequence) {
+          URL.revokeObjectURL(current.url);
+          current.url = null;
+          $("coverPreview").textContent = "封面图片无法显示，请稍后重试。";
+          controls();
+        }
+        return;
+      }
+      if (editor !== current || seq !== current.sequence) return;
+      if (!original) remember(got.id, got.blob);
       img.className = original ? "coverOriginal" : "coverThumbnail";
       $("coverPreview").append(img);
     } else $("coverPreview").textContent = "暂无封面";

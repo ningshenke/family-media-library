@@ -28,10 +28,6 @@
 #books .volume .jacket img { -webkit-user-drag:none; }
 #books .volumeArt { position:relative; margin-bottom:11px; }
 #books .jacket { margin:0; aspect-ratio:5/7; border-radius:5px 12px 12px 5px; }
-#books .spineTitle {
-  font-size:clamp(18px,1.8vw,26px); max-width:76%; white-space:normal; text-overflow:ellipsis;
-  overflow-wrap:anywhere; word-break:break-word;
-}
 .volumeArt .volumeFormat {
   position:absolute; bottom:9px; right:8px; border-radius:5px; padding:2px 6px; font-size:11px; color:white;
   background:#142623ba; line-height:1.5; pointer-events:none;
@@ -68,7 +64,6 @@
 }
 #books.compactShelf { display:flex; flex-direction:column; gap:0; }
 #books.compactShelf .volumeArt { flex:none; width:62px; margin:0; }
-#books.compactShelf .spineTitle { font-size:12px; }
 #books.compactShelf .volumeFormat { display:none; }
 #books.compactShelf .bookCover { margin:0; }
 #books .shelfCurrent { grid-column:1/-1; }
@@ -102,7 +97,6 @@ body:has(#bookPanel[open]) { overflow:hidden; }
   display:grid; grid-template-columns:88px minmax(0,1fr); gap:20px; align-items:center; padding-bottom:14px;
 }
 #bookOverview .jacket { margin:0; aspect-ratio:5/7; }
-#bookOverview .spineTitle { font-size:14px; }
 .overviewText { font-size:15px; line-height:1.55; overflow-wrap:anywhere; }
 .overviewText p { margin:6px 0; color:#42594e; }
 .overviewText small { display:block; margin-top:6px; color:#52655d; }
@@ -458,7 +452,6 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
 .seriesProgress progress::-moz-progress-bar { background:currentColor; }
 #books .soloSeries .volumeMenu { width:40px; min-width:36px; padding:0; }
 #books .soloSeries .pickTile svg { top:8px; left:8px; }
-#books .soloSeries .spineTitle { font-size:clamp(14px,3vw,20px); }
 #books .soloSeries:has(.pickTile) .volumeText { padding-right:8px; }
 .quickIssues { grid-column:1/-1; width:100%; }
 #books.compactShelf .quickIssues { margin-top:16px; }
@@ -541,12 +534,37 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   border-radius:3px; background:currentColor;
 }
 .personal #shelfOptions>div { right:0; }
+#shelfView {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; font-size:14px;
+  min-height:42px; min-width:42px; padding:0 9px; border:0; color:var(--accent); background:none;
+}
+#shelfView:hover { background:var(--soft); }
+#shelfView svg { stroke:currentColor; stroke-width:1.8; stroke-linecap:round; fill:none; width:18px; height:18px; }
+@media(max-width:560px) {
+  #shelfView span { display:none; }
+  #shelfView { padding:0; }
+}
+@media(max-width:365px) {
+  .personal #shelfControls #shelfOptions > summary { font-size:0; gap:0; }
+}
 #books.shelfGallery { grid-template-columns:repeat(var(--columns,3),minmax(0,1fr)); gap:20px clamp(12px,1.65vw,24px); }
 #books.shelfGallery .galleryTile .bookTitle { font-size:16px; }
 #books.shelfGallery .volumeFormat { display:none; }
-#books.shelfGallery .volumeTools .volumeResume { flex:none; font-weight:550; }
+#books.shelfGallery .galleryTile .volumeText {
+  display:flex; flex-direction:column; flex:1; margin:0;
+}
+#books.shelfGallery .galleryTile .meta { margin-bottom:5px; }
+#books.shelfGallery .galleryTile .volumeResume { margin-top:auto; flex:none; font-weight:550; }
+#books.shelfGallery .volumeTools .volumeResume {
+  margin-top:3px; background:transparent; padding:0; font-size:13px; justify-content:start;
+}
+#books.shelfGallery .galleryTile:not(.seriesVolume) .volumeTools { display:flex; margin-top:auto; }
+#books.shelfGallery .volumeStat {
+  color:var(--muted); margin-left:6px; font-weight:400; font-size:12px;
+  white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+}
+#books.shelfGallery .volumeResume svg { margin-left:auto; flex:none; }
 #books.shelfGallery .volumeTools .volumeResume:hover { color:var(--accent); background:var(--soft); }
-#books.shelfGallery .spineTitle { font-size:clamp(16px,1.5vw,23px); }
 #books.shelfGallery .volumeMenu { right:-4px; bottom:0; }
 #expandShelf, #home .issuePageList button, .issuePageBar button {
   display:flex; align-items:center; justify-content:center; gap:5px;
@@ -556,7 +574,7 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   fill:none; stroke-linecap:round; stroke-linejoin:round;
 }
 #expandShelf {
-  width:100%; font-size:14px; margin:10px 0 0; min-height:42px; padding:0 12px;
+  width:100%; font-size:14px; margin:4px 0 0; min-height:42px; padding:0 12px;
   background:transparent; border:0; color:var(--accent);
 }
 #expandShelf:hover { background:var(--soft); }

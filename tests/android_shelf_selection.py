@@ -46,6 +46,11 @@ def exercise(directory, args):
         tap("第006话")
         tap("加入书架")
         wait_for(lambda: shelved(client) == {issue[3],issue[6]}, "selected issues")
+        tap("切换到列表")
+        tap("切换到封面")
+        wait_for(lambda: any(n.get("text") == "切换到列表" for n in controls(adb)), "restored covers")
+        assert shelved(client) == {issue[3],issue[6]}
+        print("PASS Android shelf display switch retained selected books", flush=True)
         tap("书架")
         wait_for(lambda: any(n.get("text") == "取消书架搜索" for n in controls(adb)), "shelf search")
         adb("shell", "input", "text", "006")

@@ -348,11 +348,16 @@ const bookGallery=(()=>{
         // Keep an explicit read action for a single book, including an
         // unread title. Its cover and title open the same saved position.
         main.classList.add("volumeResume");
-        main.append(room.icon("right"));
         main.title=where || title;
-        if(where){
-          info.textContent=where;
-          description.querySelector(".volumePosition").remove();
+        main.setAttribute("aria-label",main.textContent);
+        const place=where ? Math.round(progress(w)*100)+"%" : book.pages+" 页";
+        const stat=element("span",place,"volumeStat");
+        stat.title=where || place;
+        main.append(stat,room.icon("right"));
+        if(where)description.querySelector(".volumePosition").remove();
+        if(!book.metadata?.author){
+          info.textContent=readingMarkLabels[book.shelf?.effective] || "";
+          info.hidden=!info.textContent || book.shelf?.effective==="reading" && !!where;
         }
       }else if (where) {
         const label=recent?.number!=null ? "续读第 "+recent.number+" 话" : "续读第 "+pageOf(book)+" 页";
@@ -388,7 +393,9 @@ const bookGallery=(()=>{
     const grid=$("books"),toggle=$("expandShelf");
     if(!grid.classList.contains("shelfGallery"))return;
     const width=grid.clientWidth;
-    const limit=width>=1050?7:width>=875?6:width>=710?5:width>=505?4:width>=302?3:2;
+    const large=$("shelfDensity").value==="large";
+    const limit=large ? Math.max(2,Math.min(6,Math.floor((width+18)/185))) :
+      width>=1050?7:width>=875?6:width>=710?5:width>=505?4:width>=302?3:2;
     if(!force && +grid.dataset.limit===limit)return;
     grid.style.setProperty("--columns",limit);
     grid.dataset.limit=limit;
