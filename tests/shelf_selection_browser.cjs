@@ -36,13 +36,16 @@ async page=>{
       check(await id("homeIssues").locator("[aria-current]").getAttribute("aria-label")==="第001话","covered first issue");
       return {firstOK:true};
     }
-    const quick=name=>button(id("books"),name);
-    await click(quick("挑选分话"));
+    const quick=async name=>{
+      await click(button(id("books"),"加入书架"));
+      await click(button(id("readingMenu"),name));
+    };
+    await quick("挑选分话");
     check(await dialog.locator('[aria-current="step"]').innerText()==="52","current issue page");
     await click(button(dialog,"第052话"));
     await page.keyboard.press("Escape");
     check(await dialog.isHidden(),"dialog escape");
-    await click(quick("挑选分话"));
+    await quick("挑选分话");
     check(await button(dialog,"加入书架").isDisabled(),"cancel retained draft");
     await click(button(dialog,"第050话"));
     await click(button(dialog,"上一组"));
@@ -55,7 +58,7 @@ async page=>{
     await click(id("pickAll"));
     await page.evaluate(()=>{window.confirm=message=>message.includes("阅读位置会保留");});
     await click(id("pickApply"));
-    await click(quick("只收本话"));
+    await quick("只收本话");
     check((await id("books").innerText()).includes("在架 1 / 56 话"),"current issue only");
     await click(id("pickMore"));
     const quickGrid=page.locator("#books .quickGrid");

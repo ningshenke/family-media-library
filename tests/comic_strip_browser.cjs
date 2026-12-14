@@ -30,7 +30,7 @@ async page => {
   await page.locator('[data-view="library"]').first().click();
   const card = page.locator("#books .seriesVolume").first();
   await card.locator(".issuePicker").click();
-  await page.locator(".issueFind input[type=checkbox]").check();
+  await page.locator(".issueModes").getByRole("radio",{name:"连读"}).check();
   await page.locator('.issueTiles [data-number="1"]').click();
   await idle();
   await id("stripRange").waitFor();

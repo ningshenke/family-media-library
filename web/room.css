@@ -647,14 +647,20 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
 .issueFind button { color:var(--accent); padding-inline:12px; min-height:44px; }
 .issueFind span { color:#934622; font-size:13px; }
 .issueFind span:empty { display:none; }
-.issueFind label:has(input) { flex:none; margin:0 0 0 auto; min-height:44px; font-size:14px; color:var(--ink); cursor:pointer; }
-.issueFind input[type=checkbox] {
-  appearance:none; width:36px; height:22px; min-height:0; cursor:pointer; padding:2px;
-  border-radius:15px; background:#859591; border:0;
+.issueModes {
+  margin-left:auto; display:flex; gap:2px; padding:3px; background:#edf2ef; border-radius:14px;
 }
-.issueFind input[type=checkbox]::before { content:""; display:block; background:#fff; border-radius:50%; width:18px; height:18px; }
-.issueFind input[type=checkbox]:checked { background:var(--accent); }
-.issueFind input[type=checkbox]:checked::before { transform:translateX(14px); }
+.issueModes label:has(input) {
+  position:relative; justify-content:center; align-items:center; margin:0; padding:0 10px; min-height:44px;
+  min-width:44px; font-size:14px; color:#506760; border-radius:11px; cursor:pointer; white-space:nowrap;
+}
+.issueModes label:has(:checked) { background:white; box-shadow:0 1px 5px #1634291a; color:#0d604c; font-weight:700; }
+.issueModes label:has(:focus-visible) { outline:2px solid var(--accent); }
+.issueModes input[type=radio] { position:absolute; inset:0; opacity:0; margin:0; width:100%; height:100%; cursor:pointer; }
+@media(max-width:380px){
+  .issueModes label:has(input) { padding:0 5px; font-size:13px; }
+  .issueFind button { padding-inline:8px; }
+}
 
 @media (min-width:900px) and (min-height:560px) {
   #issueBrowser.manyIssues { height:min(550px,94dvh); }

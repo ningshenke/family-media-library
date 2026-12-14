@@ -98,12 +98,17 @@ const comicSeries = (() => {
     control.title=paged?"在当前页切换到单页阅读":"从当前页开始连续阅读";
     return control;
   }
-  function choose(group,index,{focusNumber=false,subset=group.chapters,direct=true}={}){
+  function choose(group,index,{focusNumber=false,subset=group.chapters,direct=true,number}={}){
     return issueBrowser.show({
-      group,index,subset,direct,focusNumber,
-      select:(i,continuous)=>continuous
-        ? comicStrip.open(group.chapters[i].book,{group,index:i})
-        : open(group,i)
+      group,index,subset,direct,focusNumber,number,
+      select:(i,mode)=>{
+        const book=group.chapters[i].book,issue={group,index:i};
+        if(mode==="strip")return comicStrip.open(book,issue);
+        // Explicit single-page mode may clear a saved image offset. Never
+        // apply the directory's choice over a newer device's position.
+        if(mode==="page")return openBook(book,{issue,paged:true,expectedRevision:book.progressRevision});
+        return open(group,i);
+      }
     });
   }
   function picker(group,index,subset=group.chapters,beforeOpen=()=>{}) {

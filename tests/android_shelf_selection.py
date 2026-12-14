@@ -30,6 +30,8 @@ def exercise(directory, args):
         sign_in(adb, account)
         tap("选话，共 8 话")
         wait_for(lambda: any(n.get("text") == "全部章节" for n in controls(adb)), "combined directory")
+        tap("单页")
+        wait_for(lambda: any(n.get("text") == "单页打开" for n in controls(adb)), "explicit page mode")
         tap_control(adb, "class", "android.widget.EditText")
         adb("shell", "input", "text", "7")
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
@@ -41,7 +43,8 @@ def exercise(directory, args):
             if not any(n.get("text") == "全部章节" for n in controls(adb)):
                 break
         assert not shelved(client) and client.call("/books/"+issue[4])["page"] == 1
-        print("PASS direct jump, Back, cancel and retained fourth issue", flush=True)
+        print("PASS single-page choice, direct jump, Back, cancel and retained fourth issue", flush=True)
+        tap("加入书架")
         tap("挑选分话")
         tap("第003话")
         tap("第006话")

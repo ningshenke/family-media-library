@@ -117,8 +117,11 @@ async page => {
   await id("back").click();
   await idle();
   for (let i=0;i<3;i++) {
-    if(i===0)await id("lastReading").locator(".homePick").click();
-    await id(i===0?"issueBrowser":"lastReading").getByRole("button",{name:i===0?"切到连读":"继续阅读",exact:true}).click();
+    if(i===0){
+      await id("lastReading").locator(".homePick").click();
+      await id("issueBrowser").getByRole("radio",{name:"连读"}).check();
+    }
+    await id(i===0?"issueBrowser":"lastReading").getByRole("button",{name:i===0?"连读打开":"继续阅读",exact:true}).click();
     await page.locator("#stripPages canvas").first().waitFor();
     await idle();
     await id("stripBack").click();

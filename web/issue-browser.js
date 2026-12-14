@@ -46,10 +46,12 @@ function issueDownload(group,id){
 // presentation choices and never change the order used by the reader.
 const issueBrowser = (() => {
   const size = 24;
-  let releaseCover,loading,onVisible,metadata;
+  let releaseCover,loading,onVisible,metadata,resize;
   function close() {
     const dialog = $("issueBrowser");
     if (dialog.open) dialog.close();
+    resize?.disconnect();
+    resize=null;
     loading?.abort();
     loading=null;
     metadata?.abort();
@@ -69,7 +71,7 @@ const issueBrowser = (() => {
     return "";
   }
 
-  function show({group,index,subset=group.chapters,page,select,direct=false,focusNumber=false}) {
+  function show({group,index,subset=group.chapters,page,select,direct=false,focusNumber=false,number}) {
     close();
     const dialog = $("issueBrowser");
     const inReader = page!==undefined;
@@ -79,11 +81,10 @@ const issueBrowser = (() => {
     const title = group.folder.split("/").at(-1);
     const numbered = chapters.filter(c=>c.number!==null);
     const cover = chapters.find(c=>c.number===null);
-    const continuing = element("input","");
-    continuing.type = "checkbox";
+    let mode="auto";
     const open = i => {
       close();
-      return select(i,continuing.checked);
+      return select(i,mode);
     };
     const top = element("div","","issueHero");
     const info = element("div","","issueInfo");
@@ -91,10 +92,11 @@ const issueBrowser = (() => {
     heading.id="issueTitle";
     const count = numbered.length+" 话 · "+numbered.reduce((sum,c)=>sum+c.book.pages,0)+" 页";
     const where = at==null ? current.label : current.label+" · 第 "+(at+1)+" / "+current.book.pages+" 页";
-    const resume = button(inReader ? "返回阅读" : at==null ? "开始阅读" : "继续阅读",
+    const resumeLabel=inReader ? "返回阅读" : at==null ? "开始阅读" : "继续阅读";
+    const resume = button(resumeLabel,
       ()=>inReader ? close() : open(index),"primary");
     resume.prepend(room.icon("library"));
-    const caption = element("span",where);
+    const caption = element("span",inReader || at==null ? where : where+(current.book.imageY==null?" · 单页":" · 连读"));
     const line = element("div","","issueStart");
     const save = element("a","下载","issueDownload");
     save.prepend(room.icon("download"));
@@ -103,11 +105,7 @@ const issueBrowser = (() => {
     save.hidden = inReader;
     dialog.classList.toggle("homePicker",direct);
     line.append(resume);
-    if(direct){
-      const alternate=comicSeries.alternate(current.book,{group,index},close);
-      if(alternate)line.append(alternate);
-      save.title="下载漫画分话";
-    }
+    save.title="下载漫画分话";
     line.append(save);
     const total=element("p",count);
     const point=element("div","","issuePoint");
@@ -180,10 +178,29 @@ const issueBrowser = (() => {
     find.type="submit";
     const message = element("span","");
     message.setAttribute("role","status");
-    const mode = element("label","");
-    mode.append(continuing,"连续阅读");
-    mode.hidden = inReader;
-    bottom.append(input,find,message,mode);
+    bottom.append(input,find,message);
+    if(!inReader){
+      const modes=element("div","","issueModes");
+      modes.setAttribute("role","radiogroup");
+      modes.setAttribute("aria-label","打开分话的阅读方式");
+      for(const [value,label,tip] of [["auto","自动","沿用各话上次的阅读方式"],["page","单页","按页翻阅"],["strip","连读","连续滚动阅读"]]){
+        const choice=element("label",label);
+        choice.title=tip;
+        const radio=element("input","");
+        radio.type="radio";
+        radio.name="issueMode";
+        radio.value=value;
+        radio.checked=value===mode;
+        radio.setAttribute("aria-description",tip);
+        radio.onchange=()=>{
+          mode=value;
+          resume.replaceChildren(room.icon("library"),mode==="auto" ? resumeLabel : label+"打开");
+        };
+        choice.prepend(radio);
+        modes.append(choice);
+      }
+      bottom.append(modes);
+    }
     // A direct jump may cross a range boundary. Never pick an arbitrary copy
     // or open a neighboring book just because the requested number is absent.
     function jump(value) {
@@ -375,8 +392,23 @@ const issueBrowser = (() => {
       selected.focus({preventScroll:true});
       if (grid.contains(selected)) grid.scrollTop = selected.offsetTop-(grid.clientHeight-selected.offsetHeight)/2;
     }
+    // A narrower grid can move the focused issue several rows down. Only
+    // follow the active tile, and leave manual scrolling and lookups alone.
+    let follow=true;
+    for(const type of ["wheel","touchmove","pointerdown"])grid.addEventListener(type,()=>{follow=false;},{passive:true});
+    grid.addEventListener("focusin",()=>{follow=true;});
+    resize=new ResizeObserver(()=>{
+      const tile=document.activeElement;
+      if(!follow || !tile || !grid.contains(tile) || !tile.hasAttribute("data-index"))return;
+      if(tile.offsetTop<grid.scrollTop || tile.offsetTop+tile.offsetHeight>grid.scrollTop+grid.clientHeight)
+        grid.scrollTop=tile.offsetTop-(grid.clientHeight-tile.offsetHeight)/2;
+    });
+    resize.observe(grid);
     arrange(index);
-    if(focusNumber)input.focus();
+    if(number!=null){
+      input.value=String(number);
+      jump(number);
+    }else if(focusNumber)input.focus();
     onVisible=()=>{if(!document.hidden)refresh();};
     document.addEventListener("visibilitychange",onVisible);
     refresh();

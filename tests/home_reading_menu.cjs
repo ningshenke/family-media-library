@@ -18,7 +18,7 @@ async page=>{
     const ok=await page.evaluate(()=>{
       const bar=document.querySelector("#rail").getBoundingClientRect();
       return document.documentElement.scrollWidth<=innerWidth &&
-        [...document.querySelectorAll(".seriesSave button,.jumpToIssue,.homePick,#lastReading .primary")].filter(b=>b.getClientRects().length).every(b=>{
+        [...document.querySelectorAll(".seriesEntry button,.jumpToIssue,.homePick,#lastReading .primary")].filter(b=>b.getClientRects().length).every(b=>{
           const r=b.getBoundingClientRect();
           return (bar.width<innerWidth/2 || r.bottom<=bar.top) &&
             document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b;
@@ -46,7 +46,8 @@ async page=>{
   await click(jump);
   check(await menu.locator(".issueTiles [aria-current]").getAttribute("data-index")==="72","wrong second file");
   await page.keyboard.press("Escape");
-  await click(id("books").getByRole("button",{name:"只收本话"}));
+  await click(id("books").getByRole("button",{name:"加入书架"}));
+  await click(id("readingMenu").getByRole("button",{name:"只收本话"}));
   const add=id("lastReading").getByRole("button",{name:"选择入架范围"});
   await click(add);
   check(await id("readingMenu").getByRole("button",{name:"本话已在架"}).isDisabled(),"current issued twice");

@@ -20,7 +20,7 @@ async page=>{
   const open=async()=>{
     await page.locator('[data-view="library"]').first().click();
     await page.locator("#books .seriesVolume .issuePicker").first().click();
-    await page.locator(".issueFind input[type=checkbox]").check();
+    await page.locator(".issueModes").getByRole("radio",{name:"连读"}).check();
     await page.locator('.issueTiles [data-number="1"]').click();
     await page.locator('#stripPages [data-issue="1"][data-page="1"]').waitFor({timeout:5000});
     await tick();
@@ -127,7 +127,7 @@ async page=>{
   check((await frame()).x>.55 && await el("stripBack").isVisible(),"drag toggled controls");
   await el("stripBack").click();await el("collection").waitFor();
   await page.locator("#books .seriesVolume .issuePicker").first().click();
-  await page.locator(".issueFind input[type=checkbox]").check();
+  await page.locator(".issueModes").getByRole("radio",{name:"连读"}).check();
   await page.locator('.issueTiles [data-number="3"]').click();
   const directory=page.locator('#stripPages img[data-issue="3"][data-page="1"]');
   await directory.waitFor({timeout:5000});await tick();

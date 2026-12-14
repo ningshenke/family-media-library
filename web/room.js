@@ -252,11 +252,11 @@ const room = (() => {
     return choices;
   }
 
-  function saveSeries(group,current){
+  function saveSeries(group,current,first=false){
     const left=group.chapters.filter(c=>!c.book.onShelf && c.number!=null).length;
-    const caption=group.folder.split("/").at(-1)+" · "+(left?"还有 "+left+" 话未入架":"仅封面未入架");
+    const caption=group.folder.split("/").at(-1)+" · "+current.label+" · "+(left?"还有 "+left+" 话未入架":"仅封面未入架");
     const menu=readingMenu("加入我的书架",caption);
-    menu.append(shelfChoices(group,current,false,menu));
+    menu.append(shelfChoices(group,current,first,menu));
     menu.showModal();
   }
   function jumpControl(group,index){
@@ -365,6 +365,37 @@ const room = (() => {
     host.append(all);
     host.hidden = false;
     return all;
+  }
+  function addNeighbors(host,{group,index}){
+    const here=group.chapters[index];
+    if(here.number==null || here.book.page==null)return;
+    const row=element("div","","nearbyIssues");
+    row.setAttribute("role","group");
+    row.setAttribute("aria-label","相邻分话");
+    for(const step of [-1,1]){
+      let dest;
+      for(let i=index+step;i>=0 && i<group.chapters.length;i+=step){
+        const c=group.chapters[i];
+        if(c.number!=null && c.number!==here.number){dest=c;break;}
+      }
+      if(!dest)continue;
+      const expected=here.number+step;
+      const gap=dest.number!==expected;
+      const duplicate=group.chapters.some(c=>c.number===dest.number && c!==dest);
+      const direction=step<0?"上一话":"下一话";
+      const label=gap?"缺第 "+expected+" 话":direction;
+      const number=gap?"查看相邻话":(duplicate?"选择 ":"")+dest.number+" 话";
+      const item=button("",()=>gap || duplicate
+        ? comicSeries.choose(group,index,{number:expected})
+        : openBook(dest.book,{issue:{group,index:dest.index}}));
+      item.dataset.direction=step<0?"prev":"next";
+      if(gap || duplicate)item.setAttribute("aria-haspopup","dialog");
+      item.append(element("span",label),element("strong",number));
+      if(step<0)item.prepend(icon("left"));
+      else item.append(icon("right"));
+      row.append(item);
+    }
+    if(row.childElementCount)host.append(row);
   }
   function recent(books, selected, first, single) {
     const host = $("lastReading");
@@ -476,6 +507,7 @@ const room = (() => {
     const heading=element("h2",title);
     heading.title=title;
     host.append(top,heading,position,actions);
+    if(issue && !first && (single || last.page===last.pages-1))addNeighbors(host,issue);
     const details=issue ? issues(issue,single) : null;
     const titleLink=element("button",title,"homeSeriesTitle");
     titleLink.append(icon("right"));
@@ -543,7 +575,16 @@ const room = (() => {
       if (recent?.group) {
         const current=recent.group.chapters[recent.issue.index];
         box.classList.add("seriesShelf");
-        box.append(shelfChoices(recent.group,current,recent.first));
+        const entry=element("div","","seriesEntry");
+        const label=element("div","");
+        const title=recent.group.folder.split("/").at(-1);
+        const count=recent.group.chapters.filter(c=>c.number!==null).length;
+        label.append(element("strong",title),element("span","共 "+count+" 话"));
+        const save=button("加入书架",()=>saveSeries(recent.group,current,recent.first));
+        save.prepend(icon("shelfAdd"));
+        save.setAttribute("aria-haspopup","dialog");
+        entry.append(label,save);
+        box.append(entry);
         if(homeShelf.multipleBooks())box.append(button("选书入架",shelfSelection.browse,"quiet"));
         else previousIssues(box,recent.group,current);
       } else {

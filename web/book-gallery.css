@@ -687,12 +687,47 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   width:18px; height:18px; flex:none; stroke:currentColor; stroke-width:1.8;
   fill:none; stroke-linecap:round; stroke-linejoin:round;
 }
-@media(max-width:720px){
-  #books .seriesSave { width:100%; gap:6px; }
-  #books .seriesSave button { flex:1 0 auto; padding:8px 5px; }
-  #books .seriesShelf>button { width:100%; }
+#books .seriesEntry {
+  display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%;
+  border-radius:15px; background:#edf2ed; padding:12px 14px; text-align:left;
 }
-@media(max-width:365px){ #books .seriesSave svg { display:none; } }
+.seriesEntry > div { display:grid; min-width:0; gap:3px; }
+.seriesEntry strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:16px; color:#203d32; }
+.seriesEntry span { color:#53695f; font-size:13px; }
+#books .seriesEntry button {
+  flex:none; display:flex; gap:6px; align-items:center; margin:0; min-height:44px;
+  border:0; background:white; color:#135746; font-weight:600; padding:8px 14px; border-radius:12px;
+}
+#books .seriesEntry button:hover { background:var(--soft); }
+.seriesEntry svg,.nearbyIssues svg {
+  width:18px; height:18px; flex:none; stroke:currentColor; stroke-width:1.8; fill:none;
+  stroke-linecap:round; stroke-linejoin:round;
+}
+.nearbyIssues { display:none; }
+@media(max-width:720px) {
+  #home #lastReading:has(.nearbyIssues) { padding-bottom:5px; }
+  .nearbyIssues {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-column:1/-1;
+    border-top:1px solid #17382f24; padding-top:4px; margin-top:7px; gap:6px; color:#184838;
+  }
+  #homeResume:not(:has(#watchShelf:not([hidden]))) .nearbyIssues { color:#fff; border-color:#ffffff36; }
+  #lastReading .nearbyIssues button {
+    display:flex; align-items:center; justify-content:flex-start; min-height:44px; padding:3px 0;
+    background:none; border:0; gap:5px; font-size:14px; color:inherit; font-variant-numeric:tabular-nums;
+  }
+  #lastReading .nearbyIssues button[data-direction=next] { grid-column:2; justify-content:flex-end; }
+  #lastReading .nearbyIssues button:hover { background:#7c968522; }
+  .nearbyIssues span { font-size:13px; opacity:.84; }
+  .nearbyIssues svg { width:16px; height:16px; }
+  #books .seriesShelf>button { width:100%; }
+  #books .previousIssues { margin-top:10px; }
+}
+@media(max-width:355px) {
+  .nearbyIssues svg { width:12px; }
+  #lastReading .nearbyIssues button { gap:3px; font-size:13px; }
+  .nearbyIssues span { font-size:12px; }
+  #books .seriesEntry { padding:9px 10px; }
+}
 
 /* Shelf choices and file matches for duplicate issue numbers. */
 body:has(#readingMenu[open]) { overflow:hidden; }
@@ -793,7 +828,10 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 }
 #issueBrowser.homePicker .issueStart { gap:6px; }
 #issueBrowser.homePicker .issueStart button { padding-inline:9px; font-size:14px; }
-#issueBrowser.homePicker .issueDownload { font-size:0; gap:0; padding:0; width:44px; }
+#issueBrowser.homePicker .issueDownload { min-width:44px; }
+@media(max-width:355px), (max-height:530px) {
+  #issueBrowser .issueDownload { font-size:0; gap:0; padding:0; width:44px; }
+}
 #issueBrowser.homePicker .issueFind button { background:var(--accent); color:white; border-color:transparent; }
 #issueBrowser.homePicker .issueFind input[type=text] { flex:1; min-width:70px; max-width:180px; }
 @media (max-width:440px), (min-width:900px) {

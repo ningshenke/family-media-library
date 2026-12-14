@@ -73,6 +73,27 @@ def exercise(root, host):
         assert not any(b["onShelf"] for b in member.call("/books"))
         assert admin.call(path(38))["imageY"] == 3250
         print("PASS home number entry, gaps, duplicates, complete shelf, other accounts unchanged")
+        account = dict(name="漫读", password=secrets.token_hex(16))
+        admin.call("/users", "POST", account)
+        device = Client(guest.base, guest.call("/auth/login", "POST", account)["token"])
+        device.call(path(38)+"/progress", "PUT", dict(page=1, revision=0, imageY=2200))
+        with browser_session(guest.base, root, account["password"]) as run:
+            def step(expected):
+                result = run(Path(__file__).with_name("issue_modes_browser.cjs"))
+                assert expected in result.split("### Ran Playwright code")[0], expected
+
+            step("staleChoiceReady")
+            device.call(path(38)+"/progress", "PUT", dict(page=2, revision=1, imageY=4200))
+            step("conflictOK")
+            saved = device.call(path(38))
+            assert saved["revision"] == 2 and saved["page"] == 2 and saved["imageY"] == 4200
+            step("neighborsOK")
+        saved = device.call(path(38))
+        assert saved["page"] == 2 and saved.get("imageY") is None
+        assert all(device.call(path(i))["revision"] > 0 for i in (39, 70, 73, 136))
+        assert all(device.call(path(i))["revision"] == 0 for i in (71, 72))
+        assert admin.call(path(38))["imageY"] == 3250
+        print("PASS explicit modes, stale-client conflict, neighbors, missing number and duplicate safety")
 
 
 if __name__ == "__main__":
