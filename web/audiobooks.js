@@ -132,7 +132,10 @@ const listening = (() => {
     s.held = false;
     if (command==="toggle") {
       if (s.audio.ended) s.audio.currentTime = 0;
-      await s.audio.play();
+      const audio=s.audio;
+      try { await audio.play(); } catch(error) {
+        if (error.name!=="AbortError" || (!audio.paused && s.audio===audio)) throw error;
+      }
     } else await advance(s,command==="prev" ? -1 : 1);
   }
   function record(s) {
@@ -207,6 +210,7 @@ const listening = (() => {
     }
     if (s) mediaKeys(null);
     nowPlaying.render(null);
+    musicStage.clear();
     $("audioSurface").replaceChildren();
     $("audioChapter").replaceChildren();
     $("audioMessage").textContent = "";
@@ -264,6 +268,8 @@ const listening = (() => {
       s.controls.checkDeadline();
       if (s.controls.stops !== sleepStops || s.held) return;
       audio.play().catch((e) => {
+        // An intentional pause can arrive before Chromium resolves play().
+        if (e.name==="AbortError" && audio.paused) return;
         if (current())
           $("audioMessage").textContent =
             e.name === "NotAllowedError"
@@ -306,11 +312,17 @@ const listening = (() => {
         paint(s);
       }
     };
-    $("audioSurface").replaceChildren(audio,mediaTimeControl(audio));
+    const jump=mediaTimeControl(audio);
+    jump.id="audioJump";
+    $("audioSurface").replaceChildren(audio,jump);
     paint(s);
+    musicStage.start(s);
     audio.src = "/api/v1/play/audio/" + s.stream + "/" + item.id;
+    fetch(audio.src+"/art",{cache:"no-store",redirect:"error"}).then(r=>r.ok?r.json():null).then(data=>{
+      if (current()) musicStage.artwork(data?.art);
+    }).catch(()=>{});
     fetch(audio.src+"/guide",{cache:"no-store",redirect:"error"}).then(r=>r.ok?r.json():null).then(data=>{
-      if(current() && data)$("audioSurface").append(audioGuide(audio,data));
+      if(current() && data) musicStage.guide(s,data);
     }).catch(()=>{});
   }
   function advance(s,delta,automatic=false){
@@ -337,6 +349,7 @@ const listening = (() => {
       if(!s.chapters.length){detach();notice("播放队列已清空");return;}
       if(idx<0){await chapter(s,Math.min(s.index,s.chapters.length-1));return;}
       s.index=idx;$("audioChapter").selectedIndex=idx;
+      musicStage.tracks(s);
       paint(s);
       $("audioPrev").disabled=idx===0 && s.mode!=="all";$("audioNext").disabled=idx===s.chapters.length-1 && s.mode!=="all";
     }finally{s.refreshing=false;}

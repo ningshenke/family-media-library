@@ -81,6 +81,7 @@
     <link rel="stylesheet" href="/film-library.css" />
     <link rel="stylesheet" href="/sound-library.css" />
     <link rel="stylesheet" href="/offline/cinema.css" />
+    <link rel="stylesheet" href="/offline/listening.css" />
     <script src="/home.js" defer></script>
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
@@ -139,6 +140,16 @@
           </div>
           <button id="audioClose" data-icon="collapse">收起</button>
         </div>
+        <div id="musicStage" hidden>
+          <div class="musicCover" aria-hidden="true"><div class="recordSleeve"></div></div>
+          <div class="musicTabs" role="group" aria-label="播放视图">
+            <button data-pane="sleeve">封面</button>
+            <button data-pane="words" hidden>歌词</button>
+            <button data-pane="tracks">队列</button>
+          </div>
+          <div id="musicWords"></div>
+          <div id="musicTracks" role="group" aria-label="当前播放列表"></div>
+        </div>
         <div class="soundTimeline">
           <span id="audioElapsed"></span>
           <input type="range" id="audioPosition" aria-label="收听位置" min="0" step="1" value="0">
@@ -151,8 +162,9 @@
         </div>
         <div class="soundChoices">
           <label><span id="audioSelectLabel">选择章节</span><select id="audioChapter"></select></label>
-          <label id="playerModeLabel" hidden>播放模式<select id="playerMode"></select></label>
-          <label>播放速度<select id="audioRate"></select></label>
+          <label id="playerModeLabel" hidden><span>播放模式</span><select id="playerMode"></select></label>
+          <label><span>播放速度</span><select id="audioRate"></select></label>
+          <button id="audioOptions" aria-expanded="false" aria-controls="audioJump audioVolume">跳转与音量</button>
         </div>
         <div id="audioSurface"></div>
         <label class="soundVolume">音量<input type="range" id="audioVolume" min="0" max="100" value="100"></label>

@@ -82,6 +82,14 @@ internal class ListeningPanel(private val host:Activity) {
     val remaining=label(13f,muted)
     val section=textButton("文件内章节")
     val lyric=textButton("歌词")
+    val lyrics=ListeningLyrics(host,muted,teal,wash)
+    fun showLyrics(visible:Boolean) {
+        val show=if (visible) View.VISIBLE else View.GONE
+        if (lyrics.visibility==show) return
+        cover.visibility=if (visible) View.GONE else View.VISIBLE
+        lyrics.visibility=show
+        if (visible) lyrics.post { lyrics.resumeFollowing() }
+    }
     val seek=SeekBar(host)
     val jump=textButton("跳转到时间")
     val previous=icon("上一章","prev",26,ink)
@@ -118,6 +126,7 @@ internal class ListeningPanel(private val host:Activity) {
         header.addView(more,dp(48),dp(48))
         layout.addView(header,-1,dp(if(compact)48 else 50))
         imageBox.addView(cover,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+        imageBox.addView(lyrics,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
         if(landscape){
             imageBox.setPadding(dp(24),dp(10),dp(8),dp(12))
             body.addView(imageBox,LinearLayout.LayoutParams(0,-1,.94f))

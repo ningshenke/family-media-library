@@ -96,8 +96,8 @@ async page => {
       throw Error("Queue replaced by a single album");
     }
     if (kind==="music") {
-      await id("audioSurface").locator("section select").waitFor();
-      if (!(await id("audioSurface").innerText()).includes("清晨的鸟鸣")) throw Error("Sidecar not shown");
+      await id("musicWords").locator(".lyricLines").waitFor();
+      if (!(await id("musicWords").innerText()).includes("清晨的鸟鸣")) throw Error("Sidecar not shown");
     }
     const back = id(tag==="video" ? "backVideo" : "audioClose");
     if (!(await back.innerText()).includes("首页")) throw Error("Missing return path");

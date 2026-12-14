@@ -119,6 +119,13 @@ const nowPlaying = (() => {
     sync();
   }
   function init(command) {
+    musicStage.init();
+    const options=$("audioOptions");
+    options.onclick=()=>{
+      const expanded=options.getAttribute("aria-expanded")!=="true";
+      options.setAttribute("aria-expanded",String(expanded));
+      if (expanded) $("audioJump")?.scrollIntoView({block:"nearest"});
+    };
     new IntersectionObserver(([entry])=>{
       offscreen = !entry.isIntersecting;
       sync();
@@ -151,4 +158,100 @@ const nowPlaying = (() => {
     $("audioPlayer").addEventListener("close",sync);
   }
   return {init, render, expand, minimize, inStrip, matches, updateHome};
+})();
+
+// Only the active track owns artwork and lyrics. Changing tabs never reloads it.
+const musicStage = (() => {
+  let preference = null;
+  const tab = name => $("musicStage").querySelector('[data-pane="'+name+'"]');
+  function show() {
+    const stage = $("musicStage");
+    const pane = preference==="tracks" || tab("words").hidden ? "tracks" : "words";
+    if (stage.dataset.page!==pane) stage.dataset.page = pane;
+    stage.classList.toggle("showSleeve",preference==="sleeve" || (preference!=="tracks" && tab("words").hidden));
+    const sleeve = tab("sleeve").offsetWidth && stage.classList.contains("showSleeve");
+    for (const button of stage.querySelectorAll("button[data-pane]")) {
+      button.setAttribute("aria-pressed",String(button.dataset.pane===(sleeve ? "sleeve" : pane)));
+    }
+    if (pane==="tracks") centerTrack();
+  }
+  function centerTrack() {
+    const list = $("musicTracks");
+    const row = list.querySelector("[aria-current]");
+    if (row && list.clientHeight) list.scrollTop = row.offsetTop-(list.clientHeight-row.offsetHeight)/2;
+  }
+  function init() {
+    for (const button of $("musicStage").querySelectorAll("button[data-pane]")) {
+      button.onclick = () => { preference=button.dataset.pane; show(); };
+    }
+    new ResizeObserver(show).observe($("musicStage"));
+  }
+  function clear() {
+    $("musicStage").hidden = true;
+    $("audioOptions").setAttribute("aria-expanded","false");
+    $("musicTracks").replaceChildren();
+    resetTrack();
+    preference = null;
+  }
+  function resetTrack() {
+    for (const image of document.querySelectorAll(".soundBadge img,.musicCover img")) image.remove();
+    $("musicWords").replaceChildren();
+    tab("words").hidden = true;
+  }
+  function artwork(base64) {
+    if (!base64) return;
+    for (const host of document.querySelectorAll(".soundBadge,.musicCover")) {
+      const img = new Image();
+      img.alt = "";
+      img.src = "data:image/jpeg;base64,"+base64;
+      host.append(img);
+    }
+  }
+  function tracks(s) {
+    if (s.kind!=="music") return;
+    const list = $("musicTracks");
+    const rows = s.chapters.map((item,index)=>{
+      const row = document.createElement("button");
+      const number = document.createElement("span"), info = document.createElement("span");
+      const title = document.createElement("strong"), detail = document.createElement("small");
+      number.textContent = String(index+1).padStart(2,"0");
+      title.textContent = item.title;
+      detail.textContent = [item.artist,item.album].filter(Boolean).join(" · ");
+      info.append(title,detail);
+      row.type = "button";
+      row.append(number,info);
+      if (index===s.index) {
+        row.setAttribute("aria-current","true");
+        row.setAttribute("aria-label","当前曲目 · "+item.title);
+        number.replaceChildren(room.icon("music"));
+      }
+      row.onclick = () => {
+        if (!row.isConnected || index===s.index) return;
+        $("audioChapter").selectedIndex = index;
+        $("audioChapter").dispatchEvent(new Event("change"));
+      };
+      return row;
+    });
+    list.replaceChildren(...rows);
+    tab("tracks").textContent = "队列 · "+rows.length;
+    centerTrack();
+  }
+  function start(s) {
+    resetTrack();
+    $("musicStage").hidden = s.kind!=="music";
+    if (s.kind==="music") {
+      tracks(s);
+      show();
+    }
+  }
+  function guide(s,data) {
+    const words = s.kind==="music" ? $("musicWords") : null;
+    const guide = audioGuide(s.audio,data,words);
+    if (guide.childElementCount) $("audioSurface").append(guide);
+    if (words?.childElementCount) {
+      tab("words").hidden = false;
+      show();
+    }
+  }
+  return {init,clear,start,tracks,guide,artwork};
 })();

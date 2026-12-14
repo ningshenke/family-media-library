@@ -10,7 +10,7 @@ from PIL import Image
 
 from browser_session import browser_session
 from windows_comic_upgrade import windows_host
-from windows_sound import prepare, seed
+from windows_sound import add_lyrics, prepare, seed
 
 
 def decoded(payload):
@@ -25,6 +25,7 @@ def decoded(payload):
 
 def exercise(root, host):
     prepare(root)
+    add_lyrics(root)
     login = dict(name="馆员", password=secrets.token_hex(12))
     with windows_host(root, host, setup=True) as (guest, code):
         client, books, albums, tracks = seed(guest, code, login)
@@ -47,7 +48,12 @@ def exercise(root, host):
         guest.call(stream+song+"/art",status=404)
         guest.call("/play/audio/"+ticket["control"]+"/"+chapter+"/art",status=401)
         with browser_session(guest.base, root, login["password"]) as run:
-            assert "artOK" in run(Path(__file__).with_name("player_art_browser.cjs"))
+            result = run(Path(__file__).with_name("player_lyrics_browser.cjs"))
+            assert "lyricsOK" in result.split("### Ran Playwright code")[0]
+        with browser_session(guest.base, root, login["password"]) as run:
+            result = run(Path(__file__).with_name("player_art_browser.cjs"))
+            assert "artOK" in result.split("### Ran Playwright code")[0]
+        print("PASS lyrics, paused and playing seeks, manual scroll, rejoin, queue and cleanup")
         with (root/"music/港湾/潮声.wav").open("ab") as changed:
             changed.write(b"changed")
         client.call(path,status=409)

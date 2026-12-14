@@ -30,6 +30,8 @@ class ListeningActivity : Activity() {
     private var guideRetryAt = Long.MAX_VALUE
     private var guideRetryDelay = 2000L
     private var guide=org.json.JSONObject()
+    private var preferLyrics=false
+    private var boundGuide:org.json.JSONObject?=null
     private var dragging = false
     private val main = Handler(Looper.getMainLooper())
     private val render = object : Runnable {
@@ -40,6 +42,7 @@ class ListeningActivity : Activity() {
         if(resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES) setTheme(android.R.style.Theme_Material_NoActionBar)
         super.onCreate(state)
+        preferLyrics=state?.getBoolean("lyrics")==true
         ui = ListeningPanel(this)
         setContentView(ui.root)
         ui.collapse.setOnClickListener { finish() }
@@ -98,8 +101,11 @@ class ListeningActivity : Activity() {
             }.show()
         }
         ui.catalog.setOnClickListener { chooseItem() }
-        ui.section.setOnClickListener { chooseCue("chapters","文件内章节") }
-        ui.lyric.setOnClickListener { chooseCue("lines","歌词") }
+        ui.section.setOnClickListener { chooseSection() }
+        ui.lyric.setOnClickListener {
+            preferLyrics=!preferLyrics
+            refresh()
+        }
         future = MediaController.Builder(this, SessionToken(this, ComponentName(this, ListeningService::class.java))).buildAsync()
         future.addListener({
             if (isDestroyed || isFinishing) return@addListener
@@ -273,6 +279,10 @@ class ListeningActivity : Activity() {
         if (changed || android.os.SystemClock.elapsedRealtime() >= guideRetryAt) {
             guideTask?.cancel(false)
             if (changed) {
+                if (boundGuide!=null) {
+                    boundGuide=null
+                    ui.lyrics.bind(null,"",::clock) {}
+                }
                 guideId = id
                 source = active
                 guide = org.json.JSONObject()
@@ -304,23 +314,39 @@ class ListeningActivity : Activity() {
             button.display(if(current.isBlank())title else "$title · $current")
         }
         show(ui.section,"chapters","文件内章节")
-        show(ui.lyric,"lines","歌词",guide.optString("text").isNotBlank())
+        val lines=guide.optJSONArray("lines")
+        val plain=guide.optString("text")
+        val available=(lines?.length() ?: 0)>0 || plain.isNotBlank()
+        ui.showLyrics(available && preferLyrics)
+        if (available && preferLyrics) {
+            if (boundGuide !== guide) {
+                boundGuide=guide
+                ui.lyrics.bind(lines,plain,::clock) { ms ->
+                    if (p.currentMediaItem?.mediaId==id && ListeningService.sourceFor(id)===active &&
+                        p.duration>0 && p.isCurrentMediaItemSeekable) {
+                        p.seekTo(ms.coerceIn(0L,p.duration))
+                        refresh()
+                    }
+                }
+            }
+            ui.lyrics.highlight(cueAt(lines,p.currentPosition))
+            ui.lyric.display("返回封面")
+            ui.lyric.visibility=View.VISIBLE
+        } else {
+            show(ui.lyric,"lines","歌词",plain.isNotBlank())
+        }
     }
 
-    private fun chooseCue(key:String,title:String){
+    private fun chooseSection(){
         val p=controller ?: return
         val id=guideId
         val original=source
-        val cues=guide.optJSONArray(key)
-        if(cues==null || cues.length()==0){
-            AlertDialog.Builder(this).setTitle(title).setMessage(guide.optString("text")).setPositiveButton("关闭",null).show()
-            return
-        }
+        val cues=guide.optJSONArray("chapters") ?: return
         val labels=Array(cues.length()){i->
             val cue=cues.getJSONObject(i)
             clock(cue.getLong("ms"))+"　"+cue.getString("text")
         }
-        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels,cueAt(cues,p.currentPosition)){dialog,at->
+        AlertDialog.Builder(this).setTitle("文件内章节").setSingleChoiceItems(labels,cueAt(cues,p.currentPosition)){dialog,at->
             if(p.currentMediaItem?.mediaId==id && ListeningService.sourceFor(id)===original && p.isCurrentMediaItemSeekable)
                 p.seekTo(cues.getJSONObject(at).getLong("ms").coerceAtMost(p.duration.coerceAtLeast(0L)))
             dialog.dismiss()
@@ -383,6 +409,8 @@ class ListeningActivity : Activity() {
         val dialog = AlertDialog.Builder(this).setTitle("跳转到时间").setView(input)
             .setNegativeButton("取消", null).setPositiveButton("跳转", null).create()
         dialog.setOnShowListener {
+            input.requestFocus()
+            dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val parts = input.text.toString().trim().replace('：', ':').split(':')
                 val valid = parts.size in 1..3 && parts.all { it.matches(Regex("[0-9]{1,8}")) } &&
@@ -398,6 +426,10 @@ class ListeningActivity : Activity() {
             }
         }
         dialog.show()
+    }
+    override fun onSaveInstanceState(outState:Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("lyrics",preferLyrics)
     }
     override fun onStart() { super.onStart(); main.post(render) }
     override fun onStop() { main.removeCallbacks(render); super.onStop() }

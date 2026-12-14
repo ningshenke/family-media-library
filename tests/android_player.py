@@ -8,14 +8,14 @@ from urllib.parse import urlsplit
 
 from android_comic_release import controls, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk
-from windows_sound import prepare, seed
+from windows_sound import add_lyrics, prepare, seed
 from windows_comic_upgrade import windows_host
 
 
 def exercise(root, args):
     prepare(root)
+    add_lyrics(root)
     adb = install_emulator_apk(args)
-    (root / "music/港湾/潮声.lrc").write_text("[00:00.10]沿着海岸，看星光落在海面上\n[00:15.00]潮声又起\n[00:31.00]归舟过江",encoding="utf8")
 
     def bounds(label,exact=False):
         for n in controls(adb):
@@ -61,10 +61,21 @@ def exercise(root, args):
         tap("歌词 ·")
         tap("0:15　潮声又起")
         wait_for(lambda: abs(position()-15000)<700, "lyric seek")
+        wait_for(lambda: bounds("返回封面") and bounds("播放", True), "paused with lyrics")
+        x,y,r,b=bounds("0:15　潮声又起")
+        tx=str((x+r)//2)
+        adb("shell","input","swipe",tx,str(b+80),tx,str(max(140,y-100)),"350")
+        wait_for(lambda: bounds("回到当前歌词"), "browse lyrics")
+        tap("回到当前歌词")
+        wait_for(lambda: bounds("0:15　潮声又起") and not bounds("回到当前歌词"), "follow lyric")
         tap("跳转到时间")
+        wait_for(lambda: any(n.get("class")=="android.widget.EditText" and n.get("focused")=="true"
+                             for n in controls(adb)), "time field focused")
         adb("shell","input","text","0:21")
+        wait_for(lambda: bounds("0:21", True), "entered timestamp")
         tap("跳转",exact=True)
         wait_for(lambda: abs(position()-21000)<700, "specified timestamp")
+        wait_for(lambda: bounds("0:21　听，远处的汽笛"), "lyric on new time")
         tap("播放速度")
         tap("1.25×")
         wait_for(lambda: bounds("播放速度 · 1.25×"), "speed")
@@ -81,7 +92,7 @@ def exercise(root, args):
         tap("播放",exact=True)
         wait_for(lambda: playing("林间"), "next and play")
         adb("shell","cmd","media_session","dispatch","pause")
-        wait_for(lambda: bounds("本地封面 · 清晨"), "next and new cover")
+        wait_for(lambda: bounds("本地封面 · 清晨") and not bounds("返回封面"), "next and new cover")
         adb("shell","wm","user-rotation","lock","1")
         try:
             wait_for(lambda: bounds("选曲") and bounds("本地封面 · 清晨"), "landscape")
@@ -98,6 +109,8 @@ def exercise(root, args):
         tap("1　潮声")
         wait_for(lambda: playing("潮声"), "choose song")
         adb("shell","cmd","media_session","dispatch","pause")
+        wait_for(lambda: bounds("返回封面"),"lyrics on return")
+        tap("返回封面")
         wait_for(lambda: bounds("本地封面 · 港湾"),"selected cover")
         tap("收起播放器")
         adb("shell","cmd","media_session","dispatch","play")

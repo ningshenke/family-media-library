@@ -17,6 +17,17 @@ from windows_home import position
 from windows_offline_strip import landscape
 
 
+def add_lyrics(root):
+    lines = ["[00:00.10]沿着海岸，看星光落在海面上", "[00:15.00]潮声又起",
+             "[00:17.00]晚风吹过防波堤", "[00:19.00]街灯次第亮起",
+             "[00:21.00]听，远处的汽笛", "[00:23.00]小船轻轻摇",
+             "[00:25.00]落日的余晖", "[00:27.00]染红天边的云",
+             "[00:29.00]白帆映着霞光", "[00:31.00]归舟过江",
+             "[00:33.00]灯火倒映在水面", "[00:35.00]等着你回家",
+             "[00:37.00]月光落在窗前", "[00:39.00]悄悄说晚安"]
+    (root / "music/港湾/潮声.lrc").write_text("\n".join(lines), encoding="utf8")
+
+
 def prepare(root):
     titles = ["港湾", "清晨", "雪线", "夏日来信", "星空", "雨巷", "夜班列车"]
     for n, album in enumerate(titles):

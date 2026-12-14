@@ -7,17 +7,22 @@ async page=>{
     await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
     async function seek(label,ms,scope){
       const audio=scope.locator("audio"), select=scope.getByLabel(label);
-      step=label+" loading";await select.waitFor();
+      step=label+" loading";
+      const lyrics=label==="同步歌词";
+      const lines=page.locator("#musicWords .lyricLines:visible,#mediaNow .lyricLines:visible");
+      await (lyrics ? lines : select).waitFor();
       await page.waitForFunction(()=>document.querySelector("#audioSurface audio,#mediaNow audio")?.readyState>=2);
       step=label+" seek to "+ms;
       await audio.evaluate(a=>a.pause());
-      await select.selectOption(String(ms));
+      if (lyrics) await lines.getByText("0:15",{exact:true}).click();
+      else await select.selectOption(String(ms));
       await page.waitForFunction(t=>{
         const a=document.querySelector("#audioSurface audio,#mediaNow audio");
         return a && !a.seeking && Math.abs(a.currentTime*1000-t)<1000;
       },ms);
       step=label+" current cue";await audio.evaluate(a=>{a.currentTime=0.5});
-      await page.waitForFunction(l=>[...document.querySelectorAll("label")].some(n=>n.textContent.startsWith(l) && n.querySelector("select")?.value==="0"),label);
+      if (lyrics) await lines.locator('[aria-current="true"]').getByText("0:00",{exact:true}).waitFor();
+      else await page.waitForFunction(l=>[...document.querySelectorAll("label")].some(n=>n.textContent.startsWith(l) && n.querySelector("select")?.value==="0"),label);
     }
     for(const [view,label,ms] of [["audioBooks","文件内章节",18250],["music","同步歌词",15000]]){
       await page.locator("button[data-view="+view+"]").click();await idle();
