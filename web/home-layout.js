@@ -26,12 +26,12 @@ const homeLayout=(()=>{
     // A saved issue identifies the entire series even after a directory
     // rename or a change in which chapter has the most recent progress.
     for(const key of [...layout.hidden,...layout.pinned])if(key.startsWith("books/")){
-      const group=comicSeries.context({id:key.slice(6)})?.group;
+      const group=comicSeries.groupFor({id:key.slice(6)});
       if(group && !groups.has(group))groups.set(group,key);
     }
   }
   function bookKey(book){
-    const group=comicSeries.context(book)?.group;
+    const group=comicSeries.groupFor(book);
     return groups.get(group)||"books/"+book.id;
   }
   const keyOf=({book,item,kind})=>book?bookKey(book):item.series?"series/"+item.series.id:
@@ -47,7 +47,7 @@ const homeLayout=(()=>{
   function rememberBooks(list){
     const seen=new Set();
     reading=list.filter(({book})=>{
-      const group=comicSeries.context(book)?.group||book.id;
+      const group=comicSeries.groupFor(book)||book.id;
       if(seen.has(group))return false;
       seen.add(group);return true;
     });
@@ -63,7 +63,7 @@ const homeLayout=(()=>{
   function describe({book,item,kind}){
     if(book){
       const issue=comicSeries.context(book);
-      const name=issue?.group.folder.split("/").at(-1)||book.title;
+      const name=comicSeries.groupFor(book)?.folder.split("/").at(-1)||book.title;
       const label=issue?"漫画 · "+issue.group.chapters[issue.index].label:"阅读";
       return [name,label+" · 第 "+((book.displayPage??book.page)+1)+" 页"];
     }

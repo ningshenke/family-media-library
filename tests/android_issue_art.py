@@ -32,7 +32,7 @@ def exercise(root, args):
         def tap(text):
             tap_control(adb, "text", text)
 
-        wait_for(lambda: find("选话显示"), "home")
+        wait_for(lambda: find("漫画选项"), "home")
         assert not find("全库")
         tap_control(adb, "class", "android.widget.EditText")
         wait_for(lambda: find("全库"), "home search scopes")
@@ -41,20 +41,20 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         if find("全库"):
             adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_for(lambda: find("选话显示") and not find("全库"), "home search Back")
+        wait_for(lambda: find("漫画选项") and not find("全库"), "home search Back")
         assert not any("test" in n.get("text", "") for n in controls(adb)
                        if n.get("class") == "android.widget.EditText")
         print("PASS home search opens on focus and Back restores the same page", flush=True)
-        tap("选话显示")
+        tap("漫画选项")
         wait_for(lambda: find("每组八话"), "display controls")
         tap("每组八话")
         wait_for(lambda: find("下一组选话"), "group controls")
-        tap("选话显示")
+        tap("漫画选项")
         tap("显示预览图")
         enter_room(adb, origin)
         wait_for(lambda: find("下一组选话"), "grouped display after restart")
         assert client.call(path)["revision"] == 1
-        tap("选话显示")
+        tap("漫画选项")
         tap("显示预览图")
         tap("选话，共 11 话")
         wait_for(lambda: find("定位上次"), "full directory")
@@ -63,13 +63,13 @@ def exercise(root, args):
         tap("定位上次")
         wait_for(lambda: find("上次") and find("第006话"), "current issue")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_for(lambda: find("选话显示") and not find("定位上次"), "directory Back")
+        wait_for(lambda: find("漫画选项") and not find("定位上次"), "directory Back")
         assert client.call(path)["revision"] == 1
         tap("继续阅读")
         wait_for(lambda: find("单页"), "continue strip")
         assert client.call(path)["imageY"] == 1500
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_for(lambda: find("选话显示"), "back on home")
+        wait_for(lambda: find("漫画选项"), "back on home")
         print("PASS APK display controls, cold restart, original PDF anchor and Back")
 
 

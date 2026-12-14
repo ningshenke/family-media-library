@@ -59,7 +59,7 @@ def exercise(directory, args):
         saved = client.call(path[16])
         assert saved["page"] == 1 and saved["revision"] == 1
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_for(lambda: any("第016话" in (n.get("text") or "") and "第 2 / 3 页" in n.get("text")
+        wait_for(lambda: any("第 16 话" in (n.get("text") or "") and "第 2 / 3 页" in n.get("text")
                              for n in controls(adb)), "changed hero and retained page")
         assert all(client.call(path[i])["revision"] == 1 for i in (1, 38))
         tap("继续阅读《云海行舟》 第038话")
@@ -68,7 +68,7 @@ def exercise(directory, args):
             return "第038话" in labels and "2 / 3" in labels
         wait_for(resumed, "inline preview on the saved page")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_for(lambda: any("第038话" in (n.get("text") or "") and "第 2 / 3 页" in n.get("text")
+        wait_for(lambda: any("第 38 话" in (n.get("text") or "") and "第 2 / 3 页" in n.get("text")
                              for n in controls(adb)), "returned to the five nearby issues")
         assert all(client.call(path[i])["revision"] == 1 for i in (1, 16, 38))
         print("PASS WebView nearby swipe, grouped and inline history, both saved pages and Back")

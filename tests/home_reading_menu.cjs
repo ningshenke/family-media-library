@@ -66,6 +66,7 @@ async page=>{
   await click(jump);await find("第１３６话");
   await page.waitForFunction(()=>document.querySelector("#comicSurface img")?.naturalWidth>0,null,{timeout:9000});
   await click(id("back"));await jump.waitFor();
-  check((await id("lastReading").innerText()).includes("第136话"),"direct jump");
+  check((await id("lastReading").locator(".currentIssue").innerText()).includes("第 136 话") &&
+    await id("homeIssues").locator("[aria-current]").getAttribute("aria-label")==="第136话","direct jump");
   return "jumpMenuOK";
 }

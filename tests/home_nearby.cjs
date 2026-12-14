@@ -48,7 +48,7 @@ async page=>{
     }finally{original.close();}
   }),"history artwork does not belong to the saved issue");
   const src=await art.getAttribute("src");
-  await click(panel.locator(".issueSettings"));await click($("#readingMenu .issueArtToggle"));
+  await click($("#lastReading .issueSettings"));await click($("#readingMenu .issueArtToggle"));
   check(!await preview.locator(".issueArt").count() && (await preview.count())===2,"number-only mode");
   check(await page.evaluate(value=>{const image=new Image();image.src=value;return image.decode().then(()=>false,()=>true);},src),"history artwork retained");
   const key=await preview.first().getAttribute("data-book");
@@ -56,12 +56,12 @@ async page=>{
   check(!await preview.locator(".issueArt").count(),"opt out lost");
   const missing="**/books/"+key+"/cover**";
   await page.route(missing,r=>r.abort());
-  await click(panel.locator(".issueSettings"));await click($("#readingMenu .issueArtToggle"));
+  await click($("#lastReading .issueSettings"));await click($("#readingMenu .issueArtToggle"));
   await preview.nth(1).locator(".issueArt img").waitFor({timeout:5500});
-  check(!await art.count() && (await preview.first().innerText()).includes("第022话"),"missing art hid the label");
+  check(!await art.count() && (await preview.first().innerText()).includes("第 22 话"),"missing art hid the label");
   await page.unroute(missing);
   const before=await preview.allInnerTexts();
-  check(before[0].includes("第022话") && before[1].includes("第012话"),"not in recent order");
+  check(before[0].includes("第 22 话") && before[1].includes("第 12 话"),"not in recent order");
   check(!await log.locator(".logEntry").count(),"eagerly rendered full history");
   await click(log.locator("summary"));await log.locator(".logEntry").first().waitFor();
   check(await log.locator(".logEntry").count()===7 && !await preview.count(),"full history mismatch");
@@ -72,7 +72,7 @@ async page=>{
     document.querySelector("#position").innerText.startsWith("2 / "));
   await click($("#back"));await $(".nearIssues").waitFor();
   check(await panel.locator("[aria-current]").getAttribute("aria-label")==="第022话","wrong issue restored");
-  check((await preview.first().innerText()).includes("第038话"),"previous primary lost");
+  check((await preview.first().innerText()).includes("第 38 话"),"previous primary lost");
   check(!errors.length,errors.join(", "));
   return "nearbyOK";
 }

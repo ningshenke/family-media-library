@@ -16,14 +16,19 @@ async page=>{
   const first=await $("#lastReading").getAttribute("data-book");
   const read=()=>page.evaluate(id=>api("/books/"+id),first);
   const saved=await read();
-  for(const [width,height] of [[390,844],[320,568],[721,640],[1280,800]]){
+  for(const [width,height] of [[390,844],[320,668],[320,568],[721,640],[1280,800]]){
     await page.setViewportSize({width,height});
     check(await page.evaluate(()=>{
       if(document.documentElement.scrollWidth>innerWidth)return false;
       const boxes=["[data-direction=prev]",".primary","[data-direction=next]"].map(q=>
         document.querySelector("#lastReading .nearbyIssues "+q).getBoundingClientRect());
-      return boxes.every((b,i)=>b.height>=44 && b.width>=44 && b.y===boxes[0].y &&
-        (!i || boxes[i-1].right<=b.left)) &&
+      const tallPhone=innerWidth<=720 && innerHeight>=630;
+      const controls=tallPhone
+        ? !boxes[0].width && !boxes[2].width && boxes[1].height>=44 &&
+          boxes[1].width>=document.querySelector("#lastReading .bookFoot").clientWidth-1
+        : boxes.every((b,i)=>b.height>=44 && b.width>=44 && b.y===boxes[0].y &&
+          (!i || boxes[i-1].right<=b.left));
+      return controls &&
         Array.from(document.querySelectorAll("#lastReading button,#homeIssues .issuePageBar button")).every(b=>{
           if(!b.getClientRects().length)return true;
           const r=b.getBoundingClientRect();
@@ -36,6 +41,20 @@ async page=>{
     check(await total.isVisible() && (await total.innerText()).includes("113 / 407 页"),"overall position");
     await $(".currentIssue").click();
   }
+  await page.setViewportSize({width:390,height:844});
+  await $(".nearIssues").waitFor();
+  check((await $(".currentIssue").innerText()).includes("第 38 话 · 第 2 / 3 页"),"Unreadable current number");
+  check(await toggle.innerText()==="附近分话","wrong toggle label");
+  await toggle.click();await idle();
+  check(await $(".nearbyIssues .adjacentStep:visible").count()===2,"Folding removed both ways to move");
+  const more=$("#lastReading").getByRole("button",{name:"漫画选项",exact:true});
+  await more.click();await idle();
+  check(await $("#readingMenu .readingAlternate").innerText()==="切到单页" &&
+    await $(".issueMode").isVisible() && await $(".issueArtToggle").isVisible(),"No options for folded grid");
+  await page.keyboard.press("Escape");await idle();
+  check(await more.evaluate(el=>el===document.activeElement) && await grid.isHidden(),"Menu lost focus or unfolded");
+  await toggle.click();await idle();
+  check(await $(".nearbyIssues .adjacentStep:visible").count()===0,"Unfolding left duplicate arrows");
   await page.setViewportSize({width:320,height:568});
   await $(".nearIssues").waitFor();
   const labels=()=>$(".issuePageList button").evaluateAll(nodes=>nodes.map(n=>n.getAttribute("aria-label")));

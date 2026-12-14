@@ -17,7 +17,11 @@ async page => {
   check(await id("homeIssues").isVisible() && !await id("lastReading").locator(".homePick").count(),"single mobile directory");
   const nearby=id("homeIssues").locator(".issuePageList button:visible");
   check(await nearby.count()===5 && await nearby.nth(2).getAttribute("aria-current")==="step","nearby shortcuts on phone");
-  check(await id("lastReading").locator(".readingAlternate").isVisible(),"alternate mode hidden");
+  const options=id("lastReading").locator(".issueSettings");
+  await options.click();
+  check(await id("readingMenu").locator(".readingAlternate").isVisible(),"alternate mode missing in options");
+  await page.keyboard.press("Escape");
+  check(await id("readingMenu").isHidden(),"options did not close");
   await page.setViewportSize({width:1120,height:800});
   await id("homeIssues").waitFor();
   check(!await id("arrivals").isVisible() && !await id("watchShelf").isVisible(),

@@ -79,9 +79,11 @@ const comicSeries = (() => {
       groups.push(group);
       for (const [index, chapter] of chapters.entries()) {
         const id = chapter.book.id;
-        // A duplicate physical copy may belong to more than one series. A
-        // direct book link should only select a series when it is unambiguous.
-        byId.set(id, byId.has(id) ? null : {group, index});
+        // A work can be known even when its exact chapter isn't. Never
+        // infer a folder from bytes shared between different series.
+        if(!byId.has(id))byId.set(id,{group,index});
+        else if(byId.get(id)?.group===group)byId.set(id,{group,index:null});
+        else byId.set(id,null);
       }
     }
   }
@@ -95,7 +97,11 @@ const comicSeries = (() => {
     return openBook(chapter.book, {issue:{group, index}, page, fromSearch});
   }
   function context(book, target) {
-    return target?.issue ?? byId.get(book.id) ?? null;
+    const match=target?.issue ?? byId.get(book.id);
+    return match?.index!=null ? match : null;
+  }
+  function groupFor(book){
+    return byId.get(book.id)?.group;
   }
   function outside(group) {
     return [...new Set(group.chapters.filter(c => !c.book.onShelf).map(c => c.book.id))];
@@ -245,5 +251,5 @@ const comicSeries = (() => {
     const next=neighbor(state,step);
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,locate,works,location,show,position,neighbor,cross,outside,addToShelf,choose,picker,alternate};
+  return {reset,load,context,groupFor,locate,works,location,show,position,neighbor,cross,outside,addToShelf,choose,picker,alternate};
 })();

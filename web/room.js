@@ -336,7 +336,13 @@ const room = (() => {
     jump.setAttribute("aria-haspopup","dialog");
     return jump;
   }
-  function issuePages(host,group,numbered,index,all,pick) {
+  // Keep file labels for lookups, accessibility and disambiguation. Only
+  // simplify a standalone number, never drop a subtitle or a copy label.
+  function issueName(chapter){
+    return chapter.number!=null && /^第\d+[话話]$/.test(chapter.label)
+      ? "第 "+chapter.number+" 话" : chapter.label;
+  }
+  function issuePages(host,group,numbered,index,all,{pick,header,steps}) {
     // Keep the actual chapter index. Numbers may be duplicated or missing.
     const current=numbered.findIndex(c=>c.index===index);
     // Mark both copies even if a repeated number straddles the page break.
@@ -361,7 +367,15 @@ const room = (() => {
       if(choice!==null)illustrated=choice==="on";
     }catch{}
     const settings=button("",()=>{
-      const menu=readingMenu("选话显示","仅影响此账号在本机的首页。");
+      const issue={group,index}, chapter=group.chapters[index];
+      const menu=readingMenu("漫画选项",group.folder.split("/").at(-1)+" · "+issueName(chapter));
+      const mode=comicSeries.alternate(chapter.book,issue,()=>menu.close());
+      if(mode){
+        const tip=element("small",mode.title);
+        tip.id="comicModeHint";
+        mode.setAttribute("aria-describedby",tip.id);
+        menu.append(mode,tip);
+      }
       function option(cls,label,hint,checked,change){
         const control=button("",()=>{menu.close();change();layout();},cls);
         control.setAttribute("role","switch");
@@ -380,12 +394,14 @@ const room = (() => {
           try{localStorage.setItem(modeKey,grouped?"wide":"near");}catch{}
         });
       }
+      menu.append(element("small","预览和分组仅影响此账号在本机的首页。","issuePrefsHint"));
       menu.showModal();
     },"issueSettings");
-    settings.title="选话显示";
+    settings.title="漫画选项";
     settings.setAttribute("aria-label",settings.title);
     settings.setAttribute("aria-haspopup","dialog");
-    settings.append(icon("tune"));
+    settings.append(icon("dots"));
+    header.append(settings);
     const bar=element("div","","issuePageBar");
     const heading=element("h2","");
     const toggle=button("选话",()=>{setExpanded(section.hidden,true);render();},"issueToggle");
@@ -461,7 +477,7 @@ const room = (() => {
       row.replaceChildren();
       const shown=numbered.slice(starts[page],starts[page+1]);
       navigation.hidden=!lastPage || (size===5 && page===start);
-      settings.hidden=section.hidden || page!==start;
+      toggle.firstChild.textContent=size===5 && page===start && !section.hidden ? "附近分话" : "选话";
       bookCovers.clearIssues();
       row.classList.toggle("illustrated",illustrated);
       const left=shown[0].number,right=shown.at(-1).number;
@@ -480,7 +496,7 @@ const room = (() => {
         open.dataset.state=state;
         open.title=rank ? c.label+" · "+b.title : c.label;
         open.setAttribute("aria-label",rank ? c.label+"，第 "+rank+" 项，"+b.title : c.label);
-        open.append(element("span",c.number+(size===5?"":" 话")+(rank?" · "+rank:"")));
+        open.append(element("span",c.number+(size===5?"":" 话")+(rank?" · "+rank:""),"issueNumber"));
         if(label){
           open.append(element("small",label));
           open.setAttribute("aria-description",label);
@@ -494,12 +510,13 @@ const room = (() => {
         if(illustrated && !section.hidden)bookCovers.issueArt(open,b);
         row.append(open);
       }
+      steps?.(!section.hidden && page===start && size===5 ? shown : []);
       log?.omit(section.hidden?[]:shown,illustrated);
     }
     if(numbered.length>5)swipe(row,step=>moveTo(page+step));
     row.setAttribute("aria-live","polite");
     bar.append(heading);
-    bar.append(settings,locate,jumpControl(group,index),all,pick);
+    bar.append(locate,jumpControl(group,index),all,pick);
     section.append(row,navigation);
     host.append(bar,section);
     if(log)host.append(log.panel,log.preview);
@@ -548,6 +565,7 @@ const room = (() => {
     const row=element("div","","nearbyIssues");
     row.setAttribute("role","group");
     row.setAttribute("aria-label","相邻分话");
+    const destinations=[];
     for(const step of [-1,1]){
       let dest;
       for(let i=index+step;i>=0 && i<group.chapters.length;i+=step){
@@ -555,6 +573,7 @@ const room = (() => {
         if(c.number!=null && c.number!==here.number){dest=c;break;}
       }
       if(!dest)continue;
+      destinations.push(dest);
       const expected=here.number+step;
       const gap=dest.number!==expected;
       const duplicate=group.chapters.some(c=>c.number===dest.number && c!==dest);
@@ -581,6 +600,12 @@ const room = (() => {
       row.setAttribute("aria-label","继续阅读与换话");
     }
     host.append(row);
+    // Only replace the arrows when the same unambiguous destinations have
+    // direct shortcuts below the cover. Never hide a gap or a copy choice.
+    if(resume && !row.querySelector("[aria-haspopup]")){
+      return shown=>row.classList.toggle("stepsInGrid",
+        destinations.every(chapter=>shown.includes(chapter)));
+    }
   }
   function currentIssue(detail,total){
     total.id="seriesPageCount";
@@ -594,6 +619,29 @@ const room = (() => {
     reveal.setAttribute("aria-controls",total.id);
     reveal.title="全套进度";
     return reveal;
+  }
+  // One content ID can appear under multiple issue numbers in the same
+  // folder. Progress identifies the bytes, not which neighbors to open.
+  function chooseLocation(group,book,select){
+    const menu=readingMenu("选择话号","以下分话内容相同，共用阅读进度。");
+    const choices=element("div","","sameBookChoices");
+    for(const c of group.chapters){
+      if(c.book.id!==book.id)continue;
+      const entry=button(issueName(c),()=>{
+        menu.close();
+        return select({group,index:c.index});
+      });
+      entry.setAttribute("aria-label",c.label);
+      entry.append(icon("right"));
+      choices.append(entry);
+    }
+    menu.append(choices);
+    menu.showModal();
+  }
+  function resumeBook(book,issue){
+    const group=!issue && comicSeries.groupFor(book);
+    if(group)return chooseLocation(group,book,choice=>openBook(book,{issue:choice}));
+    return openBook(book,{issue});
   }
   function recent(books, selected, first, single) {
     const host = $("lastReading");
@@ -609,7 +657,7 @@ const room = (() => {
     const updated=book=>book.shelf?.lastReadAt??0;
     for(const book of books) {
       if(book.page==null || book.shelf?.mark==="finished")continue;
-      const key=comicSeries.context(book)?.group || book.id;
+      const key=comicSeries.groupFor(book) || book.id;
       if(!distinct.has(key) || updated(book)>updated(distinct.get(key)))distinct.set(key,book);
     }
     const recent=homeLayout.selectBooks([...distinct.values()]).slice(0,8);
@@ -619,17 +667,21 @@ const room = (() => {
     host.dataset.book=last.id;
     if(!single)otherBooks(recent,last);
     const issue = first ? {group:first.group,index:first.recent.index} : comicSeries.context(last);
-    const group = issue?.group;
+    const group = issue?.group || comicSeries.groupFor(last);
+    const shared=group && !issue;
     const cover = group?.chapters.find(c => c.number === null);
     const title = group ? group.folder.split("/").at(-1) : last.title;
     const page = (last.displayPage ?? last.page) + 1;
-    const detail = (issue ? group.chapters[issue.index].label + " · " : "") + "第 " + page + " / " + last.pages + " 页";
+    const labelForIssue=issue && (single ? issueName(group.chapters[issue.index]) : group.chapters[issue.index].label);
+    const detail = (issue ? labelForIssue + " · " : shared ? "共用进度 · " : "") + "第 " + page + " / " + last.pages + " 页";
     host.classList.toggle("readingSeries",!!group);
-    const solo=single && group?.chapters.some(c=>c.number!==null);
+    const solo=single && !shared && group?.chapters.some(c=>c.number!==null);
     host.classList.toggle("soloSeries",!!solo);
-    const resume = button(first?"开始阅读":"继续阅读", () => openBook(last,{issue}), "primary");
+    const resume = button(first?"开始阅读":"继续阅读", () => resumeBook(last,issue), "primary");
+    if(shared)resume.setAttribute("aria-haspopup","dialog");
     const emptyShelf=group && !books.some(book=>book.onShelf);
     const add = button(group ? "入架" : "加入书架", async () => {
+      if (shared)return chooseLocation(group,last,choice=>saveSeries(group,group.chapters[choice.index]));
       if (group) saveSeries(group,group.chapters[issue.index]);
       else {
         await api("/books/" + last.id + "/shelf", "PUT", {on:true});
@@ -638,12 +690,13 @@ const room = (() => {
     });
     const actions = element("div", "", "bookFoot");
     actions.append(resume);
-    const alternate=comicSeries.alternate(last,issue);
-    if (alternate && !solo) actions.append(alternate);
+    const alternate=!solo && !shared && comicSeries.alternate(last,issue);
+    if (alternate) actions.append(alternate);
     let pick;
     if(group){
       const count=group.chapters.filter(c=>c.number!==null).length;
-      pick=button(solo?"全部 "+count+" 话":"选话",()=>comicSeries.choose(group,issue.index),"homePick");
+      const browse=choice=>comicSeries.choose(group,choice.index);
+      pick=button(solo?"全部 "+count+" 话":shared?"目录":"选话",()=>shared?chooseLocation(group,last,browse):browse(issue),"homePick");
       pick.setAttribute("aria-haspopup","dialog");
       pick.setAttribute("aria-label","选话，共 "+count+" 话");
       pick.prepend(icon("grid"));
@@ -665,7 +718,7 @@ const room = (() => {
     const position = element("div","","readingPosition");
     const meter = element("progress","");
     meter.value=positionOf(last);
-    meter.setAttribute("aria-label",issue ? "本话进度" : "全书进度");
+    meter.setAttribute("aria-label",group ? "本话进度" : "全书进度");
     if(!issue && ["txt","epub","kindle"].includes(last.format)){
       const chapter=element("span","","currentChapter");
       chapter.book=last;
@@ -705,7 +758,7 @@ const room = (() => {
     }
     if (first) {
       const count=group.chapters.filter(c=>c.number!=null).length;
-      position.replaceChildren(element("p","共 "+count+" 话 · 从"+first.recent.label+"开始"));
+      position.replaceChildren(element("p","共 "+count+" 话 · 从"+issueName(first.recent)+"开始"));
     } else {
       const summary=element("div","","homeProgress");
       const percent=Math.round(meter.value*100)+"%";
@@ -720,14 +773,13 @@ const room = (() => {
       position.append(summary);
       if(total)position.append(total);
     }
-    if(solo && alternate)top.insertBefore(alternate,top.querySelector(".homeAdd"));
     resume.prepend(icon("library"));
     const heading=element("h2",title);
     heading.title=title;
     host.append(top,heading,position,actions);
-    if(issue && !first && (single || last.page===last.pages-1))
-      addNeighbors(solo?actions:host,issue,solo?resume:null);
-    const details=issue ? issues(issue,solo?pick:null) : null;
+    const steps=issue && !first && (single || last.page===last.pages-1)
+      ? addNeighbors(solo?actions:host,issue,solo?resume:null) : null;
+    const details=issue ? issues(issue,solo?{pick,header:top,steps}:null) : shared ? pick : null;
     const titleLink=element("button",title,"homeSeriesTitle");
     titleLink.append(icon("right"));
     titleLink.setAttribute("aria-haspopup","dialog");
@@ -745,7 +797,16 @@ const room = (() => {
       jacket.setAttribute("aria-haspopup","dialog");
       jacket.setAttribute("aria-label","查看《"+title+"》详情与选话");
     }
-    return {id:last.id,group,issue,first,solo};
+    if(single && shared){
+      const log=issueLog(group,last);
+      if(log){
+        $("homeIssues").classList.add("issuePages");
+        $("homeIssues").append(log.panel,log.preview);
+        $("homeIssues").hidden=false;
+        log.omit([],false);
+      }
+    }
+    return {id:last.id,group,issue,first,solo:solo || !!(single && shared)};
   }
   function positionOf(book){
     const page=book.displayPage??book.page;
@@ -753,7 +814,7 @@ const room = (() => {
       : (page+book.imageY/10000)/book.pages;
   }
   function readingShortcut(book,issue,title,detail){
-    const item=button("",()=>openBook(book,{issue}));
+    const item=button("",()=>resumeBook(book,issue));
     const cover=issue?.group.chapters.find(c=>c.number===null);
     bookCovers.mount(item,cover?.book||book,title,null,!!cover);
     const copy=element("span","","previousCopy");
@@ -780,10 +841,11 @@ const room = (() => {
     for(const book of recent){
       if(book===last || book.onShelf)continue;
       const issue=comicSeries.context(book);
-      if(issue?.group.chapters.some(c=>c.book.onShelf))continue;
-      const title=issue?issue.group.folder.split("/").at(-1):book.title;
+      const group=comicSeries.groupFor(book);
+      if(group?.chapters.some(c=>c.book.onShelf))continue;
+      const title=group?group.folder.split("/").at(-1):book.title;
       const page="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
-      const detail=issue?issue.group.chapters[issue.index].label+" · "+page:page;
+      const detail=issue?issue.group.chapters[issue.index].label+" · "+page:group?"共用进度 · "+page:page;
       const item=readingShortcut(book,issue,title,detail);
       item.dataset.book=book.id;
       if(!list.childElementCount)list.append(element("h2","最近读过"));
@@ -792,15 +854,17 @@ const room = (() => {
     }
     list.hidden=!list.childElementCount;
   }
-  // Build one record per unambiguous file. A duplicated issue number still
-  // needs a separate target, including when only one of the copies was read.
+  // One history row per content ID. Different files with the same number
+  // still need separate targets, even if only one of them was read.
   function issueLog(group,current,dialog=null){
-    const counts=new Map(),prior=[];
+    const counts=new Map(),seen=new Set(),prior=[];
     for(const c of group.chapters){
       const rank=(counts.get(c.number)||0)+1;
       counts.set(c.number,rank);
-      if(c.book.page==null || c.book.id===current.id || comicSeries.context(c.book)?.group!==group)continue;
+      if(c.book.page==null || c.book.id===current.id || comicSeries.groupFor(c.book)!==group)continue;
+      if(seen.has(c.book.id))continue;
       if(c.number===null && !dialog)continue;
+      seen.add(c.book.id);
       prior.push({chapter:c,rank,at:c.book.shelf?.lastReadAt||0});
     }
     if(!prior.length)return null;
@@ -830,11 +894,12 @@ const room = (() => {
     function entry({chapter:c,rank},shortcut=false,illustrated=false){
       const book=c.book;
       const extra=book.title && book.title!==c.label?" · "+book.title:"";
-      const label=counts.get(c.number)>1 ? c.label+" · "+rank+extra : c.label;
+      const issue=comicSeries.context(book);
+      const label=!issue ? "共用进度 · "+c.label+" 等" : counts.get(c.number)>1 ? c.label+" · "+rank+extra : c.label;
       const detail="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
       const row=button("",()=>{
         dialog?.close();
-        return openBook(book,{issue:{group,index:c.index}});
+        return resumeBook(book,issue);
       },shortcut?"previewIssue":"logEntry");
       row.dataset.book=book.id;
       row.title=label+" · "+detail;
@@ -845,15 +910,16 @@ const room = (() => {
       if(shortcut){
         if(illustrated)bookCovers.issueArt(row,book);
         const copy=element("span","","previousCopy");
-        copy.append(element("strong",label),element("span",detail),progress);
+        const name=!issue || counts.get(c.number)>1 ? label : issueName(c);
+        copy.append(element("strong",name),element("span",detail),progress);
         row.append(copy);
       }else row.append(element("strong",label),element("span",detail),progress,icon("right"));
       return row;
     }
     function omit(shown,illustrated=false){
       // The open grid already has direct shortcuts to nearby chapters.
-      const excluded=new Set(shown);
-      visible=prior.filter(item=>!excluded.has(item.chapter));
+      const excluded=new Set(shown.map(c=>c.book.id));
+      visible=prior.filter(item=>!excluded.has(item.chapter.book.id));
       panel.hidden=!visible.length;
       count.textContent=visible.length+" 条";
       if(preview){
@@ -961,5 +1027,5 @@ const room = (() => {
     ($("folderParent").hidden ? $("folderToggle") : $("folderParent")).click();
     return true;
   }
-  return { init, panel, empty, recent, icon, issueLog, libraryBack, swipe };
+  return { init, panel, empty, recent, icon, issueLog, resumeBook, libraryBack, swipe };
 })();

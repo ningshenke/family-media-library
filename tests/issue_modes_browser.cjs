@@ -59,9 +59,12 @@ async page=>{
   await first.waitFor();
   check((await id("comicIssue").innerText()).includes("039"),"next did not open chapter 39");
   await click(id("back"));
+  await page.setViewportSize({width:390,height:844});
   await jump(70);
   await first.waitFor();
   await click(id("back"));
+  check(await next.isVisible() && (await next.innerText()).includes("缺第 71 话"),
+    "Nearby grid suppressed the gap warning");
   await click(next);
   check((await dialog.innerText()).includes("没有第 71 话") &&
     await dialog.locator(".issueMatches button").count()===3,"gap or duplicate silently skipped");
@@ -69,6 +72,8 @@ async page=>{
   await jump(73);
   await first.waitFor();
   await click(id("back"));
+  check(await page.locator(".nearbyIssues [data-direction=prev][aria-haspopup=dialog]").isVisible(),
+    "Nearby grid suppressed duplicate choices");
   await click(page.locator(".nearbyIssues [data-direction=prev]"));
   check(await dialog.locator(".issueMatches button").count()===2,"duplicate didn't prompt");
   await page.keyboard.press("Escape");

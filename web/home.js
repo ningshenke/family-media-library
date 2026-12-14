@@ -419,12 +419,12 @@ const resumeDesk = (() => {
   }
   function bookRow(book) {
     const issue=comicSeries.context(book);
-    const group=issue?.group;
+    const group=comicSeries.groupFor(book);
     const title=group ? group.folder.split("/").at(-1) : book.title;
-    const chapter=group?.chapters[issue.index];
+    const chapter=issue && group.chapters[issue.index];
     const page=(book.displayPage??book.page)+1;
-    const detail=[chapter?.label||chapterTitle(book),"第 "+page+" / "+book.pages+" 页"].filter(Boolean).join(" · ");
-    const card=button("",()=>openBook(book,{issue}),"mediaResume");
+    const detail=[chapter?.label||(group?"共用进度":chapterTitle(book)),"第 "+page+" / "+book.pages+" 页"].filter(Boolean).join(" · ");
+    const card=button("",()=>room.resumeBook(book,issue),"mediaResume");
     card.dataset.kind="books";
     card.setAttribute("aria-label","继续阅读《"+title+"》 "+detail);
     const info=element("span","","mediaInfo");
@@ -460,8 +460,8 @@ const resumeDesk = (() => {
         if(kind!=="all" && entry.kind!==kind)continue;
         const card=entry.book?bookRow(entry.book):mediaCard(entry.item,entry.kind);
         card.addEventListener("click",()=>dialog.close(),{capture:true});
-        const issue=entry.book && comicSeries.context(entry.book);
-        const log=issue && room.issueLog(issue.group,entry.book,dialog);
+        const group=entry.book && comicSeries.groupFor(entry.book);
+        const log=group && room.issueLog(group,entry.book,dialog);
         if(log){
           const work=element("div","","recentSeries");
           work.append(card,log.panel);

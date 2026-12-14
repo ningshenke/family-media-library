@@ -34,8 +34,13 @@ def exercise(directory, args):
             client.call(path[i]+"/progress", "PUT", dict(page=1, revision=0))
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, account)
-        wait_for(lambda: visible("第038话") and visible("选话显示"), "nearby issues")
+        wait_for(lambda: visible("第038话") and visible("漫画选项"), "nearby issues")
         assert not slider() and visible("第036话") and visible("第040话") and not visible("第041话")
+        tap_control(adb, "text", "漫画选项")
+        wait_for(lambda: visible("切到连读"), "alternate mode in comic options")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: visible("第038话") and not visible("切到连读"), "Back from options")
+        assert client.call(path[38])["revision"] == 1
         tap_control(adb, "text", "选话，共 136 话")
         wait_for(lambda: visible("分话预览"), "directory display control")
         tap_control(adb, "text", "筛选与排序")
@@ -54,7 +59,7 @@ def exercise(directory, args):
         wait_for(lambda: visible("第038话"), "return from full directory")
         assert client.call(path[38])["revision"] == 1 and client.call(path[136])["revision"] == 0
         print("PASS preview toggle, last range, locate and Back in 136-issue directory", flush=True)
-        tap_control(adb, "text", "选话显示")
+        tap_control(adb, "text", "漫画选项")
         tap_control(adb, "text", "每组八话")
         wait_for(slider, "visible issue slider")
         tap_control(adb, "text", "选话")
