@@ -29,6 +29,7 @@ mod family_search;
 mod film_lookup;
 mod format;
 mod home;
+mod home_layout;
 mod kindle;
 mod kindle_html;
 mod library;
@@ -150,8 +151,11 @@ pub fn router(store: db::Store) -> Router {
         .route("/watch-history.js", get(|| async { javascript(include_str!("../../web/watch-history.js")) }))
         .route("/api/v1/watch-history", get(watch_history::list))
         .route("/api/v1/home", get(home::resume))
+        .route("/api/v1/me/home-layout",get(home_layout::get).put(home_layout::save).layer(axum::extract::DefaultBodyLimit::max(81920)))
         .route("/api/v1/home/arrivals", get(home::arrivals))
         .route("/home.js", get(|| async { javascript(include_str!("../../web/home.js")) }))
+        .route("/home-layout.js",get(|| async {javascript(include_str!("../../web/home-layout.js"))}))
+        .route("/home-layout.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/home-layout.css")) }))
         .route("/text-tools.js",get(|| async {javascript(include_str!("../../web/offline/text-tools.js"))}))
         .route("/text-tools.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/text-tools.css")) }))
         .route("/device-session.js",get(|| async {javascript(include_str!("../../web/offline/device-session.js"))}))

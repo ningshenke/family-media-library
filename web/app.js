@@ -190,13 +190,15 @@ async function loadCollection(view = collection) {
   section.inert = true;
   try {
     const account=token;
-    const [books, series] = await Promise.all([api("/books"), api("/comic-series?gallery=1"), updateBookTasks()]);
+    const [books, series, home] = await Promise.all([api("/books"), api("/comic-series?gallery=1"),
+      view==="shelf"?homeLayout.request():null,updateBookTasks()]);
     if (account!==token) return;
     bookGallery.close();
     shelfSelection.reset();
     homeShelf.clear();
     library = books;
     comicSeries.load(series, books);
+    homeLayout.reset(home);
     collection = view;
     reading = null;
     $("search").placeholder = view === "shelf" ? "在书架中查找" : "书名、作者、系列或标签";
@@ -205,7 +207,7 @@ async function loadCollection(view = collection) {
     await libraryFolders.display(view);
     panel("collection");
     if (view === "shelf") {
-      loadWatchHistory(true);
+      homeLayout.loading(loadWatchHistory(true));
       homeShelf.load();
     }
     else $("watchShelf").hidden = true;

@@ -139,6 +139,17 @@ fn history_item(row: &rusqlite::Row<'_>, work_details: bool) -> Result<Value> {
 // Preserve per-file records for the history dialog. Pick the latest available
 // file per work before testing for completion or applying the home card limit.
 pub(crate) fn works(db: &Connection, uid: i64) -> Result<Vec<Value>> {
+    home_works(db, uid, Default::default())
+}
+
+// Keep the regular twelve slots available. Requested older works, including
+// hidden ones needed for restoration, retain their most recent episode.
+pub(crate) fn home_works(
+    db: &Connection,
+    uid: i64,
+    mut tracked: std::collections::HashSet<&str>,
+) -> Result<Vec<Value>> {
+    let mut regular = 0;
     let mut query = db.prepare(&format!(
         "{HISTORY} WHERE h.user_id=?1
            AND (v.series_key IS NOT NULL OR v.group_id IS NOT NULL OR (p.position_ms>0 AND p.position_ms<p.duration_ms))
@@ -173,7 +184,11 @@ pub(crate) fn works(db: &Connection, uid: i64) -> Result<Vec<Value>> {
             (_, Some(id)) => format!("series/{id}"),
             _ => format!("file/{}", row.get::<_, String>(0)?),
         };
-        if !seen.insert(key) || row.get::<_, i64>(2)? == 0 {
+        if regular >= 12 && tracked.is_empty() {
+            break;
+        }
+        let wanted = tracked.remove(key.as_str());
+        if (!wanted && regular >= 12) || !seen.insert(key) || row.get::<_, i64>(2)? == 0 {
             continue;
         }
         let mut item = history_item(row, true)?;
@@ -200,8 +215,8 @@ pub(crate) fn works(db: &Connection, uid: i64) -> Result<Vec<Value>> {
             item["following"] = Value::Array(choices);
         }
         works.push(item);
-        if works.len() >= 12 {
-            break;
+        if !wanted {
+            regular += 1;
         }
     }
     Ok(works)

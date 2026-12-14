@@ -17,6 +17,7 @@ pub struct ResumeOptions {
     extended: bool,
     works: bool,
     chapters: bool,
+    layout: bool,
 }
 
 pub async fn resume(
@@ -33,6 +34,17 @@ pub async fn resume(
             let uid = user(&tx, &key)?.id;
             // The compact response is also used by installed clients and the music page.
             let videos = watch_history::resume(&tx, uid, if options.extended { 24 } else { 4 })?;
+            let (revision, layout) = if options.extended && options.layout {
+                crate::home_layout::load(&tx, uid)?
+            } else {
+                Default::default()
+            };
+            let audio_keys = |kind: &str| {
+                layout
+                    .tracked()
+                    .filter_map(|k| k.strip_prefix(kind))
+                    .collect::<Vec<_>>()
+            };
             let mut audio = Vec::new();
             if music {
                 audio.extend(listening(
@@ -40,6 +52,7 @@ pub async fn resume(
                     uid,
                     true,
                     if options.extended { 12 } else { 1 },
+                    &audio_keys("music/"),
                 )?);
             }
             if books {
@@ -48,15 +61,28 @@ pub async fn resume(
                     uid,
                     false,
                     if options.extended { 12 } else { 2 },
+                    &audio_keys("headset/"),
                 )?);
             }
             let mut result = json!({"videos":videos,"audio":audio});
             if options.extended {
+                if options.layout {
+                    result["layoutRevision"] = json!(revision);
+                }
                 if options.chapters {
-                    result["chapters"] = chapter_labels(&tx, uid)?;
+                    result["chapters"] = chapter_labels(&tx, uid, &layout)?;
                 }
                 if options.works {
-                    result["videoWorks"] = Value::Array(watch_history::works(&tx, uid)?);
+                    result["videoWorks"] = Value::Array(watch_history::home_works(
+                        &tx,
+                        uid,
+                        layout
+                            .tracked()
+                            .filter(|key| {
+                                matches!(key.split_once('/'), Some(("file" | "film" | "series", _)))
+                            })
+                            .collect(),
+                    )?);
                 }
                 // A foregrounded home can notice a newer chapter on a second device
                 // without reloading all book metadata on every window switch.
@@ -80,7 +106,8 @@ pub async fn resume(
 // Only request labels for the resume carousel, not a ToC for every book.
 // Match the saved revision so a concurrent device cannot put a new chapter
 // title alongside an old page number in the already loaded shelf.
-fn chapter_labels(db: &Connection, uid: i64) -> Result<Value> {
+fn chapter_labels(db: &Connection, uid: i64, layout: &crate::home_layout::Layout) -> Result<Value> {
+    let (pinned, hidden) = layout.reading_priority()?;
     let mut recent = db.prepare(
         "SELECT p.book, b.format, p.page, p.offset, p.revision,
            (SELECT prefix FROM txt_rule_edits t WHERE t.user_id=p.user_id AND t.book=p.book
@@ -92,7 +119,9 @@ fn chapter_labels(db: &Connection, uid: i64) -> Result<Value> {
            AND NOT EXISTS(SELECT 1 FROM shelf_marks m
                           WHERE m.user_id=?1 AND m.book=p.book AND m.mark='finished')
            AND NOT EXISTS(SELECT 1 FROM epub_layouts e WHERE e.book=b.id AND e.page_order!='[]')
-         ORDER BY max(p.updated_at,coalesce(o.opened_at,0)) DESC,b.title,b.id LIMIT 8",
+           AND p.book NOT IN (SELECT value FROM json_each(?3))
+         ORDER BY p.book IN (SELECT value FROM json_each(?2)) DESC,
+                  max(p.updated_at,coalesce(o.opened_at,0)) DESC,b.title,b.id LIMIT 8",
     )?;
     let mut custom = db.prepare(
         "SELECT title FROM txt_headings WHERE book=? AND prefix=? AND (page,offset)<=(?,?)
@@ -103,7 +132,7 @@ fn chapter_labels(db: &Connection, uid: i64) -> Result<Value> {
          ORDER BY number DESC LIMIT 1",
     )?;
     let mut labels = serde_json::Map::new();
-    let mut rows = recent.query([uid])?;
+    let mut rows = recent.query(params![uid, pinned, hidden])?;
     while let Some(row) = rows.next()? {
         let book: String = row.get(0)?;
         let format: String = row.get(1)?;
@@ -147,7 +176,13 @@ fn chapter_labels(db: &Connection, uid: i64) -> Result<Value> {
 // Queue playback mirrors its current position into the album record. Reopen
 // the original list only when that exact position is still part of the queue.
 // For a finished audiobook chapter use the same successor as /listen.
-fn listening(db: &Connection, uid: i64, music: bool, limit: i64) -> Result<Vec<Value>> {
+fn listening(
+    db: &Connection,
+    uid: i64,
+    music: bool,
+    limit: i64,
+    tracked: &[&str],
+) -> Result<Vec<Value>> {
     let mut query = db.prepare(
         "WITH recent AS (
             SELECT p.book,p.position_ms,p.duration_ms,p.updated_at,coalesce(t.saved_ms,p.updated_at*1000) AS saved_ms,
@@ -172,25 +207,34 @@ fn listening(db: &Connection, uid: i64, music: bool, limit: i64) -> Result<Vec<V
         WHERE d.available AND NOT EXISTS(
             SELECT 1 FROM archived_media a
             WHERE a.item=d.id AND a.kind=CASE WHEN ?2 THEN 'music' ELSE 'audiobooks' END)
-        ORDER BY r.saved_ms DESC,r.queued DESC,r.book LIMIT ?3",
+        ORDER BY r.book IN (SELECT value FROM json_each(?4)) DESC,
+                 r.saved_ms DESC,r.queued DESC,r.book LIMIT ?3",
     )?;
-    let rows = query.query_map(params![uid, music, limit], |row| {
-        let position: i64 = row.get(4)?;
-        let duration: i64 = row.get(5)?;
-        let next = position == duration;
-        Ok(json!({
-            "id":row.get::<_,String>(0)?,
-            "title":row.get::<_,String>(1)?,
-            "artist":row.get::<_,String>(2)?,
-            "album":row.get::<_,String>(3)?,
-            "positionMs":if next { 0 } else { position },
-            "durationMs":if next { 0 } else { duration },
-            "queue":row.get::<_,bool>(6)?,
-            "updatedAt":row.get::<_,i64>(7)?,
-            "updatedAtMs":row.get::<_,i64>(8)?,
-            "music":music
-        }))
-    })?;
+    let rows = query.query_map(
+        params![
+            uid,
+            music,
+            limit + tracked.len() as i64,
+            serde_json::to_string(tracked).map_err(crate::db::Error::internal)?
+        ],
+        |row| {
+            let position: i64 = row.get(4)?;
+            let duration: i64 = row.get(5)?;
+            let next = position == duration;
+            Ok(json!({
+                "id":row.get::<_,String>(0)?,
+                "title":row.get::<_,String>(1)?,
+                "artist":row.get::<_,String>(2)?,
+                "album":row.get::<_,String>(3)?,
+                "positionMs":if next { 0 } else { position },
+                "durationMs":if next { 0 } else { duration },
+                "queue":row.get::<_,bool>(6)?,
+                "updatedAt":row.get::<_,i64>(7)?,
+                "updatedAtMs":row.get::<_,i64>(8)?,
+                "music":music
+            }))
+        },
+    )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 

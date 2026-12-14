@@ -12,6 +12,7 @@ const room = (() => {
     previous: "M6 5v14M19 5v14L9 12Z",
     next: "M18 5v14M5 5v14l10-7Z",
     close: "M6 6l12 12M18 6 6 18",
+    hide: "M3 3l18 18M9 5.5Q18 3 22 12q-1 2-3 4M5.5 7Q3 9 2 12q5 9 14 6M10 10a3 3 0 0 0 4 4",
     collapse: "M5 9l7 7 7-7",
     shelf: "M4 4v16M9 4v16M14 5l5 15M2 20h20",
     library: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
@@ -505,7 +506,7 @@ const room = (() => {
       const key=comicSeries.context(book)?.group || book.id;
       if(!distinct.has(key) || updated(book)>updated(distinct.get(key)))distinct.set(key,book);
     }
-    const recent=[...distinct.values()].sort((a,b)=>updated(b)-updated(a)).slice(0,8);
+    const recent=homeLayout.selectBooks([...distinct.values()]).slice(0,8);
     if(!recent.length && !first)return;
     const current=Math.max(0,recent.indexOf(selected));
     const last=first?.book ?? recent[current];

@@ -12,8 +12,8 @@ def rollback(source, destination):
     copy = destination / "reader.sqlite3"
     if version == 62:
         return copy
-    if version not in (63, 64, 65):
-        raise ValueError("Expected database schema 62 through 65")
+    if version not in (63, 64, 65, 66):
+        raise ValueError("Expected database schema 62 through 66")
     # Older binaries ignore the extra table. Re-upgrading creates it only
     # if absent, so original poster choices survive use of the old client.
     with closing(sqlite3.connect(copy)) as db:

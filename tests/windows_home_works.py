@@ -1,5 +1,6 @@
 """Home cards choose a work without losing another episode or cut's progress."""
 import argparse
+import hashlib
 from contextlib import closing
 from pathlib import Path
 import secrets
@@ -87,6 +88,24 @@ def exercise(root, args):
         scan_video(admin)
         assert admin.call(home)["videoWorks"][0]["id"] == long_show[-2]["id"]
         print("PASS grouping before the history limit, missing episode falls back to available file")
+
+        prefs = admin.call("/me/home-layout")
+        pinned = ["series/" + long_show[0]["series"]["id"],
+                  "film/" + summary["videoWorks"][1]["versionGroup"]["id"]]
+        admin.call("/me/home-layout", "PUT", dict(prefs, layout=dict(pinned=pinned, hidden=[], order=[])))
+        ids = []
+        for i in range(14):
+            clip = data + b"extra" + bytes([i])
+            (root/"videos"/f"江岸旅行{i:02d}.webm").write_bytes(clip)
+            ids.append(hashlib.sha256(clip).hexdigest())
+        scan_video(admin)
+        for ident in ids:
+            save(admin, ident, 2000)
+        recent = admin.call(home)["videoWorks"]
+        assert len(recent) == 12 and all(v["id"] in ids for v in recent)
+        extended = admin.call(home + "&layout=true")["videoWorks"]
+        assert [v["id"] for v in extended[12:]] == [long_show[-2]["id"], versions[0]]
+        print("PASS two pinned works beyond the 12 most recent works and unchanged legacy response")
 
 
 if __name__ == "__main__":

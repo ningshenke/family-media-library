@@ -43,15 +43,6 @@ pub struct Change {
     layout: Layout,
 }
 
-fn owner(db: &Connection, id: i64) -> Result<String> {
-    let instance: String = db.query_row(
-        "SELECT value FROM instance_identity WHERE singleton=1",
-        [],
-        |row| row.get(0),
-    )?;
-    Ok(format!("{instance}/{id}"))
-}
-
 fn snapshot(db: &Connection, id: i64) -> Result<Json<Value>> {
     let mut statement = db.prepare(
         "SELECT slot, revision, layout FROM reading_presets WHERE user_id=? ORDER BY slot",
@@ -63,7 +54,9 @@ fn snapshot(db: &Connection, id: i64) -> Result<Json<Value>> {
             serde_json::from_str(&row.get::<_, String>(2)?).map_err(Error::internal)?;
         items.push(json!({"slot":row.get::<_,String>(0)?, "revision":row.get::<_,String>(1)?, "layout":layout}));
     }
-    Ok(Json(json!({"owner":owner(db,id)?, "items":items})))
+    Ok(Json(
+        json!({"owner":crate::auth::preference_owner(db,id)?, "items":items}),
+    ))
 }
 
 pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
@@ -83,7 +76,7 @@ pub async fn save(
 fn save_layout(db: &mut Connection, key: &str, change: Change) -> Result<Json<Value>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let id = user(&tx, key)?.id;
-    if owner(&tx, id)? != change.owner {
+    if crate::auth::preference_owner(&tx, id)? != change.owner {
         return Err(Error::conflict("家庭库或账号已切换，请重新登录。"));
     }
     if !matches!(change.slot.as_str(), "day" | "night" | "long") || !change.layout.valid() {

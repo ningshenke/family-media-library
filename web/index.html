@@ -85,6 +85,8 @@
     <link rel="stylesheet" href="/sound-library.css" />
     <link rel="stylesheet" href="/offline/cinema.css" />
     <link rel="stylesheet" href="/offline/listening.css" />
+    <link rel="stylesheet" href="/home-layout.css" />
+    <script src="/home-layout.js" defer></script>
     <script src="/home.js" defer></script>
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
@@ -391,6 +393,7 @@
           <dialog id="readingMenu" aria-labelledby="readingMenuTitle"></dialog>
           <dialog id="recentActivity" aria-labelledby="recentActivityTitle"></dialog>
         </div>
+        <dialog id="homeEditor" aria-labelledby="homeEditorTitle"></dialog>
         <div class="titleRow collectionHeading">
           <div class="bookHeading">
             <h1 id="collectionTitle"></h1>
@@ -407,6 +410,7 @@
             <details id="bookActions" class="flyout">
               <summary aria-label="更多书籍操作" title="更多书籍操作" data-icon="dots"></summary>
               <div id="moreBookActions">
+                <button id="editHome" data-icon="order" hidden>整理首页</button>
                 <button id="showNotes" data-icon="note">我的笔记</button>
                 <button id="showBookmarks" data-icon="bookmark">我的书签</button>
                 <button id="batchBooksOpen" data-icon="library" hidden>批量编辑资料</button>

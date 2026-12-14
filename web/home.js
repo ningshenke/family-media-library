@@ -28,7 +28,7 @@ const homeShelf = (() => {
 
   function clear(signOut=false) {
     resumeDesk.reset();
-    if(signOut)preferred=null;
+    if(signOut){preferred=null;homeLayout.reset();}
     request?.abort();
     request=null;
     discardCards();
@@ -196,7 +196,7 @@ const homeShelf = (() => {
 const resumeDesk = (() => {
   const dialog=document.getElementById("recentActivity");
   const kinds={all:"全部",books:"阅读",videos:"影视",music:"音乐",headset:"有声书"};
-  let books=[],media=[],releases=[],newest=0,earlier=false;
+  let books=[],media=[],releases=[],earlier=false;
   const playedAt=item=>item.updatedAtMs ?? (item.updatedAt || 0)*1000;
   const byTime=(a,b)=>b.at-a.at;
 
@@ -216,7 +216,9 @@ const resumeDesk = (() => {
     showChapter();
     books=list.filter(b=>b.page!=null && b.shelf?.mark!=="finished")
       .map(book=>({kind:"books",at:book.shelf?.lastReadAt||0,book}))
-      .sort(byTime).slice(0,24);
+      .sort(byTime);
+    homeLayout.rememberBooks(books);
+    books=books.slice(0,24);
     layout();
   }
   function timeline(videos,audio) {
@@ -274,14 +276,13 @@ const resumeDesk = (() => {
     showChapter();
     media=timeline(data.videos,data.audio);
     const films=(data.videoWorks || data.videos).map(continueWork).filter(Boolean);
-    const available=timeline(films,data.audio);
-    newest=available[0]?.at||0;
+    const available=homeLayout.arrange(timeline(films,data.audio));
     const picks=[],kindsSeen=new Set(),worksSeen=new Set();
     // Offer each active media type a slot before filling unused slots.
     for(const primary of [true,false])for(const entry of available){
       if(picks.length===3)break;
       const {kind,item}=entry;
-      if(primary && kindsSeen.has(kind))continue;
+      if(primary && kindsSeen.has(kind) && !homeLayout.hasPin(entry))continue;
       const key=item.series?"series/"+item.series.id:item.versionGroup?"film/"+item.versionGroup.id:kind+"/"+item.id;
       if(worksSeen.has(key))continue;
       kindsSeen.add(kind);
@@ -292,11 +293,12 @@ const resumeDesk = (() => {
     const readingVisible=!$("lastReading").hidden;
     // An unopened comic is a suggestion, never more recent than actual playback.
     // Use the most recent saved book, not a temporary carousel selection.
-    const featured=!readingVisible || !books.length || newest>books[0].at;
+    const firstBook=homeLayout.lead();
+    const featured=!readingVisible || !firstBook || (available.length && homeLayout.compare(available[0],firstBook)<0);
     const shared=featured && readingVisible;
     $("watchShelfCards").classList.toggle("mixed",shared && !!picks.length);
     $("watchShelfCards").classList.toggle("screening",featured && !!picks.length);
-    return picks.sort(byTime).map((e,i)=>{
+    return picks.sort(homeLayout.compare).map((e,i)=>{
       if(featured && (!shared || i===0))return feature(e,i===0);
       const card=mediaCard(e.item,e.kind);
       if(e.item.next)card.querySelector(".mediaTime").textContent="下一集";
@@ -309,6 +311,7 @@ const resumeDesk = (() => {
   function layout() {
     const reading=$("homeReading"),play=$("watchShelf"),parent=$("homeResume");
     reading.hidden=$("lastReading").hidden;
+    homeLayout.recovery(reading.hidden && !$("watchShelfCards").childElementCount);
     if(dialog.open)return;
     const first=!play.hidden && $("watchShelfCards").classList.contains("mixed");
     parent.classList.toggle("mediaFirst",first);
@@ -345,7 +348,7 @@ const resumeDesk = (() => {
   function reset() {
     $("readingMenu").close();
     $("readingMenu").replaceChildren();
-    books=[];media=[];chapters={};newest=0;earlier=false;
+    books=[];media=[];chapters={};earlier=false;
     close();
     release();
     $("watchShelf").hidden=true;
@@ -380,7 +383,13 @@ const resumeDesk = (() => {
     const dismiss=button("",close,"recentClose");
     dismiss.setAttribute("aria-label","关闭最近使用");
     dismiss.append(room.icon("close"));
-    top.append(title,dismiss);
+    top.append(title);
+    if(homeLayout.enabled()){
+      const edit=button("整理首页",()=>{ close();homeLayout.open(); },"editRecent");
+      edit.setAttribute("aria-haspopup","dialog");
+      top.append(edit);
+    }
+    top.append(dismiss);
     const tabs=element("div","","recentKinds"),rows=element("div","","recentRows");
     function draw(kind) {
       for(const fn of releases)fn?.();

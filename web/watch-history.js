@@ -118,12 +118,13 @@ async function loadWatchHistory(shelf,before,refresh = false) {
   const query = new URLSearchParams({works:"true"});
   if (before) query.set("before",String(before));
   try {
-    const data = await api(shelf ? "/home?extended=true&works=true&chapters=true" : "/watch-history?" + query,"GET",undefined,request.signal);
+    const data = await api(shelf ? "/home?extended=true&works=true&chapters=true&layout=true" : "/watch-history?" + query,"GET",undefined,request.signal);
     if (request.signal.aborted || !user || (shelf && collection !== "shelf")) return;
     if (shelf) {
-      if (refresh && data.lastReadAt && !busy && !document.hidden && !$("home").hidden &&
-          !$("collection").hidden && !document.querySelector("dialog[open],.flyout[open]") &&
-          !library.some(b=>b.page!=null && b.shelf?.lastReadAt>=data.lastReadAt)) {
+      const changed=data.layoutRevision!=null && data.layoutRevision!==homeLayout.revision();
+      const newer=data.lastReadAt && !library.some(b=>b.page!=null && b.shelf?.lastReadAt>=data.lastReadAt);
+      if (refresh && (newer || changed) && !busy && !document.hidden && !$("home").hidden &&
+          !$("collection").hidden && !document.querySelector("dialog[open],.flyout[open]")) {
         await action(()=>loadCollection("shelf"));
         return;
       }

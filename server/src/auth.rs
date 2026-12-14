@@ -14,6 +14,15 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 
+pub(crate) fn preference_owner(db: &Connection, id: i64) -> Result<String> {
+    let instance: String = db.query_row(
+        "SELECT value FROM instance_identity WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(format!("{instance}/{id}"))
+}
+
 pub fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
