@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 #[serde(default)]
 pub struct ResumeOptions {
     extended: bool,
+    works: bool,
 }
 
 pub async fn resume(
@@ -50,6 +51,9 @@ pub async fn resume(
             }
             let mut result = json!({"videos":videos,"audio":audio});
             if options.extended {
+                if options.works {
+                    result["videoWorks"] = Value::Array(watch_history::works(&tx, uid)?);
+                }
                 // A foregrounded home can notice a newer chapter on a second device
                 // without reloading all book metadata on every window switch.
                 let latest: i64 = tx.query_row(
@@ -152,7 +156,9 @@ fn latest_films(db: &Connection) -> Result<Vec<Value>> {
     // insertion order. A rowid is unique so the poster choice is unambiguous.
     let mut query = db.prepare(
         "SELECT v.id,coalesce(v.group_title,v.series,v.title),v.group_id,
-                CASE WHEN v.group_id IS NULL THEN v.series_key END,count(*),max(f.rowid)
+                CASE WHEN v.group_id IS NULL THEN v.series_key END,count(*),max(f.rowid),
+                count(DISTINCT coalesce(v.season_name,v.season)),
+                count(DISTINCT json_array(coalesce(v.season_name,v.season),v.episode))
          FROM videos f JOIN video_editions v ON v.id=f.id
          WHERE EXISTS(SELECT 1 FROM video_files p WHERE p.video=f.id)
            AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='videos' AND a.item=f.id)
@@ -165,7 +171,9 @@ fn latest_films(db: &Connection) -> Result<Vec<Value>> {
             "title":row.get::<_,String>(1)?,
             "group":row.get::<_,Option<String>>(2)?,
             "series":row.get::<_,Option<String>>(3)?,
-            "count":row.get::<_,i64>(4)?
+            "count":row.get::<_,i64>(4)?,
+            "seasons":row.get::<_,i64>(6)?,
+            "episodes":row.get::<_,i64>(7)?
         }))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -139,9 +139,9 @@ const filmLibrary = (() => {
     const rows=await api("/videos?"+new URLSearchParams(filter));
     const first=rows[0];
     if(!first || (family || "file/"+hit.id)!==keyOf(first))
-      throw Error("影片分组已变化，请重新搜索。");
+      throw Error("影片分组已变化，请刷新。");
     const work=describe(keyOf(first),rows,"");
-    if(!work.best)throw Error("影片已移出当前库，请重新搜索。");
+    if(!work.best)throw Error("影片已移出当前库，请刷新。");
     if(!hit.watch?.whole){
       work.target=rows.find(v=>v.id===hit.id && v.available);
       if(!work.target)throw Error("这一集或版本已移出当前库，请重新搜索。");
@@ -151,7 +151,7 @@ const filmLibrary = (() => {
   }
   function playbackTarget(work){
     if(work.target)return work.target;
-    const next=work.series && finishedVideo(work.best) && followingEpisode(work.rows,work.best);
+    const next=work.series && work.best && finishedVideo(work.best) && followingEpisode(work.rows,work.best);
     return next || work.best;
   }
   async function playHit(hit){
@@ -160,7 +160,7 @@ const filmLibrary = (() => {
   }
   async function showHit(hit,updating=false){
     const work=await searchWork(hit);
-    if($("familyResults").hidden || (updating && (hit!==searchDetail || !$("filmWork").open)))return;
+    if((hit.home ? $("home").hidden : $("familyResults").hidden) || (updating && (hit!==searchDetail || !$("filmWork").open)))return;
     searchDetail=hit;
     openWork(work,updating);
   }
@@ -291,7 +291,7 @@ const filmLibrary = (() => {
       const nav=element("div","","workSeasons"),tiles=element("div","","workEpisodes");
       content.append(nav,tiles);
       episodeBrowser(nav,tiles,seasonsOf(work.rows),{
-        current:work.best,initial:limited?work.match[0]:work.best||work.rows[0],state:episodeState,
+        current:work.best,initial:limited?work.match[0]:playbackTarget(work)||work.rows[0],state:episodeState,
         row:(v,variant)=>episodeRow(v,variant,limited && matches.has(v),expanded),
         play:v=>action(()=>openVideo(v,true,true))
       });

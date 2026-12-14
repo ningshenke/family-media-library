@@ -16,7 +16,7 @@ function clockTime(ms) {
 }
 
 async function listVideos() {
-  if(!$("familyResults").hidden)return filmLibrary.refreshHit();
+  if(!$("familyResults").hidden || (!$("collection").hidden && $("filmWork").open))return filmLibrary.refreshHit();
   const account = token;
   const result = await api("/videos");
   if (token !== account || $("videos").hidden) return;

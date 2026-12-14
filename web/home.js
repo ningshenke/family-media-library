@@ -110,8 +110,9 @@ const homeShelf = (() => {
       picture.append(room.icon(film?"film":music?"music":"headset"),element("strong",title));
       cover.append(picture,room.icon("play"));
       card.append(cover,button(title,play,"arrivalName"));
-      note=film ? item.series ? "剧集 · "+item.count+" 个文件" : item.group ? item.count+" 个版本" : "电影"
-        : item.count+(music?" 首歌":" 章");
+      if(!film)note=item.count+(music?" 首歌":" 章");
+      else if(item.series)note=item.seasons?item.seasons+" 季 · "+item.episodes+" 集":"剧集 · "+item.count+" 个文件";
+      else note=item.group ? item.count+" 个版本" : "电影";
     }
     card.title=title+" · "+note;
     card.append(element("span",note,"arrivalNote"));
@@ -127,6 +128,9 @@ const homeShelf = (() => {
     const kinds=Object.keys(labels).filter(k=>sections[k]?.length);
     host.hidden=!kinds.length && !unavailable;
     if(host.hidden || $("home").hidden)return;
+    // Keep keyboard order consistent with the visible shelves.
+    const anchor=!library.length && kinds.length ? $("home") : $("expandShelf");
+    if(host.previousElementSibling!==anchor)anchor.after(host);
     columns=capacity();
     if(kinds.length) {
       // When every recent title is already on the shelf above, open a
@@ -192,7 +196,7 @@ const homeShelf = (() => {
 const resumeDesk = (() => {
   const dialog=document.getElementById("recentActivity");
   const kinds={all:"全部",books:"阅读",videos:"影视",music:"音乐",headset:"有声书"};
-  let books=[],media=[],releases=[];
+  let books=[],media=[],releases=[],newest=0,earlier=false;
   const phone=matchMedia("(max-width: 720px)");
   const byTime=(a,b)=>b.at-a.at;
 
@@ -202,40 +206,94 @@ const resumeDesk = (() => {
       .sort(byTime).slice(0,24);
     layout();
   }
+  function timeline(videos,audio) {
+    // Watch sequence is authoritative within videos. A clock correction must
+    // not reorder two episodes when interleaving the audio timestamps.
+    let ceiling=Infinity;
+    const films=videos.map(item=>{
+      ceiling=Math.min(ceiling,(item.updatedAt||0)*1000);
+      return {kind:"videos",at:ceiling,item};
+    });
+    return films.concat(audio.map(item=>({
+      kind:item.music?"music":"headset",at:(item.updatedAt||0)*1000,item
+    }))).sort(byTime);
+  }
+
+  function continueWork(item){
+    if(!item.following)return item;
+    const episodes=[...seasonsOf([item,...item.following]).values()].flat();
+    const next=followingEpisode(episodes,item);
+    if(!next)return null;
+    const fresh=!next.positionMs || next.positionMs===next.durationMs;
+    return {...next,updatedAt:item.updatedAt,next:fresh,
+      positionMs:fresh?0:next.positionMs,durationMs:fresh?0:next.durationMs};
+  }
+
+  function feature({kind,item},lead){
+    const play=mediaCard(item,kind);
+    if(!lead && kind!=="videos")return play;
+    if(item.next)play.querySelector(".mediaTime").textContent="上一集已看完";
+    const box=element("div","",lead?"spotlight":"resumeFilm");
+    box.append(play);
+    if(lead){
+      const action=element("span",item.next?"播放下一集":kind==="videos"?"继续观看":"继续收听","resumeAction");
+      action.prepend(room.icon("play"));
+      play.append(action);
+    }
+    if(kind==="videos"){
+      const family=item.series?"series/"+item.series.id:item.versionGroup?"film/"+item.versionGroup.id:null;
+      if(!lead)play.querySelector(".mediaArt").append(room.icon("play"));
+      const label=item.series?"选集":item.versionGroup?"版本":"详情";
+      const details=button(label,()=>filmLibrary.showHit({
+        id:item.id,home:true,watch:{family,whole:true}
+      }),"resumeChoice");
+      details.prepend(room.icon(item.series?"grid":item.versionGroup?"list":"dots"));
+      details.setAttribute("aria-label",label+" · "+play.querySelector("strong").textContent);
+      details.setAttribute("aria-haspopup","dialog");
+      box.append(details);
+    }
+    return box;
+  }
+
   function playback(data) {
-    // Media dates are Unix seconds. The reader records milliseconds.
-    media=[...data.videos,...data.audio].map(item=>({
-      kind:item.mime?"videos":item.music?"music":"headset",at:(item.updatedAt||0)*1000,item
-    })).sort(byTime);
-    const picks=[],seen=new Set();
-    // A run of episodes from one show must not push music and books off the phone.
-    for (const entry of media) {
-      if (seen.has(entry.kind)) continue;
-      picks.push(entry);
-      seen.add(entry.kind);
-    }
-    const series=new Set(picks.map(e=>e.item.series?.id).filter(Boolean));
-    for (const entry of media) {
+    media=timeline(data.videos,data.audio);
+    const films=(data.videoWorks || data.videos).map(continueWork).filter(Boolean);
+    const available=timeline(films,data.audio);
+    newest=available[0]?.at||0;
+    const picks=[],kindsSeen=new Set(),worksSeen=new Set();
+    // Offer each active media type a slot before filling unused slots.
+    for(const primary of [true,false])for(const entry of available){
       if(picks.length===3)break;
-      const key=entry.item.series?.id;
-      if(!picks.includes(entry) && !(key && series.has(key))) {
-        picks.push(entry);
-        if(key)series.add(key);
-      }
+      const {kind,item}=entry;
+      if(primary && kindsSeen.has(kind))continue;
+      const key=item.series?"series/"+item.series.id:item.versionGroup?"film/"+item.versionGroup.id:kind+"/"+item.id;
+      if(worksSeen.has(key))continue;
+      kindsSeen.add(kind);
+      worksSeen.add(key);
+      picks.push(entry);
     }
-    return picks.sort(byTime).map(e=>mediaCard(e.item,e.kind));
+    earlier=media.some(e=>!picks.some(p=>p.kind===e.kind && p.item.id===e.item.id));
+    const featured=$("lastReading").hidden;
+    $("watchShelfCards").classList.toggle("screening",featured && !!picks.length);
+    return picks.sort(byTime).map((e,i)=>featured?feature(e,i===0):mediaCard(e.item,e.kind));
+  }
+  function hasHistory(){
+    return media.length>0;
   }
   function layout() {
     const reading=$("homeReading"),play=$("watchShelf"),parent=$("homeResume");
     reading.hidden=$("lastReading").hidden;
     if(dialog.open)return;
-    const first=phone.matches && !play.hidden && media.length && media[0].at>(books[0]?.at||0);
+    const first=phone.matches && !play.hidden && newest>(books[0]?.at||0);
     const target=first ? play : reading;
     if(parent.firstElementChild!==target)parent.prepend(target);
     const head=play.querySelector(".resumeHeading");
     const slot=play.hidden ? reading.querySelector(".recentHead") : head;
     const trigger=parent.querySelector(".recentListLink");
-    if(!slot || books.length+media.length<2)trigger?.remove();
+    const historyOnly=!play.hidden && !$("watchShelfCards").childElementCount;
+    play.classList.toggle("historyOnly",historyOnly);
+    head.querySelector("h2").textContent=historyOnly?"观看记录":"继续播放";
+    if(!slot || (!earlier && books.length+media.length<2))trigger?.remove();
     else if(trigger?.parentElement!==slot) {
       const open=trigger || button("最近使用",show,"recentListLink");
       if(!trigger) {
@@ -259,7 +317,7 @@ const resumeDesk = (() => {
     dialog.replaceChildren();
   }
   function reset() {
-    books=[];media=[];
+    books=[];media=[];newest=0;earlier=false;
     close();
     release();
     $("watchShelf").hidden=true;
@@ -322,5 +380,5 @@ const resumeDesk = (() => {
   }
   dialog.addEventListener("close",()=>{if(!dialog.open){release();layout();}});
   dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
-  return {reading,playback,layout,reset};
+  return {reading,playback,layout,reset,hasHistory};
 })();

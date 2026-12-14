@@ -29,10 +29,22 @@ def exercise(root, args):
 
     with windows_host(root, args.host, setup=True) as (guest, code):
         login = dict(name="mobile", password=secrets.token_hex(12))
-        client, episodes, _, _ = seed_catalog(guest, code, login)
+        client, episodes, cuts, _ = seed_catalog(guest, code, login)
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, login)
-        wait_for(lambda: find("我的书架"), "home")
+        tap("版本 · 群山回响")
+        wait_for(lambda: find("继续观看 · 导演版"), "home edition details")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap("继续观看《群山回响》")
+
+        def cut_position(index):
+            return client.call("/videos?id=" + cuts[index])[0]["progress"]["positionMs"]
+
+        wait_for(lambda: cut_position(1) > 12500, "home playback of director cut")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: find("版本 · 群山回响"), "Back to home")
+        assert cut_position(0) == 0
+        print("PASS home edition panel, Back, playback and independent position", flush=True)
         tap("")
         adb("shell", "input", "text", "S01E02")
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
