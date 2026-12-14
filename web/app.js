@@ -533,7 +533,7 @@ document.addEventListener("keydown", (e) => {
     e.metaKey ||
     document.querySelector('dialog[open]') ||
     e.target.closest("select,input,textarea,[contenteditable]") ||
-    (e.target.closest("button") && !e.target.closest("#readingDock,#exitReadingFocus"))
+    (e.target.closest("button") && !e.target.closest("#readingDock,#exitReadingFocus,#comicSurface"))
   )
     return;
   const step = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];

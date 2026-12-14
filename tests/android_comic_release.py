@@ -49,6 +49,24 @@ def sign_in(adb, account):
     adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
 
+def focus_back(adb, point, label):
+    def visible():
+        return any(n.get("text") == label for n in controls(adb))
+
+    def hidden():
+        nodes = controls(adb)
+        return any(n.get("class") == "android.webkit.WebView" for n in nodes) and all(
+            n.get("text") != label for n in nodes)
+
+    wait_for(visible, "toolbar before focus")
+    adb("shell", "input", "tap", *point)
+    time.sleep(.5)
+    wait_for(hidden, "tap hides " + label)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(visible, "Back restores " + label)
+    print("PASS Android tap and Back, restored " + label, flush=True)
+
+
 def exercise(root, args):
     adb = install_emulator_apk(args)
     folder = root / "books" / "山水记"
@@ -127,6 +145,10 @@ def exercise(root, args):
         print("PASS Android same-page restoration and adjacent PDF buttons", flush=True)
         width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
         point = [str(width//2), str(height//2)]
+
+        before_focus = position(1)
+        focus_back(adb, point, "连读")
+        assert position(1) == before_focus
         before = position(1)
         adb("shell", "input", "tap", *point)
         adb("shell", "input", "tap", *point)
@@ -142,6 +164,9 @@ def exercise(root, args):
         wait_for(lambda: position(1)[:2] == (1-second, None), "paged volume turn")
         tap_control(adb, "text", "连读")
         wait_for(lambda: position(1)[1] == 0, "return to strip")
+        before_focus = position(1)
+        focus_back(adb, point, "单页")
+        assert position(1) == before_focus
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: visible("选话，共 3 话") and visible("继续阅读"), "return to comic home")
         print("PASS signed APK zoom, directory, reverse order, nested Back, volume scroll and page turn")

@@ -344,6 +344,7 @@ const comicStrip = (() => {
     const [finger] = event.touches;
     if (event.touches.length===1) {
       if(s.stopTap)return;
+      clearTimeout(s.tapTimer);
       s.finger = {x:finger.clientX,y:finger.clientY,time:performance.now()};
       return;
     }
@@ -374,6 +375,10 @@ const comicStrip = (() => {
     s.finger = null;
     if (event.type==="touchcancel" || !tap || performance.now()-tap.time>420) return;
     if (event.cancelable) event.preventDefault();
+    pageTap(s,tap);
+  }
+  function pageTap(s,tap){
+    if(!active(s) || s.motion || s.jumping || s.leaving)return;
     const {x,y} = tap;
     if (s.tap && tap.time-s.tap.time<320 && Math.hypot(x-s.tap.x,y-s.tap.y)<38) {
       clearTimeout(s.tapTimer);
@@ -386,8 +391,8 @@ const comicStrip = (() => {
     s.tap = tap;
     s.tapTimer = setTimeout(()=>{
       s.tap = null;
-      if (active(s)) toggleMenu();
-    },290);
+      if (active(s) && !s.motion && !s.leaving && !document.querySelector("dialog[open]:not(#strip)"))toggleMenu();
+    },320);
   }
   function initZoom() {
     $("stripZoom").onclick = ()=>tools($("stripScaleTools").hidden);
@@ -395,6 +400,10 @@ const comicStrip = (() => {
     $("stripPlus").onclick = ()=>zoomTo(current.scale+.25);
     $("stripFit").onclick = ()=>{zoomTo(1);tools(false);view().focus({preventScroll:true});};
     $("strip").addEventListener("pointerdown",e=>{
+      if(!e.target.closest("#stripView") && current){
+        clearTimeout(current.tapTimer);
+        current.tap=null;
+      }
       if (!e.target.closest("header,#stripView")) tools(false);
     });
     $("strip").addEventListener("keydown",e=>{
@@ -414,6 +423,7 @@ const comicStrip = (() => {
     pages().onpointerdown = e=>{
       const s=current;
       if (!active(s) || e.pointerType!=="mouse" || e.button!==0) return;
+      clearTimeout(s.tapTimer);
       s.dragged=false;
       if (s.scale<=1) return;
       pages().setPointerCapture(e.pointerId);
@@ -429,7 +439,8 @@ const comicStrip = (() => {
     };
     pages().onlostpointercapture = ()=>{if (current) current.drag=null;};
     pages().onclick = e=>{
-      if (e.pointerType!=="touch" && !e.sourceCapabilities?.firesTouchEvents && !current?.dragged && !current?.stopTap) toggleMenu();
+      if (e.pointerType!=="touch" && !e.sourceCapabilities?.firesTouchEvents && !current?.dragged && !current?.stopTap)
+        pageTap(current,{x:e.clientX,y:e.clientY,time:performance.now()});
     };
   }
 
@@ -948,6 +959,17 @@ const comicStrip = (() => {
     await jump(s,index,start?.page ?? detail.page,start?.imageY ?? detail.imageY ?? 0);
     if (active(s) && s.at && !s.saveError && !s.loadError) await stripSource.opened?.(book,detail);
   }
+  function back(){
+    if(!current || !$("strip").open)return false;
+    clearTimeout(current.tapTimer);
+    current.tap=null;
+    if(current.motion)automatic.pause(current);
+    else if(!$("stripScaleTools").hidden)tools(false);
+    else if($("strip").classList.contains("immersive"))$("strip").classList.remove("immersive");
+    else return false;
+    view().focus({preventScroll:true});
+    return true;
+  }
   function checkpoint(){
     if (!current || !current.items.length) return;
     automatic.pause(current);
@@ -971,13 +993,7 @@ const comicStrip = (() => {
     };
     $("strip").oncancel = event => {
       event.preventDefault();
-      if(current?.motion){automatic.pause(current);return;}
-      if (!$("stripScaleTools").hidden) {
-        tools(false);
-        view().focus({preventScroll:true});
-        return;
-      }
-      stripSource.run(()=>leave());
+      if(!back())stripSource.run(()=>leave());
     };
     view().onscroll = ()=>{
       if (!current || current.leaving || !current.items.length) return;
@@ -988,5 +1004,5 @@ const comicStrip = (() => {
     window.addEventListener("pagehide",checkpoint);
     document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();});
   }
-  return {init,open,reset,checkpoint,supports:stripSource.supports};
+  return {init,open,reset,back,checkpoint,supports:stripSource.supports};
 })();

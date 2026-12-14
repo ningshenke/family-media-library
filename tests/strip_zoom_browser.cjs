@@ -89,6 +89,16 @@ async page=>{
   await tap(175,260);await el("stripBack").waitFor({state:"hidden",timeout:1000});
   await tap(175,260);await el("stripBack").waitFor({timeout:1000});
   await el("stripZoom").click();await el("stripFit").click();await tick();
+  const startMouse=await frame();
+  await page.mouse.dblclick(200,328);await page.waitForTimeout(400);
+  check(near((await frame()).w/start.w,2) && await el("stripBack").isVisible(),"mouse double click toggled tools");
+  await page.mouse.dblclick(200,328);await tick();
+  check(near((await frame()).w,start.w),"mouse double click did not restore width");
+  await page.mouse.click(200,328);await el("stripBack").waitFor({state:"hidden",timeout:1500});
+  await page.keyboard.press("Escape");
+  await el("stripBack").waitFor({timeout:1600});
+  const endMouse=await frame();
+  check(startMouse.page===endMouse.page && near(startMouse.y,endMouse.y),"lost strip anchor on Escape");
   const jump=async n=>{
     const node=page.locator('#stripPages [data-issue="1"][data-page="'+n+'"]');
     await node.waitFor({timeout:5000});

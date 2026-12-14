@@ -6,7 +6,7 @@ import secrets
 import tempfile
 from urllib.parse import urlsplit
 
-from android_comic_release import controls, sign_in, wait_for
+from android_comic_release import controls, focus_back, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk, tap_control
 from notebook import Client
 from windows_comic_upgrade import windows_host
@@ -57,9 +57,21 @@ def exercise(root, args):
         left, top, right, bottom = map(int, re.findall(r"\d+", wait_for(locate, prefix)))
         adb("shell", "input", "tap", str((left+right)//2), str((top+bottom)//2))
 
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+    point = [str(width//2), str(height//2)]
+
+    def inspect(label):
+        focus_back(adb, point, label)
+        adb("shell", "input", "tap", *point)
+        adb("shell", "input", "tap", *point)
+        wait_for(lambda: visible("关闭大图"), "double tap offline")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: visible(label) and not visible("关闭大图"), "return to same local page")
+
     press("分话记录")
     press("第001话")
     wait_for(lambda: visible("2 / 3 页"), "CBZ on saved page with server stopped")
+    inspect("2 / 3 页")
     adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
     wait_for(lambda: visible("3 / 3 页"), "new page stored offline")
     enter_room(adb, origin, offline=True)
@@ -67,6 +79,7 @@ def exercise(root, args):
     press("分话记录")
     press("第002话")
     wait_for(lambda: visible("2 / 2 页"), "PDF at saved position after process restart")
+    inspect("2 / 2 页")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait_for(lambda: visible("阅读 · 第002话"), "returned from the PDF")
     print("PASS host stopped, CBZ history, volume key, restart, PDF history and Back")

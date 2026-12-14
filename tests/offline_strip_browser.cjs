@@ -67,9 +67,10 @@ async page=>{
     await locate(3,1,.625);
     await page.waitForFunction(async id=>Math.abs((await one("positions",owner,id)).imageY-6250)<40,ids[3]);
     await el("stripView").click({position:{x:180,y:180}});
-    check(!await el("stripBack").isVisible(),"did not enter focus");
+    await el("stripBack").waitFor({state:"hidden",timeout:1200});
     await anchor(3,1,.625);
     await el("stripView").click({position:{x:180,y:180}});
+    await el("stripBack").waitFor({timeout:1200});
     await anchor(3,1,.625);
     stage="cold reload";
     await click(el("stripZoom"));await click(el("stripPlus"));await click(el("stripPlus"));

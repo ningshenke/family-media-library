@@ -32,7 +32,7 @@ def exercise(root, host):
             result = run(Path(__file__).with_name("comic_inspection.cjs"))
             assert "inspectionOK" in result.split("### Ran Playwright code")[0]
         assert client.call(path(first))["page"] == 1
-        print("PASS anchored double tap, pinch, pan, rotation, PDF detail, unchanged scroll and progress", flush=True)
+        print("PASS focus, side taps, anchored double tap, pinch, pan, rotation, PDF detail, unchanged scroll and progress", flush=True)
         client.call(path(first)+"/progress", "PUT", dict(page=1, offset=0, revision=client.call(path(first))["revision"]))
         with browser_session(guest.base, root, login["password"]) as run:
             assert "wholePage" in run(Path(__file__).with_name("comic_page_browser.cjs"))

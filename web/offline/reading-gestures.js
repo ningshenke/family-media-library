@@ -28,13 +28,41 @@ const readingGestures = (() => {
       root.classList.add("showFocusExit");
     }
   }
-  function setFocus(next, align=true) {
+  const comicPdf=surface=>surface.id==="pdfScroll" && byId("reader").classList.contains("comicPage");
+  // Expanding the viewport can clamp a zoomed PDF at either edge. Restore
+  // the exact previous scroll only if the person stayed there on this page.
+  const pageOffsets=new WeakMap();
+  function preservePanel(surface,entering){
+    const canvas=surface.querySelector("canvas");
+    if(!canvas || byId("pdfZoom").value==="page")return;
+    const top=surface.scrollTop,height=surface.clientHeight;
+    const old=pageOffsets.get(canvas);
+    return ()=>{
+      const restore=!entering && old && height===old.height && old.expanded===top;
+      surface.scrollTop=restore?old.top:top+(height-surface.clientHeight)/2;
+      if(entering)pageOffsets.set(canvas,{top,height:surface.clientHeight,expanded:surface.scrollTop});
+      else pageOffsets.delete(canvas);
+    };
+  }
+  function comicTap(surface,side){
+    if(!byId("reader").classList.contains("comicPage") || otherDialog() ||
+        document.getSelection()?.isCollapsed===false || surface!==pageSurface())return;
+    if(!side){
+      if(comicPage.back())return;
+      setFocus(mode()?undefined:"page",true,true);
+    }else if(comicPdf(surface) && surface.scrollWidth<=surface.clientWidth+2){
+      controls.run(()=>pageStep(surface,side));
+    }
+  }
+  function setFocus(next,align=true,fromPanel=false) {
     const previous=mode();
     if (next===previous) return;
     const edition=previous==="edition" || next==="edition" ? editionView : null;
     const bookmark=align && edition?.textMap && !edition.fixed ? viewportPosition(edition) : null;
     // Keep the same visible line when the controls above the article change height.
     const surface=previous==="edition" || next==="edition" ? null : pageSurface();
+    const comic=surface && byId("reader").classList.contains("comicPage");
+    const restore=comic && comicPdf(surface) && preservePanel(surface,!!next);
     const rect=surface?.getBoundingClientRect();
     const visible=rect && rect.top<innerHeight && rect.bottom>0;
     clearTimeout(revealTimer);
@@ -42,7 +70,8 @@ const readingGestures = (() => {
     if (next) root.dataset.readingFocus=next;
     else delete root.dataset.readingFocus;
     if(bookmark!=null)scrollToCompact(edition,bookmark);
-    if (align && surface) {
+    if(restore)restore();
+    if (align && surface && !comic) {
       if (visible) {
         const delta=surface.getBoundingClientRect().top-rect.top;
         if(surface.id==="text" && root.dataset.readingTheme)shiftReadingSurface(surface,delta);
@@ -50,7 +79,11 @@ const readingGestures = (() => {
       }
       else if (next) surface.scrollIntoView({block:"start"});
     }
-    if (next) {
+    if(fromPanel){
+      // A tap on the art should immediately leave the entire page clear.
+      // Keep keyboard navigation on the reader instead of a hidden button.
+      byId("reader").focus({preventScroll:true});
+    } else if (next) {
       reveal();
       exitButton()?.focus({preventScroll:true});
     } else if (previous && align) {
@@ -114,6 +147,9 @@ const readingGestures = (() => {
         if(e.cancelable)e.preventDefault();
         step(dx<0?1:-1);return;
       }
+      // Comic taps are resolved by the same pointer handler as double tap
+      // magnification. This recognizer still owns PDF horizontal swipes.
+      if(comicPdf(surface))return;
       const text=surface.id==="text" && root.dataset.readingTheme;
       if(e.target.closest?.("[data-reading-note]"))return;
       if((!mode() && !text) || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
@@ -143,7 +179,7 @@ const readingGestures = (() => {
       },320);
     },{passive:false});
     if(clickCenter)surface.addEventListener("click",e=>{
-      if(mode() && active() && !e.target.closest?.("[data-reading-note]") && !targetBlocked(e.target) && !selected() &&
+      if(!comicPdf(surface) && mode() && active() && !e.target.closest?.("[data-reading-note]") && !targetBlocked(e.target) && !selected() &&
           !e.sourceCapabilities?.firesTouchEvents && e.pointerType!=="touch" && performance.now()-lastTouch>500) {
         if(surface.id==="text" && root.dataset.readingTheme)toggleTools();
         else reveal();
@@ -157,7 +193,7 @@ const readingGestures = (() => {
     return true;
   }
   async function pageStep(surface,dir) {
-    if(surface.id==="pdfScroll" && byId("reader").classList.contains("comicPage")) {
+    if(comicPdf(surface)) {
       const room=dir>0 ? surface.scrollHeight-surface.clientHeight-surface.scrollTop : surface.scrollTop;
       if(room>2) {
         surface.scrollBy(0,dir*Math.min(room,Math.round(surface.clientHeight*.86)));
@@ -252,7 +288,7 @@ const readingGestures = (() => {
     byId("enterEditionFocus").onclick=()=>setFocus("edition");
     byId("exitEditionFocus").onclick=()=>setFocus(undefined);
   }
-  return {init,sheet,editionControls,back,reveal,textStep,
+  return {init,sheet,editionControls,back,reveal,textStep,comicTap,
     close:()=>setFocus(undefined,false),
     editionClosed:()=>{if(mode()==="edition")setFocus(undefined,false);},
     focused:()=>Boolean(mode())};

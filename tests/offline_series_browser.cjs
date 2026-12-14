@@ -109,6 +109,11 @@ async page=>{
     const inspect=async type=>{
       await idle();
       const before=await id("position").textContent();
+      await page.mouse.click(160,285);
+      await id("comicDock").waitFor({state:"hidden",timeout:1700});
+      check(!await id("back").isVisible() && await id("position").textContent()===before,"offline focus turned page");
+      await page.mouse.click(160,285);
+      await id("comicDock").waitFor({timeout:1700});
       await page.mouse.dblclick(185,230);
       const copy=id("comicZoomArea").locator(type);
       await copy.waitFor({timeout:3000});

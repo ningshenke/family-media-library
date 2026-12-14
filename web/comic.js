@@ -272,14 +272,15 @@ const comicReader = (() => {
   const available=()=>!document.body.hasAttribute("aria-busy") && !document.querySelector("dialog[open]") && !document.hidden;
   function bind(surface,pdf){
     const frame=()=>pdf?surface.querySelector("canvas"):current?.image;
+    const identity=node=>node?.pageIdentity ?? node;
     const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     surface.addEventListener("pointerdown",e=>{
       if(!e.isPrimary || e.button!==0 || !available()){reset();return;}
       if(pdf && (!el("reader").classList.contains("comicPage") || e.target.closest(".pdfTextLayer span")))return;
       const source=frame();
       if(!source)return;
-      const p={x:e.clientX,y:e.clientY,id:e.pointerId,source,time:performance.now()};
-      const twice=pending && pending.source===source && distance(p,pending)<36;
+      const p={x:e.clientX,y:e.clientY,id:e.pointerId,page:identity(source),time:performance.now()};
+      const twice=pending && pending.page===p.page && distance(p,pending)<36;
       reset();
       press={...p,twice};
       if(!pdf){
@@ -300,7 +301,7 @@ const comicReader = (() => {
     surface.addEventListener("pointerup",e=>{
       const from=press;
       cancelPress();
-      if(!from || from.id!==e.pointerId || from.source!==frame() || !available())return;
+      if(!from || from.id!==e.pointerId || from.page!==identity(frame()) || !available())return;
       const dx=e.clientX-from.x,dy=e.clientY-from.y;
       if(!pdf && Math.abs(dx)>30 && Math.abs(dx)>Math.abs(dy)){
         host.step(-Math.sign(dx)*direction());
@@ -309,16 +310,19 @@ const comicReader = (() => {
       if(from.moved || Math.hypot(dx,dy)>12 || performance.now()-from.time>360 ||
          (window.visualViewport?.scale || 1)>1.02)return;
       if(from.twice){
-        comicMagnifier.inspect(from.source,pdf?null:current.blob,from);
+        comicMagnifier.inspect(frame(),pdf?null:current.blob,from);
         return;
       }
       const focus=readingGestures.focused();
+      const left=surface.scrollLeft,top=surface.scrollTop;
       pending={...from,timer:setTimeout(()=>{
         pending=null;
-        if(pdf || !available() || focus!==readingGestures.focused() || frame()!==from.source)return;
+        if(!available() || focus!==readingGestures.focused() || identity(frame())!==from.page ||
+           left!==surface.scrollLeft || top!==surface.scrollTop)return;
         const r=surface.getBoundingClientRect(), x=(from.x-r.left)/r.width;
-        if(focus && x>.28 && x<.72)readingGestures.reveal();
-        else host.step((x<.5?-1:1)*direction());
+        const side=x<.28?-1:x>.72?1:0;
+        if(!side || pdf)readingGestures.comicTap(surface,side);
+        else host.step(side*direction());
       },310)};
     });
   }
@@ -326,7 +330,7 @@ const comicReader = (() => {
     host = config;
     area().innerHTML = `<div class="comicTools"><label>翻页方向<select id="comicDirection"><option value="ltr">从左向右</option><option value="rtl">从右向左</option></select></label>
     <label>图页<input id="comicNumber" type="number" min="1"></label><button id="comicGo">跳页</button><button id="comicZoom">放大图页</button></div>
-    <button type="button" id="comicSurface" aria-label="点图页两侧翻页，双击或长按放大"></button>`;
+    <button type="button" id="comicSurface" aria-label="点中央收起或显示工具栏，两侧翻页，双击或长按放大"></button>`;
     comicMagnifier.init();
     const pref = localStorage.getItem("reader.comic.direction");
     if (pref === "rtl") el("comicDirection").value = pref;
@@ -535,6 +539,8 @@ const comicPage = (() => {
     reader.classList.toggle("comicPage",!!next);
     mode=next;
     if(!next)return;
+    reader.tabIndex=-1;
+    undo.push(()=>reader.removeAttribute("tabindex"));
     const offline=id("seriesTools");
     trigger=offline || id("toggleTools");
     if (offline) {
@@ -562,6 +568,9 @@ const comicPage = (() => {
       zoom.id="comicPdfZoom";
       zoom.textContent="放大图页";
       zoom.title="也可在图页上双击放大";
+      const surface=id("pdfScroll");
+      surface.setAttribute("aria-label","点中央收起或显示工具栏，两侧翻阅，双击放大");
+      undo.push(()=>surface.removeAttribute("aria-label"));
       zoom.onclick=()=>comicMagnifier.open(id("pdfScroll").querySelector("canvas"));
       id("pdfOriginalTools").append(zoom);
       undo.push(()=>zoom.remove());

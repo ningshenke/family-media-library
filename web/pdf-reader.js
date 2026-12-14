@@ -197,6 +197,12 @@ function comicDetail(page,viewport,canvas,signal){
   }).catch(()=>{/* Keep the already decoded preview on cancellation or failure. */})
     .finally(()=>{signal.removeEventListener("abort",cancel);detail.width=detail.height=0;});
 }
+function pdfScale(surface,original){
+  const width=Math.max(160,surface.clientWidth-4)/original.width;
+  const zoom=$("pdfZoom").value;
+  return Math.min(zoom==="page" ? Math.min(width,Math.max(1,surface.clientHeight-4)/original.height)
+    : width*Number(zoom),4096/Math.max(original.width,original.height));
+}
 async function paintPdf(state, target) {
   if (pdfMode(state) !== "original") return;
   const view = pdfView(state);
@@ -218,12 +224,8 @@ async function paintPdf(state, target) {
       throw Error("PDF 原件和已有索引页数不一致。");
     const surface = $("pdfScroll");
     const fit = $("pdfZoom").value === "page";
-    const width = Math.max(160, surface.clientWidth - 4);
-    const scale = Math.min(
-      fit ? Math.min(width/original.width,Math.max(1,surface.clientHeight-4)/original.height)
-        : (width / original.width) * Number($("pdfZoom").value),
-      4096 / Math.max(original.width, original.height),
-    );
+    const scale=pdfScale(surface,original);
+    const density=devicePixelRatio || 1;
     const viewport = page.getViewport({ scale });
     const paper = document.createElement("div");
     paper.className = "pdfPaper";
@@ -240,12 +242,15 @@ async function paintPdf(state, target) {
     canvas.setAttribute("aria-label", "PDF 原页 " + (number + 1));
     canvas.dataset.loading="1";
     const ratio = Math.min(
-      devicePixelRatio || 1,
-      2,
+      density, 2,
       4096 / Math.max(viewport.width, viewport.height),
     );
     canvas.width = Math.max(1, Math.round(viewport.width * ratio));
     canvas.height = Math.max(1, Math.round(viewport.height * ratio));
+    // Resizing can replace the canvas between a tap and its delayed action.
+    // Share an identity only for consecutive renders of this exact page.
+    if(view.shownPage!==number)view.pageIdentity={};
+    canvas.pageIdentity=view.pageIdentity;
     paper.append(canvas, layer);
     $("pdfCanvasArea").replaceChildren(paper);
     if ($("reader").classList.contains("comicPage") && (view.shownPage!==number || fit)) {
@@ -269,6 +274,11 @@ async function paintPdf(state, target) {
       ? ""
       : "此页没有文字层，可在原页查看扫描图像。";
     delete canvas.dataset.loading;
+    // Keep the current raster and text selection if hiding or showing
+    // the comic controls did not change the fitted dimensions.
+    view.fits=()=>fit && current() && canvas.isConnected && state.page===number &&
+      $("pdfZoom").value==="page" && pdfScale(surface,original)===scale &&
+      (devicePixelRatio || 1)===density;
     if ($("reader").classList.contains("comicPage"))
       canvas.sharpenComic=(copy,signal)=>comicDetail(page,viewport,copy,signal);
     if (target?.pdfQuery)
@@ -408,11 +418,13 @@ function initPdf(host) {
     clearTimeout(resizeTimer);
     if (pdfReader)
       resizeTimer = setTimeout(() => {
-        if (pdfReader)
-          (pdfMode(pdfReader.state) === "original"
-            ? paintPdf(pdfReader.state)
-            : paintPdfFigures(pdfReader.state)
-          ).catch((e) => host.notice(e.message, true));
+        if (!pdfReader)return;
+        const original=pdfMode(pdfReader.state)==="original";
+        if (original && $("reader").classList.contains("comicPage") && pdfReader.fits?.())return;
+        (original
+          ? paintPdf(pdfReader.state)
+          : paintPdfFigures(pdfReader.state)
+        ).catch((e) => host.notice(e.message, true));
       }, 180);
   }
   window.addEventListener("resize",resized);

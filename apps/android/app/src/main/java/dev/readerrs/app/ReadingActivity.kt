@@ -482,7 +482,35 @@ class ReadingActivity : Activity() {
     override fun onBackPressed() = navigateBack()
 
     private fun navigateBack() {
-        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]:not(#editionDialog)'); if (dialog) { const pause = dialog.querySelector('#stripPause'); const zoom = dialog.querySelector('#stripZoom[aria-expanded=true]'); if (pause?.offsetWidth) pause.click(); else if (zoom) zoom.click(); else dialog.close(); return true; } if (typeof cinema !== 'undefined' && cinema.back()) return true; if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true; if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') { action(editionBack); return true; } if (typeof room !== 'undefined' && room.libraryBack?.()) return true; const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','notesBack','backToShelf','closeShelfSearch','findBooks','pickCancel','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
+        web.evaluateJavascript(
+            """(() => {
+                const dialog = document.querySelector('dialog[open]:not(#editionDialog)');
+                if (dialog) {
+                    if (dialog.id === 'strip' && typeof comicStrip !== 'undefined' && comicStrip.back?.()) return true;
+                    // Older servers handle pause and zoom through the original buttons.
+                    const pause = dialog.querySelector('#stripPause');
+                    const zoom = dialog.querySelector('#stripZoom[aria-expanded=true]');
+                    if (pause?.offsetWidth) pause.click();
+                    else if (zoom) zoom.click();
+                    else dialog.close();
+                    return true;
+                }
+                if (typeof cinema !== 'undefined' && cinema.back()) return true;
+                if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true;
+                if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') {
+                    action(editionBack);
+                    return true;
+                }
+                if (typeof room !== 'undefined' && room.libraryBack?.()) return true;
+                const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose',
+                    'backFamilySearch','notesBack','backToShelf','closeShelfSearch','findBooks',
+                    'pickCancel','chooseBack','resolveBack','mediaBack']
+                    .map(id => document.getElementById(id)).find(button => button?.offsetWidth);
+                if (!back) return false;
+                back.click();
+                return true;
+            })()""".trimIndent()
+        ) {
             if (it != "true" && !isFinishing) {
                 if (fullView != null) closeFullscreen() else finish()
             }
