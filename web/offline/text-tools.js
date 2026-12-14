@@ -29,7 +29,9 @@ const textTools=(()=>{
   }
   dialog.id="readerActions";
   dialog.setAttribute("aria-labelledby","toolTitle");
-  dialog.innerHTML=`<div class="actionHeading"><h2 id="toolTitle">阅读工具</h2>
+  dialog.innerHTML=`<div class="actionHeading">
+    <button id="returnTools" aria-label="返回阅读工具"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <h2 id="toolTitle">阅读工具</h2>
     <button id="closeActions" aria-label="收起阅读工具" autofocus>${svg("close")}</button></div>
     <div id="actionList"></div>
     <div class="actionLinks"><button id="toolLeave">返回书房</button>
@@ -108,19 +110,24 @@ const textTools=(()=>{
     dialog.showModal();
     dialog.scrollTop=0;
   }
+  function focusSearch(){
+    const current=el("matches").querySelector("[aria-current]");
+    (current || el("queryText")).focus({preventScroll:true});
+  }
   function search(){
     toggle(true);
     fold();
     el("findText").open=true;
-    el("queryText").focus({preventScroll:true});
+    focusSearch();
     dialog.scrollTop=0;
   }
   function opened(event){
     const part=event.target;
+    if(part===el("findText"))el("toolTitle").textContent=part.open?"搜索正文":"阅读工具";
     if(!part.open || part.tagName!=="DETAILS")return;
     for(const other of actions.querySelectorAll("details[open]"))if(other!==part)other.open=false;
     dialog.scrollTop=0;
-    if(part.id==="findText" && dialog.open)el("queryText").focus({preventScroll:true});
+    if(part.id==="findText" && dialog.open)focusSearch();
   }
   actions.addEventListener("toggle",opened,true);
   dialog.addEventListener("close",cleanup);
@@ -131,6 +138,10 @@ const textTools=(()=>{
         toggle(false);
     }
   });
+  el("returnTools").onclick=()=>{
+    el("findText").open=false;
+    el("findText").querySelector("summary").focus({preventScroll:true});
+  };
   el("closeActions").onclick=()=>toggle(false);
   el("toolLeave").onclick=()=>{toggle(false);el("back").click();};
   el("toolFocus").onclick=()=>{
@@ -162,7 +173,7 @@ const textTools=(()=>{
       if(part===notes)row.append(notes);
       else move(part,row);
     }
-    move(el("findJumps"),el("findText"));
+    move(el("findJumps"),dock);
     const links=dialog.querySelector(".actionLinks");
     if(!offline)move(el("downloadBook"),links);
     move(el("openEdition"),links);
@@ -173,6 +184,7 @@ const textTools=(()=>{
     notify("");
     toast.textContent="";
     mounted=false;
+    el("toolTitle").textContent="阅读工具";
     while(undo.length)undo.pop()();
     actions.replaceChildren();
     cancelAnimationFrame(frame);

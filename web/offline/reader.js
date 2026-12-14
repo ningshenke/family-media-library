@@ -524,7 +524,8 @@ function move(step) {
   if (i < 0 || i >= current.plan.count) return offlineSeries.cross(current,step);
   const page = numberAt(current.plan, i);
   if (offlineHit && page >= offlineHit.start.page && page <= offlineHit.end.page) {
-    return turnPage(page, page === offlineHit.start.page ? offlineHit.start.offset : 0, offlineHit);
+    return turnPage(page, page===offlineHit.start.page ? offlineHit.start.offset : 0,
+      {...offlineHit,position:activePage.scrollPosition});
   }
   return turnPage(page);
 }
@@ -866,13 +867,19 @@ for (const id of ["chooseBack", "back", "resolveBack"])
   });
 const offlineFinder = createTextFinder({
   scan: searchDownload,
-  position: () => current && activePage && ({locator: {page: activePage.number, offset: offlineOffset},
-    scope: "仅查本机已下载正文"}),
+  scope: () => current && activePage && "仅查已下载正文",
   describe: at => {
     const chapter = chapterAt(current.toc,at.page,at.offset,current.imagePublication);
     return [chapter?.title, labelPos(at)].filter(Boolean).join(" · ");
   },
-  navigate: (at, hit, done) => run(async () => { await turnPage(at.page, at.offset, hit); done(); }),
+  navigate: (at, hit, done) => run(async () => {
+    const book=current;
+    await bookNavigator.finish();
+    if(!book || current!==book || !activePage)return;
+    const from={page:activePage.number,offset:offlineOffset};
+    await turnPage(at.page,at.offset,{...hit,resume:!hit,position:activePage.scrollPosition});
+    if(current===book && activePage?.number===at.page)done(from);
+  }),
 });
 initEdition(openDownloadedEdition);
 comicReader.init({go:n=>run(()=>turnPage(n)),step:n=>run(()=>move(n)),error:m=>tell(m,true)});

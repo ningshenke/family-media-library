@@ -443,7 +443,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
     units[2].title=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();menu.mount(toc);
   }
-  return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,decorate:menu.decorate};
+  return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,locateMatch:menu.locateMatch,decorate:menu.decorate};
 }
 
 // The modal prevents hit testing the page underneath. Locate the first visible
@@ -880,7 +880,11 @@ function readingMenu(host,run,go,theme,applyTheme){
   el("lookInBook").onclick=()=>{
     dismiss();
     if(root.dataset.readingFocus)el("exitReadingFocus").click();
-    if(filter.value.trim())el("queryText").value=filter.value.trim();
+    const query=el("queryText");
+    if(filter.value.trim() && query.value!==filter.value.trim()){
+      query.value=filter.value.trim();
+      query.dispatchEvent(new Event("input"));
+    }
     textTools.search();
   };
   function renderTaps(){
@@ -994,7 +998,19 @@ function readingMenu(host,run,go,theme,applyTheme){
     dock.querySelector("i").style.width=(percent||0)+"%";
     requestAnimationFrame(edges);
   }
-  let line, width, top, frame, alignedY;
+  let line, width, top, frame, alignedY, match;
+  function locateMatch(){
+    if(!root.dataset.readingTheme)return;
+    match=article.querySelector(".passageFocus,.focus");
+    const rect=match?.getClientRects()[0];
+    if(!rect)return;
+    // Account for the results strip as well as the ordinary dock. Reflow
+    // around this exact match until the reader scrolls away from it.
+    shiftReadingSurface(article,rect.top-Math.round(readingHeight()*.36));
+    line=null;alignedY=scrollY;
+    captureLine();
+    trackLine();
+  }
   function anchor(){
     if(line && article.contains(line.startContainer) && (scrollY===alignedY || width!==article.clientWidth))return line;
     return firstReadingLine(article);
@@ -1003,6 +1019,7 @@ function readingMenu(host,run,go,theme,applyTheme){
     // A wider screen can wrap earlier text onto the line we are reading.
     // Retain the original character through repeated rotations and edits
     // until the reader actually scrolls away from the aligned position.
+    if(alignedY!==scrollY)match=null;
     if(line && article.contains(line.startContainer) && scrollY===alignedY)return;
     const rect=article.getBoundingClientRect();
     line=scrollY>0 && rect.top<=1 && rect.bottom>0 ? firstReadingLine(article) : null;
@@ -1010,7 +1027,9 @@ function readingMenu(host,run,go,theme,applyTheme){
     alignedY=scrollY;
   }
   function alignLine(){
-    if(line && article.contains(line.startContainer)){
+    if(match && article.contains(match) && !el("findJumps").hidden){
+      locateMatch();
+    }else if(line && article.contains(line.startContainer)){
       shiftReadingSurface(article,line.getBoundingClientRect().top-top);
       alignedY=scrollY;
     }
@@ -1053,7 +1072,7 @@ function readingMenu(host,run,go,theme,applyTheme){
     title?.classList.toggle("duplicateTitle",!!same);
     article.classList.toggle("leadLine",!!same);
     markBookParagraphs(article,page===0 && !same);
-    line=null;
+    line=match=null;
     trackLine();
   }
   function mount(chapters){
@@ -1064,7 +1083,7 @@ function readingMenu(host,run,go,theme,applyTheme){
   }
   function reset(){
     presets.close();
-    line=null;cancelAnimationFrame(frame);
+    line=match=null;cancelAnimationFrame(frame);
     el("reader").style.removeProperty("--focus-tail");
     dismiss();
     textTools.reset();
@@ -1076,5 +1095,5 @@ function readingMenu(host,run,go,theme,applyTheme){
     article.classList.remove("leadLine");
   }
   const titleAt=(page,offset)=>chapterAt(toc,page,offset)?.title;
-  return {mount,reset,dismiss,anchor,titleAt,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
+  return {mount,reset,dismiss,anchor,titleAt,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
 }

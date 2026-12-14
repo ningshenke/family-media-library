@@ -193,6 +193,7 @@ async function* searchOnline(query, signal) {
     cursor = result.next;
     if (cursor) yield {progress: "已查至第 " + (displayPageIndex(cursor.page,reading.pageOrder) + 1) + " 页"};
   } while (cursor && !signal.aborted);
+  if(!signal.aborted)yield {progress:""};
 }
 
 async function openBookmarkLibrary() {
@@ -263,10 +264,16 @@ function initReadingTools() {
   $("backToShelf").onclick = () => action(() => loadCollection("shelf"));
   onlineFinder = createTextFinder({
     scan: searchOnline,
-    position: () => reading && ({locator: {page: reading.page, offset: reading.offset},
-      scope: "本书正文"}),
+    scope: () => reading && "本书正文",
     describe: at => [currentChapter(reading, at.page, at.offset)?.title, positionLabel(at.page, at.offset)].filter(Boolean).join(" · "),
-    navigate: (at, hit, done) => action(async () => { await turn(at.page, at.offset, hit); done(); }),
+    navigate: (at, hit, done) => action(async () => {
+      const state=reading;
+      await bookNavigator.finish();
+      if(!state || reading!==state)return;
+      const from={page:state.page,offset:state.offset};
+      await turn(at.page,at.offset,hit || {resume:true});
+      if(reading===state && state.page===at.page)done(from);
+    }),
   });
   document.addEventListener("selectionchange", rememberSelection);
   $("bookMarks").ontoggle = async () => {

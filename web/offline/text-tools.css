@@ -162,14 +162,14 @@ html:has(#readerActions[open]) { overflow:hidden; }
 #actionList :is(p:empty,div:empty) { display:none; }
 #actionList :is(select,input:not([type=checkbox]),textarea) { width:100%; }
 #actionList label { margin:8px 0; min-width:0; }
-#actionList :is(.readerTools,.actions,#findJumps,#speechTransport:not([hidden])) {
+#actionList :is(.readerTools,.actions,#speechTransport:not([hidden])) {
   display:flex; position:static; flex-flow:row wrap; gap:7px; padding:0; align-items:center; border:0;
   background:transparent; max-width:100%; margin:8px 0 0;
 }
 #actionList #speechTransport:empty { display:none; }
-#readerActions #textQuery { display:flex; align-items:end; gap:8px; }
-#readerActions #textQuery label { display:grid; flex:1; gap:4px; margin:0; }
-#readerActions #textQuery button { flex:none; }
+#readerActions #textQuery { display:flex; align-items:end; gap:8px; padding:0; flex-wrap:nowrap; margin:0; }
+#readerActions #textQuery label { display:grid; flex:1; gap:0; margin:0; font-size:0; }
+#readerActions #textQuery button { flex:none; padding-inline:18px; }
 #readerActions #matches { display:grid; gap:8px; padding:0; }
 #readerActions .resultButton { display:grid; gap:3px; text-align:left; justify-content:stretch; width:100%; }
 #readerActions .resultButton span { color:inherit; }
@@ -209,3 +209,111 @@ html:has(#readerActions[open]) { overflow:hidden; }
 }
 #readerActions .actionLinks > * { padding-inline:8px; }
 #readerActions .actionLinks:has(> #downloadBook):has(> #openEdition:not([hidden])) > * { flex:1 1 42%; }
+
+/* Keep the reader controls available underneath the search shortcuts. */
+#findJumps[hidden],#matchGroups[hidden],#readingDock #findJumps [hidden],
+#readerActions :is(#findStop,#findBack,#findMore,#laterMatches)[hidden] { display:none; }
+#readingDock #findJumps:not([hidden]) {
+  grid-column:1/-1; order:-1; display:grid; align-items:center; margin:0; padding:0 0 3px;
+  grid-template-columns:minmax(66px,1fr) minmax(55px,1fr) minmax(0,1.8fr) minmax(55px,1fr) 42px;
+  background:transparent; border:none; border-bottom:1px solid var(--rule); gap:1px;
+}
+#readingDock #findJumps button { padding:0; font-size:14px; color:var(--accent); white-space:nowrap; }
+#readingDock #findJumps #hideMatches { font:23px/1 var(--book-sans); color:var(--muted); }
+#readingDock #findJumps #showMatches {
+  background:var(--tint); border-radius:20px; font-variant-numeric:tabular-nums; font-weight:650;
+  padding-inline:4px; min-height:40px; line-height:1.25; white-space:normal;
+}
+#readingDock #findJumps svg { width:17px; height:17px; flex:none; }
+#readingDock #restoreSearch { border-radius:0; border-right:1px solid var(--rule); }
+html[data-reading-theme]:not([data-reading-focus]):has(#readingDock #findJumps:not([hidden])) #reader {
+  padding-bottom:calc(124px + env(safe-area-inset-bottom) + var(--focus-tail,0px));
+}
+html:has(#readingDock #findJumps:not([hidden])) #readingNotice,
+html[data-reading-theme]:not([data-reading-focus]):has(#readingDock #findJumps:not([hidden])) #reader #speechTransport.speechFloating {
+  bottom:calc(120px + env(safe-area-inset-bottom));
+}
+@media(max-width:370px) {
+  #readingDock #findJumps svg { display:none; }
+  #readingDock #findJumps button { font-size:13px; }
+}
+
+/* While looking through excerpts, scroll the results and keep the query and
+   group controls within reach. Other tools use their original detail rows. */
+#readerActions #returnTools { display:none; }
+#readerActions:has(#findText[open]) {
+  width:min(100%,35rem); max-height:95dvh; padding-inline:16px;
+}
+#readerActions:has(#findText[open]) :is(.actionLinks,.toolRow:not(:has(#findText)),.toolRow>svg),
+#readerActions #findText[open] > summary { display:none; }
+#readerActions:has(#findText[open]) .actionHeading { padding-block:3px; gap:5px; }
+#readerActions:has(#findText[open]) #returnTools {
+  display:inline-flex; width:42px; border:none; color:var(--accent); background:transparent; margin-left:-10px;
+}
+#readerActions:has(#findText[open]) #toolTitle { margin-right:auto; font-size:17px; }
+#readerActions .toolRow:has(#findText[open]) { background:transparent; padding:0; }
+#readerActions #matchInfo { display:flex; gap:5px; align-items:center; }
+#readerActions #matchInfo button { padding-inline:6px; white-space:nowrap; min-height:42px; color:var(--accent); background:none; border:0; }
+#readerActions #findStatus { flex:1; font-size:13px; margin:10px 0; line-height:1.5; }
+#readerActions #matches:empty { display:none; }
+#readerActions #matches:not(:empty) {
+  display:block; overflow-y:auto; overscroll-behavior:contain; gap:0; margin:0; text-align:left;
+  max-height:clamp(90px,95dvh - 230px,55dvh); border-block:1px solid var(--rule);
+}
+#readerActions #matches .resultButton {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; margin:0; padding:11px 10px;
+  border:none; border-bottom:1px solid var(--rule); border-radius:0; background:transparent;
+  font-size:15px; line-height:1.6; gap:4px 6px; white-space:normal;
+}
+#readerActions #matches .resultButton:last-child { border-bottom:none; }
+#readerActions #matches .meta {
+  color:var(--muted); white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:13px;
+}
+#readerActions #matches .resultButton small { font:600 13px/1.6 var(--book-sans); color:var(--accent); }
+#readerActions #matches .resultButton span:last-child { grid-column:1/-1; overflow-wrap:anywhere; white-space:normal; }
+#readerActions #matches mark { color:var(--accent); background:var(--tint); font-weight:700; border-radius:3px; }
+#readerActions #matches [aria-current] { background:var(--tint); box-shadow:inset 3px 0 var(--accent); }
+#readerActions #matches [aria-current] mark { color:var(--paper); background:var(--accent); }
+#readerActions #matchGroups:not([hidden]) {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr); gap:5px; margin-top:8px;
+}
+#readerActions #matchGroups :is(select,button) { padding:4px; font-size:14px; color:var(--accent); }
+#readerActions #matchGroups select { text-align:center; background:var(--tint); border-color:transparent; }
+@media(max-height:500px) {
+  #readerActions:has(#findText[open]) {
+    margin-bottom:0; width:min(100%,43rem); max-height:100dvh; padding-bottom:max(5px,env(safe-area-inset-bottom));
+    border-radius:18px 18px 0 0;
+  }
+  #readerActions #findStatus { margin:5px 0; }
+  #readerActions #matches:not(:empty) { max-height:max(90px,100dvh - 206px - env(safe-area-inset-bottom)); }
+  #readerActions #matches .resultButton { padding-block:6px; gap:0 6px; }
+  #readerActions #matchGroups:not([hidden]) { margin-top:4px; }
+}
+@media(min-width:510px) and (max-height:500px) {
+  /* Raise just the two edge buttons, leaving the middle for the query. */
+  #readerActions:has(#findText[open]) .actionHeading { position:static; background:transparent; }
+  #readerActions:has(#findText[open]) .actionHeading button { position:relative; z-index:1; }
+  #readerActions:has(#findText[open]) #toolTitle { font-size:0; }
+  #readerActions #findText[open] #textQuery { margin:-47px 44px 4px; }
+  #readerActions #matches:not(:empty) { max-height:max(90px,100dvh - 154px - env(safe-area-inset-bottom)); }
+}
+
+/* PDF reflow keeps find controls inline, outside the text reading dock. */
+#reader #findJumps:not([hidden]), #reader #matchGroups:not([hidden]) {
+  display:grid; align-items:stretch; gap:4px; margin:8px 0; padding:0; border:0;
+  grid-template-columns:1.15fr 1fr 1.35fr 1fr minmax(32px,.68fr);
+}
+#reader #findText[hidden]+#findJumps, #reader #findJumps svg { display:none; }
+#reader #matchGroups:not([hidden]) { grid-template-columns:1fr 1.2fr 1fr; }
+#reader :is(#findJumps,#matchGroups) :is(button,select) {
+  min-width:0; width:auto; margin:0; padding:4px 1px; min-height:42px; font-size:14px; line-height:1.3;
+}
+#reader #showMatches { font-variant-numeric:tabular-nums; background:var(--tint,#e2efe9); color:var(--accent,#205a45); }
+#reader #hideMatches { font-size:20px; }
+#reader #matches mark { background:#f6df98; color:#302714; }
+#reader #matches .resultButton { grid-template-columns:minmax(0,1fr) auto; }
+#reader #matches .resultButton span:last-child { grid-column:1/-1; }
+#reader #matches .resultButton[aria-current] { box-shadow:inset 3px 0 var(--accent,#285f48); }
+@media(max-width:360px) {
+  #reader :is(#findJumps,#matchGroups) :is(button,select) { font-size:13px; }
+}

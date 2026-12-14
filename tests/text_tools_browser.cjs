@@ -44,8 +44,9 @@ async page=>{
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const before=await position();
       await open();
+      check(await id("undoJump").isHidden(),"ordinary screen turn created a jump");
       check(await id("readerActions").evaluate(el=>el.open && el.scrollWidth<=el.clientWidth+1 &&
-        Array.from(document.querySelectorAll("#readingDock > button")).every(b=>{
+        Array.from(document.querySelectorAll("#readingDock > button:not([hidden])")).every(b=>{
           const r=b.getBoundingClientRect();
           return r.width>=42 && r.left>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1;
         })),"tools overflow "+width);

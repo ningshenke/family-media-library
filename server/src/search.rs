@@ -28,11 +28,22 @@ pub struct Request {
     correction_revision: Option<i64>,
 }
 
+// Context coordinates count Unicode scalars in the returned text, including
+// whitespace. They are independent of the page and correction coordinates.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Excerpt {
+    excerpt: String,
+    excerpt_start: usize,
+    excerpt_end: usize,
+}
+
 #[derive(Serialize)]
 pub struct Hit {
     start: Locator,
     end: Locator,
-    excerpt: String,
+    #[serde(flatten)]
+    context: Excerpt,
     #[serde(rename = "displayStart", skip_serializing_if = "Option::is_none")]
     display_start: Option<Locator>,
     #[serde(rename = "displayEnd", skip_serializing_if = "Option::is_none")]
@@ -162,7 +173,7 @@ fn occurrences(
                 batch.items.push(Hit {
                     start,
                     end,
-                    excerpt: excerpt(db, content, start, end)?,
+                    context: excerpt(db, content, start, end)?,
                     display_start: None,
                     display_end: None,
                 });
@@ -178,12 +189,18 @@ fn occurrences(
     Ok(batch)
 }
 
-fn excerpt(db: &Connection, content: &Content, start: Locator, end: Locator) -> Result<String> {
+fn excerpt(
+    db: &Connection,
+    content: &Content,
+    start: Locator,
+    end: Locator,
+) -> rusqlite::Result<Excerpt> {
     let mut stmt = db.prepare(
         "SELECT number,body FROM pages WHERE book=? AND number BETWEEN ? AND ? ORDER BY number",
     )?;
     let mut rows = stmt.query(params![content.book, start.page, end.page])?;
     let mut chars = Vec::new();
+    let mut excerpt_end = 160;
     while let Some(row) = rows.next()? {
         let page: u32 = row.get(0)?;
         let body = content.project(page, row.get(1)?).text;
@@ -193,6 +210,7 @@ fn excerpt(db: &Connection, content: &Content, start: Locator, end: Locator) -> 
             0
         };
         let right = if page == end.page {
+            excerpt_end = chars.len() + (end.offset - left) as usize;
             end.offset + 18
         } else {
             u32::MAX
@@ -207,7 +225,11 @@ fn excerpt(db: &Connection, content: &Content, start: Locator, end: Locator) -> 
             break;
         }
     }
-    Ok(chars.into_iter().collect())
+    Ok(Excerpt {
+        excerpt_start: start.offset.min(16) as usize,
+        excerpt_end: excerpt_end.min(chars.len()),
+        excerpt: chars.into_iter().collect(),
+    })
 }
 
 pub async fn search(
@@ -291,4 +313,41 @@ pub async fn search(
         .await;
     drop(connection);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excerpt_marks_the_actual_match_across_pages_and_clips_long_runs() -> rusqlite::Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE pages(book TEXT, number INTEGER, body TEXT);
+             INSERT INTO pages VALUES('b',0,'舟🌙 舟🌙'),('b',1,' 渡口。');",
+        )?;
+        let content = Content {
+            book: "b",
+            edits: BTreeMap::new(),
+            headings: None,
+        };
+        let start = Locator { page: 0, offset: 3 };
+        let end = Locator { page: 1, offset: 3 };
+        let context = excerpt(&db, &content, start, end)?;
+        assert_eq!((context.excerpt_start, context.excerpt_end), (3, 8));
+        assert_eq!(context.excerpt, "舟🌙 舟🌙 渡口。");
+        db.execute("UPDATE pages SET body=? WHERE number=0", ["🌙".repeat(240)])?;
+        let clipped = excerpt(
+            &db,
+            &content,
+            Locator {
+                page: 0,
+                offset: 41,
+            },
+            end,
+        )?;
+        assert_eq!(clipped.excerpt.chars().count(), 160);
+        assert_eq!((clipped.excerpt_start, clipped.excerpt_end), (16, 160));
+        Ok(())
+    }
 }

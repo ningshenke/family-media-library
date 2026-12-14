@@ -70,14 +70,17 @@ async function* matchTextPages(query, book, pageCount, live, getBatch) {
           if (value === needle[matched]) matched++;
           if (matched === needle.length) {
             const first = normalized % needle.length;
-            let excerpt = positions[first] < raw - context.length ? "…" : "";
-            for (let n = Math.max(0, positions[first] - 16, raw - context.length); n < raw; n++)
+            const left=Math.max(0, positions[first]-16, raw-context.length);
+            let excerpt=left>positions[first] ? "…" : "";
+            const excerptStart=excerpt.length+Math.max(0,positions[first]-left);
+            const excerptEnd=excerpt.length+raw-left;
+            for (let n=left;n<raw;n++)
               excerpt += context[n % context.length];
             excerpt += projection.text.slice(units, units + 26).replace(/[\uD800-\uDBFF]$/, "");
             yield {hit: {start: {page: pages[first], offset: offsets[first]},
               end: {page: page.number, offset: projection.source(offset+1,true)},
               displayStart:{page:pages[first],offset:displayOffsets[first]},
-              displayEnd:{page:page.number,offset:offset+1}, excerpt}};
+              displayEnd:{page:page.number,offset:offset+1}, excerpt, excerptStart, excerptEnd}};
             if (!live()) return;
             matched = prefix[matched - 1];
           }
