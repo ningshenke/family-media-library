@@ -132,7 +132,6 @@ async function loadWatchHistory(shelf,before,refresh = false) {
       cards.replaceChildren(...resumeDesk.playback(data));
     } else filmLibrary.history(data,before);
     section.hidden = !cards.childElementCount && !(shelf && resumeDesk.hasHistory());
-    if (shelf) { resumeDesk.layout(); nowPlaying.updateHome(); }
     if (!shelf) {
       more.hidden=data.next==null;
       more.onclick=more.hidden ? null : () => loadWatchHistory(false,data.next);
@@ -147,11 +146,14 @@ async function loadWatchHistory(shelf,before,refresh = false) {
     const retry = button("重试",() => { message.remove(); retry.remove(); return loadWatchHistory(shelf,before); });
     const message = element("p",error.message,"meta");
     cards.append(message,retry);
-    if(shelf)resumeDesk.layout();
   } finally {
     if (historyRequests.get(id) === request) {
-      if(!shelf)more.disabled=false;
       historyRequests.delete(id);
+      if(!shelf)more.disabled=false;
+      else if(!request.signal.aborted && user && collection==="shelf"){
+        resumeDesk.settled();
+        nowPlaying.updateHome();
+      }
     }
   }
 }

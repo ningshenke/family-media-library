@@ -15,8 +15,62 @@ async page=>{
   const recent=async()=>{await click($(".recentListLink"));await click($(".editRecent"));};
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
   await page.setViewportSize({width:390,height:844});
+  // Hold the media response until reading is visible. Its recent link would
+  // otherwise move from the reading card to the music card during a tap.
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await page.route(url=>url.pathname==="/api/v1/home" && url.searchParams.has("works"),
+    async route=>{await gate;await route.continue();},{times:1});
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await $("#enter").click();
+  try{
+    await $("#lastReading").waitFor();
+    check(!await $(".recentListLink").count(),"recent link appears before its position is known");
+  }finally{release();}
   await $("#watchShelfCards .mediaResume").first().waitFor();await idle();
+  check(await $("#watchShelf .recentListLink").isVisible(),"recent link missing after playback");
+  // Click the summary at its visible coordinates. Clicking the menu item via
+  // a locator would first scroll it into view, masking bottom-bar occlusion.
+  async function menuCheck(name,nearBottom){
+    const point=await page.evaluate(({name,nearBottom})=>{
+      const trigger=document.querySelector("#"+name+" summary");
+      const bottom=Math.min(...["rail","miniPlayer"].map(id=>{
+        const r=document.getElementById(id).getBoundingClientRect();
+        return r.height && r.top>0 ? r.top : innerHeight;
+      }));
+      const rect=trigger.getBoundingClientRect();
+      scrollBy(0,rect.top-(nearBottom ? bottom-rect.height-14 : 15));
+      const r=trigger.getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2};
+    },{name,nearBottom});
+    await page.mouse.click(point.x,point.y);
+    // A toggle event is dispatched asynchronously. Wait for this placement,
+    // not the height left on the element by a previous open in portrait.
+    await page.waitForFunction(({name,nearBottom})=>{
+      const m=document.getElementById(name);
+      return m.open && m.hasAttribute("data-above")===nearBottom &&
+        m.querySelector(":scope > div").style.maxHeight;
+    },{name,nearBottom},{timeout:3000});
+    const ok=await page.evaluate(({name,nearBottom})=>{
+      const m=document.getElementById(name),list=m.querySelector(":scope > div");
+      const r=list.getBoundingClientRect();
+      const bottom=document.getElementById("rail").getBoundingClientRect().top;
+      if(r.top<0 || r.bottom>bottom || r.height<60 || r.left<0 || r.right>innerWidth)return false;
+      if(nearBottom && !m.hasAttribute("data-above"))return false;
+      if(name==="bookActions"){
+        const edit=document.getElementById("editHome"),b=edit.getBoundingClientRect();
+        if(!edit.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)))return false;
+      }
+      return true;
+    },{name,nearBottom});
+    check(ok,"menu overlaps navigation or player: "+name+" "+nearBottom);
+    await page.keyboard.press("Escape");
+  }
+  await menuCheck("bookActions",true);
+  await menuCheck("shelfOptions",true);
+  await page.setViewportSize({width:844,height:390});
+  await menuCheck("bookActions",false);
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>scrollTo(0,0));
   const before=await current();
   await click($("#bookActions summary"));await click($("#editHome"));
   check(await $(".editorRow").count()===5,"should have one comic, one book and three media works");

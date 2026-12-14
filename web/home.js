@@ -196,7 +196,7 @@ const homeShelf = (() => {
 const resumeDesk = (() => {
   const dialog=document.getElementById("recentActivity");
   const kinds={all:"全部",books:"阅读",videos:"影视",music:"音乐",headset:"有声书"};
-  let books=[],media=[],releases=[],earlier=false;
+  let books=[],media=[],releases=[],earlier=false,placed=false;
   const playedAt=item=>item.updatedAtMs ?? (item.updatedAt || 0)*1000;
   const byTime=(a,b)=>b.at-a.at;
 
@@ -311,6 +311,9 @@ const resumeDesk = (() => {
   function layout() {
     const reading=$("homeReading"),play=$("watchShelf"),parent=$("homeResume");
     reading.hidden=$("lastReading").hidden;
+    // The recent link belongs to the leading card. Don't offer it on the
+    // reading card while playback may still move it under the user's finger.
+    if(!placed)return;
     homeLayout.recovery(reading.hidden && !$("watchShelfCards").childElementCount);
     if(dialog.open)return;
     const first=!play.hidden && $("watchShelfCards").classList.contains("mixed");
@@ -348,7 +351,7 @@ const resumeDesk = (() => {
   function reset() {
     $("readingMenu").close();
     $("readingMenu").replaceChildren();
-    books=[];media=[];chapters={};earlier=false;
+    books=[];media=[];chapters={};earlier=false;placed=false;
     close();
     release();
     $("watchShelf").hidden=true;
@@ -419,5 +422,9 @@ const resumeDesk = (() => {
   }
   dialog.addEventListener("close",()=>{if(!dialog.open){release();layout();}});
   dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
-  return {reading,playback,layout,reset,hasHistory,continueWork};
+  function settled(){
+    placed=true;
+    layout();
+  }
+  return {reading,playback,settled,reset,hasHistory,continueWork};
 })();

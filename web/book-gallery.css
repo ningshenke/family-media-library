@@ -549,6 +549,9 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   border-radius:3px; background:currentColor;
 }
 .personal #shelfOptions>div { right:0; }
+:is(#bookActions,#shelfOptions)[data-above] > div { top:auto; bottom:calc(100% + 8px); }
+#bookActions > #moreBookActions, #shelfOptions > div { overflow:auto; overscroll-behavior:contain; }
+#bookActions #moreBookActions > button { flex:none; min-height:44px; }
 #shelfView {
   display:inline-flex; align-items:center; justify-content:center; gap:5px; font-size:14px;
   min-height:42px; min-width:42px; padding:0 9px; border:0; color:var(--accent); background:none;

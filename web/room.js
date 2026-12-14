@@ -187,7 +187,47 @@ const room = (() => {
     loadPin();
     tools(false);
   }
+  // Leave room for the phone's bottom navigation and floating audio controls.
+  // Read the full scroll height even if a previous placement clipped the list.
+  function fitMenu(menu) {
+    const list=menu.querySelector(":scope > div"), viewport=window.visualViewport;
+    function place(){
+      if(!menu.open)return;
+      const anchor=menu.getBoundingClientRect();
+      const top=viewport?.offsetTop||0;
+      let bottom=top+(viewport?.height||innerHeight);
+      for(const id of ["rail","miniPlayer"]){
+        const bar=$(id),r=bar.getBoundingClientRect();
+        if(r.height && r.top>top && getComputedStyle(bar).position==="fixed")
+          bottom=Math.min(bottom,r.top);
+      }
+      const above=anchor.top-top-16,below=bottom-anchor.bottom-16;
+      const up=below<list.scrollHeight+2 && above>below;
+      menu.toggleAttribute("data-above",up);
+      list.style.maxHeight=Math.max(0,Math.floor(up?above:below))+"px";
+    }
+    const bars=new ResizeObserver(place);
+    menu.addEventListener("toggle",()=>{
+      if(menu.open){
+        list.scrollTop=0;
+        place();
+        for(const id of ["rail","miniPlayer"])bars.observe($(id));
+        window.addEventListener("resize",place);
+        window.addEventListener("scroll",place);
+        viewport?.addEventListener("resize",place);
+        viewport?.addEventListener("scroll",place);
+      }else{
+        bars.disconnect();
+        window.removeEventListener("resize",place);
+        window.removeEventListener("scroll",place);
+        viewport?.removeEventListener("resize",place);
+        viewport?.removeEventListener("scroll",place);
+      }
+    });
+  }
   function init() {
+    fitMenu($("bookActions"));
+    fitMenu($("shelfOptions"));
     $("speechTools").addEventListener("toggle", () => {
       if ($("speechTools").open) tools(true);
     });
