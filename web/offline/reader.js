@@ -227,6 +227,7 @@ async function renderShelf() {
     const conflicts =
       (pos?.conflict ? 1 : 0) + ns.filter((n) => n.conflict).length + (book.shelfDraft?.conflict ? 1 : 0);
     const pending = (pos?.dirty ? 1 : 0) + ns.filter((n) => n.dirty).length + (book.shelfDraft ? 1 : 0);
+    el.dataset.sync=conflicts?"conflict":pending || book.pendingOpen?"pending":"";
     el.append(
       node(
         "p",
@@ -235,7 +236,7 @@ async function renderShelf() {
           " · " +
           size(book.bytes + (book.cover?.blob?.size || 0)) +
           (comicFormat(book.format) ? " · 含漫画图页" : book.pdfSource ? " · 含 PDF 原件" : book.assetCount ? " · 含出版排版" : "") +
-          (pending ? " · " + pending + " 项待同步" : " · 已保存到设备"),
+          (pending ? " · " + pending + " 项待同步" : book.pendingOpen ? " · 待同步" : ""),
       ),
     );
     const controls = [button("离线阅读", () => openBook(book))];
@@ -284,7 +285,7 @@ async function renderShelf() {
     actions(el, ...controls);
     const container=seriesContainers.get(book.id);
     (container ?? $("books")).append(el);
-    cards.set(book.id,{el:container?.parentElement || el,pos,protection,cover:el.querySelector(".offlineCover")});
+    cards.set(book.id,{el:container?.parentElement || el,part:el,pos,protection,cover:el.querySelector(".offlineCover"),sync:el.dataset.sync});
   }
   downloadShelf.render({books,jobs,cards,media,estimate,batch,account});
 }
@@ -499,11 +500,14 @@ async function openBook(book, edge, paged=false) {
       current.toc.map(ch=>includesPage(current.plan,ch.page)?ch:{...ch,page:numberAt(current.plan,0),offset:0}),
       page=>includesPage(current.plan,page));
   } else bookNavigator.close();
-  tell();
+  // Opening a partial text download is a preview if the saved page is
+  // absent. Only an explicit move should replace that reading position.
+  const preview=!edge && !inside && (pos.revision || pos.dirty) && document.documentElement.dataset.readingTheme;
+  tell(preview?"上次位置不在下载范围内。翻屏或跳转后才会更新进度。":"");
   await turnPage(
     edge ? numberAt(current.plan,edge>0 ? 0 : current.plan.count-1) : inside ? pos.page : numberAt(current.plan, 0),
     !edge && inside ? pos.offset : 0,
-    !edge && inside && pos.offset && document.documentElement.dataset.readingTheme ? {resume:true} : null,
+    preview ? {previewRange:true} : !edge && inside && pos.offset && document.documentElement.dataset.readingTheme ? {resume:true} : null,
   );
   await rememberOpen(book);
 }
@@ -544,7 +548,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
   const chapter = chapterAt(current.toc,current.format==="network",number,offset,current.imagePublication);
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
-  if (!book.imagePublication) await saveLocalPosition(owner, current.id, number, offset);
+  if (!book.imagePublication && !target?.previewRange) await saveLocalPosition(owner, current.id, number, offset);
   if (current !== book || activePage !== page) return;
   await paintPage(offset,target?.resume);
   if(picture){

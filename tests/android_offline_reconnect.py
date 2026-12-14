@@ -40,7 +40,7 @@ def exercise(root, args):
         assert initial["page"] == 0 and initial["offset"] == 0
 
     enter_room(adb, origin, offline=True)
-    tap("离线阅读")
+    tap("打开《山海夜航》")
     tap("排版")
     tap("翻页")
     tap("左手")

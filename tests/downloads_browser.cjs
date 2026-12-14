@@ -58,6 +58,10 @@ async page=>{
     check((await id("disk").innerText()).includes("含未完成 2.0 MiB"),"missing partial bytes");
     await page.reload();
     await button(id("mediaJobs"),"重试下载").waitFor({timeout:5500});
+    await press("taskSwitch");
+    check(!await id("taskRows").isVisible() && (await id("taskSwitch").innerText()).includes("1 项失败"),
+      "collapsed queue hid the failure");
+    await press("taskSwitch");
     check((await id("mediaJobs").innerText()).includes("连接中断"),"failure cause not retained");
     await click(button(id("mediaJobs"),"重试下载"));
     await local("潮声").waitFor({timeout:7000});await idle();
@@ -115,8 +119,9 @@ async page=>{
     }),"unsynced data lost");
     stage="reconnect";
     await page.context().setOffline(false);
-    await page.waitForFunction(async()=>!(await list("positions",owner)).some(p=>p.dirty) &&
-      !(await mediaStore.rows("points",owner)).some(p=>p.dirty),null,{timeout:14000});
+    await id("localFlags").waitFor({state:"hidden",timeout:14000});
+    check(await page.evaluate(async()=>!(await list("positions",owner)).some(p=>p.dirty) &&
+      !(await mediaStore.rows("points",owner)).some(p=>p.dirty)),"sync status cleared before drafts");
     await press("signOut");await idle();
     check(!await shown.count() && !await id("spaceList").locator("label").count(),"sign-out content");
     await page.goto(base+"/");await login("读者");

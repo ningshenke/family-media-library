@@ -207,7 +207,7 @@ const offlineSeries=(()=>{
   }
 
   function recent(books) {
-    const last=b=>b.pendingOpen || b.shelfState?.lastReadAt || 0;
+    const last=b=>Math.max(b.openedAt || 0,b.pendingOpen || 0,b.shelfState?.lastReadAt || 0);
     return books.reduce((a,b)=>last(b)>last(a)?b:a,books.find(b=>b.series.number!=null) || books[0]);
   }
   async function show(book,select=openBook) {
@@ -230,6 +230,22 @@ const offlineSeries=(()=>{
     dialog().showModal();
   }
 
+  function stripPart(b){
+    return {...b,firstPage:b.plan.first,pages:b.plan.first+b.plan.count};
+  }
+  function localExtent(items,book){
+    let end=stripPart(book);
+    for(let i=items.indexOf(book)+1;i<items.length;i++){
+      const next=stripPart(items[i]);
+      if(!stripSource.supports(next) || !stripSource.adjacent(end,next,1))break;
+      end=next;
+    }
+    const stop=end.series.label+(end.pages<end.series.pages?" 第 "+end.pages+" 页":"");
+    if(end.id!==book.id)return "可连读至"+stop;
+    if(end.pages<end.series.pages)return "已下载至"+stop;
+    if(end.series.next)return "下一话未完整下载";
+    return "已到最后一话";
+  }
   function shelf(books,positions,notes) {
     const rows=new Map(), containers=new Map();
     for (const b of books) {
@@ -243,12 +259,10 @@ const offlineSeries=(()=>{
       const ids=new Set(items.map(b=>b.id));
       const drafts=[...positions,...notes].filter(p=>ids.has(p.id));
       const conflict=drafts.some(p=>p.conflict) || items.some(b=>b.shelfDraft?.conflict);
-      const pending=drafts.some(p=>p.dirty) || items.some(b=>b.shelfDraft || b.pendingOpen);
       const count=items.filter(b=>b.series.number!=null).length;
       const box=card(book.series.title);
       box.classList.add("seriesCard");
-      const status=conflict?" · 有冲突待处理":pending?" · 待同步":"";
-      box.append(node("p","已下载 "+count+" / "+book.series.total+" 话"+(count!==items.length?" · 含封面":"")+status));
+      box.append(node("p","已下载 "+count+" / "+book.series.total+" 话"+(count!==items.length?" · 含封面":"")));
       const pos=positions.find(p=>p.id===book.id);
       const inside=pos && includesPage(book.plan,pos.page);
       if (inside && (pos.dirty || pos.revision)) {
@@ -260,14 +274,18 @@ const offlineSeries=(()=>{
         track.setAttribute("aria-label","本话进度");
         box.append(track);
       }
+      if(stripSource.supports(book))box.append(node("div",localExtent(items,book),"seriesExtent"));
       const read=button("阅读 · "+book.series.label,()=>openBook(book));
       read.className="primary";
-      const controls=[read,button("离线选话",()=>show(book)),button("补充下载",()=>choose(book.id))];
+      const controls=[read,button("离线选话",()=>show(book))];
       if (stripSource.supports(book)) controls.splice(1,0,inside && pos.imageY!=null ?
         button("单页阅读",()=>openBook(book,null,true)) : button("连续阅读",()=>strip(book)));
       actions(box,...controls);
       const details=node("details");
-      details.append(node("summary","逐话管理"+(conflict?"和处理冲突":"")));
+      const summary=node("summary","管理");
+      summary.setAttribute("aria-label","逐话管理 · "+book.series.title);
+      details.append(summary);
+      details.append(button("补充下载",()=>choose(book.id)));
       details.open=conflict;
       for (const b of items) containers.set(b.id,details);
       box.append(details);
@@ -317,7 +335,7 @@ const offlineSeries=(()=>{
     if (account!==owner || !sameLogin()) return;
     const chapters=rows.map(b=>({
       label:b.series?.label ?? b.title,
-      book:{...b,firstPage:b.plan.first,pages:b.plan.first+b.plan.count}
+      book:stripPart(b)
     }));
     const index=rows.findIndex(b=>b.id===book.id && b.gen===book.gen);
     if (index<0) throw Error("下载已更新，请返回书房重新打开。");

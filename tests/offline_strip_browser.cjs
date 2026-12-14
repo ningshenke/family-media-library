@@ -43,6 +43,7 @@ async page=>{
     await page.context().setOffline(true);
     await page.reload();
     stage="restore server anchor and prefetch";
+    await el("books").locator(".seriesExtent").filter({hasText:"可连读至第003话"}).waitFor({timeout:5000});
     await click(button("阅读 · 第001话"));
     await anchor(1,3,.675);
     await surface(2,1).waitFor({timeout:6500});
@@ -110,6 +111,11 @@ async page=>{
     await page.context().setOffline(false);
     const conflict=el("books").getByRole("button",{name:/处理冲突/});
     await conflict.waitFor({timeout:10000});
+    const flag=el("localFlags").locator('[data-flag="conflict"]');
+    check(await flag.innerText()==="有冲突 1","conflict must count one series");
+    await click(flag);
+    const top=el("books").locator(".seriesCard details[open] .card").first();
+    check(await top.getAttribute("data-sync")==="conflict","conflicting issue should be first");
     const covers=el("books").locator(".seriesCard details[open] .offlineCover");
     check(await covers.count()>0 && await covers.evaluateAll(images=>images.every(img=>{
       const thumb=img.getBoundingClientRect(), card=img.closest(".card").getBoundingClientRect();

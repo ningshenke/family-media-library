@@ -49,17 +49,16 @@
   </head>
   <body>
     <header>
-      <b>家庭影视音乐小说库</b><span id="account"></span><a href="/">在线书房</a
+      <h1 class="offlineHeading">离线书房</h1><b>家庭影视音乐小说库</b><span id="account"></span><a href="/">在线书房</a
       ><button id="signOut" hidden>退出本机</button>
     </header>
     <main>
       <p id="message" role="status" aria-live="polite"></p>
       <section id="shelf">
         <div class="shelfTitle">
-          <h1>离线书房</h1>
+          <div id="disk"></div>
           <button id="manageSpace" data-symbol="drive" disabled>空间管理</button>
         </div>
-        <div id="disk"></div>
         <p id="entryHint" hidden></p>
         <div class="shelfTools">
           <button id="catalog" data-symbol="book">下载书籍</button>
@@ -86,6 +85,10 @@
             </select>
           </div>
           <div id="localTypes" role="group" aria-label="下载分类"></div>
+          <div id="localFlags" role="group" aria-label="筛选同步状态" hidden>
+            <button data-flag="conflict"></button>
+            <button data-flag="pending"></button>
+          </div>
         </div>
         <div id="books"></div>
         <dialog id="setDialog" aria-labelledby="setTitle">

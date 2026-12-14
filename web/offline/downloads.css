@@ -59,7 +59,7 @@ body:has(#shelf:not([hidden])) #message:empty { display:none; }
   flex:none; min-height:38px; white-space:nowrap; font-variant-numeric:tabular-nums;
 }
 #shelf #localTypes [aria-pressed="true"] { color:var(--base); background:var(--action); font-weight:600; }
-#shelf #books { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); align-items:start; gap:14px; }
+#shelf #books { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); align-items:start; gap:14px; }
 #books > .localBook {
   min-width:0; margin:0; padding:18px; color:var(--ink); background:var(--surface);
   border:1px solid var(--line); border-radius:18px; display:grid; gap:5px 15px;
@@ -245,3 +245,121 @@ body:has(#spaceDialog[open],#setDialog[open]) { overflow:hidden; }
     --base:#113b32; --wash:#27483d; --line:#365247; --row:#283832;
   }
 }
+
+/* Keep the download library reachable on a phone with its address bar visible. */
+.offlineHeading { display:none; }
+body:has(#shelf:not([hidden])) > header .offlineHeading {
+  display:block; margin:0; font:650 clamp(22px,2vw,26px)/1.35 system-ui,sans-serif; letter-spacing:-.04em;
+}
+body:has(#shelf:not([hidden])) header b { display:none; }
+body:has(#shelf:not([hidden])) > header { padding-block:6px; }
+body:has(#shelf:not([hidden])) > main { padding-top:0; }
+body:has(#shelf:not([hidden])) #message:not(:empty) { margin:8px 0 0; }
+body:has(#shelf:not([hidden])) #account {
+  padding:3px 9px; border-radius:20px; max-width:min(20vw,10rem); background:var(--wash); color:var(--action);
+}
+body:has(#shelf:not([hidden])) #account:empty { display:none; }
+#shelf .shelfTitle { gap:4px; }
+#shelf #manageSpace { flex:none; white-space:nowrap; padding:0; }
+#shelf #disk { font-variant-numeric:tabular-nums; margin:0; }
+#shelf .shelfTools { margin:0 0 12px; gap:7px; }
+#shelf .shelfTools button { min-height:44px; padding:4px 2px; flex-direction:row; gap:5px; }
+#shelf #localTypes { padding:6px 0 9px; }
+#shelf #localFlags { display:flex; gap:8px; margin:0 0 12px; }
+#shelf #localFlags button {
+  min-height:38px; padding:6px 13px; border:1px solid var(--line); color:var(--action); border-radius:20px;
+}
+#shelf #localFlags [data-flag=conflict] { color:var(--warning); border-color:currentColor; }
+#shelf #localFlags [aria-pressed=true] { background:var(--action); color:var(--base); }
+#shelf #localFlags [data-flag=conflict][aria-pressed=true] { background:var(--warning); color:var(--base); }
+#shelf #localFlags [aria-pressed=true]::after { content:" ×"; margin-left:6px; }
+#shelf { --warning:#914310; }
+#shelf #taskSwitch.hasFailure { color:var(--warning); }
+#shelf #books > .bookDownload {
+  position:relative; align-self:stretch; padding:14px; grid-template-columns:82px minmax(0,1fr);
+  grid-template-rows:auto auto 1fr; gap:4px 15px;
+}
+#shelf .bookDownload > button.downloadArt {
+  grid-row:1 / 4; width:82px; height:118px; padding:0; border:none;
+  border-radius:5px 10px 10px 5px; background:linear-gradient(127deg,var(--cover-light,#477c6b),var(--cover-dark,#123c3c));
+  color:#fff7dc; isolation:isolate;
+}
+.bookDownload [data-tone="1"] { --cover-light:#b97554; --cover-dark:#803c31; }
+.bookDownload [data-tone="2"] { --cover-light:#6986a2; --cover-dark:#273d5c; }
+.bookDownload [data-tone="3"] { --cover-light:#876f88; --cover-dark:#4b3951; }
+.bookDownload [data-tone="4"] { --cover-light:#997637; --cover-dark:#634317; }
+.bookDownload .downloadArt::before {
+  width:auto; height:auto; inset:5px 5px 5px 8px; border-color:#ffedbf7a; border-radius:2px 6px 6px 2px;
+  transform:none; box-shadow:inset 0 0 0 2px #fff6da10;
+}
+.bookDownload .downloadArt strong {
+  writing-mode:vertical-rl; max-height:90px; font:600 16px/1.45 "Songti SC",SimSun,serif;
+  letter-spacing:.1em; overflow:hidden; word-break:break-all; padding-left:2px;
+}
+.bookDownload .downloadArt.longTitle strong { max-height:76px; font-size:15px; }
+#books .bookDownload > h2 { font-size:18px; margin:1px 3em 1px 0; overflow-wrap:anywhere; }
+#books .bookDownload .deviceStatus {
+  display:inline-block; font-size:12px; font-weight:500; line-height:1.7; color:var(--action);
+  background:var(--wash); padding:0 6px; border-radius:5px; vertical-align:2px; margin-right:7px;
+}
+#books .bookDownload[data-sync=conflict] .deviceStatus,
+#books .bookDownload .outsideRange { color:var(--warning); }
+#books .bookDownload[data-sync=conflict] .deviceStatus { background:color-mix(in srgb,var(--warning) 12%,var(--surface)); }
+#books .deviceInfo,#books .bookOptions p {
+  font-size:14px; line-height:1.55; margin:0; color:var(--hint); font-variant-numeric:tabular-nums;
+}
+#books .deviceInfo > div { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#books .outsideRange > div { white-space:normal; }
+#books .bookDownload h2, #books .seriesExtent { overflow-wrap:anywhere; }
+#books .deviceMeter { display:flex; gap:8px; align-items:center; font-size:13px; color:var(--action); }
+#books .deviceMeter progress {
+  appearance:none; width:auto; flex:1; min-width:0; height:5px; margin:0;
+  border:0; border-radius:6px; overflow:hidden; background:var(--line); accent-color:var(--action);
+}
+#books .deviceMeter progress::-webkit-progress-bar { background:var(--line); }
+#books .deviceMeter progress::-webkit-progress-value { background:var(--action); border-radius:6px; }
+#books .deviceMeter progress::-moz-progress-bar { background:var(--action); border-radius:6px; }
+#books .bookDownload > details { margin:0; }
+#books .bookDownload > details:not([open]) { height:0; }
+#books .bookDownload > details > summary {
+  position:absolute; top:4px; right:6px; padding:0; display:flex; align-items:center; justify-content:center;
+  min-height:44px; min-width:50px; list-style:none; color:var(--hint); font-size:14px;
+}
+#books .bookDownload > details > summary::-webkit-details-marker { display:none; }
+#books .bookDownload > details[open] > summary { color:var(--action); }
+#books .bookDownload > details[open] { padding-top:10px; border-top:1px solid var(--line); margin-top:6px; }
+#books .bookDownload > .actions { margin:6px 0 0; }
+#books .bookDownload:not(.seriesCard) > .actions:has(> :only-child) {
+  display:flex; grid-column:2; grid-row:3; align-self:end; margin:0;
+}
+#shelf #books .bookDownload > .actions > :only-child { min-width:102px; font-weight:600; padding-inline:16px; }
+#shelf #books .bookDownload .actions button { min-height:42px; }
+#books .seriesCard > .actions { grid-template-columns:1.55fr 1fr 1fr; align-self:end; }
+#books .seriesCard > .actions:has(> :nth-child(2):last-child) { grid-template-columns:1.5fr 1fr; }
+#books .seriesCard > .seriesPoint { align-self:start; }
+#books .seriesExtent { font-size:14px; color:var(--action); }
+#books .seriesCard > .seriesPoint + progress { grid-column:2; width:100%; height:7px; margin:0; }
+#books .seriesCard:has(.seriesPoint) > .downloadArt { grid-row:1/6; }
+#books .seriesCard > details:has(.card[data-sync=conflict]) > button { margin-bottom:8px; }
+#books .seriesCard > progress { width:100%; margin:3px 0 0; accent-color:var(--action); }
+#books .seriesCard > details > .card[data-sync=conflict] { border-left:3px solid var(--warning); padding-left:10px; }
+@media(max-width:560px) {
+  body:has(#shelf:not([hidden])) #account { max-width:calc(100vw - 248px); }
+  #shelf #manageSpace { min-height:40px; }
+  #shelf #manageSpace svg { width:16px; }
+  #shelf .shelfTools { gap:4px; grid-template-columns:repeat(3,minmax(0,1fr)) .78fr; }
+  #shelf .shelfTools button { font-size:13px; gap:3px; white-space:nowrap; }
+  #shelf .shelfTools svg { height:16px; width:16px; }
+  #shelf #books > .bookDownload { gap:3px 12px; padding:12px; }
+  #shelf #books .seriesCard > .actions button { padding:6px 2px; font-size:13px; }
+}
+@media(max-width:364px) {
+  #shelf .shelfTools button:not(#sync) svg { display:none; }
+  #shelf #books > .bookDownload { grid-template-columns:72px minmax(0,1fr); gap:3px 10px; }
+  #shelf .bookDownload > button.downloadArt { width:72px; height:108px; }
+  #books .bookDownload > h2 { font-size:16px; }
+  #books .deviceInfo, #books .seriesExtent { font-size:13px; }
+  #books .seriesCard > .actions { gap:4px; }
+  #books .bookDownload .deviceStatus { font-size:11px; padding-inline:4px; margin-right:4px; }
+}
+@media(prefers-color-scheme:dark) { #shelf { --warning:#ffc28a; } }

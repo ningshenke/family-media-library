@@ -22,7 +22,7 @@ const downloadShelf=(()=>{
     path.setAttribute("d",paths[key]);svg.append(path);
     return svg;
   }
-  let records=[], summaries=[], category="all", totals=null, snapshot=[], cleaning=false;
+  let records=[], summaries=[], category="all", flag="", totals=null, snapshot=[], cleaning=false;
   const activeJobs=new Map();
   const localCovers=new WeakMap();
   const visibleArt=new IntersectionObserver(entries=>{
@@ -68,7 +68,9 @@ const downloadShelf=(()=>{
   function reset(){
     visibleArt.disconnect();
     mediaSets.close();
-    records=[];summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";
+    records=[];summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";flag="";
+    $("localFlags").hidden=true;
+    for(const child of $("localFlags").children)child.textContent="";
     $("localQuery").value="";$("localOrder").value="recent";
     $("spaceDialog").close();
     for(const id of ["spaceList","spaceSummary","spaceInfo","spaceSelected","spaceType","mediaJobs","localTypes","localEmpty","taskSwitch"])
@@ -76,34 +78,119 @@ const downloadShelf=(()=>{
     $("libraryBar").hidden=$("taskArea").hidden=$("localEmpty").hidden=true;
     $("manageSpace").disabled=true;
   }
-  function art(el,kind,title,seriesCover){
-    const thumb=node("div",null,"downloadArt");
-    thumb.setAttribute("aria-hidden","true");
+  function art(el,kind,title,seriesCover,read){
+    const thumb=node(read?"button":"div",null,"downloadArt");
+    if(read){
+      thumb.setAttribute("aria-label","打开《"+title+"》");
+      thumb.onclick=()=>read.click();
+    }else thumb.setAttribute("aria-hidden","true");
     const cover=el.querySelector(":scope > .offlineCover") || seriesCover?.cloneNode();
     const seed=Array.from(title).reduce((n,c)=>(n*31+c.codePointAt(0))%5,0);
     thumb.dataset.tone=String(seed);
     if(el.classList.contains("localMedia")){
       thumb.classList.add("mediaArt");
       thumb.append(node("i"),icon(kind));
-    }else thumb.append(icon(kind),node("span",names[kind]));
+    }else{
+      const letters=Array.from(title.trim());
+      thumb.append(node("strong",letters.slice(0,8).join("")));
+      if(letters.length>5)thumb.classList.add("longTitle");
+    }
     if(cover){cover.onerror=()=>cover.remove();thumb.append(cover);}
     el.prepend(thumb);
   }
+  function progressInfo(book,pos) {
+    const plan=book.plan,map=book.navigation;
+    const seen=pos && (pos.revision || pos.dirty);
+    const inside=seen && includesPage(plan,pos.page);
+    const range=!plan.numbers && (plan.first>0 || map?.count>plan.count);
+    const info=[];
+    if(range)info.push("已下载第 "+(plan.first+1)+"–"+(plan.first+plan.count)+" 页");
+    const number=seen?displayPageIndex(pos.page,map?.order || (book.imagePublication?plan.numbers:null))+1:0;
+    if(seen && !inside){
+      info.push("上次在第 "+number+" 页，未下载");
+      return {info,outside:true};
+    }
+    if(!inside)return {info};
+    const total=map?.count || (!plan.first?plan.count:0);
+    const chapter=chapterAt(book.toc || [],false,pos.page,pos.offset,book.imagePublication);
+    const sub=pos.imageY==null?"":" · 图内 "+Math.floor(pos.imageY/100)+"%";
+    if(chapter?.title && !book.imagePublication && !comicFormat(book.format))info.push(chapter.title);
+    info.push("第 "+number+(total?" / "+total:"")+" 页"+sub);
+    let percent=null;
+    if(["txt","kindle","epub"].includes(book.format) && !book.imagePublication &&
+        !map?.order && map?.count && map.units?.length===map.count){
+      // Match the text reader's Unicode character offsets, including whitespace.
+      let before=0,length=0;
+      for(let i=0;i<map.count;i++){
+        if(i===pos.page)before=length;
+        length+=Math.max(1,map.units[i]);
+      }
+      percent=Math.max(0,Math.min(100,100*(before+pos.offset)/Math.max(1,length-1)));
+    }
+    return {info,percent};
+  }
+  function decorateBook(row,controls){
+    const {el,book,pos}=row;
+    const meta=el.querySelector(":scope > p");
+    const {info,percent,outside}=progressInfo(book,pos);
+    const line=node("div",null,"deviceInfo");
+    if(info.length){
+      for(const part of info)line.append(node("div",part));
+      if(outside)line.classList.add("outsideRange");
+      if(percent!=null){
+        const label=Number(percent.toFixed(1))+"%";
+        const bar=node("progress");
+        bar.max=100;bar.value=percent;
+        bar.setAttribute("aria-label","全书进度 "+label);
+        const meter=node("div",null,"deviceMeter");
+        meter.append(bar,node("span",label));
+        line.append(meter);
+      }
+    }else line.append(node("div",meta.textContent));
+    controls.before(line);
+    const options=[...controls.children].filter((b,i)=>i>0 && !/^(连续阅读|单页阅读|处理冲突|恢复保留)/.test(b.textContent));
+    const details=node("details",null,"bookOptions");
+    const summary=node("summary","管理");
+    summary.setAttribute("aria-label","管理下载 · "+book.title);
+    details.append(summary);
+    if(info.length)details.append(meta);else meta.remove();
+    actions(details,...options);
+    el.append(details);
+  }
   function bookCard(row){
     const {el,kind,title}=row;
-    el.classList.add("localBook");el.dataset.kind=kind;
-    art(el,kind,title,row.cover);
-    if(el.classList.contains("seriesCard"))return;
+    el.classList.add("localBook","bookDownload");el.dataset.kind=kind;
     const controls=el.querySelector(":scope > .actions");
-    controls.firstElementChild.classList.add("primary");
-    const options=[...controls.children].filter((b,i)=>i>0 && !/^(连续阅读|单页阅读|处理冲突|恢复保留)/.test(b.textContent));
-    if(options.length){
-      const details=node("details",null,"bookOptions");
-      details.append(node("summary","管理下载"));
-      actions(details,...options);
-      el.append(details);
+    const read=controls.firstElementChild;
+    read.classList.add("primary");
+    art(el,kind,title,row.cover,read);
+    if(!el.classList.contains("seriesCard"))decorateBook(row,controls);
+    const details=el.querySelector(":scope > details");
+    const summary=details.querySelector("summary");
+    details.ontoggle=()=>{summary.textContent=details.open?"收起":"管理";};
+    if(row.parts){
+      const ordered=row.parts.sort((a,b)=>Number(b.conflict)-Number(a.conflict) || a.order-b.order);
+      details.append(...ordered.map(p=>p.el));
     }
-    if(row.where)controls.before(node("div",row.where,"localPosition"));
+    el.dataset.sync=row.sync || "";
+    if(row.sync){
+      const label=node("span",row.sync==="conflict"?"有冲突":"待同步","deviceStatus");
+      el.querySelector("h2").prepend(label);
+    }
+  }
+  function filterStatus(){
+    const group=$("localFlags");
+    let any=false;
+    for(const button of group.children){
+      const key=button.dataset.flag;
+      const count=summaries.filter(r=>r.sync===key).length;
+      if(count)any=true;
+      else if(flag===key)flag="";
+      button.hidden=!count;
+      button.textContent=(key==="conflict"?"有冲突 ":"待同步 ")+count;
+      button.setAttribute("aria-pressed",String(flag===key));
+    }
+    group.hidden=!any;
   }
   function mediaCard(m,point){
     const box=card(m.title);
@@ -140,7 +227,7 @@ const downloadShelf=(()=>{
       (!running && m.failed && m.failure?" · "+m.failure:"");
     if(m.size){task.meter.max=m.size;task.meter.value=m.bytes;}
   }
-  function jobs(media){
+  function jobs(media,bookJobs){
     const queue=media.items.filter(m=>!ready(m));
     const host=$("mediaJobs");
     activeJobs.clear();host.replaceChildren();
@@ -167,11 +254,15 @@ const downloadShelf=(()=>{
     }
     const count=$("downloads").childElementCount+queue.length+Number(!$("seriesTask").hidden);
     $("taskArea").hidden=!count && !offlineMedia.busy();
-    $("taskSwitch").textContent="下载任务 · "+count+(count?"":" · 正在整理");
+    const failed=queue.filter(m=>m.failed && !m.unavailable && m.key!==offlineMedia.current()?.key).length+
+      bookJobs.filter(j=>j.failed && !transfers.has(j.id)).length;
+    $("taskSwitch").textContent="下载任务 · "+count+(failed?" · "+failed+" 项失败":count?"":" · 正在整理");
+    $("taskSwitch").classList.toggle("hasFailure",failed>0);
   }
   function filter(){
     const q=fold($("localQuery").value.trim()), order=$("localOrder").value;
-    const matches=summaries.filter(r=>r.filter?r.filter(q):r.words.includes(q));
+    filterStatus();
+    const matches=summaries.filter(r=>(!flag || r.sync===flag) && (r.filter?r.filter(q):r.words.includes(q)));
     for(const b of $("localTypes").children){
       const key=b.dataset.type;
       const count=matches.filter(v=>key==="all" || v.kind===key).length;
@@ -193,7 +284,7 @@ const downloadShelf=(()=>{
         node("strong",summaries.length?"没有符合条件的下载":"本机还没有已完成的下载"));
       if(summaries.length){
         const clear=node("button","查看全部下载");
-        clear.onclick=()=>{category="all";$("localQuery").value="";filter();};
+        clear.onclick=()=>{category="all";flag="";$("localQuery").value="";filter();};
         empty.append(clear);
       }else empty.append(node("p","联网后选择书籍、漫画或影音，下载到这台设备。"));
     }
@@ -202,18 +293,18 @@ const downloadShelf=(()=>{
     const groups=new Map(), copies=[];
     const queued=new Set(batch?.items.slice(batch.index).map(item=>item.id));
     for(const b of books){
-      const {el,pos,protection}=cards.get(b.id);
+      const {el,pos,protection,sync}=cards.get(b.id);
       const title=b.series?.title || b.title,kind=bookKind(b);
       const row=groups.get(el) || {el,title,kind,used:0,bytes:0,downloaded:0,words:fold(title)};
-      row.used=Math.max(row.used,latest(b));
+      row.used=Math.max(row.used,latest(b,pos));
+      if(sync==="conflict" || !row.sync)row.sync=sync;
       row.downloaded=Math.max(row.downloaded,b.downloaded || 0);
       row.words+=" "+fold([b.title,b.series?.label,b.format].join(" "));
       row.bytes+=bytes(b);
       if(b.series && b.cover?.blob && (!row.cover || b.series.number==null))
         row.cover=cards.get(b.id).cover;
-      if(!b.series && pos && (pos.revision || pos.dirty) && includesPage(b.plan,pos.page))
-        row.where="上次读到第 "+(indexOfPage(b.plan,pos.page)+1)+" / "+b.plan.count+" 页"+
-          (pos.imageY==null?"":" · 图内 "+Math.floor(pos.imageY/100)+"%");
+      if(!b.series){row.book=b;row.pos=pos;}
+      else (row.parts??=[]).push({el:cards.get(b.id).part,conflict:sync==="conflict",order:b.series.order});
       groups.set(el,row);
       copies.push({book:b,title:b.series?title+" · "+b.series.label:title,kind,bytes:bytes(b),
         reason:protection || (queued.has(b.id)?"有下载任务":"")});
@@ -237,6 +328,7 @@ const downloadShelf=(()=>{
         localCovers.set(target,picture.item);
         visibleArt.observe(target);
       }
+      set.sync=set.rows.some(r=>r.point?.conflict)?"conflict":set.rows.some(r=>r.point?.dirty)?"pending":"";
       summaries.push(set);
     }
     mediaSets.refresh(local.sets);
@@ -251,7 +343,7 @@ const downloadShelf=(()=>{
     $("manageSpace").disabled=false;
     $("libraryBar").hidden=!summaries.length;
     if(!summaries.length){category="all";$("localQuery").value="";}
-    jobs(media);
+    jobs(media,bookJobs);
     filter();
   }
   function selection(){
@@ -335,6 +427,11 @@ const downloadShelf=(()=>{
       b.onclick=()=>{category=key;filter();};
       $("localTypes").append(b);
     }
+    for(const button of $("localFlags").children)button.onclick=()=>{
+      flag=flag===button.dataset.flag?"":button.dataset.flag;
+      if(flag){category="all";$("localQuery").value="";}
+      filter();
+    };
     $("localQuery").oninput=filter;$("localOrder").onchange=filter;
     $("taskSwitch").onclick=()=>{
       $("taskRows").hidden=!$("taskRows").hidden;
