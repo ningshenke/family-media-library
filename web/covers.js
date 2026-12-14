@@ -85,25 +85,10 @@ const bookCovers = (() => {
     const data = await response.arrayBuffer();
     const lib = await pdfEngine();
     if (signal.aborted) return null;
-    const task = lib.getDocument({data, isEvalSupported:false, enableXfa:false, maxImageSize:24000000});
-    try {
-      const doc = await task.promise;
-      if (signal.aborted) return null;
-      const page = await doc.getPage(1);
-      if (signal.aborted) return null;
-      const size = page.getViewport({scale:1});
-      const viewport = page.getViewport({scale:480 / Math.max(size.width,size.height)});
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      await page.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.86));
-      if (signal.aborted || !blob) return null;
-      remember(id, blob);
-      return {blob};
-    } finally {
-      await task.destroy();
-    }
+    const blob=await comicPdfCover(data,lib,signal);
+    if(!blob || signal.aborted)return null;
+    remember(id,blob);
+    return {blob};
   }
   function mount(card, book, title, read, explicitCover = false) {
     const art = element(read ? "button" : "div", "", "jacket");

@@ -8,6 +8,40 @@ function comicCopyComplete(book,item){
     book.plan.count===item.pages && (item.format==="pdf" ? !!book.pdfSource : book.assetCount===item.pages);
 }
 
+function comicReadingState(shelf,page) {
+  if (shelf?.mark==="finished" || shelf?.effective==="finished") return "finished";
+  return page!=null || shelf?.mark==="reading" ? "reading" : "new";
+}
+
+function comicIssueNumber(input) {
+  const match=input.normalize("NFKC").replace(/\s+/g,"").match(/^第?(\d+)[话話回]?$/);
+  return match ? Number(match[1]) : null;
+}
+
+// Render only a bounded first-page thumbnail, using the caller's PDF engine.
+// Both the online cover and a fully local cover use the same decode limits.
+async function comicPdfCover(data,lib,signal,worker) {
+  if (!data.byteLength || data.byteLength>4*1024*1024 || signal.aborted) return null;
+  const task = lib.getDocument({data,worker, isEvalSupported:false, enableXfa:false, maxImageSize:24000000});
+  try {
+    const doc = await task.promise;
+    if (signal.aborted) return null;
+    const page = await doc.getPage(1);
+    if (signal.aborted) return null;
+    const size = page.getViewport({scale:1});
+    const viewport = page.getViewport({scale:480 / Math.max(size.width,size.height)});
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.86));
+    if (signal.aborted || !blob) return null;
+    return blob;
+  } finally {
+    await task.destroy();
+  }
+}
+
 // Verify decoding before committing progress. A failed or unsupported page leaves
 // the previous page available and the server position unchanged.
 async function comicPicture(blob) {

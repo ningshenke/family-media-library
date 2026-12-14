@@ -438,7 +438,8 @@ async function openBook(book, edge, paged=false) {
   const entry=current.plan.anchor;
   const anchor=!edge && (!inside || !saved) && entry && includesPage(current.plan,entry.page) ? entry : null;
   const offset=anchor?.offset ?? (!edge && inside ? pos.offset : 0);
-  const preview=!edge && !inside && saved && document.documentElement.dataset.readingTheme;
+  const preview=!edge && !inside && saved && (document.documentElement.dataset.readingTheme ||
+    comicFormat(current.format) || current.format==="pdf");
   tell(preview?"上次位置不在下载范围内。翻屏或跳转后才会更新进度。":"");
   await turnPage(
     anchor?.page ?? (edge ? numberAt(current.plan,edge>0 ? 0 : current.plan.count-1) : inside ? pos.page : numberAt(current.plan,0)),

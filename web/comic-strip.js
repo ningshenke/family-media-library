@@ -19,7 +19,7 @@ const comicStrip = (() => {
   }
   function remember(s) {
     clearTimeout(s.frameTimer);
-    if (!active(s) || !s.frameKey || !s.at || s.pinch) return;
+    if (!active(s) || !s.frameKey || !s.at || s.pinch || s.preview) return;
     const {book,page,imageY} = s.at;
     const rows = snapshots(s).filter(row=>row.id!==book.id);
     if (s.scale>1) rows.unshift({id:book.id,page,imageY,scale:s.scale,x:s.center});
@@ -222,7 +222,7 @@ const comicStrip = (() => {
   }
   function errorMessage(s) {
     const issue = s.saveError || s.loadError;
-    if (!issue) return message("");
+    if (!issue) return message(s.preview ? "上次位置不在下载范围内，滚动或跳页后才会更新进度。" : "");
     message(issue.message, issue.retry);
   }
   function disposePdf(doc) {
@@ -357,6 +357,8 @@ const comicStrip = (() => {
   // was read before the page was shown. Never rebase a conflicting write.
   async function flush(s, keepalive = false) {
     clearTimeout(s.timer);
+    // A fallback page is a preview until the reader moves away from it.
+    if (s.preview && same(s.preview,s.at)) return;
     remember(s);
     if (s.saving) {
       await s.saving;
@@ -403,6 +405,7 @@ const comicStrip = (() => {
         Math.abs(s.at.imageY-imageY)*rect.height <= 10000) return;
     const crossing=s.at && s.at.index!==item.index;
     if (crossing) flush(s);
+    if (s.preview) { s.preview=null; errorMessage(s); }
     s.at = at;
     clearTimeout(s.timer);
     if (crossing) flush(s);
@@ -530,6 +533,9 @@ const comicStrip = (() => {
   async function jump(s, index, page, imageY = 0) {
     if (!active(s) || s.jumping) return;
     const book=s.chapters[index].book;
+    const detail=s.details.get(book.id);
+    const preview=stripSource.local && (!s.at || s.at.book.id!==book.id) &&
+      (detail?.revision || detail?.dirty) && (detail.page<(book.firstPage ?? 0) || detail.page>=book.pages);
     if (page<(book.firstPage ?? 0) || page>=book.pages) {
       page=book.firstPage ?? 0;
       imageY=0;
@@ -562,6 +568,7 @@ const comicStrip = (() => {
       pages().append(item.node);
       s.items.push(item);
       s.at = {index,page,imageY,book:item.book};
+      s.preview=preview ? s.at : null;
       info(s,s.at);
       anchor(s,s.at);
       $("stripRange").disabled = false;

@@ -163,7 +163,9 @@ const downloadShelf=(()=>{
     const controls=el.querySelector(":scope > .actions");
     const read=controls.firstElementChild;
     read.classList.add("primary");
-    art(el,kind,title,row.cover,read);
+    const directory=controls.querySelector(".localDirectoryOpen");
+    art(el,kind,title,row.cover,directory || read);
+    if(directory)el.querySelector(".downloadArt").setAttribute("aria-haspopup","dialog");
     if(!el.classList.contains("seriesCard"))decorateBook(row,controls);
     const details=el.querySelector(":scope > details");
     const summary=details.querySelector("summary");

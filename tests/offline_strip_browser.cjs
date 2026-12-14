@@ -140,10 +140,24 @@ async page=>{
     await el("first").fill("2");
     await el("last").fill("4");
     await click(el("download"));
-    const card=el("books").locator(".card").filter({has:page.getByRole("heading",{name:"山海",exact:true})});
+    const card=el("books").locator(".card").filter({has:page.getByRole("button",{name:"打开《山海》",exact:true})});
     const strip=button("连续阅读",card);
     await strip.waitFor({timeout:7000});
     await page.context().setOffline(true);
+    const stillOriginal=()=>page.evaluate(async()=>{
+      const book=(await list("books",owner)).find(b=>b.title==="山海");
+      const p=await one("positions",owner,book.id);
+      return p.page===4 && p.imageY===3180 && p.revision===1 && !p.dirty;
+    });
+    check(await stillOriginal(),"Original anchor absent");
+    await click(button("离线阅读",card));
+    await el("comicSurface").locator("img").waitFor({timeout:6500});
+    await click(el("back"));await idle();
+    check(await stillOriginal(),"Opening partial single page replaced remote anchor");
+    await click(strip);
+    await anchor(1,2,0);
+    await click(el("stripBack"));await idle();
+    check(await stillOriginal(),"Previewing partial strip replaced remote anchor");
     await click(strip);
     await anchor(1,2,0);
     await locate(1,3,.44);

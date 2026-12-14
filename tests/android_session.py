@@ -7,13 +7,15 @@ import time
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-def tap_control(adb,attribute,value,resource=None,long_press=False):
+def tap_control(adb,attribute,value,resource=None,long_press=False,*,button=False):
     for _ in range(16):
         data = adb("exec-out", "uiautomator", "dump", "/dev/tty")
         start, end = data.find("<hierarchy"), data.rfind("</hierarchy>")
         if start >= 0 and end >= start:
             view = ElementTree.fromstring(data[start:end+len("</hierarchy>")])
-            node = next((n for n in view.iter("node") if n.get(attribute)==value and (resource is None or n.get("resource-id")==resource)), None)
+            node = next((n for n in view.iter("node") if n.get(attribute)==value
+                         and (resource is None or n.get("resource-id")==resource)
+                         and (not button or n.get("class")=="android.widget.Button")), None)
             if node is not None:
                 x,y,right,bottom = map(int,re.findall(r"\d+",node.get("bounds")))
                 center=[str((x+right)//2),str((y+bottom)//2)]

@@ -46,12 +46,14 @@ function issueDownload(group,id){
 // presentation choices and never change the order used by the reader.
 const issueBrowser = (() => {
   const size = 24;
-  let releaseCover,loading,onVisible;
+  let releaseCover,loading,onVisible,metadata;
   function close() {
     const dialog = $("issueBrowser");
     if (dialog.open) dialog.close();
     loading?.abort();
     loading=null;
+    metadata?.abort();
+    metadata=null;
     if(onVisible)document.removeEventListener("visibilitychange",onVisible);
     onVisible=null;
     releaseCover?.();
@@ -124,10 +126,23 @@ const issueBrowser = (() => {
     if (cover) top.querySelector(".jacket").setAttribute("aria-label","查看封面");
     const meta=art.book.metadata;
     if(meta?.author)total.textContent=meta.author+" · "+count;
-    if(meta?.description){
+    // The list intentionally omits long descriptions. Fetch only the open
+    // work's metadata, never a guessed summary from another issue.
+    const describe=text=>{
+      if(!text)return;
       const synopsis=element("details","","issueIntro");
-      synopsis.append(element("summary","作品简介"),element("p",meta.description));
+      synopsis.append(element("summary","作品简介"),element("p",text));
       top.append(synopsis);
+    };
+    if(meta?.description)describe(meta.description);
+    else if(!inReader){
+      const account=token;
+      const request=metadata=new AbortController();
+      const timer=setTimeout(()=>request.abort(),7000);
+      api("/books/"+art.book.id+"/metadata","GET",undefined,request.signal)
+        .then(data=>{
+          if(account===token && metadata===request && dialog.open)describe(data.fields?.description);
+        }).catch(()=>{}).finally(()=>clearTimeout(timer));
     }
 
     const controls = element("div","","issueActions");
@@ -164,14 +179,14 @@ const issueBrowser = (() => {
     bottom.append(input,find,message,mode);
     bottom.onsubmit = event => {
       event.preventDefault();
-      const value = input.value.trim().normalize("NFKC");
-      if (!/^\d+$/.test(value)) {
+      const value = comicIssueNumber(input.value);
+      if (value==null) {
         message.textContent = "请输入数字";
         return;
       }
-      const exact = subset.find(c=>c.number===Number(value));
+      const exact = subset.find(c=>c.number===value);
       if (!exact) {
-        message.textContent = chapters.some(c=>c.number===Number(value)) ? "不在筛选内" : "无此话";
+        message.textContent = chapters.some(c=>c.number===value) ? "不在筛选内" : "无此话";
         return;
       }
       filter="all";
@@ -185,8 +200,7 @@ const issueBrowser = (() => {
     const options=[["all","全部"],["new","未读"],["reading","在读"],["finished","已读"],["local","已下载"]];
     const stateOf=c=>{
       const page=c.index===index ? at : c.book.page;
-      if(description(c.book,page)==="已读")return "finished";
-      return page!=null || c.book.shelf?.mark==="reading" ? "reading" : "new";
+      return comicReadingState(c.book.shelf,page);
     };
     for(const [key,label] of options){
       const btn=button(label,()=>{filter=key;arrange();});

@@ -52,14 +52,15 @@ def exercise(root, host):
         chapters = client.call("/comic-series")[0]["chapters"]
         paths = ["/books/" + item["book"] for item in chapters]
         client.call(paths[1]+"/progress", "PUT", dict(page=2, offset=0, revision=0, imageY=6750))
+        partial, = [b for b in client.call("/books") if b["title"] == "山海"]
+        client.call("/books/" + partial["id"] + "/progress", "PUT", dict(page=4, revision=0, imageY=3180))
         with browser_session(guest.base, root, login["password"]) as run:
             assert "offlineStrip" in run(Path(__file__).with_name("offline_strip_browser.cjs"))
         saved = [client.call(path) for path in paths]
         assert saved[2]["page"] == 1 and abs(saved[2]["imageY"] - 4200) < 50
         assert saved[3]["page"] == 0 and abs(saved[3]["imageY"] - 6250) < 50
         assert all(saved[i]["revision"] == 0 for i in (0, 4, 5))
-        partial, = [b for b in client.call("/books") if b["title"] == "山海"]
-        partial = client.call("/books/"+partial["id"])
+        partial = client.call("/books/" + partial["id"])
         assert partial["page"] == 2 and abs(partial["imageY"] - 4400) < 50
         print("PASS offline CBZ/PDF strip, anchors, missing issue, retry, conflict recovery, partial range and remote positions")
 
