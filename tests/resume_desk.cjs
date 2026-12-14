@@ -6,7 +6,7 @@ async page => {
   await id("password").fill(FIXTURE_PASSWORD);
   await id("enter").click();
   await id("watchShelfCards").locator(".mediaResume").first().waitFor();
-  const hero=id("lastReading"),resume=id("watchShelf"),open=resume.getByRole("button",{name:"最近使用"});
+  const hero=id("lastReading"),resume=id("watchShelf"),open=id("resumeStrip").getByRole("button",{name:"最近使用"});
   check((await hero.innerText()).includes("第002话"),"unexpected initial issue");
   check((await resume.innerText()).includes("第 2 集"),"latest episode missing");
   const lead=resume.locator(".spotlight");

@@ -57,7 +57,8 @@ function mediaCard(item, kind) {
         card.classList.toggle("inPlayer",live);
         const shortcut=card.querySelector(".resumeAction");
         if (shortcut) shortcut.lastChild.textContent=live?"打开播放器":"继续收听";
-        (shortcut || card).querySelector(":scope > svg").replaceWith(room.icon(live?"expand":"play"));
+        for(const target of [card,shortcut])if(target)
+          target.querySelector(":scope > svg").replaceWith(room.icon(live?"expand":"play"));
         if (!live) {
           const name=info.querySelector("strong").textContent;
           card.title=[name,lastDetail].filter(Boolean).join(" · ");

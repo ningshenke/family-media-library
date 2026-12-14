@@ -34,6 +34,7 @@ const room = (() => {
     swap: "M3 8h17l-4-4m5 12H4l4 4",
     bookmark: "M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5Z",
     key: "M14 12a6 6 0 1 1-3-3L18 2h4v5h-3v3h-3Z",
+    history: "M3 11a9 9 0 1 1 2 7M3 4v7h6M12 7v5l3 2",
     refresh: "M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5",
     exit: "M11 4H4v16h7m-1-8h11m-5-5 5 5-5 5",
     tune: "M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0m8 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
@@ -255,8 +256,12 @@ const room = (() => {
     const hero=$("lastReading");
     swipe(hero,step=>{
       const direction=step<0?"left":"right";
-      hero.querySelector('.readingSwitch [data-direction="'+direction+'"]')?.click();
+      const next=hero.querySelector('.readingSwitch [data-direction="'+direction+'"]');
+      if(next)next.click();
+      else resumeDesk.cycle(step);
     });
+    // The panels survive account changes. Bind their gesture only once.
+    swipe($("watchShelfCards"),resumeDesk.cycle,()=>$("resumeStrip")?.hidden===false && !busy);
     fitMenu($("bookActions"));
     fitMenu($("shelfOptions"));
     $("speechTools").addEventListener("toggle", () => {

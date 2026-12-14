@@ -33,6 +33,25 @@ def exercise(directory, args):
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, account)
+        before = client.call("/home?extended=true&works=true")
+
+        def first(prefix):
+            items = [n for n in controls(adb) if n.get("text", "").startswith(("继续观看《", "继续收听《", "继续阅读"))]
+            if items and items[0].get("text", "").startswith(prefix):
+                return items[0].get("bounds")
+
+        tap("切换到阅读")
+        wait_for(lambda: first("继续阅读"), "reading first")
+        tap("切换到影视")
+        box = wait_for(lambda: first("继续观看《山河纪行"), "movie first")
+        left, top, right, bottom = map(int, re.findall(r"\d+", box))
+        y = str((top + bottom)//2)
+        adb("shell", "input", "swipe", str(right-85), y, str(left+85), y, "300")
+        wait_for(lambda: first("继续收听《林间"), "queue first after swipe")
+        tap("切换到有声书")
+        wait_for(lambda: first("继续收听《山居笔记"), "audiobook first")
+        assert client.call("/home?extended=true&works=true") == before
+        print("PASS category taps and swipe with original positions", flush=True)
         tap("详情 · 山河纪行")
         tap("关闭影片详情")
         tap("最近使用")

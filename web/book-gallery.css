@@ -763,7 +763,7 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   #home #lastReading:not(.soloSeries):has(.nearbyIssues) { padding-bottom:5px; }
   .nearbyIssues {
     display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-column:1/-1;
-    border-top:1px solid #17382f24; padding-top:4px; margin-top:7px; gap:6px; color:#184838;
+    border-top:1px solid var(--line); padding-top:4px; margin-top:7px; gap:6px; color:var(--accent);
   }
   #homeResume:not(.mediaFirst) .nearbyIssues { color:#fff; border-color:#ffffff36; }
   #lastReading .nearbyIssues button {

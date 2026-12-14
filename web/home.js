@@ -244,7 +244,7 @@ const homeShelf = (() => {
       draw();
     }
   }).observe(host);
-  return {clear,books,load,artwork,detach:parent=>{posters.detach(parent);albums.detach(parent);}};
+  return {clear,books,load,artwork,backdrop,detach:parent=>{posters.detach(parent);albums.detach(parent);}};
 })();
 
 // Recent work belongs to the signed-in household member. Keep the compact
@@ -302,17 +302,22 @@ const resumeDesk = (() => {
       positionMs:fresh?0:next.positionMs,durationMs:fresh?0:next.durationMs};
   }
 
-  function feature({kind,item},lead,withReading){
-    const play=mediaCard(item,kind);
-    if(!lead)play.classList.add("resumeLine");
+  function feature(entry,lead,withReading){
+    const {kind,item}=entry;
+    // Move the actual player shortcut, including its current artwork and live
+    // queue position. Switching focus must not create a new playback session.
+    const play=entry.card ||= mediaCard(item,kind);
+    play.classList.toggle("resumeLine",!lead);
+    play.querySelector(".resumeAction")?.remove();
     if(!lead && kind!=="videos")return play;
     if(item.next)play.querySelector(".mediaTime").textContent=!lead && withReading?"下一集":"上一集已看完";
     const box=element("div","",lead?"spotlight":"resumeVideoRow");
     box.append(play);
     if(lead){
       if(kind!=="videos")box.classList.add("audioLead");
-      const action=element("span",item.next?"播放下一集":kind==="videos"?"继续观看":"继续收听","resumeAction");
-      action.prepend(room.icon("play"));
+      const live=play.classList.contains("inPlayer");
+      const action=element("span",live?"打开播放器":item.next?"播放下一集":kind==="videos"?"继续观看":"继续收听","resumeAction");
+      action.prepend(room.icon(live?"expand":"play"));
       play.append(action);
     }
     if(kind==="videos"){
@@ -334,10 +339,21 @@ const resumeDesk = (() => {
     showChapter();
     media=timeline(data.videos,data.audio);
     const films=(data.videoWorks || data.videos).map(continueWork).filter(Boolean);
-    const available=homeLayout.arrange(timeline(films,data.audio));
+    available=homeLayout.arrange(timeline(films,data.audio));
+    return highlights();
+  }
+
+  // A temporary choice on this visit does not change history, pins or the
+  // member's saved order. Only offer categories that still have visible works.
+  let available=[],preferred=null,active=null,strip=null;
+  function highlights(){
+    const readingVisible=!$("lastReading").hidden;
+    const chosen=available.find(e=>e.kind===preferred);
+    if(!chosen && !(preferred==="books" && readingVisible))preferred=null;
+    const ordered=chosen?[chosen,...available.filter(e=>e!==chosen)]:available;
     const picks=[],kindsSeen=new Set(),worksSeen=new Set();
     // Offer each active media type a slot before filling unused slots.
-    for(const primary of [true,false])for(const entry of available){
+    for(const primary of [true,false])for(const entry of ordered){
       if(picks.length===3)break;
       const {kind,item}=entry;
       if(primary && kindsSeen.has(kind) && !homeLayout.hasPin(entry))continue;
@@ -348,26 +364,112 @@ const resumeDesk = (() => {
       picks.push(entry);
     }
     earlier=media.some(e=>!picks.some(p=>p.kind===e.kind && p.item.id===e.item.id));
-    const readingVisible=!$("lastReading").hidden;
     // An unopened comic is a suggestion, never more recent than actual playback.
     // Use the most recent saved book, not a temporary carousel selection.
     const firstBook=homeLayout.lead();
-    const featured=!readingVisible || !firstBook || (available.length && homeLayout.compare(available[0],firstBook)<0);
+    const featured=preferred ? preferred!=="books" :
+      !readingVisible || !firstBook || (available.length && homeLayout.compare(available[0],firstBook)<0);
+    active=featured?picks[0]?.kind:"books";
     const shared=featured && readingVisible;
     $("watchShelfCards").classList.toggle("mixed",shared && !!picks.length);
     $("watchShelfCards").classList.toggle("screening",featured && !!picks.length);
     // Keep the season / version picker available even when a book or
     // audio recording is ahead of the film in this member's layout.
-    return picks.sort(homeLayout.compare).map((e,i)=>feature(e,featured && i===0,readingVisible));
+    picks.sort(homeLayout.compare);
+    if(chosen){
+      picks.splice(picks.indexOf(chosen),1);
+      picks.unshift(chosen);
+    }
+    // A previously shown fourth work may have lost its thumbnail observer.
+    // Rebuild its shortcut if it comes back into the three visible slots.
+    for(const entry of available)if(entry.card && !picks.includes(entry))delete entry.card;
+    return picks.map((e,i)=>feature(e,featured && i===0,readingVisible));
   }
+
+  function choose(kind){
+    if(kind===active || !placed || busy || strip.hidden || dialog.open)return;
+    const cards=$("watchShelfCards");
+    preferred=kind;
+    const next=highlights();
+    // Detach only artwork that isn't being moved into another slot.
+    for(const card of next)card.remove();
+    homeShelf.detach(cards);
+    cards.replaceChildren(...next);
+    for(const art of cards.querySelectorAll(".mediaArt")){
+      homeShelf.backdrop(art,art.querySelector("img"));
+    }
+    layout();
+    nowPlaying.updateHome();
+  }
+  function options(){
+    return [...strip.querySelectorAll("[data-resume]:not([hidden])")];
+  }
+  function cycle(step,keyboard=false){
+    if(!strip || strip.hidden || !placed)return;
+    const choices=options();
+    const index=choices.findIndex(b=>b.dataset.resume===active);
+    if(index<0)return;
+    const next=choices[(index+step+choices.length)%choices.length];
+    choose(next.dataset.resume);
+    if(keyboard)next.focus({preventScroll:true});
+  }
+
+  function mountStrip(){
+    strip=element("div");
+    strip.id="resumeStrip";
+    const group=element("div","","resumeKinds");
+    group.setAttribute("role","group");
+    group.setAttribute("aria-label","切换续读和续播");
+    for(const kind of ["books","videos","music","headset"]){
+      const tab=element("button",kinds[kind]);
+      tab.dataset.resume=kind;
+      tab.setAttribute("aria-label","切换到"+kinds[kind]);
+      tab.prepend(room.icon(kind==="books"?"library":kind));
+      tab.setAttribute("aria-controls","homeResume");
+      tab.onclick=()=>choose(kind);
+      group.append(tab);
+    }
+    group.onkeydown=e=>{
+      if(e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft","ArrowRight"].includes(e.key))return;
+      e.preventDefault();
+      cycle(e.key==="ArrowRight"?1:-1,true);
+    };
+    const shelf=element("button");
+    shelf.id="jumpShelf";
+    shelf.setAttribute("aria-label","跳到我的书架");
+    shelf.title="跳到我的书架";
+    shelf.append(room.icon("shelf"),element("span","书架"));
+    shelf.onclick=()=>{
+      const title=$("collectionTitle");
+      title.tabIndex=-1;
+      title.focus({preventScroll:true});
+      title.scrollIntoView({block:"start"});
+    };
+    strip.append(group,shelf);
+    $("homeResume").before(strip);
+    room.swipe(group,cycle);
+  }
+  function updateStrip(){
+    const present=new Set(available.map(e=>e.kind));
+    if(!$("lastReading").hidden)present.add("books");
+    const show=present.size>1 && !$("watchShelf").hidden && !!$("watchShelfCards").querySelector(".mediaResume");
+    if(!strip && show)mountStrip();
+    if(!strip)return;
+    strip.hidden=!show;
+    for(const tab of strip.querySelectorAll("[data-resume]")){
+      tab.hidden=!present.has(tab.dataset.resume);
+      tab.setAttribute("aria-pressed",String(tab.dataset.resume===active));
+    }
+  }
+
   function hasHistory(){
     return media.length>0;
   }
   function layout() {
     const reading=$("homeReading"),play=$("watchShelf"),parent=$("homeResume");
     reading.hidden=$("lastReading").hidden;
-    // The recent link belongs to the leading card. Don't offer it on the
-    // reading card while playback may still move it under the user's finger.
+    // Wait for both panels before placing the history link. A slow media
+    // response must not move a button from under the reader's finger.
     if(!placed)return;
     homeLayout.recovery(reading.hidden && !$("watchShelfCards").childElementCount);
     if(dialog.open)return;
@@ -377,8 +479,11 @@ const resumeDesk = (() => {
     const target=first ? play : reading;
     if(parent.firstElementChild!==target)parent.prepend(target);
     const head=play.querySelector(".resumeHeading");
-    const slot=play.hidden ? reading.querySelector(".recentHead") : head;
-    const trigger=parent.querySelector(".recentListLink");
+    updateStrip();
+    const switching=!!strip && !strip.hidden;
+    head.hidden=switching;
+    const slot=switching ? strip : play.hidden ? reading.querySelector(".recentHead") : head;
+    const trigger=$("home").querySelector(".recentListLink");
     const historyOnly=!play.hidden && !$("watchShelfCards").childElementCount;
     play.classList.toggle("historyOnly",historyOnly);
     head.querySelector("h2").textContent=historyOnly?"观看记录":first?"上次播放":"继续播放";
@@ -386,11 +491,18 @@ const resumeDesk = (() => {
     else if(trigger?.parentElement!==slot) {
       const open=trigger || button("最近使用",show,"recentListLink");
       if(!trigger) {
-        open.append(room.icon("right"));
+        open.setAttribute("aria-label","最近使用");
+        open.title="最近使用";
+        open.replaceChildren(element("span","最近使用"),room.icon("right"));
         open.setAttribute("aria-haspopup","dialog");
       }
       if(play.hidden)slot.prepend(open);
       else slot.append(open);
+    }
+    const recent=slot?.querySelector(".recentListLink");
+    if(recent && recent.classList.contains("withClock")!==switching){
+      recent.classList.toggle("withClock",switching);
+      recent.querySelector("svg").replaceWith(room.icon(switching?"history":"right"));
     }
     play.dataset.rows=$("watchShelfCards").childElementCount;
   }
@@ -408,6 +520,10 @@ const resumeDesk = (() => {
     $("readingMenu").close();
     $("readingMenu").replaceChildren();
     books=[];media=[];chapters={};earlier=false;placed=false;readCount=0;
+    available=[];preferred=active=null;
+    strip?.remove();
+    strip=null;
+    $("watchShelf").querySelector(".resumeHeading").hidden=false;
     close();
     release();
     $("watchShelf").hidden=true;
@@ -488,5 +604,5 @@ const resumeDesk = (() => {
     placed=true;
     layout();
   }
-  return {reading,playback,settled,reset,hasHistory,continueWork};
+  return {reading,playback,settled,reset,hasHistory,continueWork,cycle};
 })();

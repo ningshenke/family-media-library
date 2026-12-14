@@ -27,7 +27,7 @@ async page=>{
     check(!await $(".recentListLink").count(),"recent link appears before its position is known");
   }finally{release();}
   await $("#watchShelfCards .mediaResume").first().waitFor();await idle();
-  check(await $("#watchShelf .recentListLink").isVisible(),"recent link missing after playback");
+  check(await $("#resumeStrip .recentListLink").isVisible(),"recent link missing after playback");
   // Click the summary at its visible coordinates. Clicking the menu item via
   // a locator would first scroll it into view, masking bottom-bar occlusion.
   async function menuCheck(name,nearBottom){
@@ -97,6 +97,12 @@ async page=>{
   await tab("order");await change("上移","云海行舟");
   await commit();
   check(await $("#homeResume > :first-child").getAttribute("id")==="homeReading","pinned work order");
+  const pinned=await current();
+  await click($('[data-resume="music"]'));
+  check(await $("#watchShelfCards .spotlight [data-kind=music]").isVisible() &&
+    (await current()).revision===pinned.revision,"temporary switch modified save");
+  await page.reload();await $("#resumeStrip").waitFor();await idle();
+  check(await $('[data-resume="books"]').getAttribute("aria-pressed")==="true","lost pinned reading after reload");
   // An earlier issue can be the saved key after this member reads on.
   const latest=await page.evaluate(async()=>{
     const saved=await api("/me/home-layout"),[comic]=await api("/comic-series");
@@ -112,7 +118,7 @@ async page=>{
   await click($(".editorFoot button").filter({hasText:"恢复默认"}));
   for(const name of ["青鸟","云海行舟","山河纪行","山居笔记","清晨"])await change("隐藏",name);
   await commit();
-  check(await $("#lastReading").isHidden() && !(await $("#watchShelfCards .mediaResume").count()),
+  check(await $("#lastReading").isHidden() && await $("#resumeStrip").isHidden() && !(await $("#watchShelfCards .mediaResume").count()),
     "all hidden did not clear resume slots");
   await page.reload();await $("#restoreHome").waitFor();await idle();
   await click($("#restoreHome"));await tab("hidden");
@@ -140,7 +146,8 @@ async page=>{
   await recent();await change("置顶","青鸟");await change("隐藏","山河纪行");
   await commit();await page.reload();await $("#watchShelfCards .mediaResume").first().waitFor();
   check((await $("#lastReading h2").innerText()).includes("青鸟") &&
-    !await $("#watchShelfCards [data-kind=videos]").count(),"pin and hide did not survive restart");
+    !await $("#watchShelfCards [data-kind=videos]").count() &&
+    await $('[data-resume="videos"]').isHidden(),"pin and hide did not survive restart");
   check(!errors.length,errors.join("; "));
   return {layoutSaved:true};
 }
