@@ -20,8 +20,14 @@ use serde::Deserialize;
 use std::{collections::VecDeque, fs::File, path::PathBuf, process::Stdio, time::Duration};
 use tokio::io::AsyncReadExt;
 
+#[derive(Clone)]
+struct Frame {
+    image: Still,
+    blank: bool,
+}
+
 #[derive(Default)]
-pub(crate) struct Frames(VecDeque<(String, Option<Still>)>);
+pub(crate) struct Frames(VecDeque<(String, Option<Frame>)>);
 
 struct Movie {
     work: String,
@@ -93,7 +99,7 @@ impl Movie {
 
 // Allow one decode per server. Requests waiting for the same file reuse the
 // result, including unsupported codecs. Never cache access or path checks.
-async fn frame(store: &Store, id: &str, src: &Source, mime: &str, percent: u8) -> Option<Still> {
+async fn frame(store: &Store, id: &str, src: &Source, mime: &str, percent: u8) -> Option<Frame> {
     let format = demuxer(mime)?;
     let mut cache = store.video_frames.lock().await;
     if !src.current() || desktop_volume().is_err() {
@@ -140,17 +146,33 @@ async fn frame(store: &Store, id: &str, src: &Source, mime: &str, percent: u8) -
     let mut used: usize = cache
         .0
         .iter()
-        .filter_map(|(_, v)| v.as_ref().map(|(_, v)| v.len()))
+        .filter_map(|(_, v)| v.as_ref().map(|f| f.image.1.len()))
         .sum();
     while used > 16 * 1024 * 1024 || cache.0.len() > 256 {
-        if let Some((_, data)) = cache.0.pop_front()?.1 {
-            used -= data.len();
+        if let Some(old) = cache.0.pop_front()?.1 {
+            used -= old.image.1.len();
         }
     }
     still
 }
 
-fn encode(mut bytes: Vec<u8>) -> Option<Still> {
+// Discard near-black or near-white transitions for automatic posters only.
+// Test the decoded pixels before JPEG compression. A dark scene with details
+// should still qualify, even when it has letterboxing.
+fn blank_frame(rgb: &image::RgbImage) -> bool {
+    let limit = rgb.width() * rgb.height() * 98 / 100;
+    let (mut black, mut white) = (0, 0);
+    for &image::Rgb([r, g, b]) in rgb.pixels() {
+        if r.max(g).max(b) <= 16 {
+            black += 1;
+        } else if r.min(g).min(b) >= 240 {
+            white += 1;
+        }
+    }
+    black > limit || white > limit
+}
+
+fn encode(mut bytes: Vec<u8>) -> Option<Frame> {
     let &[a, b, c, d, turns] = bytes.first_chunk::<5>()?;
     let w = u32::from(u16::from_le_bytes([a, b]));
     let h = u32::from(u16::from_le_bytes([c, d]));
@@ -170,7 +192,37 @@ fn encode(mut bytes: Vec<u8>) -> Option<Still> {
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 86)
         .encode_image(&rgb)
         .ok()?;
-    Some(("image/jpeg", encoded))
+    Some(Frame {
+        image: ("image/jpeg", encoded),
+        blank: blank_frame(&rgb),
+    })
+}
+
+async fn capture(
+    store: &Store,
+    id: &str,
+    src: &Source,
+    mime: &str,
+    percent: Option<u8>,
+) -> Option<Still> {
+    if let Some(exact) = percent {
+        return frame(store, id, src, mime, exact).await.map(|f| f.image);
+    }
+    // Seek errors often affect every nonzero offset. In that case go
+    // straight to the opening, keeping the unsupported-codec cost bounded.
+    for at in [20, 50, 75] {
+        match frame(store, id, src, mime, at).await {
+            Some(f) if !f.blank => return Some(f.image),
+            Some(_) => continue,
+            None => {
+                return frame(store, id, src, mime, 0)
+                    .await
+                    .filter(|f| !f.blank)
+                    .map(|f| f.image);
+            }
+        }
+    }
+    None
 }
 
 #[derive(Deserialize)]
@@ -256,10 +308,7 @@ pub async fn get(
         return Ok((StatusCode::NO_CONTENT, private).into_response());
     };
     if image.is_none() {
-        image = frame(&store, &id, &source, &movie.mime, percent.unwrap_or(20)).await;
-        if image.is_none() && percent.is_none() {
-            image = frame(&store, &id, &source, &movie.mime, 0).await;
-        }
+        image = capture(&store, &id, &source, &movie.mime, percent).await;
     }
     desktop_volume()?;
     if !source.current() {

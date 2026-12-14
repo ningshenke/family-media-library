@@ -46,6 +46,7 @@ async function transferChunks(endpoint, file, task, signal, report) {
         " · 已接收 " +
         Math.floor((100 * task.received) / task.size) +
         "%",
+      Math.floor((100 * task.received) / task.size),
     );
     const response = await fetch(
       root + endpoint + "/" + task.id + "?offset=" + task.received,

@@ -357,6 +357,21 @@ const filmLibrary = (() => {
     return entry;
   }
 
+  function firstVisit(empty) {
+    const intro=$("videoIntro"), add=$("addFilm");
+    if (empty === !intro.hidden) return;
+    intro.hidden=!empty;
+    if (empty) {
+      $("firstFilmActions").hidden=!user?.admin;
+      $("firstFilmHint").textContent=user?.admin ?
+        "上传设备里的视频，或扫描服务器上已有的影片。" :
+        "管理员添加影片后，就可以在这里观看。";
+      $("firstFilmScan").before(add);
+    } else {
+      $("filmOptions").before(add);
+    }
+  }
+
   function draw(catalog) {
     const list=$("videoList");
     const query=$("filmQuery").value.toLocaleLowerCase().replace(/\s/g,"");
@@ -387,14 +402,13 @@ const filmLibrary = (() => {
     filmPosters.detach(list);
     list.replaceChildren(...works.map(w=>tile(w,counts.get(w.title)>1)));
     $("filmCount").textContent=works.length+" 部";
-    if (!works.length) {
+    const newLibrary=!catalog.length && !query && !favorites && filter==="all" && $("filmSearch").hidden;
+    firstVisit(newLibrary);
+    if (!works.length && !newLibrary) {
       const empty=element("div","","empty");
       empty.append(element("p",query ? "没有找到匹配的影片" : favorites ? "还没有收藏影片或剧集" :
         filter!=="all" ? "此分类暂无影片" : "片库里还没有影片"));
-      if (query || favorites || filter!=="all") empty.append(button("查看全部",()=>{choose("all");search(false);}));
-      else if(user.admin) empty.append(button("上传视频",()=>tools("uploadFilms"),"primary"),
-        button("扫描目录",()=>tools("filmScan")));
-      else empty.append(element("p","管理员添加影片后，就可以在这里观看。","meta"));
+      empty.append(button("查看全部",()=>{choose("all");search(false);}));
       list.append(empty);
     }
     if (selected) {
@@ -500,8 +514,9 @@ const filmLibrary = (() => {
   }
   function task() {
     const uploads=$("videoTasks").childElementCount;
-    $("filmTask").hidden=!user?.admin || !$("videoAdmin").hidden || (!scanMessage && !uploads);
-    $("filmTask").textContent=scanMessage || uploads+" 项上传未完成";
+    const transfer=$("pauseVideoUpload").hidden ? "" : $("videoTransferInfo").textContent;
+    $("filmTask").hidden=!user?.admin || !$("videoAdmin").hidden || (!scanMessage && !uploads && !transfer);
+    $("filmTask").textContent=scanMessage || transfer || uploads+" 项上传未完成";
     $("filmTask").onclick=()=>tools(scanMessage ? "filmScan" : "uploadFilms");
   }
   function scan(active,issues) {
@@ -512,10 +527,9 @@ const filmLibrary = (() => {
     if (!user?.admin) id=null;
     $("videoAdmin").hidden=!id;
     $("addFilm").setAttribute("aria-expanded",String(id==="uploadFilms"));
-    for (const name of ["filmScan","videoRules","uploadFilms"]) {
-      $(name).hidden=name!==id;
-      if (name!=="filmScan") $(name).open=name===id;
-    }
+    $("videoUploadTitle").textContent=id==="filmScan" ? "扫描与任务状态" : id==="videoRules" ? "影片管理" : "上传视频";
+    for (const name of ["filmScan","videoRules","uploadFilms"]) $(name).hidden=name!==id;
+    $("videoRules").open=id==="videoRules";
     if(id) $("closeFilmTools").focus({preventScroll:true});
     task();
   }
@@ -534,6 +548,7 @@ const filmLibrary = (() => {
   }
   function leave() {
     tools(null);
+    firstVisit(false);
     closeWork();
     filmPosters.clear();
     $("videoList").replaceChildren();
@@ -550,10 +565,17 @@ const filmLibrary = (() => {
     $("filmTask").hidden=true;
   }
   function init() {
-    $("addFilm").onclick=()=>tools($("uploadFilms").open ? null : "uploadFilms");
+    $("addFilm").onclick=()=>tools($("videoAdmin").hidden || $("uploadFilms").hidden ? "uploadFilms" : null);
+    $("firstFilmScan").onclick=()=>tools("filmScan");
     $("openFilmRules").onclick=()=>tools("videoRules");
     $("openFilmScan").onclick=()=>tools("filmScan");
-    $("closeFilmTools").onclick=()=>tools(null);
+    $("closeFilmTools").onclick=()=>{
+      const upload=!$("uploadFilms").hidden;
+      tools(null);
+      const trigger=upload ? $("addFilm") : $("videoIntro").hidden ?
+        $("filmOptions").querySelector("summary") : $("firstFilmScan");
+      trigger.focus({preventScroll:true});
+    };
     $("findFilm").onclick=()=>search($("filmSearch").hidden);
     $("clearFilmSearch").onclick=()=>search(false);
     $("filmQuery").oninput=drawVideos;
@@ -575,7 +597,8 @@ const filmLibrary = (() => {
       $("watchHistory").scrollTop=0;
     };
     $("closeWatchHistory").onclick=()=>$("watchHistory").close();
-    new MutationObserver(task).observe($("videoTasks"),{childList:true});
+    const changes=new MutationObserver(task);
+    for (const id of ["videoTasks","videoTransferInfo"]) changes.observe($(id),{childList:true});
   }
   return {init,reset,leave,enter,remember,restore,scan,draw,history,clearHistory,closeWork,playFromHome,playHit,showHit,refreshHit};
 })();

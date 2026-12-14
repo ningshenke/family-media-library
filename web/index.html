@@ -795,7 +795,7 @@
           <h1>影视</h1>
           <button id="findFilm" data-icon="search" aria-expanded="false" aria-controls="filmSearch" aria-label="搜索片库" title="搜索片库"></button>
           <a href="/offline/?media=video" data-icon="download" aria-label="下载到离线影音" title="下载到离线影音"></a>
-          <button id="addFilm" data-icon="plus" aria-expanded="false" aria-controls="videoAdmin" aria-label="上传视频" title="上传视频" hidden>上传</button>
+          <button id="addFilm" data-icon="plus" aria-expanded="false" aria-controls="videoAdmin" aria-label="上传视频" title="上传视频" hidden>上传<span>视频</span></button>
           <details class="flyout" id="filmOptions">
             <summary aria-label="更多影视操作" data-icon="dots" title="更多影视操作"></summary>
             <div>
@@ -816,27 +816,43 @@
           <button data-filter="series" aria-pressed="false">剧集</button>
           <label><input id="favoriteVideosOnly" type="checkbox">我的收藏</label>
         </div>
+        <section id="videoIntro" aria-labelledby="firstFilmTitle" hidden>
+          <div class="filmPrints" aria-hidden="true"><i></i><i data-icon="play"></i><i></i></div>
+          <h2 id="firstFilmTitle">片库里还没有影片</h2>
+          <p id="firstFilmHint"></p>
+          <div id="firstFilmActions" hidden>
+            <button id="firstFilmScan" data-icon="folder">扫描目录</button>
+          </div>
+        </section>
         <div id="videoAdmin" hidden>
-          <button id="closeFilmTools" type="button" data-icon="close">收起管理工具</button>
-          <details id="uploadFilms" class="readerDetail">
-            <summary>上传视频</summary>
-            <button id="videoDirectory" type="button">保存目录 · 默认上传目录</button>
+          <div class="filmToolHead">
+            <h2 id="videoUploadTitle">上传视频</h2>
+            <button id="closeFilmTools" type="button" data-icon="close" aria-label="收起管理工具" title="收起管理工具"></button>
+          </div>
+          <section id="uploadFilms" aria-labelledby="videoUploadTitle" hidden>
             <input id="videoResumeFile" type="file" accept=".mp4,.m4v,.mov,.webm,.mkv" hidden>
-            <label
-              >选择一个或多个视频<input
-                id="videoFiles"
-                type="file"
-                accept=".mp4,.m4v,.mov,.webm,.mkv,video/quicktime,video/mp4,video/webm,video/x-matroska,video/matroska"
-                multiple
-            /></label>
-            <button id="beginVideoUpload" class="primary">
-              开始或继续上传
+            <input id="videoFiles" type="file" accept=".mp4,.m4v,.mov,.webm,.mkv,video/quicktime,video/mp4,video/webm,video/x-matroska,video/matroska" multiple hidden>
+            <button id="pickVideos" type="button" data-icon="upload">
+              <strong>选择视频<span>或拖到这里</span></strong>
+              <small>支持多选 · MP4、MOV、M4V、MKV、WebM</small>
             </button>
-            <button id="pauseVideoUpload" hidden>暂停本批上传</button>
+            <ul id="chosenVideos" aria-label="本次选择"></ul>
+            <div class="videoDestination" data-icon="folder">
+              <button id="videoDirectory" type="button" aria-haspopup="dialog">保存目录 · 默认上传目录</button>
+            </div>
+            <div class="transferAction">
+              <button id="beginVideoUpload" class="primary" disabled>开始上传</button>
+              <button id="pauseVideoUpload" data-icon="pause" hidden>暂停上传</button>
+              <span id="videoTotal" role="status"></span>
+            </div>
+            <progress id="videoTransferProgress" max="100" aria-label="当前视频上传进度" hidden></progress>
             <p id="videoTransferInfo" role="status"></p>
-            <ul id="videoResults"></ul>
-            <ul id="videoTasks" aria-label="未完成上传"></ul>
-          </details>
+            <ul id="videoResults" aria-label="本次上传结果"></ul>
+            <section id="resumeVideos" aria-labelledby="resumeVideoTitle" hidden>
+              <h3 id="resumeVideoTitle">未完成的上传</h3>
+              <ul id="videoTasks"></ul>
+            </section>
+          </section>
           <details id="videoRules" class="readerDetail">
             <summary>目录识别规则与预览</summary>
             <h3 id="ruleLocation">视频根目录</h3>

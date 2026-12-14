@@ -107,19 +107,25 @@
 #videoList .empty { grid-column:1/-1; }
 #videoList .empty button { margin:4px; }
 #videoList .filmTile {
-  display:grid; grid-template-columns:minmax(0,1fr) 34px; grid-template-rows:auto 28px auto; align-content:start;
+  display:grid; grid-template-columns:minmax(0,1fr) 34px; grid-template-rows:auto auto 32px; align-content:start;
   background:none; border:0; padding:0; gap:0; min-width:0; box-shadow:none;
 }
 #videoList .filmPoster {
   position:relative; grid-column:1/-1; aspect-ratio:5/7; isolation:isolate; padding:0; margin:0 0 6px;
   border:0; overflow:hidden; border-radius:11px; display:block; width:100%; min-height:0; box-shadow:0 2px 6px #18372f17;
 }
-#videoList .bookTitle,.filmMeta { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
-#videoList .bookTitle { align-self:center; margin:0; line-height:1.45; font-family:inherit; font-size:16px; font-weight:600; }
-.filmMeta { font-size:13px; color:#5b6c65; grid-column:1/-1; }
+#videoList .bookTitle {
+  grid-column:1/-1; margin:0; font-family:inherit; font-size:16px; font-weight:600; line-height:1.45;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  min-width:0; overflow:hidden; overflow-wrap:anywhere; white-space:normal;
+}
+.filmMeta {
+  grid-column:1; grid-row:3; align-self:center; color:#5b6c65; font-size:13px;
+  min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
 #videoList .filmDetail {
   position:relative; display:grid; place-items:center; border:none; padding:0; width:40px; height:40px;
-  margin:-4px -6px 0 0; background:none; border-radius:50%; color:#485e55;
+  grid-column:2; grid-row:3; margin:-4px -6px; justify-self:end; background:none; border-radius:50%; color:#485e55;
 }
 #videoList .filmDetail:hover { background:var(--soft); }
 .filmDetail svg { width:19px; stroke:currentColor; stroke-width:3; stroke-linecap:round; }
@@ -397,4 +403,88 @@
 }
 @media(max-width:355px) {
   #posterMethods button { font-size:14px; }
+}
+
+/* First visit and the upload panel share a single upload entry. */
+#videos:has(#videoIntro:not([hidden])) :is(#findFilm,#filmFilters,.filmTitles),
+#videos:has(#videoAdmin:not([hidden])) #videoIntro,
+#videos:has(#uploadFilms:not([hidden])) .filmHead #addFilm[aria-expanded=true] { display:none; }
+#videoIntro { text-align:center; padding:clamp(46px,10vh,104px) 6px; }
+#videoIntro h2 { font:700 24px var(--serif); margin:0; }
+#firstFilmHint { max-width:22em; margin:12px auto 22px; color:#536762; line-height:1.7; text-wrap:balance; }
+#firstFilmActions { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+#firstFilmActions button { padding:0 18px; min-height:46px; border-radius:12px; font-size:15px; }
+#firstFilmActions #addFilm { color:white; background:var(--accent); border:0; }
+.filmHead #addFilm span { display:none; }
+#firstFilmActions #addFilm span { margin-left:-8px; }
+.filmPrints { position:relative; width:206px; height:132px; margin:0 auto 28px; }
+.filmPrints i {
+  position:absolute; left:16px; top:17px; height:105px; width:78px; transform:rotate(-16deg);
+  background:linear-gradient(147deg,transparent 55%,#789793 56%),linear-gradient(#aed2c7,#d9ece5);
+  border-radius:10px; border:3px solid var(--surface); box-shadow:0 6px 14px #194a3a18;
+}
+.filmPrints i:last-child {
+  transform:rotate(16deg); right:16px; left:auto;
+  background:radial-gradient(circle at 72% 30%,#fff5d6 0 12%,transparent 13%),
+    linear-gradient(38deg,#be7251 42%,transparent 43%),linear-gradient(#efb16e,#fae6c8);
+}
+.filmPrints i:nth-child(2) {
+  left:56px; top:2px; transform:none; z-index:1; width:94px; height:125px;
+  background:radial-gradient(ellipse 140% 70% at 85% 130%,#173e3b 98%,transparent 99%),
+    radial-gradient(ellipse 130% 66% at 15% 125%,#30645d 98%,transparent 99%),linear-gradient(#3c7168,#b4d0b1);
+}
+.filmPrints [data-icon] svg { fill:#fff7df; width:36px; height:36px; stroke:none; }
+#videoAdmin {
+  background:var(--surface); margin:12px 0 24px; border-radius:18px;
+  border:1px solid var(--line); padding:8px clamp(12px,3vw,24px) 18px;
+}
+.filmToolHead { display:flex; align-items:center; justify-content:space-between; margin:0 -6px 10px 0; }
+.filmToolHead h2 { margin:0; font:700 20px var(--serif); }
+#closeFilmTools { margin:0; border:0; width:44px; height:44px; padding:0; border-radius:50%; }
+#filmTask { white-space:normal; overflow-wrap:anywhere; }
+#videoAdmin #filmScan { padding:0; }
+#pickVideos {
+  width:100%; min-height:122px; display:flex; flex-direction:column; padding:14px 8px;
+  gap:6px; background:#f1f7f3; color:var(--accent); border:1px dashed #84ac9f; border-radius:12px;
+}
+#pickVideos > * { pointer-events:none; }
+#pickVideos:not(:disabled):hover, #pickVideos.dropTarget { background:#e0f1e9; border-color:var(--accent); }
+#pickVideos svg { width:26px; height:26px; margin:0 0 2px; }
+#pickVideos strong { font-size:16px; }
+#pickVideos strong span { font-weight:400; margin-left:4px; }
+#uploadFilms small,#videoTotal { text-wrap:balance; font-size:13px; color:#526861; line-height:1.6; }
+#uploadFilms ul { margin:0; padding:0; list-style:none; overflow-wrap:anywhere; }
+#uploadFilms ul:empty,#videoTransferInfo:empty { display:none; }
+#chosenVideos { max-height:196px; overflow-y:auto; overscroll-behavior:contain; }
+#chosenVideos li,#videoResults li {
+  display:flex; align-items:center; gap:8px; border-bottom:1px solid #edf0ee;
+  padding:2px 0; font-size:14px; min-height:46px;
+}
+#uploadFilms li svg { stroke:var(--accent); fill:none; width:19px; height:19px; stroke-width:1.7; flex:none; }
+#chosenVideos span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#chosenVideos button { display:grid; place-items:center; width:44px; height:44px; padding:0; margin-right:-4px; }
+.videoDestination { width:100%; margin:8px 0; color:var(--accent); gap:4px; }
+#videoDirectory {
+  display:flex; align-items:center; justify-content:space-between; flex:1; gap:10px; min-height:44px;
+  padding:6px; text-align:left; color:inherit; border:none; overflow-wrap:anywhere;
+}
+#videoDirectory::after { content:"更改"; font-weight:600; white-space:nowrap; }
+.transferAction { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
+.transferAction button { min-height:44px; border-radius:11px; padding-inline:18px; }
+#videos #videoTransferProgress { position:static; display:block; color:var(--accent); margin-top:15px; height:6px; background:#e1efe9; }
+#videoTransferInfo { margin:12px 0 0; line-height:1.65; overflow-wrap:anywhere; font-size:14px; }
+#uploadFilms #videoResults { margin:10px 0 0; max-height:12em; overflow-y:auto; }
+#videoResults li.error { color:#a03827; }
+#resumeVideos { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+#resumeVideoTitle { font-size:16px; margin:0 0 4px; }
+#videoTasks li { padding:10px 0; }
+#videoTasks :is(strong,small) { display:block; font-size:14px; margin-bottom:6px; }
+#videoTasks button { min-height:44px; color:var(--accent); }
+#videoTasks .quiet { color:#954233; }
+@media (pointer:coarse), (max-width:720px) {
+  #pickVideos strong span { display:none; }
+}
+@media (min-width:960px) {
+  #videos #videoAdmin:has(#uploadFilms:not([hidden])) { max-width:760px; margin-inline:auto; }
+  #pickVideos { min-height:152px; }
 }
