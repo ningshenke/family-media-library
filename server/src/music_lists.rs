@@ -57,6 +57,36 @@ pub(crate) fn get(db: &Connection, uid: i64, id: &str) -> Result<List> {
     })
 }
 impl List {
+    pub fn playable_ids(&self, db: &Connection) -> Result<Vec<String>> {
+        let mut q=db.prepare_cached("SELECT c.id FROM json_each(?) j JOIN audio_chapters c ON c.id=j.value WHERE c.is_music AND c.available ORDER BY j.key")?;
+        Ok(q.query_map([encoded(self.ordered())?], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn remove_track(&mut self, track: &str) {
+        self.tracks.retain(|t| t != track);
+        if let Some(order) = &mut self.shuffled {
+            order.retain(|t| t != track);
+        }
+    }
+    pub fn move_before(&mut self, track: &str, before: Option<&str>) {
+        insert(&mut self.tracks, track, before);
+        if let Some(order) = &mut self.shuffled {
+            insert(order, track, before);
+        }
+    }
+    pub fn put_next(&mut self, track: &str, current: Option<&str>) {
+        if Some(track) == current {
+            return;
+        }
+        for order in std::iter::once(&mut self.tracks).chain(self.shuffled.iter_mut()) {
+            order.retain(|t| t != track);
+            let at = order
+                .iter()
+                .position(|t| Some(t.as_str()) == current)
+                .map_or(0, |n| n + 1);
+            order.insert(at, track.to_owned());
+        }
+    }
     pub fn ordered(&self) -> &[String] {
         self.shuffled.as_deref().unwrap_or(&self.tracks)
     }
@@ -240,18 +270,7 @@ pub async fn edit(
                         if id != "queue" {
                             return Err(Error::bad("仅播放队列支持下一首播放"));
                         }
-                        if Some(track) != current.as_ref() {
-                            for order in
-                                std::iter::once(&mut list.tracks).chain(list.shuffled.iter_mut())
-                            {
-                                order.retain(|t| t != track);
-                                let at = order
-                                    .iter()
-                                    .position(|t| Some(t) == current.as_ref())
-                                    .map_or(0, |n| n + 1);
-                                order.insert(at, track.clone());
-                            }
-                        }
+                        list.put_next(track, current.as_deref());
                     } else if !list.tracks.contains(track) {
                         list.tracks.push(track.clone());
                         if let Some(order) = &mut list.shuffled {
@@ -260,10 +279,7 @@ pub async fn edit(
                     }
                 }
                 Operation::Remove { track } => {
-                    list.tracks.retain(|t| *t != track);
-                    if let Some(order) = &mut list.shuffled {
-                        order.retain(|t| *t != track)
-                    }
+                    list.remove_track(&track);
                 }
                 Operation::Move { track, before } => {
                     if !list.tracks.contains(&track)
@@ -271,10 +287,7 @@ pub async fn edit(
                     {
                         return Err(Error::bad("曲目已不在歌单中"));
                     }
-                    insert(&mut list.tracks, &track, before.as_deref());
-                    if let Some(order) = &mut list.shuffled {
-                        insert(order, &track, before.as_deref())
-                    }
+                    list.move_before(&track, before.as_deref());
                 }
                 Operation::Mode { mode } if id == "queue" => {
                     list.set_mode(&tx, &mode, current.as_deref())?

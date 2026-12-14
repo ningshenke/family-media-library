@@ -177,16 +177,18 @@ const musicStage = (() => {
   }
   function centerTrack() {
     const list = $("musicTracks");
-    const row = list.querySelector("[aria-current]");
+    const row = list.querySelector(".queueEntry:has([aria-current]),:scope > [aria-current]");
     if (row && list.clientHeight) list.scrollTop = row.offsetTop-(list.clientHeight-row.offsetHeight)/2;
   }
   function init() {
     for (const button of $("musicStage").querySelectorAll("button[data-pane]")) {
       button.onclick = () => { preference=button.dataset.pane; show(); };
     }
+    $("queueMenu").oncancel=closeMenu;
     new ResizeObserver(show).observe($("musicStage"));
   }
   function clear() {
+    closeMenu();
     $("musicStage").hidden = true;
     $("audioOptions").setAttribute("aria-expanded","false");
     $("musicTracks").replaceChildren();
@@ -194,6 +196,7 @@ const musicStage = (() => {
     preference = null;
   }
   function resetTrack() {
+    $("queueFeedback").textContent="";
     for (const image of document.querySelectorAll(".soundBadge img,.musicCover img")) image.remove();
     $("musicWords").replaceChildren();
     tab("words").hidden = true;
@@ -205,6 +208,72 @@ const musicStage = (() => {
       img.alt = "";
       img.src = "data:image/jpeg;base64,"+base64;
       host.append(img);
+    }
+  }
+  function closeMenu() {
+    $("queueMenu").close();
+    $("queueMenu").replaceChildren();
+  }
+  async function menu(s,item,index) {
+    const dialog=$("queueMenu");
+    const revision=s.listRevision, current=s.audio.dataset.chapter;
+    const selected=current===item.id;
+    const heading=document.createElement("h2"), detail=document.createElement("p");
+    heading.id="queueHeading";
+    heading.textContent=item.title;
+    detail.textContent=[item.artist,item.album].filter(Boolean).join(" · ");
+    const tools=document.createElement("div"), status=document.createElement("p");
+    status.setAttribute("role","status");
+    status.textContent="读取队列…";
+    const cancel=document.createElement("button");
+    cancel.textContent="返回队列";
+    cancel.onclick=closeMenu;
+    cancel.className="queueBack";
+    dialog.replaceChildren(heading,detail,tools,status,cancel);
+    const live=()=>dialog.open && dialog.contains(heading);
+    dialog.showModal();
+    const edit=op=>listening.queueEdit(s,revision,current,item.id,op);
+    function choice(op,label,icon,disabled=false) {
+      const button=document.createElement("button");
+      button.dataset.op=op;
+      button.disabled=disabled;
+      if(icon) button.append(room.icon(icon));
+      button.append(label);
+      button.onclick=()=>action(async()=>{
+        if(!live()) return;
+        status.textContent="正在保存…";
+        try {
+          const result=await edit(op);
+          if(!live()) return;
+          closeMenu();
+          const target=s.chapters.findIndex(c=>c.id===item.id);
+          const row=$("musicTracks").children[target<0 ? Math.min(index,s.chapters.length-1) : target];
+          row?.querySelector(".queueMore")?.focus({preventScroll:true});
+          if(row) {
+            const parent=$("musicTracks");
+            parent.scrollTop=row.offsetTop-(parent.clientHeight-row.offsetHeight)/2;
+          }
+          if(op==="favorite" || op==="unfavorite")
+            $("queueFeedback").textContent=result.favorite ? "已收藏 · "+item.title : "已取消收藏 · "+item.title;
+          else $("queueFeedback").textContent=op==="remove" ? "已移出队列 · "+item.title :
+            op==="next" ? "已排到下一首 · "+item.title : "已移到第 "+(target+1)+" 首 · "+item.title;
+        } catch(error) {
+          if (live()) { tools.replaceChildren(); status.textContent=error.message; }
+        }
+      });
+      tools.append(button);
+    }
+    try {
+      const info=await edit("inspect");
+      if(!live()) return;
+      status.textContent="";
+      choice("next","下一首播放","next",selected || index===s.index+1);
+      choice(info.favorite?"unfavorite":"favorite",info.favorite?"取消收藏":"收藏歌曲","heart");
+      choice("up","上移","up",index===0);
+      choice("down","下移","down",index===s.chapters.length-1);
+      choice("remove",s.chapters.length===1?"移出队列并停止播放":"移出队列","minus");
+    } catch(error) {
+      if(live()) status.textContent=error.message;
     }
   }
   function tracks(s) {
@@ -230,7 +299,16 @@ const musicStage = (() => {
         $("audioChapter").selectedIndex = index;
         $("audioChapter").dispatchEvent(new Event("change"));
       };
-      return row;
+      if(!s.queue || !s.queueEditor) return row;
+      const entry=document.createElement("div"), more=document.createElement("button");
+      entry.className="queueEntry";
+      more.className="queueMore";
+      more.setAttribute("aria-label","管理曲目 · "+item.title);
+      more.setAttribute("aria-haspopup","dialog");
+      more.append(room.icon("dots"));
+      more.onclick=()=>menu(s,item,index);
+      entry.append(row,more);
+      return entry;
     });
     list.replaceChildren(...rows);
     tab("tracks").textContent = "队列 · "+rows.length;

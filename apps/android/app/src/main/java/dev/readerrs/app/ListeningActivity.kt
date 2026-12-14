@@ -157,6 +157,13 @@ class ListeningActivity : Activity() {
 
     private fun refresh() {
         val p = controller ?: return
+        if(p.mediaItemCount==0 && !ListeningService.hasQueue() && ListeningService.status==ListeningService.EMPTY_QUEUE){
+            if(!isFinishing) {
+                Toast.makeText(this,ListeningService.EMPTY_QUEUE,Toast.LENGTH_SHORT).show()
+                finish()
+            }
+            return
+        }
         val info=p.mediaMetadata
         val music=info.mediaType==MediaMetadata.MEDIA_TYPE_MUSIC
         val album=info.albumTitle?.toString().orEmpty()
@@ -206,10 +213,15 @@ class ListeningActivity : Activity() {
         }
     }
 
+    private var queueDialog:ListeningQueue?=null
     private fun chooseItem() {
         val player=controller ?: return
         val current=player.currentMediaItem?.mediaId ?: return
         val grant=ListeningService.sourceFor(current) ?: return
+        if(grant is ListeningGrant && grant.editable) {
+            queueDialog=ListeningQueue(this,player,grant).also { it.show() }
+            return
+        }
         val music=player.mediaMetadata.mediaType==MediaMetadata.MEDIA_TYPE_MUSIC
         val ids=List(player.mediaItemCount){player.getMediaItemAt(it).mediaId}
         val titles=ids.indices.map { i -> player.getMediaItemAt(i).mediaMetadata.title.toString() }
@@ -434,6 +446,7 @@ class ListeningActivity : Activity() {
     override fun onStart() { super.onStart(); main.post(render) }
     override fun onStop() { main.removeCallbacks(render); super.onStop() }
     override fun onDestroy() {
+        queueDialog?.dismiss()
         guideWorker.shutdownNow()
         MediaController.releaseFuture(future)
         super.onDestroy()

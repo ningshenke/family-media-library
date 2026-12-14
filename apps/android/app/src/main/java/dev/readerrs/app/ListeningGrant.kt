@@ -7,10 +7,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 internal class ListeningError(val status: Int, message: String) : IOException(message)
+internal data class TrackEdit(val revision:Long,val current:String,val track:String,val op:String)
 internal data class ListeningPoint(val chapter: String, val position: Long, val duration: Long, val finished: Boolean = false)
 
 internal class ListeningGrant private constructor(override val server: String, val control: String, private val stream: String,
-    val recovery: String?, val expectedRevision: Long?, val queue:Boolean, val nas:Boolean):ListeningSource {
+    val recovery: String?, val expectedRevision: Long?, val queue:Boolean, val nas:Boolean,
+    private val editor:String?):ListeningSource {
+    val editable get() = queue && editor!=null
     // Accessed only on the serial network executor, including the last unacknowledged write.
     private var revision = 0L
     private var acknowledged: ListeningPoint? = null
@@ -27,14 +30,14 @@ internal class ListeningGrant private constructor(override val server: String, v
     var autoNext = true
         private set
 
-    private fun request(body: JSONObject? = null, path: String = endpoint, picture: Boolean = false): JSONObject {
+    private fun request(body: JSONObject? = null, path: String = endpoint, picture: Boolean = false, credential:String=control): JSONObject {
         val connection = URL("$server/api/v1$path").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = if(picture) 2500 else 5000
             connection.readTimeout = if(picture) 3500 else 8000
             connection.useCaches = false
-            connection.setRequestProperty("Authorization", "Bearer $control")
+            connection.setRequestProperty("Authorization", "Bearer $credential")
             if (body != null) {
                 connection.requestMethod = "PUT"
                 connection.doOutput = true
@@ -75,6 +78,18 @@ internal class ListeningGrant private constructor(override val server: String, v
             progress.getLong("positionMs"), progress.getLong("durationMs"))
     }
 
+    fun editTrack(edit:TrackEdit):Boolean {
+        check(editable)
+        val body=JSONObject().put("revision",edit.revision).put("track",edit.track)
+            .put("current",edit.current).put("op",edit.op)
+        val result=request(body,"/music/player/queue",credential=requireNotNull(editor))
+        result.optJSONObject("replacement")?.let {
+            revision=it.getLong("revision")
+            acknowledged=null
+            retry=null
+        }
+        return result.getBoolean("favorite")
+    }
     fun updates(revision:Long):JSONObject=request(path="/music/player?since=$revision")
     fun changeMode(mode:String,revision:Long){request(JSONObject().put("mode",mode).put("revision",revision),"/music/player/mode")}
     override fun reportActivity(spans: org.json.JSONArray, chapter:String?) {
@@ -134,7 +149,8 @@ internal class ListeningGrant private constructor(override val server: String, v
             val nas = command.optBoolean("nas")
             val queue = command.optBoolean("queue")
             if (nas && queue) return null
-            return ListeningGrant(base, control, stream, recovery, revision, queue, nas)
+            val editor=command.optString("queueEditor").takeIf(token::matches)
+            return ListeningGrant(base, control, stream, recovery, revision, queue, nas, editor)
         }
     }
 }

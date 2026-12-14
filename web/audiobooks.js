@@ -139,6 +139,7 @@ const listening = (() => {
     } else await advance(s,command==="prev" ? -1 : 1);
   }
   function record(s) {
+    if(s?.mutating) return s.mutating.then(()=>record(s),()=>record(s));
     const audio = s?.audio;
     if (
       !s ||
@@ -331,14 +332,43 @@ const listening = (() => {
     if(s.mode==="all")index=(index+s.chapters.length)%s.chapters.length;
     return chapter(s,index);
   }
+  async function queueEdit(s,revision,current,track,op) {
+    const valid=()=>active===s && !s.failed && s.listRevision===revision &&
+      s.audio?.dataset.chapter===current && s.queue && s.queueEditor;
+    const changed=()=>Error("播放队列已更新，请重新选择");
+    if(!valid()) throw changed();
+    const send=()=>request(s.queueEditor,"PUT",{revision,current,track,op},"/music/player/queue");
+    try {
+      if(op==="inspect") return await send();
+      // Drain old checkpoints first. A current-item removal commits both the
+      // new list and a new progress revision in the same transaction.
+      if(s.refreshing) await s.refreshing;
+      if(op==="remove" && current===track) await record(s);
+      if(s.writer) await s.writer;
+      if(!valid() || s.mutating) throw changed();
+      s.mutating=send().then(result=>{
+        if(result.replacement) s.progress=result.replacement;
+        return result;
+      }).finally(()=>{s.mutating=null;});
+      const result=await s.mutating;
+      if(active===s) {
+        await refreshQueue();
+        if (user) await musicLists.refresh();
+      }
+      return result;
+    } catch(error) {
+      if (active===s && error.status===409) await refreshQueue();
+      throw error;
+    }
+  }
   async function refreshQueue(){
     const s=active;
     if(!s?.queue){
       port?.postMessage(JSON.stringify({type:"queueChanged"}));return;
     }
-    if(s.refreshing)return;
-    s.refreshing=true;
-    try{
+    if(s.mutating) return;
+    if(s.refreshing) return s.refreshing;
+    s.refreshing=(async()=>{
       const plan=await request(s.control,"GET",undefined,"/music/player?since="+s.listRevision);
       if(active!==s || plan.unchanged)return;
       const id=s.audio?.dataset.chapter;
@@ -347,12 +377,19 @@ const listening = (() => {
       $("audioChapter").replaceChildren(...s.chapters.map((c,i)=>new Option(c.title,String(i))));
       const idx=s.chapters.findIndex(c=>c.id===id);
       if(!s.chapters.length){detach();notice("播放队列已清空");return;}
-      if(idx<0){await chapter(s,Math.min(s.index,s.chapters.length-1));return;}
+      if(idx<0){
+        const successor=s.chapters.findIndex(c=>c.id===plan.progress.chapter);
+        const fallback=s.mode==="all" && s.index>=s.chapters.length ? 0 : Math.min(s.index,s.chapters.length-1);
+        s.held=s.audio.paused && !s.audio.ended;
+        await chapter(s,successor>=0?successor:fallback);
+        return;
+      }
       s.index=idx;$("audioChapter").selectedIndex=idx;
       musicStage.tracks(s);
       paint(s);
       $("audioPrev").disabled=idx===0 && s.mode!=="all";$("audioNext").disabled=idx===s.chapters.length-1 && s.mode!=="all";
-    }finally{s.refreshing=false;}
+    })().finally(()=>{s.refreshing=null;});
+    return s.refreshing;
   }
   function open(book,track,origin="library",music=musicMode) {
     if (music && (!port || navigator.userAgent.includes("FamilyMusicQueue/1"))) {
@@ -485,5 +522,5 @@ const listening = (() => {
     ++generation;
     launch({type:"open",...grant});
   }
-  return { init, reset, leave, show, open, minimize:nowPlaying.minimize, pauseForMedia, signedIn, supportsNas, openNas, openQueue, openSearch, openHome, refreshQueue };
+  return { init, reset, leave, show, open, minimize:nowPlaying.minimize, pauseForMedia, signedIn, supportsNas, openNas, openQueue, openSearch, openHome, refreshQueue, queueEdit };
 })();

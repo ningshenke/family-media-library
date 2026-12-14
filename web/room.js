@@ -34,6 +34,10 @@ const room = (() => {
     folder: "M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 2h20",
     order: "M7 4v16m-4-4 4 4 4-4M12 5h9m-9 5h6m-4 5h2",
     plus: "M12 5v14M5 12h14",
+    up: "M12 20V4m-7 7 7-7 7 7",
+    down: "M12 4v16m-7-7 7 7 7-7",
+    heart: "M12 21 3 12a5.7 5.7 0 0 1 8-8l1 1 1-1a5.7 5.7 0 0 1 8 8Z",
+    minus: "M5 12h14",
     check: "m5 12 4 4L19 6",
     focus: "M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5",
   };

@@ -37,21 +37,36 @@ async page=>{
     return p.dirty && Math.abs(p.positionMs-15000)<100 && !await mediaStore.remove(m,true);
   });
   if(!protectedPoint)throw Error("Unsynced lyric seek should prevent automatic cleanup");
+  const receipt=page.waitForResponse(r=>r.url().endsWith("/offline/media/audio-progress") &&
+    r.request().method()==="PUT" && r.ok(),{timeout:9000});
   await page.context().setOffline(false);
   await id("mediaSync").click();
-  await page.waitForFunction(async()=>{
+  const saved=await (await receipt).json();
+  if(Math.abs(saved.positionMs-15000)>100) throw Error("Unexpected server checkpoint");
+  // Await the asynchronous IndexedDB read itself on every poll. A Promise
+  // returned by an in-page predicate is truthy before the write commits.
+  await page.evaluate(async revision=>{
     const [m]=await mediaStore.rows("items",owner);
-    const p=await mediaStore.point(owner,mediaStore.work(m));
-    return !p.dirty && !p.conflict;
-  },null,{timeout:8000});
+    const end=performance.now()+8000;
+    do {
+      const p=await mediaStore.point(owner,mediaStore.work(m));
+      if(!p.dirty && !p.conflict && p.revision===revision && Math.abs(p.positionMs-15000)<100) return;
+      await new Promise(requestAnimationFrame);
+    } while(performance.now()<end);
+    throw Error("The acknowledged checkpoint was not committed locally");
+  },saved.revision);
   const ok=await page.evaluate(async()=>{
     const [m]=await mediaStore.rows("items",owner);
-    if(!m.artBytes || m.bytes!==m.size || m.artBytes!==(await mediaStore.artwork(m)).length)return false;
+    if(!m.artBytes || m.bytes!==m.size || m.artBytes!==(await mediaStore.artwork(m))?.length)
+      throw Error("Offline cover size or completeness");
     await mediaStore.artwork(m,{etag:"outdated",art:null});
-    if(!await mediaStore.artwork(m))return false;
-    await mediaStore.remove(m,true);
+    if(!await mediaStore.artwork(m)) throw Error("Stale artwork update replaced a cover");
+    if(!await mediaStore.remove(m,true)) {
+      const p=await mediaStore.point(owner,mediaStore.work(m));
+      throw Error("Clean download retained: "+JSON.stringify([p?.dirty,!!p?.conflict,sameLogin(),m.owner===owner]));
+    }
     return !await mediaStore.artwork(m) && !(await mediaStore.rows("items",owner)).length;
   });
-  if(!ok)throw Error("cover ownership, size, version or cleanup");
+  if(!ok)throw Error("Artwork or item still present after cleanup");
   return "artOK";
 }

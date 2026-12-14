@@ -1,0 +1,108 @@
+"""Check edits from the signed native player against a disposable Windows server."""
+import argparse
+from pathlib import Path
+import re
+import secrets
+import tempfile
+from urllib.parse import urlsplit
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk
+from music_lists import edit, detail
+from windows_sound import prepare, seed
+from windows_comic_upgrade import windows_host
+
+
+def exercise(root, args):
+    prepare(root)
+    adb = install_emulator_apk(args)
+
+    def tap(label, play_title=None):
+        def find():
+            for n in controls(adb):
+                if label in (n.get("text"), n.get("content-desc")):
+                    x, y, right, bottom = map(int, re.findall(r"\d+", n.get("bounds")))
+                    if right > x and bottom > y:
+                        return str((x+right)//2), str((y+bottom)//2)
+        point = wait_for(find, label)
+        if play_title:
+            # Resolve the button first. A moving seek bar keeps UIAutomator
+            # from reaching idle, even while the action sheet stays still.
+            start = position()
+            adb("shell", "cmd", "media_session", "dispatch", "play")
+            wait_for(lambda: active(play_title) and position()>start+250, "playing before edit")
+        adb("shell", "input", "tap", *point)
+
+    def session():
+        return adb("shell", "dumpsys", "media_session")
+
+    def active(title, paused=False):
+        s = session()
+        return ("PAUSED(2)" if paused else "PLAYING(3)") in s and any(
+            title in line and "description=" in line for line in s.splitlines())
+
+    def position():
+        return int(re.search(r"state=(?:PLAYING|PAUSED)\(\d+\), position=(\d+)", session())[1])
+
+    def choose(title, op, play_title=None):
+        tap("管理曲目 · "+title)
+        tap(op, play_title)
+
+    with windows_host(root, args.host, setup=True) as (guest, code):
+        account = dict(name="mobile", password=secrets.token_hex(10))
+        user, _, _, songs = seed(guest, code, account)
+        edit(user, "queue", "add", track=songs["纸船"])
+
+        def order(titles, name="queue"):
+            wait_for(lambda: [t["title"] for t in detail(user, name)["tracks"]] == titles, str(titles))
+
+        enter_room(adb, "http://10.0.2.2:"+str(urlsplit(guest.base).port))
+        sign_in(adb, account)
+        tap("音乐")
+        tap("继续收听《潮声》")
+        wait_for(lambda: active("潮声"), "playing")
+        adb("shell", "cmd", "media_session", "dispatch", "pause")
+        wait_for(lambda: active("潮声", True), "initial pause")
+        tap("选曲")
+        before = position()
+        choose("纸船", "下一首播放", "潮声")
+        order(["潮声", "纸船", "林间"])
+        assert active("潮声") and position()>before>6500
+        adb("shell", "cmd", "media_session", "dispatch", "pause")
+        wait_for(lambda: active("潮声", True), "pause")
+        before = position()
+        choose("潮声", "收藏歌曲")
+        order(["林间", "潮声"], "favorites")
+        choose("潮声", "下移")
+        order(["纸船", "潮声", "林间"])
+        choose("潮声", "上移")
+        order(["潮声", "纸船", "林间"])
+        assert active("潮声", True) and abs(position()-before)<600
+        print("PASS native queue next, favorite and live reordering with playing and paused position", flush=True)
+        choose("潮声", "移出队列")
+        order(["纸船", "林间"])
+        wait_for(lambda: active("纸船", True), "paused successor")
+        assert position()<500
+        tap("关闭")
+        tap("选曲")
+        choose("纸船", "移出队列", "纸船")
+        wait_for(lambda: active("林间"), "playing successor")
+        order(["林间"])
+        adb("shell", "cmd", "media_session", "dispatch", "pause")
+        wait_for(lambda: active("林间", True), "last pause")
+        choose("林间", "移出队列并停止播放")
+        order([])
+        wait_for(lambda: any(n.get("text")=="音乐" for n in controls(adb)), "return from empty queue")
+        assert not active("林间")
+        order(["林间", "潮声"], "favorites")
+        print("PASS paused and playing removal, stop on last song, retained favorites")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, type=Path)
+    parser.add_argument("--apk", required=True, type=Path)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args())

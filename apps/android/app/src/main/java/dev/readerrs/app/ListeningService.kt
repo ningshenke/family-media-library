@@ -254,32 +254,82 @@ class ListeningService : MediaSessionService() {
                 if(active!==grant)return@post
                 refreshing=false
                 result.onSuccess { plan->
-                    if(plan.optBoolean("unchanged"))return@onSuccess
-                    val fresh=items(grant,plan)
-                    if(fresh.isEmpty()){
-                        finishGrant(false);status="播放队列已清空";stopSelf();return@onSuccess
-                    }
-                    val current=player.currentMediaItem?.mediaId
-                    val index=fresh.indexOfFirst { it.mediaId==current }
-                    val order=(0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-                    if(order!=fresh.map { it.mediaId }){
-                        // Move retained items in the live timeline so the current audio keeps playing.
-                        if(index>=0){
-                            fresh.forEachIndexed { at,item->
-                                val found=(at until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId==item.mediaId }
-                                if(found==null)player.addMediaItem(at,item) else if(found!=at)player.moveMediaItem(found,at)
-                            }
-                            if(player.mediaItemCount>fresh.size)player.removeMediaItems(fresh.size,player.mediaItemCount)
-                        }else{
-                            player.setMediaItems(fresh,player.currentMediaItemIndex.coerceIn(0,fresh.lastIndex),0);player.prepare()
-                        }
-                    }
-                    queueRevision=plan.getLong("listRevision");applyMode(plan.getString("mode"))
+                    applyQueue(grant,plan)
                 }.onFailure { e->
                     if(e is ListeningError && e.status in listOf(401,403))fail(e)
                     else if(selectedMode!=null)status="队列模式未更新，请重新选择"
                 }
                 requestedMode?.let { next->requestedMode=null;updateQueue(next) }
+            }
+        }
+    }
+    private fun applyQueue(grant:ListeningGrant,plan:org.json.JSONObject) {
+        if(plan.optBoolean("unchanged") || plan.getLong("listRevision")<=queueRevision)return
+        val fresh=items(grant,plan)
+        if(fresh.isEmpty()){
+            ListeningRecovery.clear(this,grant.server)
+            finishGrant(false)
+            status=EMPTY_QUEUE
+            stopSelf()
+            return
+        }
+        val current=player.currentMediaItem?.mediaId
+        val index=fresh.indexOfFirst { it.mediaId==current }
+        val order=(0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        if(order!=fresh.map { it.mediaId }){
+            // Move retained items in the live timeline so the current audio keeps playing.
+            if(index>=0){
+                fresh.forEachIndexed { at,item->
+                    val found=(at until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId==item.mediaId }
+                    if(found==null)player.addMediaItem(at,item) else if(found!=at)player.moveMediaItem(found,at)
+                }
+                if(player.mediaItemCount>fresh.size)player.removeMediaItems(fresh.size,player.mediaItemCount)
+            }else{
+                val saved=plan.getJSONObject("progress").optString("chapter")
+                val successor=fresh.indexOfFirst { it.mediaId==saved }
+                val fallback=if (player.currentMediaItemIndex>=fresh.size && plan.optString("mode")=="all") 0
+                    else player.currentMediaItemIndex.coerceIn(0,fresh.lastIndex)
+                player.setMediaItems(fresh,if(successor<0)fallback else successor,0)
+                player.prepare()
+            }
+        }
+        queueRevision=plan.getLong("listRevision");applyMode(plan.getString("mode"))
+    }
+    private fun editTrack(grant:ListeningGrant,edit:TrackEdit,done:(Result<Boolean>)->Unit) {
+        fun invalid()=active!==grant || !ready || player.currentMediaItem?.mediaId!=edit.current ||
+            queueRevision!=edit.revision
+        if (invalid()) {
+            done(Result.failure(ListeningError(409,"播放列表已更改，请重新选择")))
+            return
+        }
+        val last=if(edit.op=="remove" && edit.current==edit.track) point() else null
+        // Use the checkpoint executor so replacing the active item cannot race
+        // an earlier save, including a pause from the system media session.
+        network.execute {
+            val result=runCatching {
+                if(last!=null) grant.save(last)
+                grant.editTrack(edit)
+            }
+            val plan=if(result.isSuccess && edit.op in listOf("next","up","down","remove"))
+                runCatching { grant.updates(edit.revision) } else null
+            main.post {
+                if(active!==grant) {
+                    done(Result.failure(ListeningError(409,"播放会话已更改")))
+                    return@post
+                }
+                plan?.onSuccess { applyQueue(grant,it) }
+                val error=result.exceptionOrNull() ?: plan?.exceptionOrNull()
+                when {
+                    error is ListeningError && error.status==409 -> {
+                        updateQueue()
+                        done(Result.failure(ListeningError(409,"队列或进度已在另一端更新，请重新选择")))
+                    }
+                    error!=null -> {
+                        done(Result.failure(error))
+                        if(error is ListeningError && error.status in listOf(401,403)) fail(error)
+                    }
+                    else -> done(result)
+                }
             }
         }
     }
@@ -398,6 +448,7 @@ class ListeningService : MediaSessionService() {
 
     companion object {
         const val OPEN = "dev.readerrs.app.LISTEN"
+        const val EMPTY_QUEUE = "播放队列已清空"
         var status: String = ""
             private set
         private var instance: ListeningService? = null
@@ -413,6 +464,12 @@ class ListeningService : MediaSessionService() {
         fun currentMode():String?=instance?.takeIf { (it.active as? ListeningGrant)?.queue==true && it.ready }?.mode
         internal fun cover(id:String?)=instance?.artwork?.cover(id)
         fun mode(value:String){instance?.updateQueue(value)}
+        internal fun queueVersion(grant:ListeningGrant):Long? =
+            instance?.takeIf { it.active===grant && it.ready }?.queueRevision
+        internal fun edit(grant:ListeningGrant,edit:TrackEdit,done:(Result<Boolean>)->Unit) {
+            instance?.editTrack(grant,edit,done)
+                ?: done(Result.failure(ListeningError(409,"播放会话已结束")))
+        }
         fun refreshQueue(origin:String){instance?.takeIf { it.active?.server==origin }?.updateQueue()}
         fun hasQueue() = staged != null || instance?.active != null
         internal fun mini(grant: ListeningGrant, action: String): org.json.JSONObject? {

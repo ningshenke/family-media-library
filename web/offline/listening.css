@@ -114,3 +114,30 @@ listening-lyrics button.resumeLyrics {
   #audioPlayer[data-kind=music] .soundChoices { gap:5px; }
   #audioPlayer[data-kind=music] .soundChoices select,#audioOptions { font-size:13px; padding-inline:2px; }
 }
+
+/* These controls stay separate from the play target on touch screens. */
+#musicTracks .queueEntry {
+  display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center; border-radius:10px;
+}
+#musicTracks .queueEntry:has([aria-current]) { background:#dcebe2; }
+#musicTracks .queueMore { display:grid; place-items:center; grid-template-columns:1fr; padding:0; }
+#musicTracks .queueMore svg { stroke-width:3; stroke-linecap:round; }
+#queueFeedback { font-size:13px; color:var(--studio); margin:10px 0 0; overflow-wrap:anywhere; }
+#queueMenu {
+  color-scheme:light; color:#173832; background:#fafcf8; width:min(370px,93vw); padding:22px;
+  border:none; border-radius:22px; box-shadow:0 20px 55px #14252230; max-height:94dvh;
+}
+#queueMenu::backdrop { background:#0f292665; }
+#queueHeading { font-size:21px; line-height:1.5; margin:0; overflow-wrap:anywhere; }
+#queueMenu p { margin:4px 0 16px; font-size:14px; overflow-wrap:anywhere; color:#526961; }
+#queueMenu p:empty { display:none; }
+#queueMenu > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:14px 0; }
+#queueMenu button {
+  width:100%; min-height:48px; display:flex; justify-content:center; align-items:center; gap:7px;
+  font-size:15px; border:0; padding:8px 5px; background:#e4efe9; color:#155a4d; border-radius:12px;
+}
+#queueMenu button:enabled:hover { filter:brightness(.96); }
+#queueMenu [data-op=remove] { background:#f8ece5; color:#924233; grid-column:1/-1; }
+#queueMenu [data-op=unfavorite] svg { fill:currentColor; }
+#queueMenu .queueBack { color:#435652; background:transparent; border:1px solid #dae2dd; }
+#queueMenu svg { width:18px; height:18px; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; fill:none; }

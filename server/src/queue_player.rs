@@ -31,13 +31,16 @@ fn write(db: &Connection, uid: i64, chapter: &str, ms: i64, duration: i64) -> Re
     position(db, uid)
 }
 fn grant(db: &Connection, key: &str, revision: i64) -> Result<Value> {
-    let control = token();
+    let editor = token();
+    let control = playback_control(&digest(editor.as_bytes()));
     let stream = token();
     let recovery = token();
     db.execute("DELETE FROM queue_grants WHERE recover_until<=unixepoch() OR control IN(SELECT control FROM queue_grants WHERE session=? ORDER BY rowid DESC LIMIT -1 OFFSET 31)",[key])?;
     db.execute("INSERT INTO queue_grants(control,stream,recovery,session,expires,recover_until,last_revision) VALUES(?,?,?,?,unixepoch()+28800,unixepoch()+604800,?)",
         params![digest(control.as_bytes()),digest(stream.as_bytes()),recovery,key,revision])?;
-    Ok(json!({"control":control,"stream":stream,"recovery":recovery,"queue":true}))
+    Ok(
+        json!({"control":control,"stream":stream,"recovery":recovery,"queue":true,"queueEditor":editor}),
+    )
 }
 #[derive(Deserialize, Default)]
 pub struct Start {
@@ -186,6 +189,100 @@ pub async fn save(
 pub(crate) fn stream_album(db: &Connection, stream: &str, chapter: &str) -> Result<Option<String>> {
     Ok(db.query_row("SELECT c.book FROM queue_grants g JOIN sessions s ON s.digest=g.session JOIN music_lists l ON l.owner=s.user_id AND l.id='queue' JOIN json_each(l.tracks) j JOIN audio_chapters c ON c.id=j.value WHERE g.stream=? AND g.expires>unixepoch() AND s.expires>unixepoch() AND c.id=? AND c.available AND c.is_music",params![stream,chapter],|r|r.get(0)).optional()?)
 }
+// A queue editor is issued only when opening/recovering a signed-in queue.
+// A playback-only client cannot derive it from a control or streaming token.
+fn playback_control(editor_hash: &str) -> String {
+    digest(format!("queue-playback-v1:{editor_hash}").as_bytes())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum QueueAction {
+    Inspect,
+    Next,
+    Up,
+    Down,
+    Remove,
+    Favorite,
+    Unfavorite,
+}
+
+#[derive(Deserialize)]
+pub struct QueueEdit {
+    revision: i64,
+    track: String,
+    current: String,
+    op: QueueAction,
+}
+
+pub async fn edit(
+    State(store): State<Store>,
+    h: HeaderMap,
+    Json(v): Json<QueueEdit>,
+) -> Result<Json<Value>> {
+    let key = digest(playback_control(&session(&h)?).as_bytes());
+    store.work(move |db| {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let uid = actor(&tx, &key)?;
+        let mut list = music_lists::get(&tx, uid, "queue")?;
+        let stale = || Error::conflict("队列已经变化，请重新选择曲目");
+        if list.revision != v.revision { return Err(stale()); }
+        let pos = position(&tx, uid)?;
+        let last: Option<i64> = tx.query_row(
+            "SELECT last_revision FROM queue_grants WHERE control=?", [&key], |r| r.get(0))?;
+        if last != pos["revision"].as_i64() { return Err(changed()); }
+
+        // The player sees only playable entries. Use this order for neighbors,
+        // while keeping unavailable originals in the collection.
+        let tracks = list.playable_ids(&tx)?;
+        let index = tracks.iter().position(|t| t == &v.track).ok_or_else(stale)?;
+        let current = tracks.iter().position(|t| t == &v.current).ok_or_else(stale)?;
+        let mut favorites = music_lists::get(&tx, uid, "favorites")?;
+        let mut favorite = favorites.tracks.contains(&v.track);
+        let mut replacement = None;
+        match v.op {
+            QueueAction::Inspect => {}
+            QueueAction::Favorite | QueueAction::Unfavorite => {
+                let wanted = matches!(v.op, QueueAction::Favorite);
+                if favorite != wanted {
+                    if wanted { favorites.tracks.push(v.track.clone()); }
+                    else { favorites.remove_track(&v.track); }
+                    favorites.store(&tx, uid)?;
+                    favorite = wanted;
+                }
+            }
+            QueueAction::Remove => {
+                list.remove_track(&v.track);
+                list.store(&tx, uid)?;
+                if pos["chapter"] == v.track {
+                    let next = tracks.get(index+1).or_else(|| {
+                        if tracks.len() <= 1 { None }
+                        else if list.mode == "all" { tracks.first() }
+                        else { tracks.get(index-1) }
+                    });
+                    // Commit the successor together with the queue so a paused
+                    // client can exit immediately and still recover that item.
+                    tx.execute("UPDATE queue_positions SET chapter=?,position_ms=0,duration_ms=0,revision=revision+1 WHERE owner=?",params![next,uid])?;
+                    let updated = position(&tx,uid)?;
+                    tx.execute("UPDATE queue_grants SET last_revision=? WHERE control=?",params![updated["revision"].as_i64(),key])?;
+                    replacement=Some(updated);
+                }
+            }
+            QueueAction::Next | QueueAction::Up | QueueAction::Down => {
+                match v.op {
+                    QueueAction::Next if index!=current => list.put_next(&v.track,Some(&v.current)),
+                    QueueAction::Up if index>0 => list.move_before(&v.track,Some(&tracks[index-1])),
+                    QueueAction::Down if index+1<tracks.len() => list.move_before(&v.track,tracks.get(index+2).map(String::as_str)),
+                    _ => return Err(Error::bad("曲目已经在边界或正在播放")),
+                }
+                list.store(&tx,uid)?;
+            }
+        }
+        tx.commit()?;
+        Ok(Json(json!({"revision":list.revision,"favorite":favorite,"replacement":replacement})))
+    }).await
+}
+
 #[derive(Deserialize)]
 pub struct Mode {
     mode: String,
