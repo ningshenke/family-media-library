@@ -61,7 +61,7 @@ async page=>{
       check(await strip.evaluate(s=>{
         const rail=document.getElementById("rail").getBoundingClientRect();
         return document.documentElement.scrollWidth<=innerWidth && s.scrollWidth<=s.clientWidth+1 &&
-          [...s.querySelectorAll("button")].every(b=>{
+          [...s.querySelectorAll("button:not([hidden])")].every(b=>{
             const r=b.getBoundingClientRect();
             return r.width>=43 && r.height>=40 && r.left>=0 && r.right<=innerWidth+1 &&
               (innerWidth>900 || r.bottom<=rail.top) && b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));

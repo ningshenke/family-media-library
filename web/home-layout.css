@@ -117,3 +117,129 @@ body:has(#homeEditor[open]) { overflow:hidden; }
   #resumeStrip { margin-block:-5px 4px; }
   #resumeStrip button,#home #resumeStrip .recentListLink { min-height:40px; border-radius:10px; }
 }
+
+/* The compact view keeps real play buttons, their current audio queue and
+   loaded cover images. Only the leading work shows its full set of tools. */
+#home #lastReading .quickRead { display:none; }
+#home #homeResume.quickResume:not(.mediaFirst) #lastReading { margin-bottom:0; }
+#resumeStrip .resumeDensity { gap:3px; padding-inline:7px; font-size:14px; }
+#resumeStrip .resumeDensity svg { width:16px; height:16px; }
+@media(max-width:700px) {
+  #resumeStrip .resumeKinds button svg,#home #resumeStrip .recentListLink span { display:none; }
+}
+@media(max-width:375px) {
+  #resumeStrip .resumeDensity { padding-inline:3px; }
+  #resumeStrip .resumeDensity svg { width:13px; }
+}
+#home #homeResume.quickResume {
+  --shortcut-art:clamp(76px,22vw,136px);
+  display:grid; grid-template-columns:repeat(var(--others),minmax(0,1fr));
+  grid-template-rows:auto auto; align-items:stretch;
+  gap:14px 10px; margin-bottom:16px;
+}
+#home #homeResume.quickResume #watchShelf,#home #homeResume.quickResume #watchShelfCards {
+  display:grid; grid-template-columns:subgrid; grid-template-rows:subgrid;
+  grid-area:1/1/-1/-1; gap:inherit; margin:0; padding:0; align-items:stretch;
+}
+#home #homeResume.quickResume.hasBoth:not(.mediaFirst) #watchShelf { grid-row:2; }
+#homeResume.quickResume #watchShelfCards .spotlight,
+#homeResume.quickResume:not(.mediaFirst) #homeReading {
+  grid-area:1/1/2/-1; margin:0;
+}
+#homeResume.quickResume.mediaFirst #homeReading {
+  grid-area:2/-2/3/-1; min-width:0; display:block; margin:0; z-index:1;
+}
+#homeResume.quickResume.mediaFirst #homeIssues,
+#homeResume.quickResume.mediaFirst #lastReading > :not(.quickRead,.jacket) { display:none; }
+#homeResume.quickResume #watchShelfCards > :is(.resumeLine,.resumeVideoRow),
+#homeResume.quickResume.mediaFirst #lastReading {
+  display:block; position:relative; grid-area:auto;
+  min-width:0; min-height:0; margin:0; padding:0; border:none; border-radius:10px;
+  background:none; overflow:visible; box-shadow:none;
+}
+#homeResume.quickResume.mediaFirst #lastReading {
+  background:var(--soft); height:var(--shortcut-art); margin-bottom:54px; isolation:isolate;
+}
+#homeResume.quickResume.mediaFirst #lastReading::before,
+#homeResume.quickResume.mediaFirst #lastReading::after { display:none; }
+#homeResume.quickResume.mediaFirst #lastReading > .jacket {
+  display:block; height:100%; max-height:none; min-height:0; aspect-ratio:auto;
+  width:100%; padding:0; margin:0; border-radius:10px; box-shadow:none; pointer-events:none;
+}
+#homeResume.quickResume.mediaFirst #lastReading > .jacket .spineTitle {
+  top:4%; height:45%; font-size:12cqi;
+}
+#homeResume.quickResume.mediaFirst #lastReading > .jacket img { object-fit:cover; object-position:center 20%; }
+#homeResume.quickResume.mediaFirst #lastReading .quickRead,
+#homeResume.quickResume #watchShelfCards .resumeLine {
+  display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start;
+  position:relative; width:100%; min-width:0; max-width:none;
+  padding:0; margin:0; gap:0; background:none; color:var(--ink);
+  border:none; border-radius:10px; text-align:left; overflow:visible; box-shadow:none;
+}
+#homeResume.quickResume.mediaFirst #lastReading .quickRead {
+  position:absolute; inset:0 0 auto; padding-top:calc(var(--shortcut-art) + 7px); gap:2px;
+}
+#homeResume.quickResume #watchShelfCards .resumeLine .mediaArt {
+  height:var(--shortcut-art); width:100%; border-radius:10px; max-height:none; flex:none;
+}
+#homeResume.quickResume #watchShelfCards .resumeLine .mediaInfo {
+  margin:0; padding:7px 0 0; width:100%; display:flex; flex-direction:column;
+  flex-wrap:nowrap; gap:2px; align-items:stretch;
+}
+#homeResume.quickResume #watchShelfCards .resumeLine .mediaContext,
+#homeResume.quickResume #watchShelfCards .resumeLine.inPlayer .liveDetail { display:none; }
+#homeResume.quickResume #watchShelfCards .resumeLine.inPlayer .mediaContext {
+  display:block; position:absolute; left:6px; top:7px; max-width:calc(100% - 12px);
+  padding:4px 6px; border-radius:7px; color:white; background:#071d23db;
+  font:600 12px/1.35 system-ui,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#homeResume.quickResume #watchShelfCards .resumeLine .mediaInfo strong,
+#homeResume.quickResume.mediaFirst #lastReading .quickRead strong {
+  display:block; width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  color:var(--ink); font:650 15px/1.4 system-ui,sans-serif;
+}
+#homeResume.quickResume #watchShelfCards .resumeLine .mediaTime,
+#homeResume.quickResume.mediaFirst #lastReading .quickRead span {
+  display:block; font:400 12px/1.45 system-ui,sans-serif; color:var(--muted);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%;
+}
+#homeResume.quickResume #watchShelfCards .resumeLine > svg,
+#homeResume.quickResume.mediaFirst #lastReading .quickRead > svg {
+  display:block; position:absolute; top:calc(var(--shortcut-art) - 34px); left:6px;
+  width:28px; height:28px; padding:6px; color:white; border-radius:50%;
+  background:#071d23c9; box-shadow:0 1px 5px #04131020;
+}
+#homeResume.quickResume.mediaFirst #lastReading .quickRead > svg { stroke:white; stroke-width:1.8; fill:none; }
+#homeResume.quickResume #watchShelfCards .resumeLine progress,
+#homeResume.quickResume.mediaFirst #lastReading .quickRead progress {
+  position:absolute; left:6%; top:calc(var(--shortcut-art) - 1px);
+  width:88%; height:3px; border:0; border-radius:3px; background:var(--line); margin:0;
+}
+#homeResume.quickResume #watchShelfCards .resumeVideoRow .resumeChoice {
+  position:absolute; top:0; right:0; width:46px; height:44px;
+  display:grid; place-items:center; background:none; margin:0; padding:0;
+  font:600 12px/1 system-ui,sans-serif; color:white; z-index:1;
+}
+#homeResume.quickResume #watchShelfCards .resumeVideoRow .resumeChoice svg {
+  display:none;
+}
+#homeResume.quickResume #watchShelfCards .resumeVideoRow .resumeChoice::before {
+  content:""; position:absolute; inset:9px 4px; background:#071d23cf; border-radius:9px; z-index:-1;
+}
+#homeResume.quickResume :is(.resumeLine,.resumeChoice,.quickRead):hover > svg { background:var(--accent); }
+@media(min-width:960px) {
+  #home #homeResume.quickResume {
+    --shortcut-art:clamp(148px,15vw,235px);
+    grid-template-columns:minmax(0,46%) repeat(var(--others),minmax(0,1fr));
+    grid-template-rows:auto; gap:16px; align-items:center;
+  }
+  #home #homeResume.quickResume.hasBoth:not(.mediaFirst) #watchShelf { grid-area:1/2/-1/-1; }
+  #homeResume.quickResume #watchShelfCards .spotlight,
+  #homeResume.quickResume:not(.mediaFirst) #homeReading { grid-area:1/1/2/2; }
+  #homeResume.quickResume.mediaFirst #homeReading { grid-area:1/-2/2/-1; }
+  #home #homeResume.quickResume #watchShelfCards { align-items:center; }
+}
+@supports not (grid-template-columns:subgrid) {
+  #home #homeResume.quickResume #watchShelf,#home #homeResume.quickResume #watchShelfCards { display:contents; }
+}

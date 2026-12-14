@@ -1038,24 +1038,24 @@ body:has(#audioPlayer[open]:not(.inlinePlayer)) { overflow:hidden; }
 #watchShelfCards .mediaResume { min-width:0; width:100%; }
 #watchShelfCards .mediaResume:focus-visible,#recentActivity button:focus-visible { outline-offset:-3px; }
 @container libraryHome (min-width:850px) {
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])):has(>#homeReading:not([hidden])) {
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])):has(>#homeReading:not([hidden])) {
     grid-template-columns:minmax(0,1.52fr) minmax(320px,1fr); gap:20px;
   }
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #homeReading {
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])) #homeReading {
     display:flex; flex-direction:column; margin-bottom:26px; min-width:0;
   }
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #lastReading {
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])) #lastReading {
     grid-template-columns:clamp(115px,12cqw,157px) minmax(0,1fr);
     flex:1; padding:clamp(18px,2cqw,28px); margin:0; gap:6px clamp(18px,2cqw,30px);
     background-size:100% 100%,cover; background-position:0 0,58% center;
     background-image:linear-gradient(108deg,var(--art-mid,#f3e7cff7) 21%,var(--art-mid,#f7efdef2) 50%,var(--art-mid,#f5e7cdc0) 67%,#f7e5be20 100%),url(/reading-room.webp);
   }
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #lastReading h2 { max-width:100%; font-size:clamp(24px,2.65cqw,34px); }
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #lastReading .bookFoot { gap:6px; }
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #lastReading .bookFoot button { padding-inline:11px; }
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #homeIssues { margin:0; padding:9px 16px; gap:8px; }
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) .issueShortcuts { gap:5px; }
-  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) .issueShortcuts button { padding-inline:8px; }
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])) #lastReading h2 { max-width:100%; font-size:clamp(24px,2.65cqw,34px); }
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])) #lastReading .bookFoot { gap:6px; }
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])) #lastReading .bookFoot button { padding-inline:11px; }
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])) #homeIssues { margin:0; padding:9px 16px; gap:8px; }
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])) .issueShortcuts { gap:5px; }
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#watchShelf:not([hidden])) .issueShortcuts button { padding-inline:8px; }
 
 }
 @media (max-width:720px) {
@@ -1434,14 +1434,14 @@ body:has(#recentActivity[open]) { overflow:hidden; }
 #watchShelfCards.mixed .spotlight .mediaInfo progress { width:100%; margin:0; }
 #homeResume.mediaFirst .resumeHeading { margin-top:0; }
 @container libraryHome (min-width:850px) {
-  #homeResume.mediaFirst:has(>#homeReading:not([hidden])):has(>#watchShelf:not([hidden])) {
+  #homeResume.mediaFirst:where(:not(.quickResume)):has(>#homeReading:not([hidden])):has(>#watchShelf:not([hidden])) {
     grid-template-columns:minmax(0,1.15fr) minmax(410px,1fr);
   }
   #homeResume.mediaFirst #watchShelf { display:flex; flex-direction:column; }
   #homeResume.mediaFirst #watchShelfCards {
     flex:1; grid-template-rows:1fr; margin-top:6px; grid-template-columns:minmax(0,1fr);
   }
-  #homeResume.mediaFirst #homeReading #lastReading {
+  #homeResume.mediaFirst:not(.quickResume) #homeReading #lastReading {
     grid-template-columns:clamp(96px,10cqw,145px) minmax(0,1fr);
     gap:4px clamp(12px,1.5cqw,22px); padding:clamp(14px,1.5cqw,22px);
   }

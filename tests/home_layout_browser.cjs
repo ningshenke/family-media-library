@@ -68,8 +68,13 @@ async page=>{
   await menuCheck("bookActions",true);
   await menuCheck("shelfOptions",true);
   await page.setViewportSize({width:844,height:390});
+  // Rotation switches the resume cards to two panels. Measure the summary
+  // only after the short-screen layout has moved it to its new position.
+  await $("#homeResume:not(.quickResume)").waitFor();
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   await menuCheck("bookActions",false);
   await page.setViewportSize({width:390,height:844});
+  await $("#homeResume.quickResume").waitFor();
   await page.evaluate(()=>scrollTo(0,0));
   const before=await current();
   await click($("#bookActions summary"));await click($("#editHome"));

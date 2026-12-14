@@ -893,6 +893,17 @@ const room = (() => {
     const heading=element("h2",title);
     heading.title=title;
     host.append(top,heading,position,actions);
+    // The compact card shares the original cover and direct reader action.
+    // Include the complete title and location even on the narrowest tile.
+    const quick=button("",()=>resumeBook(last,issue),"quickRead");
+    const at=first?"开始阅读":issue ? issueName(group.chapters[issue.index])+" · "+page+"/"+last.pages : "第 "+page+" 页";
+    quick.title=title+" · "+detail;
+    quick.setAttribute("aria-label",resume.textContent+"《"+title+"》 "+detail);
+    if(shared)quick.setAttribute("aria-haspopup","dialog");
+    quick.append(icon("library"),element("strong",title),element("span",at));
+    if(!first)quick.append(meter.cloneNode());
+    host.append(quick);
+
     const steps=issue && !first && (single || last.page===last.pages-1)
       ? addNeighbors(solo?actions:host,issue,solo?resume:null) : null;
     const details=issue ? issues(issue,solo?{pick,header:top,steps}:null) : shared ? pick : null;

@@ -80,7 +80,7 @@ function mediaCard(item, kind) {
         card.title = description;
         card.setAttribute("aria-label","打开播放器 · "+description);
         info.querySelector("strong").textContent = title;
-        meta.textContent = status+step+" · "+(lastDetail || label);
+        meta.replaceChildren(status,element("span",step+" · "+(lastDetail || label),"liveDetail"));
       }
       info.querySelector(".mediaTime").textContent = time;
       let meter = info.querySelector("progress");

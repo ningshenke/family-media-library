@@ -4,10 +4,16 @@ async page => {
   const media = kind=>page.locator('#watchShelfCards [data-kind="'+kind+'"]');
   const errors=[];
   page.on("pageerror",error=>errors.push(error.stack || error.message));
+  await page.setViewportSize({width:390,height:844});
   await id("name").fill("馆员");
   await id("password").fill(FIXTURE_PASSWORD);
   await id("enter").click();
   await media("music").waitFor();
+  // This scenario exercises the detailed rows and the full issue toolbar.
+  const density=page.locator("#resumeStrip .resumeDensity");
+  await page.locator('#resumeStrip .resumeDensity[aria-expanded="false"]').waitFor({timeout:5500});
+  await idle();await density.click();
+  await page.locator('#resumeStrip .resumeDensity[aria-expanded="true"]').waitFor({timeout:5500});
   await id("lastReading").waitFor();
   if (!await id("lastReading").innerText().then(s=>s.includes("云海行舟") && s.includes("2 / 2"))) {
     throw Error("Shelf addition hid the reading position");
