@@ -85,8 +85,11 @@ const offlineSeries=(()=>{
       covers.append(...covered.map(make));
       section.prepend(covers);
     }
-    const n=Math.max(0,items.findIndex(b=>b.id===initial));
-    go(n-n%size);
+    const showGroup=id=>{
+      const n=Math.max(0,items.findIndex(b=>b.id===id));
+      go(n-n%size);
+    };
+    showGroup(initial);
     requestAnimationFrame(()=>{
       if (!section.isConnected) return;
       const tab=ranges.querySelector('[aria-pressed="true"]');
@@ -94,9 +97,9 @@ const offlineSeries=(()=>{
       const focus=tiles.querySelector("[aria-current]");
       if(focus)tiles.scrollTop=focus.offsetTop-(tiles.clientHeight-focus.offsetHeight)/2;
     });
-    return section;
+    return {section,showGroup};
   }
-  async function choose(wanted) {
+  async function choose(wanted,groupKey) {
     await identify();
     const account=owner;
     const [rows,cached,batch,estimate]=await Promise.all([
@@ -126,7 +129,11 @@ const offlineSeries=(()=>{
       const name=catalog.some(other=>other!==g && other.title===g.title) ? g.folder : g.title;
       select.add(new Option(name+" · "+g.total+" 话",i));
     }
-    const groupIndex=catalog.findIndex(g=>g.items.some(c=>c.id===wanted));
+    const matching=catalog.filter(g=>g.items.some(c=>c.id===wanted));
+    if(wanted && matching.length>1 && !groupKey)
+      throw Error("这话属于多个合集，请从「下载漫画」选择合集。");
+    const target=matching.find(g=>!groupKey || g.items[0].series.key===groupKey);
+    const groupIndex=catalog.indexOf(target);
     if (wanted && groupIndex<0) throw Error("未找到这话所在的合集，请从离线书房重新选择漫画。");
     select.selectedIndex=Math.max(0,groupIndex);
     const body=node("div",null,"seriesBody");
@@ -136,6 +143,7 @@ const offlineSeries=(()=>{
       const group=catalog[select.selectedIndex];
       const available=new Map(group.items.filter(item=>(comicFormat(item.format) || item.format==="pdf") && item.pages>0 &&
         !seriesQueue.complete(byId.get(item.id),item)).map(item=>[item.id,item]));
+      const initial=group===target ? wanted : null;
       const selected=new Set();
       const count=node("p");
       count.setAttribute("role","status");
@@ -174,6 +182,7 @@ const offlineSeries=(()=>{
           if (item.bytes==null) known=false;
           else bytes+=item.bytes;
         }
+        if(follow)follow.setAttribute("aria-pressed",String(block.every(item=>selected.has(item.id))));
         for (const tile of body.querySelectorAll("[data-id]"))
           tile.setAttribute("aria-pressed",String(selected.has(tile.dataset.id)));
         count.textContent="已选 "+selected.size+" 项"+(bytes?" · 原件"+(known?"约 ":"至少 ")+size(bytes):"");
@@ -185,7 +194,17 @@ const offlineSeries=(()=>{
         range.disabled=!available.size;
         start.disabled=!selected.size;
       }
-      const options=grid(group.items,item=>{
+      // Select a contiguous group of real entries. A missing issue number or
+      // duplicate label must never substitute a different file by arithmetic.
+      const numbered=group.items.filter(item=>item.series.number!=null);
+      const at=Math.max(0,numbered.findIndex(item=>item.id===initial));
+      const missing=(item,i)=>i>=at && available.has(item.id);
+      let from=numbered.findIndex(missing);
+      if(from<0)from=numbered.findIndex(item=>available.has(item.id));
+      const span=from<0 ? [] : numbered.slice(from,from+10);
+      const block=span.filter(item=>available.has(item.id));
+      let follow;
+      const {section:options,showGroup}=grid(group.items,item=>{
         const tile=button(item.series.label,()=>{
           if (!selected.delete(item.id)) selected.add(item.id);
           update();
@@ -194,9 +213,27 @@ const offlineSeries=(()=>{
         tile.disabled=!available.has(item.id);
         tile.setAttribute("aria-pressed",String(selected.has(item.id)));
         if (tile.disabled) tile.append(node("small",byId.has(item.id)?"已下载":"不可用"));
-        if (item.id===wanted) tile.setAttribute("aria-current","step");
+        if (item.id===initial) tile.setAttribute("aria-current","step");
         return tile;
-      },wanted);
+      },initial || span[0]?.id);
+      if(block.length){
+        const first=block[0].series.number, last=block.at(-1).series.number;
+        const label="选第 "+first+(last===first?"":"–"+last)+" 话";
+        follow=button(label,()=>{
+          const remove=block.every(item=>selected.has(item.id));
+          for(const item of block){
+            if(remove)selected.delete(item.id);
+            else selected.add(item.id);
+          }
+          showGroup(block[0].id);
+          update();
+        });
+        follow.className="seriesNext";
+        follow.title="从未下载的分话起选至多 10 话，跳过已有完整副本";
+        let row=options.querySelector(".seriesCovers");
+        if(!row){row=node("div",null,"seriesCovers");options.prepend(row);}
+        row.prepend(follow);
+      }
       body.replaceChildren(options,count,space,toolbar);
       update();
     }
@@ -218,7 +255,7 @@ const offlineSeries=(()=>{
     if (!items.length) throw Error("此合集已从本机移除。");
     const history=new Map(positions.map(p=>[p.id,p]));
     frame(book.series.title);
-    const options=grid(items,b=>{
+    const {section:options}=grid(items,b=>{
       const tile=button(b.series.label,async()=>{ close(); await select(b); });
       const p=history.get(b.id);
       if (b.id===book.id) tile.setAttribute("aria-current","step");
@@ -285,7 +322,7 @@ const offlineSeries=(()=>{
       const summary=node("summary","管理");
       summary.setAttribute("aria-label","逐话管理 · "+book.series.title);
       details.append(summary);
-      details.append(button("补充下载",()=>choose(book.id)));
+      details.append(button("补充下载",()=>choose(book.id,book.series?.key)));
       details.open=conflict;
       for (const b of items) containers.set(b.id,details);
       box.append(details);

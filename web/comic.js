@@ -1,6 +1,13 @@
 "use strict";
 const comicFormat = (format) => format === "cbz" || format === "comic-dir";
 
+// Only a published, complete copy can be marked downloaded in the directory
+// or skipped by the offline queue. A partial page range is not a full issue.
+function comicCopyComplete(book,item){
+  return !!book && book.plan?.first===0 && book.format===item.format &&
+    book.plan.count===item.pages && (item.format==="pdf" ? !!book.pdfSource : book.assetCount===item.pages);
+}
+
 // Verify decoding before committing progress. A failed or unsupported page leaves
 // the previous page available and the server position unchanged.
 async function comicPicture(blob) {

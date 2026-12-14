@@ -1,13 +1,59 @@
 "use strict";
 
+// Read only published book records for this signed-in account. Don't create or
+// migrate a vault from the online page, or count jobs still in progress.
+async function localIssues(chapters,signal) {
+  const session=token;
+  const identity=await api("/offline/identity","GET",undefined,signal);
+  const owner=identity.instance+"/"+identity.account;
+  if(!session || token!==session || signal.aborted)throw Error("登录已变化");
+  const db=await new Promise((resolve,reject)=>{
+    const open=indexedDB.open("reader-rs-downloads");
+    let missing=false;
+    open.onupgradeneeded=()=>{missing=true;open.transaction.abort();};
+    open.onerror=()=>missing?resolve(null):reject(open.error);
+    open.onsuccess=()=>resolve(open.result);
+  });
+  const copies=new Set();
+  if(!db)return copies;
+  try{
+    if(signal.aborted || token!==session)throw Error("登录已变化");
+    const items=new Map(chapters.map(c=>[c.book.id,c.book]));
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction("books","readonly");
+      const stop=()=>{try{tx.abort();}catch{}};
+      signal.addEventListener("abort",stop,{once:true});
+      tx.oncomplete=()=>{signal.removeEventListener("abort",stop);resolve();};
+      tx.onabort=()=>{signal.removeEventListener("abort",stop);reject(tx.error);};
+      const books=tx.objectStore("books");
+      for(const [id,item] of items){
+        const req=books.get([owner,id]);
+        req.onsuccess=()=>{if(comicCopyComplete(req.result,item))copies.add(id);};
+      }
+    });
+    return copies;
+  }finally{db.close();}
+}
+
+// Older home pages may load this script before the hashing library is available.
+function issueDownload(group,id){
+  const params=new URLSearchParams({series:"1",book:id});
+  if(typeof sha256==="function")params.set("group",sha256(group.folder));
+  return "/offline/?"+params;
+}
+
 // All entry points use the original chapter indices. Ranges and order are
 // presentation choices and never change the order used by the reader.
 const issueBrowser = (() => {
   const size = 24;
-  let releaseCover;
+  let releaseCover,loading,onVisible;
   function close() {
     const dialog = $("issueBrowser");
     if (dialog.open) dialog.close();
+    loading?.abort();
+    loading=null;
+    if(onVisible)document.removeEventListener("visibilitychange",onVisible);
+    onVisible=null;
     releaseCover?.();
     releaseCover = null;
     dialog.replaceChildren();
@@ -42,26 +88,52 @@ const issueBrowser = (() => {
     const heading = element("h2",title);
     heading.id="issueTitle";
     const count = numbered.length+" 话 · "+numbered.reduce((sum,c)=>sum+c.book.pages,0)+" 页";
-    const where = at==null ? current.label : current.label+" · 第 "+(at+1)+" 页";
+    const where = at==null ? current.label : current.label+" · 第 "+(at+1)+" / "+current.book.pages+" 页";
     const resume = button(inReader ? "返回阅读" : at==null ? "开始阅读" : "继续阅读",
       ()=>inReader ? close() : open(index),"primary");
+    resume.prepend(room.icon("library"));
     const caption = element("span",where);
     const line = element("div","","issueStart");
-    line.append(resume,caption);
-    info.append(heading,element("p",count),line);
+    const save = element("a","下载","issueDownload");
+    save.prepend(room.icon("download"));
+    save.href = issueDownload(group,current.book.id);
+    save.setAttribute("aria-label","下载漫画分话");
+    save.hidden = inReader;
+    line.append(resume,save);
+    const total=element("p",count);
+    const point=element("div","","issuePoint");
+    point.append(caption);
+    if(at!=null && current.number!==null){
+      const location=comicSeries.location(group,index);
+      const meter=element("progress","");
+      // A live page in the reader may be newer than the collection snapshot.
+      const previous=numbered.reduce((n,c)=>n+(c.index<index?c.book.pages:0),0);
+      meter.value=inReader ? (previous+at)/location.total : location.fraction;
+      meter.setAttribute("aria-label","全套位置");
+      point.append(meter);
+    }
+    info.append(heading,total,point,line);
     const exit = button("",close,"quiet");
     exit.setAttribute("aria-label","关闭选话");
     exit.append(room.icon("close"));
-    top.append(info,exit);
-    const art = cover ?? current;
+    top.append(info);
+    exit.classList.add("issueClose");
+    const art = cover ?? chapters[0];
     const artAction = cover ? button("",()=>open(cover.index)) : resume;
     releaseCover = bookCovers.mount(top,art.book,title,artAction,Boolean(cover));
     if (cover) top.querySelector(".jacket").setAttribute("aria-label","查看封面");
+    const meta=art.book.metadata;
+    if(meta?.author)total.textContent=meta.author+" · "+count;
+    if(meta?.description){
+      const synopsis=element("details","","issueIntro");
+      synopsis.append(element("summary","作品简介"),element("p",meta.description));
+      top.append(synopsis);
+    }
 
     const controls = element("div","","issueActions");
     const headingLabel = element("h3","全部章节");
-    const all = button("查看全套",()=>{ subset=chapters; arrange(index); },"quiet");
-    const locate = button(inReader ? "定位本话" : at==null ? "定位首话" : "定位上次",()=>go(index),"quiet");
+    const all = button("查看全套",()=>{ subset=chapters;filter="all";arrange(index); },"quiet");
+    const locate = button(inReader ? "定位本话" : at==null ? "定位首话" : "定位上次",()=>{filter="all";arrange(index);},"quiet");
     const order = button("正序 ↑",()=>{
       reverse = !reverse;
       order.textContent = reverse ? "倒序 ↓" : "正序 ↑";
@@ -89,11 +161,7 @@ const issueBrowser = (() => {
     const mode = element("label","");
     mode.append(continuing,"连续阅读");
     mode.hidden = inReader;
-    const save = element("a","下载");
-    save.href = "/offline/?series=1&book="+encodeURIComponent(current.book.id);
-    save.setAttribute("aria-label","下载漫画分话");
-    save.hidden = inReader;
-    bottom.append(input,find,message,mode,save);
+    bottom.append(input,find,message,mode);
     bottom.onsubmit = event => {
       event.preventDefault();
       const value = input.value.trim().normalize("NFKC");
@@ -106,36 +174,115 @@ const issueBrowser = (() => {
         message.textContent = chapters.some(c=>c.number===Number(value)) ? "不在筛选内" : "无此话";
         return;
       }
-      go(exact.index);
+      filter="all";
+      arrange(exact.index);
     };
     input.oninput = ()=>{message.textContent="";};
-    dialog.append(top,controls,tabs,grid,bottom);
+    let reverse=false, ranges, filter="all", copies=null;
+    const filters=element("div","","issueFilters");
+    filters.setAttribute("role","group");
+    filters.setAttribute("aria-label","按阅读和下载状态筛选");
+    const options=[["all","全部"],["new","未读"],["reading","在读"],["finished","已读"],["local","已下载"]];
+    const stateOf=c=>{
+      const page=c.index===index ? at : c.book.page;
+      if(description(c.book,page)==="已读")return "finished";
+      return page!=null || c.book.shelf?.mark==="reading" ? "reading" : "new";
+    };
+    for(const [key,label] of options){
+      const btn=button(label,()=>{filter=key;arrange();});
+      btn.dataset.kind=key;
+      filters.append(btn);
+    }
+    const device=filters.lastElementChild;
+    device.disabled=true;
+    function refreshCounts(items){
+      const counts={all:items.length,new:0,reading:0,finished:0,local:0};
+      for(const c of items){
+        counts[stateOf(c)]++;
+        if(copies?.has(c.book.id))counts.local++;
+      }
+      options.forEach(([key,label],i)=>{
+        const btn=filters.children[i];
+        btn.setAttribute("aria-pressed",String(key===filter));
+        btn.textContent=label;
+        btn.setAttribute("aria-label",key==="local" && !copies ? "本机下载状态暂不可用" : label+" "+counts[key]+" 话");
+        if(key!=="local" || copies)btn.append(element("small",String(counts[key])));
+      });
+    }
+    function markCopy(tile,c){
+      const local=copies?.has(c.book.id);
+      tile.setAttribute("aria-label",tile.dataset.name+(local?"，本机已下载":""));
+      const status=tile.querySelector("small");
+      status.replaceChildren();
+      if(local){
+        tile.title="本机已下载";
+        status.append(room.icon("download"));
+      }else tile.removeAttribute("title");
+      status.append(tile.dataset.status);
+      status.hidden=!local && !tile.dataset.status;
+    }
+    async function refresh(){
+      loading?.abort();
+      const ctrl=new AbortController();
+      loading=ctrl;
+      const session=token;
+      const timer=setTimeout(()=>ctrl.abort(),8000);
+      let next=null;
+      try{next=await localIssues(chapters,ctrl.signal);}catch{}finally{clearTimeout(timer);}
+      if(loading!==ctrl || !dialog.open || token!==session)return;
+      copies=next;
+      device.disabled=!copies;
+      device.title=copies ? "当前账号在本机完整下载的分话" : "暂时无法读取本机下载记录";
+      if(filter==="local"){
+        if(!copies)filter="all";
+        arrange();
+      }else{
+        refreshCounts(visible());
+        for(const tile of grid.querySelectorAll("button[data-index]"))
+          markCopy(tile,chapters[Number(tile.dataset.index)]);
+      }
+    }
+    dialog.append(top,controls,filters,tabs,grid,bottom,exit);
+    dialog.onclick=e=>{
+      if(e.target!==dialog)return;
+      const b=dialog.getBoundingClientRect();
+      if(e.clientX<b.left || e.clientX>b.right || e.clientY<b.top || e.clientY>b.bottom)close();
+    };
     dialog.onclose = ()=>{ if (!dialog.open) close(); };
     dialog.showModal();
-
-    let reverse = false;
-    let ranges;
+    function visible(){return subset.filter(c=>c!==cover || subset.length===1);}
     function arrange(target) {
-      const partial = subset.length!==chapters.length;
-      all.hidden = !partial;
-      headingLabel.textContent = partial ? "筛选结果" : "全部章节";
-      ranges = [];
-      // The jacket opens the cover. Keep a cover-only result selectable too.
-      const items = subset.filter(c=>c!==cover || subset.length===1);
-      for (let i=0;i<items.length;i+=size) ranges.push(items.slice(i,i+size));
-      if (reverse) ranges.reverse().forEach(range=>range.reverse());
-      tabs.hidden = ranges.length<2;
+      const partial=subset.length!==chapters.length;
+      all.hidden=!partial;
+      headingLabel.textContent=partial ? "筛选结果" : "全部章节";
+      const pool=visible();
+      dialog.classList.toggle("manyIssues",pool.length>size);
+      refreshCounts(pool);
+      const items=pool.filter(c=>filter==="all" || (filter==="local" ? copies?.has(c.book.id) : stateOf(c)===filter));
+      ranges=[];
+      for(let i=0;i<items.length;i+=size)ranges.push(items.slice(i,i+size));
+      if(reverse)ranges.reverse().forEach(range=>range.reverse());
+      tabs.hidden=ranges.length<2;
       tabs.replaceChildren(...ranges.map((range,n)=>{
-        const first = range[0].number ?? range[0].label;
-        const last = range.at(-1).number ?? range.at(-1).label;
-        const text = first===last ? String(first) : first+"–"+last;
-        return button(text,()=>render(n));
+        const first=range[0].number ?? range[0].label;
+        const last=range.at(-1).number ?? range.at(-1).label;
+        return button(first===last ? String(first) : first+"–"+last,()=>render(n));
       }));
-      if (target===undefined) render(0);
+      message.textContent="";
+      if(!items.length){
+        grid.setAttribute("aria-label","章节");
+        const empty=element("div","","noIssues");
+        const label=options.find(([key])=>key===filter)[1];
+        empty.append(element("p",filter==="local"?"本机还没有下载这些分话。":"这里没有"+label+"的分话。"),
+          button("显示全部",()=>{filter="all";arrange(index);}));
+        grid.replaceChildren(empty);
+        return;
+      }
+      if(target===undefined)render(0);
       else go(target);
     }
-    function go(target) {
-      const n = ranges.findIndex(range=>range.some(c=>c.index===target));
+    function go(target){
+      const n=ranges.findIndex(range=>range.some(c=>c.index===target));
       render(Math.max(0,n),target);
     }
     function render(n,target) {
@@ -154,10 +301,12 @@ const issueBrowser = (() => {
         tile.dataset.number = c.number ?? "";
         const name = c.label.replace(/^第\s*0*(\d+)\s*[話话回]/,"第 $1 话");
         tile.append(element("span",name));
-        if (status) tile.append(element("small",status));
+        tile.dataset.status=status;
+        tile.append(element("small",""));
         if (here) tile.setAttribute("aria-current","step");
         if (state==="已读") tile.dataset.finished = "true";
-        tile.setAttribute("aria-label",[c.label,c.book.pages+" 页",here && status,state || "未读"].filter(Boolean).join("，"));
+        tile.dataset.name=[c.label,c.book.pages+" 页",here && status,state || "未读"].filter(Boolean).join("，");
+        markCopy(tile,c);
         return tile;
       }));
       grid.scrollTop=0;
@@ -167,6 +316,9 @@ const issueBrowser = (() => {
       if (grid.contains(selected)) grid.scrollTop = selected.offsetTop-(grid.clientHeight-selected.offsetHeight)/2;
     }
     arrange(index);
+    onVisible=()=>{if(!document.hidden)refresh();};
+    document.addEventListener("visibilitychange",onVisible);
+    refresh();
   }
   return {show,close};
 })();

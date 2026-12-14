@@ -221,6 +221,7 @@ body:has(#seriesDialog[open]) { overflow:hidden; }
 }
 .seriesTiles button,.seriesCovers button { display:grid; place-items:center; padding:7px 4px; min-width:0; overflow-wrap:anywhere; }
 .seriesCovers button { min-width:5rem; }
+.seriesCovers .seriesNext { font-weight:600; padding-inline:12px; border-style:dashed; }
 #seriesDialog :is([aria-pressed=true],.primary) { background:var(--selected); color:white; border-color:transparent; }
 #seriesDialog [aria-current] { outline:2px solid #c58b37; outline-offset:0; }
 #seriesDialog .seriesTiles button { font-size:14px; min-height:48px; }

@@ -19,8 +19,7 @@ const seriesQueue = (() => {
   }
   const current=account=>transaction(["plans"],"readonly",s=>read(s.plans.get(account)),database());
   const owns=(plan,id)=>plan?.items[plan.index]?.id===id;
-  const complete=(book,item)=>book && book.plan.first===0 && book.format===item.format &&
-    book.plan.count===item.pages && (item.format==="pdf" ? !!book.pdfSource : book.assetCount===item.pages);
+  const complete=comicCopyComplete;
   function save(previous,next) {
     const account=(previous || next).owner;
     return transaction(["plans"],"readwrite",async ({plans})=>{

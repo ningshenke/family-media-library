@@ -49,6 +49,15 @@ async page=>{
     await btn("继续下载",id("seriesTask")).waitFor({timeout:10000});
     check(await page.evaluate(async()=> (await list("books",owner)).length===1 &&
       (await list("jobs",owner))[0].assetCursor===1),"Unfinished issue leaked or prefix lost");
+    await page.goto(base+"/");
+    await id("collection").waitFor();await idle();
+    await click(page.locator('[data-view="library"]').first());
+    await click(page.locator("#books .seriesVolume .issuePicker"));
+    const copies=page.locator('#issueBrowser [data-kind="local"]');
+    await copies.filter({hasText:"1"}).waitFor({timeout:5000});
+    await click(copies);
+    check(await page.locator(".issueTiles [data-index]").count()===1 &&
+      !!await page.locator('.issueTiles [data-number="1"]').count(),"In-flight issue marked downloaded");
     await page.unroute(fail);
     stage="resume";
     await page.goto(base+"/offline/");
@@ -79,6 +88,17 @@ async page=>{
     await waitPlan();
     check(await page.evaluate(async()=> (await list("books",owner)).length===27 &&
       !(await list("jobs",owner)).length),"Missing files after bulk download");
+    stage="online device badges";
+    await page.goto(base+"/");
+    await id("collection").waitFor();await idle();
+    await click(page.locator('[data-view="library"]').first());
+    await click(page.locator("#books .seriesVolume .issuePicker"));
+    await copies.filter({hasText:"26"}).waitFor({timeout:5000});
+    await click(copies);
+    check(await page.locator(".issueTiles [data-index] svg").count()===24 &&
+      (await page.locator('.issueTiles [data-number="2"]').getAttribute("aria-label")).includes("本机已下载"),
+      "Missing published PDF or comic copies");
+    await page.goto(base+"/offline/");await id("books").locator(".seriesCard").waitFor();await idle();
     stage="offline reload";
     await page.context().setOffline(true);
     await page.reload();
@@ -143,6 +163,11 @@ async page=>{
     await idle();
     await page.goto(base+"/");
     await login("读者");
+    await click(page.locator('[data-view="library"]').first());
+    await click(page.locator("#books .seriesVolume .issuePicker"));
+    await copies.filter({hasText:"0"}).waitFor({timeout:5000});
+    await click(copies);
+    check(!await page.locator(".issueTiles [data-index]").count(),"Member saw another account's downloads");
     await page.goto(base+"/offline/");
     await idle();
     check(!await page.locator(".seriesCard").count() && await id("seriesTask").isHidden() &&

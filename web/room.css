@@ -478,55 +478,88 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
 
 /* Shared chapter directory, also used over the full-screen strip. */
 body:has(#issueBrowser[open]) { overflow:hidden; }
+#lastReading .homeSeriesTitle {
+  display:inline; padding:0; min-height:0; border:0; background:transparent; color:inherit;
+  font:inherit; text-align:left; overflow-wrap:anywhere;
+}
+#lastReading .homeSeriesTitle svg {
+  width:.78em; height:.78em; fill:none; stroke:currentColor; stroke-width:1.8;
+  margin-left:.18em; opacity:.64;
+}
+#lastReading .homeSeriesTitle:hover { color:var(--accent); }
 #issueBrowser {
-  --surface:#fff; --ink:#1d302e; --line:#dce2de; --accent:#176354;
-  --gutter:24px; padding:0; border:0; border-radius:21px; width:min(724px,94vw);
-  max-height:92vh; max-height:92dvh; overflow:hidden; box-shadow:0 14px 70px #06161238;
-  grid-template-rows:auto auto auto minmax(0,1fr) auto;
+  --gutter:20px; --surface:#fff; --ink:#1c312d; --line:#dce4df; --accent:#126454;
+  padding:0; border:0; border-radius:22px; width:min(680px,95vw); background:var(--surface);
+  max-height:94vh; max-height:94dvh; overflow:hidden; box-shadow:0 16px 72px #06161238;
+  grid-template-rows:auto auto auto auto minmax(0,1fr) auto; color:var(--ink);
 }
 #issueBrowser[open] { display:grid; }
+#issueBrowser.manyIssues { height:min(706px,94dvh); }
 #issueBrowser::backdrop { background:#0b201fa6; }
+#issueBrowser > * { min-width:0; }
 .issueHero {
-  display:grid; align-items:center; grid-template-columns:78px minmax(0,1fr) auto;
-  gap:18px; padding:19px var(--gutter);
-  background:linear-gradient(104deg,#f8f1e3 10%,#f7f0e4f5 52%,#f7f0e461),url(/reading-room.webp) right 60%/cover;
+  display:grid; align-items:center; position:relative; grid-template-columns:98px minmax(0,1fr);
+  gap:12px 18px; padding:20px var(--gutter); color:#17372f; overflow-y:auto; max-height:40dvh;
+  background:linear-gradient(102deg,#f6eddb 0%,#f8f3e8f7 50%,#fcf8e990),url(/reading-room.webp) right 65%/cover;
 }
-.issueHero .jacket { aspect-ratio:2/3; margin:0; }
+.issueHero .jacket { aspect-ratio:2/3; width:100%; margin:0; box-shadow:1px 4px 10px #38241238; }
 .issueHero .spineTitle { font-size:16px; }
-.issueHero .quiet { align-self:start; padding:0; display:grid; place-items:center; width:40px; background:#ffffffc2; border-radius:50%; }
-.issueHero svg { width:21px; height:21px; }
-.issueInfo h2 { margin:0; line-height:1.4; font-size:24px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.issueInfo p { color:#485850; margin:4px 0 12px; font-size:14px; }
-.issueStart { display:flex; align-items:center; gap:12px; }
-.issueStart button { flex:none; }
-.issueStart span { font-size:14px; font-weight:550; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
-.issueActions,.issueFind,.issueTabs { display:flex; align-items:center; gap:6px; padding:10px var(--gutter); }
-.issueActions h3 { margin:0 auto 0 0; font:650 18px/1.4 var(--serif); }
+#issueBrowser .issueClose { position:absolute; z-index:2; top:10px; right:10px; padding:0; display:grid; place-items:center; width:42px; height:42px; background:#ffffffc7; border-radius:50%; }
+.issueHero svg,.issueClose svg { width:19px; height:19px; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; fill:none; }
+.issueInfo { min-width:0; }
+.issueInfo h2 { margin:0 42px 0 0; font:650 24px/1.32 var(--serif); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.issueInfo > p { color:#52635b; margin:4px 0 9px; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.issuePoint { font-size:14px; font-weight:560; display:grid; gap:7px; margin-bottom:13px; }
+.issuePoint span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.issuePoint progress { margin:0; width:100%; max-width:280px; height:4px; border-radius:4px; overflow:hidden; accent-color:var(--accent); }
+.issuePoint progress::-webkit-progress-bar { background:#21352820; }
+.issuePoint progress::-webkit-progress-value { background:var(--accent); }
+.issueStart { display:flex; align-items:center; gap:8px; }
+.issueStart button,.issueStart a {
+  flex:none; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 16px;
+  min-height:44px; border:0; border-radius:12px; font-size:15px; font-weight:600; text-decoration:none;
+}
+.issueStart a { background:#fffdf6eb; color:var(--accent); }
+.issueIntro { grid-column:1/-1; font-size:14px; }
+.issueIntro summary { color:var(--accent); font-weight:650; cursor:pointer; }
+.issueIntro p { margin:7px 0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; }
+.issueActions,.issueFind,.issueTabs,.issueFilters { display:flex; align-items:center; gap:6px; padding:8px var(--gutter); }
+.issueActions h3 { margin:0 auto 0 0; font:650 19px/1.4 var(--serif); }
 .issueActions button { color:var(--accent); padding:7px 9px; }
-.issueTabs { position:relative; grid-row:3; overflow-x:auto; padding-block:1px 5px; scrollbar-width:thin; overscroll-behavior-x:contain; }
-.issueTabs button { flex:none; font-variant-numeric:tabular-nums; padding:7px 14px; border-color:transparent; background:#f4f6f3; }
-.issueTabs [aria-pressed=true] { color:var(--accent); background:var(--soft); border-color:#9bbfb1; font-weight:650; }
+.issueFilters { overflow-x:auto; scrollbar-width:thin; padding-block:0; gap:14px; margin:0 var(--gutter); padding-inline:0; border-bottom:1px solid var(--line); }
+.issueFilters button {
+  flex:none; display:flex; gap:4px; align-items:center; background:transparent; color:#5b6964; border:0;
+  border-radius:0; padding:0 3px; min-height:42px; font-size:14px;
+}
+.issueFilters small { font-size:12px; font-variant-numeric:tabular-nums; }
+.issueFilters [aria-pressed=true] { color:var(--accent); box-shadow:inset 0 -3px var(--accent); font-weight:680; }
+.issueTabs { position:relative; grid-row:4; overflow-x:auto; padding-block:10px 4px; scrollbar-width:thin; overscroll-behavior-x:contain; }
+.issueTabs button { flex:none; font-variant-numeric:tabular-nums; padding:6px 13px; border-color:transparent; background:#f1f5f2; border-radius:20px; font-size:14px; }
+.issueTabs [aria-pressed=true] { color:var(--accent); background:#e1f0ea; border-color:#9bbfb1; font-weight:650; }
 .issueTiles {
-  grid-row:4; position:relative; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px;
-  overflow-y:auto; overscroll-behavior:contain; padding:12px var(--gutter) 20px;
+  grid-row:5; position:relative; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px;
+  overflow-y:auto; overscroll-behavior:contain; padding:12px var(--gutter) 20px; align-content:start;
 }
 .issueTiles button {
-  padding:6px 4px; display:flex; align-items:center; flex-direction:column; justify-content:center;
+  position:relative; padding:6px 3px; display:flex; align-items:center; flex-direction:column; justify-content:center;
   gap:1px; min-height:58px; line-height:1.35; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
 }
 .issueTiles small { font-size:12px; color:var(--accent); }
 .issueTiles [data-finished] { background:#f0f4f1; color:#51605a; border-color:transparent; }
-.issueTiles [data-finished] small::before { content:"✓ "; }
+.issueTiles [data-finished] small:not(:has(svg))::before { content:"✓"; }
 .issueTiles [aria-current],.issueTiles [aria-current]:enabled:hover { background:var(--accent); color:white; border-color:transparent; font-weight:600; }
 .issueTiles [aria-current] small { color:#ffdfa5; }
-.issueTiles button:focus { outline:2px solid #bf8231; outline-offset:1px; }
-.issueFind { grid-row:5; gap:8px; border-top:1px solid var(--line); margin:0; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
-.issueFind input[type=text] { width:108px; min-height:40px; padding:8px; color:var(--ink); }
-.issueFind button { color:var(--accent); padding-inline:12px; }
+.issueTiles button:focus-visible { outline:2px solid #bf8231; outline-offset:1px; }
+.issueTiles small { display:flex; align-items:center; gap:3px; }
+.issueTiles svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; }
+.noIssues { grid-column:1/-1; padding:14px 0; text-align:center; color:#51605a; }
+.noIssues button { margin:auto; padding:6px 16px; min-height:44px; }
+.issueFind { grid-row:6; gap:8px; border-top:1px solid var(--line); margin:0; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+.issueFind input[type=text] { width:110px; min-height:44px; padding:8px; color:var(--ink); }
+.issueFind button { color:var(--accent); padding-inline:12px; min-height:44px; }
 .issueFind span { color:#934622; font-size:13px; }
-.issueFind a { display:grid; place-items:center; min-height:42px; min-width:40px; font-size:14px; font-weight:600; text-decoration:none; }
 .issueFind span:empty { display:none; }
-.issueFind label:has(input) { flex:none; margin:0 0 0 auto; min-height:42px; font-size:14px; color:var(--ink); cursor:pointer; }
+.issueFind label:has(input) { flex:none; margin:0 0 0 auto; min-height:44px; font-size:14px; color:var(--ink); cursor:pointer; }
 .issueFind input[type=checkbox] {
   appearance:none; width:36px; height:22px; min-height:0; cursor:pointer; padding:2px;
   border-radius:15px; background:#859591; border:0;
@@ -534,41 +567,72 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
 .issueFind input[type=checkbox]::before { content:""; display:block; background:#fff; border-radius:50%; width:18px; height:18px; }
 .issueFind input[type=checkbox]:checked { background:var(--accent); }
 .issueFind input[type=checkbox]:checked::before { transform:translateX(14px); }
-.issueTabs:not([hidden]) + .issueTiles { height:294px; max-height:100%; align-content:start; }
+
+@media (min-width:900px) and (min-height:560px) {
+  #issueBrowser.manyIssues { height:min(550px,94dvh); }
+  #issueBrowser { width:min(1010px,94vw); grid-template-columns:minmax(245px,29%) 1fr; grid-template-rows:auto auto auto minmax(0,1fr) auto; }
+  .issueHero {
+    grid-column:1; grid-row:1/-1; align-content:center; grid-template-columns:1fr; padding:26px; gap:22px;
+    max-height:none; min-height:0; text-align:center;
+    background:linear-gradient(#f9efda42,#fbf4e6f7 64%,#f5ecde),url(/reading-room.webp) 40% center/cover;
+  }
+  .issueHero .jacket { width:clamp(118px,22vh,165px); justify-self:center; }
+  .issueInfo h2 { margin:0; }
+  .issueInfo > p { margin-block:6px 15px; }
+  .issuePoint { margin-bottom:16px; gap:10px; }
+  .issueStart { justify-content:center; }
+  .issueStart button,.issueStart a { padding-inline:12px; }
+  .issueIntro p { text-align:left; }
+  .issueActions { padding-top:15px; }
+  .issueTabs { grid-row:3; }
+  .issueTiles { grid-row:4; }
+  .issueTiles button { min-height:66px; }
+  .issueFind { grid-row:5; }
+  .issueHero ~ :not(.issueClose) { grid-column:2; }
+  .issueActions { padding-right:68px; }
+  #issueBrowser .issueClose { background:#f1f5f2; }
+}
 @media (max-width:640px) {
+  #issueBrowser.manyIssues { height:min(750px,96dvh); }
   #issueBrowser { --gutter:16px; width:100%; max-width:none; max-height:96vh; max-height:96dvh; margin:auto 0 0; border-radius:20px 20px 0 0; }
-  .issueHero { padding-block:14px; grid-template-columns:74px minmax(0,1fr) 40px; gap:12px; }
+  .issueHero { padding-block:15px; grid-template-columns:91px minmax(0,1fr); gap:12px; }
   .issueInfo h2 { font-size:20px; }
-  .issueInfo p { margin-block:2px 4px; font-size:13px; }
-  .issueStart { flex-direction:column-reverse; align-items:start; gap:6px; }
-  .issueStart span { font-size:13px; max-width:100%; }
-  .issueActions { gap:3px; padding-block:5px; }
+  .issueInfo > p { margin:3px 30px 8px 0; }
+  .issuePoint { font-size:13px; max-width:100%; margin-bottom:10px; }
+  .issueStart button,.issueStart a { padding-inline:10px; font-size:14px; gap:5px; }
+  .issueActions { gap:3px; padding-block:4px 0; }
   .issueActions h3 { font-size:16px; }
-  .issueActions button { padding-inline:6px; font-size:13px; }
+  .issueFilters { gap:0; justify-content:space-between; }
+  .issueFilters button { font-size:13px; padding:0 1px; }
   .issueTabs button { padding-inline:10px; font-size:13px; }
   .issueTiles { grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; padding-block:9px 16px; }
   .issueTiles button { min-height:53px; font-size:13px; }
   .issueFind { flex-wrap:wrap; }
-  .issueTabs:not([hidden]) + .issueTiles { height:378px; }
   .issueFind input[type=text] { width:90px; font-size:16px; }
   .issueFind span:not(:empty) { flex-basis:100%; order:1; }
 }
+@media (max-width:440px) {
+  .issueFilters small { display:none; }
+  .issueFilters [aria-pressed=true] small,.issueFilters [data-kind=local] small { display:block; }
+}
 @media (max-width:355px) {
   #issueBrowser { --gutter:11px; }
+  .issueHero { grid-template-columns:77px minmax(0,1fr); }
   .issueFind { gap:5px; }
   .issueFind input[type=text] { width:82px; }
   .issueFind button { padding-inline:7px; }
   .issueTiles { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  .issueTabs:not([hidden]) + .issueTiles { height:500px; }
   .issueActions button { padding-inline:3px; }
 }
 @media (max-height:530px) {
+  #issueBrowser.manyIssues { height:100dvh; }
   #issueBrowser { max-height:100vh; max-height:100dvh; border-radius:0; }
-  .issueHero { grid-template-columns:auto minmax(0,1fr) auto; padding-block:5px; }
-  .issueHero .jacket { width:30px; }
+  .issueHero { grid-template-columns:30px minmax(0,1fr); padding-block:4px; overflow:hidden; }
   .issueHero .spineTitle { font-size:11px; }
-  .issueInfo h2 { font-size:17px; -webkit-line-clamp:1; }
-  .issueInfo p,.issueStart { display:none; }
+  #issueBrowser .issueClose { top:4px; }
+  .issueInfo { display:flex; align-items:center; gap:9px; margin-right:39px; }
+  .issueInfo h2 { margin:0 auto 0 0; font-size:17px; -webkit-line-clamp:1; }
+  .issueInfo > p,.issuePoint,.issueIntro { display:none; }
   .issueActions,.issueFind,.issueTabs { padding-block:2px; }
   .issueTiles { padding-block:6px; }
 }

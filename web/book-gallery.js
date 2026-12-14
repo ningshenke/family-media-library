@@ -10,7 +10,7 @@ const bookGallery=(()=>{
   const issueOf=w=>w.group ? {group:w.group,index:w.recent.index} : null;
   const format=b=>b.format==="comic-dir" ? "图片目录" : b.format==="cbz" ? "漫画包" :
     b.format.toUpperCase();
-  const download=w=>"/offline/?"+(w.group ? "series=1&" : "")+"book="+encodeURIComponent(w.book.id);
+  const download=w=>w.group ? issueDownload(w.group,w.book.id) : "/offline/?book="+encodeURIComponent(w.book.id);
 
   function close() {
     pending?.abort();

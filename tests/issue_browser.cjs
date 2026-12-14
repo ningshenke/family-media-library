@@ -29,6 +29,25 @@ async page => {
     (await recent.innerText()).includes("第038话") && (await recent.innerText()).includes("第039话"),
     "Reading-only home lost the last two issues");
   await click(recent.getByRole("button",{name:"关闭最近使用"}));
+  const facet=key=>dialog.locator('.issueFilters [data-kind="'+key+'"]');
+  const shown=()=>dialog.locator(".issueTiles button[data-number]").evaluateAll(rows=>rows.map(b=>Number(b.dataset.number)));
+  await click(id("lastReading").locator(".jacket"));
+  await facet("local").filter({hasText:"0"}).waitFor({timeout:4500});
+  const baseline=await facet("all").boundingBox();
+  await click(facet("reading"));
+  check((await shown()).join(",")==="38,39","Last page or partial image lost");
+  await click(facet("finished"));
+  check((await shown()).join(",")==="37","Finished mark");
+  await click(facet("local"));
+  check(!(await shown()).length && await dialog.locator(".noIssues").isVisible(),"Phantom download");
+  check(Math.abs((await facet("all").boundingBox()).y-baseline.y)<1,"Controls moved after filtering");
+  await click(facet("new"));
+  check(await facet("new").getAttribute("aria-label")==="未读 133 话","Skipped chapters counted as read");
+  await click(dialog.getByText("定位上次"));
+  check(await facet("all").getAttribute("aria-pressed")==="true","Locate did not clear status");
+  await click(dialog.getByRole("button",{name:"关闭选话"}));
+  await click(id("lastReading").locator(".homeSeriesTitle"));
+  await click(dialog.getByRole("button",{name:"关闭选话"}));
   await click(id("homeIssues").locator(".issuePicker"));
   await dialog.waitFor();
   check(await byNumber(38).getAttribute("aria-current")==="step","Current chapter");

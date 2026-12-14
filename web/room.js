@@ -134,6 +134,7 @@ const room = (() => {
     }
     host.append(element("h2","选话"),row,all);
     host.hidden = false;
+    return all;
   }
   function recent(books, selected, first) {
     const host = $("lastReading");
@@ -225,9 +226,20 @@ const room = (() => {
     const heading=element("h2",title);
     heading.title=title;
     host.append(top,heading,position,actions);
-    bookCovers.mount(host, cover?.book || last, title, resume, Boolean(cover));
-    host.hidden = false;
-    if (issue) issues(issue);
+    const details=issue ? issues(issue) : null;
+    bookCovers.mount(host,cover?.book || last,title,details || resume,Boolean(cover));
+    host.hidden=false;
+    if(details){
+      const jacket=host.querySelector(".jacket");
+      jacket.title="查看漫画详情与选话";
+      jacket.setAttribute("aria-haspopup","dialog");
+      jacket.setAttribute("aria-label","查看《"+title+"》详情与选话");
+      const label=element("button",title,"homeSeriesTitle");
+      label.append(icon("right"));
+      label.setAttribute("aria-haspopup","dialog");
+      label.onclick=()=>details.click();
+      heading.replaceChildren(label);
+    }
     return {id:last.id,group,first};
   }
   function empty(grid, query, onShelf, recent) {
