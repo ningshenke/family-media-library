@@ -236,6 +236,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/music/player/activity",put(queue_player::activity))
         .route("/api/v1/music/artists",get(music_artists::list))
         .route("/api/v1/music/artists/tracks",get(music_artists::detail))
+        .route("/api/v1/audio-works/{id}/resume",get(audiobooks::resume))
         .route("/api/v1/music/albums",get(music::list))
         .route("/api/v1/music/albums/{id}",get(music::album))
         .route("/api/v1/music/albums/{id}/play",post(audiobooks::play_music))

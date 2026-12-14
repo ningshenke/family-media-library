@@ -10,7 +10,7 @@ async page => {
   const options=async title=>{
     const album=title==="丙曲"?"秋":"春";
     const card=page.locator("#audioList article").filter({has:page.getByRole("heading",{name:album,exact:true})});
-    await button(card,"查看曲目").click();await idle();
+    await button(card,"查看曲目《"+album+"》").click();await idle();
     await track(title).locator("summary").click();
   };
   await options("甲曲");

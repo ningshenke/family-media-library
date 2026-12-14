@@ -19,6 +19,25 @@ async page=>{
     await el("familyQuery").fill(value);
     await click(el("familySearchForm").locator("button[type=submit]"));
   };
+  async function targets(){
+    for(const width of [320,390,768,1280]){
+      await page.setViewportSize({width,height:844});
+      const first=cards.first();
+      await first.scrollIntoViewIfNeeded();
+      const areas=await first.evaluate(tile=>{
+        const cover=tile.querySelector(".soundCover"), play=tile.querySelector(".playSound");
+        const center=node=>{
+          const r=node.getBoundingClientRect();
+          return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest("button");
+        };
+        const button=play.getBoundingClientRect();
+        return center(tile.querySelector("h2"))===cover && center(cover)===cover && center(play)===play &&
+          button.width>=44 && button.height>=44 && tile.querySelectorAll("button").length===2;
+      });
+      check(areas,"overlapping browse/play targets "+width);
+    }
+    await page.setViewportSize({width:390,height:844});
+  }
   const fit=async()=>{
     for(const width of [320,390,760,820,1280]){
       await page.setViewportSize({width,height:844});
@@ -41,6 +60,16 @@ async page=>{
     await fit();
     check(await cards.count()===7 && await el("scanAudio").isHidden(),"catalog or admin tools");
     await card("清晨").locator("img").waitFor();
+    await targets();
+    const album=card("港湾");
+    check(await album.locator(".soundMeter").evaluate(m=>m.value===8000 && m.max===46000),"saved song progress");
+    check(!(await el("audioList").innerText()).includes("查看曲目"),"repeated link");
+    const caption=await album.locator("h2").boundingBox();
+    await page.mouse.click(caption.x+caption.width/2,caption.y+caption.height/2);await idle();
+    check(await el("soundWork").isVisible() && await el("locateSound").isVisible(),"caption to saved track");
+    await click(el("locateSound"));
+    check((await tracks.locator("[aria-current]").innerText()).includes("潮声"),"wrong saved track");
+    await click(el("closeSound"));
     await click(el("addSound"));await el("audioFolder").waitFor();await click(el("addSound"));
     await click(page.locator("#soundOptions summary"));
     check(await el("scanAudio").isVisible() && await el("offlineAudioLink").isVisible(),"management links");
@@ -64,6 +93,16 @@ async page=>{
     await click(el("soundRecent").locator("button"));await playing("潮声");
     check(await audio.evaluate(a=>a.currentTime>=7 && a.currentTime<20),"lost saved position");
     await audio.evaluate(a=>a.dataset.instance="keep");
+    await click(el("audioClose"));
+    check(await album.locator(".soundWhere").innerText()==="正在播放 · 潮声","live album");
+    await click(album.locator(".playSound"));await playing("潮声");
+    await click(el("audioClose"));await click(el("miniToggle"));
+    await page.waitForFunction(()=>document.querySelector(".soundTile[data-current] .soundWhere")?.innerText.includes("已暂停"));
+    await click(album.locator(".playSound"));
+    check(await audio.evaluate(a=>a.paused && a.dataset.instance==="keep"),"paused queue replaced");
+    await click(el("audioClose"));await click(el("miniToggle"));await playing("潮声");
+    await open("港湾");
+    await click(tracks.filter({hasText:"潮声"}).locator(".soundJump"));await playing("潮声");
     await click(el("audioClose"));await open("港湾");
     const song=tracks.filter({hasText:"纸船"});
     await click(song.locator("summary"));await click(btn(song,"下一首播放"));
@@ -74,6 +113,10 @@ async page=>{
     stage="books";
     await click(el("moreViews"));await view("audioBooks");await fit();
     check(await cards.count()===4,"books");
+    await targets();
+    check(await card("山居笔记").locator(".soundMeter").evaluate(m=>m.value===9000 && m.max===34000),
+      "chapter position");
+    check(await card("古城记").locator(".soundMeter").isHidden(),"finished item has active progress");
     check((await card("天边的云").innerText()).includes("下一章"),"finished chapter successor");
     await tab("finished");check(await cards.count()===1 && await card("古城记").count()===1,"finished");
     await tab("listening");check(await cards.count()===2,"listening");

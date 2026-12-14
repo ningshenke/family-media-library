@@ -99,6 +99,30 @@ pub(crate) fn listening_summary(db: &Connection, uid: i64, book: &str) -> Result
     })?)
 }
 
+// Refresh one card after a player switches works. Do not fetch every chapter
+// of a long audiobook, replace the current list or issue a playback grant.
+pub async fn resume(
+    State(store): State<Store>,
+    Path(book): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            let uid = user(db, &key)?.id;
+            let available: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM audio_chapters WHERE book=? AND available=1)",
+                [&book],
+                |row| row.get(0),
+            )?;
+            if !available {
+                return Err(missing());
+            }
+            Ok(Json(listening_summary(db, uid, &book)?))
+        })
+        .await
+}
+
 // Browsing the directory never issues a playback grant or advances progress.
 pub async fn chapters(
     State(store): State<Store>,

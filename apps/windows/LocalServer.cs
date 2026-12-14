@@ -77,7 +77,7 @@ internal sealed class LocalServer
     private string PdfRuntime()
     {
         string root = Path.Combine(Profile, "Runtime");
-        string destination = Path.Combine(root, "pdf-0.195.0");
+        string destination = Path.Combine(root, "pdf-0.196.0");
         if (Directory.Exists(destination)) return destination;
         Directory.CreateDirectory(root);
         string staging = Path.Combine(root, Guid.NewGuid().ToString("N"));

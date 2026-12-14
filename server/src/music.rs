@@ -166,7 +166,11 @@ pub async fn list(
 fn album_page(db: &Connection, uid: i64, search: Search, configured: bool) -> Result<Json<Value>> {
     let term = search.q.trim();
     let mut query=db.prepare("SELECT b.id,b.title,m.artist,(SELECT count(*) FROM audio_chapters c WHERE c.book=b.id AND c.available) AS tracks,
-        last.title,p.position_ms FROM music_albums m JOIN audio_books b ON b.id=m.book
+        last.title,p.position_ms,p.duration_ms,last.id,last.available,
+        CASE WHEN p.position_ms=p.duration_ms AND last.available THEN
+          (SELECT n.title FROM audio_display n WHERE n.book=b.id AND n.available=1
+           AND (n.ordinal,n.id)>(last.ordinal,last.id) ORDER BY n.ordinal,n.id LIMIT 1)
+        END FROM music_albums m JOIN audio_books b ON b.id=m.book
         LEFT JOIN audio_progress p ON p.book=b.id AND p.user_id=?1 LEFT JOIN audio_display last ON last.id=p.chapter
         WHERE (tracks>0 OR (p.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='music' AND a.item=p.chapter))) AND (?2='' OR instr(lower(b.title||' '||m.artist),lower(?2))>0 OR
           EXISTS(SELECT 1 FROM audio_display c WHERE c.book=b.id AND c.available AND
@@ -186,10 +190,17 @@ fn album_page(db: &Connection, uid: i64, search: Search, configured: bool) -> Re
         } else {
             tracks(db, &id, term, 3)?
         };
+        let position = row.get::<_, Option<i64>>(5)?;
+        let duration = row.get::<_, Option<i64>>(6)?;
+        let available = row.get::<_, Option<bool>>(8)?.unwrap_or(false);
+        let next = row.get::<_, Option<String>>(9)?;
+        let ended = available && duration.unwrap_or(0) > 0 && position == duration;
         albums.push(
             json!({"id":id,"title":row.get::<_,String>(1)?,"artist":row.get::<_,String>(2)?,
             "tracks":row.get::<_,u32>(3)?,"lastTrack":row.get::<_,Option<String>>(4)?,
-            "positionMs":row.get::<_,Option<i64>>(5)?,"matches":matches}),
+            "positionMs":position,"durationMs":duration,"lastId":row.get::<_,Option<String>>(7)?,
+            "missing":position.is_some() && !available,"finished":ended && next.is_none(),
+            "playNext":if ended {next} else {None},"matches":matches}),
         );
     }
     Ok(Json(

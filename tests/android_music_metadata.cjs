@@ -3,8 +3,8 @@ run(async({evaluate,until})=>{
   const el=id=>"document.getElementById("+JSON.stringify(id)+")";
   const click=(root,text)=>evaluate("[..."+el(root)+".querySelectorAll('button')].find(b=>b.textContent==="+JSON.stringify(text)+").click()");
   await evaluate('document.querySelector("button[data-view=music]").click()');
-  await until(el("audioList")+".textContent.includes('查看曲目') && !document.body.hasAttribute('aria-busy')","music library");
-  await click("audioList","查看曲目");
+  await until(el("audioList")+".querySelector('button.soundCover') && !document.body.hasAttribute('aria-busy')","music library");
+  await evaluate(el("audioList")+".querySelector('button.soundCover').click()");
   await until(el("soundTracks")+".querySelector('details summary')","track list");
   await evaluate("[..."+el("soundTracks")+".querySelectorAll('li')].find(li=>/(网页选曲|整理曲名)/.test(li.innerText)).querySelector('summary').click()");
   await until(el("soundTracks")+".textContent.includes('曲目资料')","track actions");

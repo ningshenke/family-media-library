@@ -4,6 +4,7 @@ async page=>{
   await page.setViewportSize({width:390,height:780});
   await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
   const room=page.url();
+  await el("moreViews").click();
   await page.getByRole("link",{name:"离线影音",exact:true}).click();
   const offline=page.url();
   const download=async title=>{
@@ -18,7 +19,7 @@ async page=>{
   };
   await download("整理曲名");
   await page.goto(room);await page.locator('button[data-view="music"]').click();await idle();
-  await page.getByRole("button",{name:"查看曲目",exact:true}).click();
+  await page.getByRole("button",{name:/^查看曲目《/}).click();
   const row=el("soundTracks").locator("li").filter({has:page.getByRole("button",{name:/整理曲名/})});
   await row.locator("summary").click();
   const open=async()=>{

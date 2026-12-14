@@ -93,7 +93,7 @@ const musicLists=(()=>{
       actions.append(button("移出",()=>change(id,{op:"remove",track:t.id})));
       li.append(actions);ul.append(li);
     });
-    if(!list.tracks.length)ul.append(element("li","还没有歌曲。可从专辑的「查看曲目」添加。","meta"));
+    if(!list.tracks.length)ul.append(element("li","还没有歌曲。点专辑封面，在歌曲的「更多」里添加。","meta"));
   }
   function init(){
     for(const id of ["listMode","playerMode"])$(id).replaceChildren(...Object.entries(modes).map(([key,label])=>new Option(label,key)));

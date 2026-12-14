@@ -71,6 +71,35 @@ def seed(guest, code, login):
     return admin, books, albums, songs
 
 
+def verify_resume(client, member, guest, albums, songs, root):
+    work = albums["港湾"]
+    path = "/audio-works/"+work+"/resume"
+    guest.call(path, status=401)
+    client.call("/audio-works/unknown/resume", status=404)
+    assert member.call(path)["lastId"] is None
+    after = client.call(path)
+    assert after["lastId"] == songs["纸船"]
+    plan = client.call("/music/albums/"+work)
+    assert plan["listen"] == after
+    tracks = plan["tracks"]
+    grant = client.call("/music/queue/play", "POST", {"album": work})
+    player = Client(client.base, grant["control"])
+
+    def album():
+        return next(a for a in client.call("/music/albums")["albums"] if a["id"] == work)
+
+    position(player, "/music/player", 0, 46000, 46000)
+    assert album()["playNext"] == tracks[1]["title"] and not album()["finished"]
+    assert client.call(path)["nextId"] == tracks[1]["id"]
+    position(player, "/music/player", len(tracks)-1, 46000, 46000)
+    assert album()["finished"] and album()["playNext"] is None
+    last = root/"music"/"港湾"/(tracks[-1]["title"]+".wav")
+    last.rename(last.with_suffix(".hold"))
+    client.call("/music/scan", "POST")
+    assert album()["missing"] and not album()["finished"] and client.call(path)["missing"]
+    assert not any(a["lastId"] or a["finished"] or a["missing"] for a in member.call("/music/albums")["albums"])
+
+
 def cover(client, item):
     req = Request(client.base+"/api/v1/audio-covers/"+item, headers={"Authorization":"Bearer "+client.token})
     with HTTP.open(req, timeout=8) as reply:
@@ -108,6 +137,8 @@ def exercise(root, host):
         assert len(client.call("/music/lists")["favorites"]) == 2
         assert member.call("/music/lists")["favorites"] == []
         assert all(b["lastId"] is None for b in member.call("/audiobooks")["books"])
+        verify_resume(client, member, guest, albums, songs, root)
+        print("PASS album progress, next, finished, missing file and per-member resume")
         (root/"audiobooks/山居笔记/第001章.wav").write_bytes(b"changed")
         (root/"audiobooks/山居笔记/第002章.wav").write_bytes(b"changed")
         (root/"audiobooks/山居笔记/第003章.wav").write_bytes(b"changed")

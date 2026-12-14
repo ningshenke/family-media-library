@@ -1,5 +1,5 @@
 /* Audio library and track browser */
-.soundHead, .soundTop, #soundTabs, .soundButtons, .soundFind,
+.soundHead, .soundTop, #soundTabs, .soundFind,
 .playlistTools, #playlistEdit, .rowButtons, .soundRow, .soundJump {
   display:flex; align-items:center; gap:9px; min-width:0;
 }
@@ -49,15 +49,15 @@
 .resumeCopy progress { display:block; width:min(100%,360px); height:4px; border:0; margin:5px 0 0; border-radius:5px; overflow:hidden; appearance:none; background:#ffffff38; }
 .resumeCopy progress::-webkit-progress-bar { background:transparent; }
 .resumeCopy progress::-webkit-progress-value { background:#ffd795; }
-.resumeIcon,.soundButtons .playSound {
+.resumeIcon,.soundEntry .playSound {
   flex:none; width:46px; height:46px; padding:0; border:none; border-radius:50%; background:white;
   color:var(--accent); display:grid; place-items:center;
 }
+.resumeIcon { color:#174b3f; }
 .resumeIcon svg,.playSound svg { fill:currentColor; width:24px; height:24px; }
 #audioList { display:grid; grid-template-columns:repeat(auto-fill,minmax(155px,1fr)); gap:25px 20px; }
 #audioList > :is(.empty,#musicMore) { grid-column:1/-1; }
 .soundTile { position:relative; min-width:0; margin:0; font:inherit; white-space:normal; }
-.soundCover { display:block; padding:0; min-width:0; width:100%; border:0; background:none; }
 .soundArt {
   --paper:#d3ac78; --base:#355258;
   position:relative; display:block; width:100%; aspect-ratio:1; overflow:hidden;
@@ -84,17 +84,79 @@
 .soundArt svg { position:absolute; bottom:10%; left:14%; stroke:#fffc; fill:none; stroke-width:1.6; width:16%; height:14%; }
 .soundResume .storyName, #soundInfo .storyName { inset:18% 10% 25% 14%; font-size:13px; }
 .soundArt:has(img) svg { display:none; }
-.soundButtons { margin:0; }
-.soundButtons .playSound {
-  position:absolute; right:9px; top:9px; width:38px; height:38px; min-height:38px; background:var(--field,#ffffffef);
-  box-shadow:0 2px 9px #17252130;
+/* One directory target covers the art and caption. Playback and matched
+   tracks are independent buttons, outside that target in keyboard order. */
+.soundEntry { position:relative; display:grid; grid-template-columns:minmax(0,1fr); }
+.soundCover {
+  grid-area:1/1; display:block; padding:0; min-width:0; width:100%;
+  border:0; background:none; border-radius:13px;
 }
-.soundButtons .browseTracks { padding:0; min-height:36px; background:none; color:var(--accent); border:0; }
-.soundButtons .browseTracks::after { content:" ›"; }
-.soundCopy h2 { margin:10px 0 0; font-size:16px; line-height:1.45; }
-.soundCopy p { font-size:13px; margin:4px 0 0; color:var(--muted); }
-.soundCopy .soundWhere { color:var(--accent); }
-.matchedSong { width:100%; text-align:left; overflow-wrap:anywhere; padding:7px; margin:3px 0; }
+.soundCover::after { content:""; position:absolute; inset:0; border-radius:12px; z-index:1; }
+.soundCover:enabled:hover { background:none; }
+.soundCover:focus-visible { outline:0; }
+.soundCover:focus-visible::after { outline:3px solid var(--accent); outline-offset:3px; }
+.soundCover:is(:enabled:hover,:focus-visible) + .soundCopy h2,
+.soundTile[data-current] h2 { color:var(--accent); }
+.soundCopy { min-width:0; text-align:left; }
+.soundCopy h2 { margin:9px 0 0; font-size:16px; font-weight:600; line-height:1.45; }
+.soundCopy p { font-size:13px; margin:3px 0 0; color:var(--muted); line-height:1.45; }
+.soundCopy .soundWhere { color:var(--accent); font-variant-numeric:tabular-nums; }
+.soundWhere .soundElapsed { flex:none; margin-left:5px; }
+.soundWhere .soundPart { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.soundWhere:has(.soundElapsed) { display:flex; align-items:baseline; }
+.soundEntry .playSound {
+  grid-area:1/1; position:relative; z-index:2; justify-self:end; align-self:end;
+  width:44px; min-height:44px; height:44px; background:transparent; margin:3px;
+}
+.soundEntry .playDisc {
+  display:grid; place-items:center; width:35px; height:35px; border-radius:50%;
+  background:#fcfffcf5; color:#173d34; box-shadow:0 2px 9px #15252045;
+}
+.playDisc svg+svg { display:none; }
+.soundTile[data-current] .playDisc svg:first-child { display:none; }
+.soundTile[data-current] .playDisc svg+svg {
+  display:block; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2;
+}
+.soundEntry .playSound:is(:hover,:focus-visible) .playDisc,
+.soundTile[data-current] .playDisc { background:var(--accent); color:var(--surface); }
+.soundMeter {
+  display:block; width:100%; height:4px; appearance:none; overflow:hidden;
+  border:0; border-radius:3px; background:var(--line); color:var(--accent);
+}
+.soundMeter::-webkit-progress-bar { background:transparent; }
+.soundMeter::-webkit-progress-value { background:currentColor; }
+.soundMeter::-moz-progress-bar { background:currentColor; }
+.soundCover .soundMeter {
+  margin:-4px auto 0; position:relative; bottom:6px; width:82%; background:#10222096;
+  color:#84edc9; box-shadow:0 0 0 1px #14282025;
+}
+.soundCopy .soundMeter { margin:8px 0 0; }
+.matchedSong {
+  display:flex; align-items:center; justify-content:flex-start; width:100%; min-height:44px;
+  gap:5px; text-align:left; font-size:14px; margin-top:6px; padding:6px;
+}
+.matchedSong svg { flex:none; width:18px; height:18px; fill:currentColor; }
+.matchedSong span { min-width:0; overflow-wrap:anywhere; }
+#audioBooks[data-view=audioBooks] #audioList {
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,345px),1fr)); gap:0 28px;
+}
+#audioBooks[data-view=audioBooks] .soundTile { border-bottom:1px solid var(--line); padding:14px 0; }
+#audioBooks[data-view=audioBooks] .soundEntry {
+  grid-template-columns:76px minmax(0,1fr) 44px; align-items:center; gap:15px;
+}
+#audioBooks[data-view=audioBooks] .soundCopy h2 {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  white-space:normal; overflow-wrap:anywhere; margin:0; font-size:17px;
+}
+#audioBooks[data-view=audioBooks] .soundCopy p { font-size:14px; margin-top:4px; }
+#audioBooks[data-view=audioBooks] .playSound { grid-area:1/3; align-self:center; margin:0; }
+#audioBooks[data-view=audioBooks] .playDisc {
+  width:44px; height:44px; background:var(--soft); color:var(--accent); box-shadow:none;
+}
+#audioBooks[data-view=audioBooks] :is(.soundTile[data-current],.playSound:hover,.playSound:focus-visible) .playDisc {
+  background:var(--accent); color:var(--surface);
+}
+.soundEntry .storyName { inset:18% 9% 24% 14%; font-size:14px; }
 body:has(#soundWork[open]) { overflow:hidden; }
 #soundWork {
   border:none; width:min(620px,94vw); max-height:88dvh; padding:0 20px 22px; margin:auto;
@@ -148,10 +210,13 @@ button.soundJump { text-align:left; flex:1; border:none; min-height:48px; paddin
   .resumeCopy strong { font-size:18px; }
   .resumeIcon { width:40px; height:40px; }
   #audioList { grid-template-columns:repeat(auto-fill,minmax(105px,1fr)); gap:16px 13px; }
-  .soundButtons .playSound { top:5px; right:5px; width:38px; min-height:38px; height:38px; }
+  .soundEntry .playSound { margin:0 0 4px; }
+  .soundEntry .playDisc { width:32px; height:32px; }
+  #audioBooks[data-view=audioBooks] .soundEntry { grid-template-columns:66px minmax(0,1fr) 44px; gap:12px; }
+  #audioBooks[data-view=audioBooks] .soundCopy p { font-size:13px; }
+  #audioBooks[data-view=audioBooks] .soundTile { padding:12px 0; }
   .soundCopy h2 { font-size:15px; }
   .soundCopy p { font-size:12px; }
-  .soundButtons .browseTracks { font-size:13px; }
   #soundWork { width:100%; max-width:100%; margin:auto 0 0; max-height:92dvh; border-radius:18px 18px 0 0; padding:0 16px calc(16px + env(safe-area-inset-bottom)); }
   #soundInfo .soundArt { width:82px; }
   #musicListTracks .soundRow { flex-wrap:wrap; gap:2px; }
@@ -161,6 +226,8 @@ button.soundJump { text-align:left; flex:1; border:none; min-height:48px; paddin
 }
 @media(max-width:370px) {
   #audioList { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #audioBooks[data-view=audioBooks] .soundEntry { grid-template-columns:58px minmax(0,1fr) 44px; gap:9px; }
+  .soundEntry .storyName { font-size:12px; }
   .soundResume .soundArt { width:60px; }
   #soundRecent .soundResume { gap:9px; }
 }

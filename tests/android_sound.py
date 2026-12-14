@@ -53,7 +53,17 @@ def exercise(root, args):
         tap("继续收听《潮声》")
         wait_for(lambda: playing("潮声"), "native player", 18)
         assert [t["title"] for t in detail(client)["tracks"]] == ["潮声","林间"]
-        print("PASS signed APK favorites, queue and native resume",flush=True)
+        adb("shell", "cmd", "media_session", "dispatch", "pause")
+        wait_for(lambda: bounds("本地封面 · 港湾"), "native cover")
+        key("BACK")
+        wait_for(lambda: bounds("书房导航"), "back to album tiles")
+        tap("打开播放器《港湾》")
+        wait_for(lambda: bounds("本地封面 · 港湾"), "same native session")
+        assert not playing("潮声")
+        assert [t["title"] for t in detail(client)["tracks"]] == ["潮声","林间"]
+        adb("shell", "cmd", "media_session", "dispatch", "play")
+        wait_for(lambda: playing("潮声"), "resume intact queue")
+        print("PASS signed APK favorites, active album control and original paused queue", flush=True)
         key("SLEEP")
         try:
             edit(client, "queue", "next", track=songs["纸船"])
