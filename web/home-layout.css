@@ -93,8 +93,6 @@ body:has(#homeEditor[open]) { overflow:hidden; }
 #resumeStrip .resumeKinds button[aria-pressed=true] { color:var(--accent); background:var(--soft); font-weight:700; }
 #home #resumeStrip button:hover { color:var(--accent); background:var(--soft); text-decoration:none; }
 #resumeStrip button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-#collection:not(:has(#shelfCount:not([hidden]))) #jumpShelf,
-#collection:has(.bookHeading :is(.homeDownload,.chooseShelf)) #jumpShelf { display:none; }
 #resumeStrip:not([hidden]) + #homeResume #watchShelfCards { margin-top:0; touch-action:pan-y pinch-zoom; }
 #resumeStrip:not([hidden]) + #homeResume:not(.mediaFirst) #watchShelfCards { margin-top:12px; }
 #collectionTitle[tabindex] { scroll-margin-block-start:12px; }
@@ -107,11 +105,10 @@ body:has(#homeEditor[open]) { overflow:hidden; }
 @media(max-width:565px){
   #resumeStrip .resumeKinds button svg,#home #resumeStrip .recentListLink span { display:none; }
   #resumeStrip .resumeKinds button { padding-inline:10px; }
-  #resumeStrip #jumpShelf svg,#home #resumeStrip .recentListLink svg { width:21px; height:21px; }
+  #home #resumeStrip .recentListLink svg { width:21px; height:21px; }
   #resumeStrip { margin-top:-3px; }
 }
 @media(max-width:379px){
-  #resumeStrip #jumpShelf span { display:none; }
   #resumeStrip .resumeKinds button { padding-inline:6px; font-size:14px; }
   #resumeStrip .resumeKinds { gap:0; }
   #resumeStrip { margin-inline:-4px; gap:0; }

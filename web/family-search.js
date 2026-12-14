@@ -7,6 +7,9 @@ const familySearch = (() => {
 
   let expanded=false, searchingShelf=false, returnY=0, refreshLast=null;
   let priorPick=null;
+  // The shelf shortcut opens the whole collection without focusing a keyboard.
+  // A search started from the global field keeps the scope switcher instead.
+  const fullShelf=()=>searchingShelf==="browse" && collection==="shelf";
   const art={books:"library",comics:"shelf",videos:"videos",music:"music",audiobooks:"headset",nas:"folder",nasworks:"grid"};
   function reset() {
     activeTrack=null;
@@ -27,7 +30,9 @@ const familySearch = (() => {
   function bookScope() {
     const shelf=collection==="shelf";
     if(!shelf){
-      searchingShelf=false;
+      // Selecting additions temporarily opens the library. Explicit navigation
+      // uses leaveShelf(), so the picker can return to the standalone shelf.
+      if(searchingShelf!=="browse")searchingShelf=false;
       priorPick=null;
     }
     const local=document.body.dataset.panel==="collection" && !$("books").hidden &&
@@ -38,15 +43,29 @@ const familySearch = (() => {
       panel==="collection" && shelf && !$("books").hidden && !shelfSelection.active;
     const home=switchable && panel==="collection" && !local;
     if(!home)expanded=false;
+    const browsing=scoped && fullShelf();
     $("homeMark").hidden=!home || expanded;
+    $("jumpShelf").hidden=!home || expanded || !library.length;
+    $("roomBar").classList.toggle("browsingShelf",browsing);
+    $("collection").classList.toggle("browsingShelf",fullShelf() && !shelfSelection.active);
+    const exit=$("closeShelfSearch");
+    exit.setAttribute("aria-label",browsing ? "返回首页" : "取消书架搜索");
+    exit.title=exit.getAttribute("aria-label");
+    if (browsing!==exit.classList.contains("backHome")) {
+      exit.classList.toggle("backHome",browsing);
+      if(browsing)exit.replaceChildren(room.icon("left"),element("span","首页"));
+      else exit.textContent="取消";
+    }
     $("closeFamilySearch").hidden=!home || !expanded;
-    $("searchScope").hidden=!switchable || (home && !expanded);
+    $("searchScope").hidden=browsing || !switchable || (home && !expanded);
     $("findOnShelf").setAttribute("aria-pressed",String(scoped));
     $("scopeFamily").setAttribute("aria-pressed",String(!scoped));
-    $("familyQuery").placeholder=switchable ? "搜索家庭库" : "搜索书籍、影视、音乐或有声书";
+    $("familyQuery").placeholder=switchable
+      ? ($("jumpShelf").hidden ? "搜索家庭库" : "搜全库")
+      : "搜索书籍、影视、音乐或有声书";
     $("bookFind").hidden=!local;
     $("closeShelfSearch").hidden=!scoped;
-    $("findFamily").hidden=shelf || shelfSelection.active;
+    $("findFamily").hidden=(shelf && !browsing) || shelfSelection.active;
     $("findBooks").hidden=true;
     $("roomBar").classList.toggle("bookLookup",local);
   }
@@ -477,6 +496,7 @@ const familySearch = (() => {
     }
   }
   function cancelShelf(){
+    if(fullShelf())personalShelf.clearFilters();
     searchingShelf=false;
     $("search").value=$("familyQuery").value="";
     // A local filter doesn't change progress. Only restore the prior carousel
@@ -549,13 +569,33 @@ const familySearch = (() => {
       if(mediaOrigin)return returnToMedia();
       originButton()?.click();
     };
+    const jump=element("button");
+    jump.id="jumpShelf";
+    jump.type="button";
+    jump.title="打开我的书架";
+    jump.setAttribute("aria-label",jump.title);
+    jump.setAttribute("aria-controls","books");
+    jump.append(room.icon("shelf"),element("span","书架"));
+    jump.hidden=true;
+    $("profileMenu").before(jump);
+    jump.onclick=()=>{
+      if(busy || jump.hidden)return;
+      priorPick=library.find(b=>b.id===$("lastReading").dataset.book);
+      searchingShelf="browse";
+      $("search").value="";
+      drawBooks();
+      const title=$("collectionTitle");
+      title.tabIndex=-1;
+      title.focus({preventScroll:true});
+      window.scrollTo(0,0);
+    };
     $("findOnShelf").onclick=()=>{
       if(busy)return;
       if(!$("bookFind").hidden){$("search").focus();return;}
       const term=$("familyQuery").value;
       action(async()=>{
         priorPick=library.find(b=>b.id===$("lastReading").dataset.book);
-        searchingShelf=true;
+        searchingShelf="search";
         $("search").value=term;
         if(!$("familyResults").hidden)await loadCollection("shelf");
         else drawBooks();
@@ -568,8 +608,10 @@ const familySearch = (() => {
       else widen();
     };
     $("closeShelfSearch").onclick=()=>{
+      const browsing=fullShelf();
       cancelShelf();
-      close();
+      if(browsing && !jump.hidden)jump.focus({preventScroll:true});
+      else close();
     };
     $("search").addEventListener("keydown",event=>{
       if(event.isComposing || $("closeShelfSearch").hidden)return;
@@ -586,12 +628,13 @@ const familySearch = (() => {
     document.addEventListener("keydown",event=>{
       if((event.ctrlKey || event.metaKey) && event.key?.toLowerCase()==="k" &&
          !event.target.closest?.("textarea,[contenteditable=true],input:not(#familyQuery)") &&
-         (!$("homeMark").hidden || expanded || media || !$("mediaScope").hidden) && !event.isComposing && !event.defaultPrevented &&
+         (!$("homeMark").hidden || expanded || media || !$("mediaScope").hidden || !$("closeShelfSearch").hidden) && !event.isComposing && !event.defaultPrevented &&
          !document.querySelector("dialog[open],.flyout[open],#moreViews[aria-expanded=true]")){
         event.preventDefault();
         if(media && window.scrollY)media.shortcutY=window.scrollY;
-        input.focus();
-        input.select();
+        const target=$("closeShelfSearch").hidden ? input : $("search");
+        target.focus();
+        target.select();
         return;
       }
       if(event.key!=="Escape" || event.isComposing || event.defaultPrevented ||
@@ -610,6 +653,7 @@ const familySearch = (() => {
       }
       const back=!$("closeFamilySearch").hidden ? $("closeFamilySearch") :
         !$("familyResults").hidden ? $("backFamilySearch") :
+        !$("closeShelfSearch").hidden ? $("closeShelfSearch") :
         !$("findBooks").hidden ? $("findBooks") : null;
       if(back){event.preventDefault();back.click();}
     });
@@ -642,5 +686,5 @@ const familySearch = (() => {
       });
     };
   }
-  return {init,reset,panelChanged,mediaChanged,back,bookScope,widen,playback,scoped:()=>searchingShelf,leaveShelf(){searchingShelf=false;priorPick=null;}};
+  return {init,reset,panelChanged,mediaChanged,back,bookScope,widen,playback,fullShelf,scoped:()=>collection==="shelf" && !!searchingShelf,leaveShelf(){searchingShelf=false;priorPick=null;}};
 })();

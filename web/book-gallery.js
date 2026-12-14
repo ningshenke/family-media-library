@@ -24,7 +24,7 @@ const bookGallery=(()=>{
     close();
     shelfSelection.reset();
     expanded=false;
-    anchor=null;
+    anchor=shelfSpot=null;
     preview=null;
     $("shelfFoot").hidden=true;
     $("shelfPage").replaceChildren();
@@ -291,6 +291,7 @@ const bookGallery=(()=>{
   function tile(w,same,solo) {
     const {title,book,group,recent,subset}=w;
     const card=element("article","","book volume"+(group?" seriesVolume":"")+(same?" shelfCurrent":""));
+    if(familySearch.fullShelf())card.workKey=group ? "series/"+group.folder : "book/"+book.id;
     const description=element("div","","volumeText");
     const heading=element("h2",title,"bookTitle");
     heading.title=title;
@@ -354,14 +355,24 @@ const bookGallery=(()=>{
         main.classList.add("volumeResume");
         main.title=where || title;
         main.setAttribute("aria-label",main.textContent);
-        const place=where ? Math.round(progress(w)*100)+"%" : book.pages+" 页";
+        const percent=Math.round(progress(w)*100);
+        const place=where ? percent+"%" : book.pages+" 页";
         const stat=element("span",place,"volumeStat");
         stat.title=where || place;
+        if(familySearch.fullShelf()){
+          const status=book.shelf?.effective;
+          const label=status==="finished" ? "已读" : where ? "续读" : readingMarkLabels[status] || format(book);
+          const progressLabel=where && !percent ? "第 "+pageOf(book)+" 页" : place;
+          main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+progressLabel);
+          main.textContent=label;
+          stat.textContent=progressLabel;
+          main.classList.toggle("unstarted",!where || status==="finished");
+        }
         main.append(stat,room.icon("right"));
         if(where)description.querySelector(".volumePosition").remove();
         if(!book.metadata?.author){
           info.textContent=readingMarkLabels[book.shelf?.effective] || "";
-          info.hidden=!info.textContent || book.shelf?.effective==="reading" && !!where;
+          info.hidden=familySearch.fullShelf() || !info.textContent || book.shelf?.effective==="reading" && !!where;
         }
       }else if (where) {
         const label=recent?.number!=null ? "续读第 "+recent.number+" 话" : "续读第 "+pageOf(book)+" 页";
@@ -396,7 +407,29 @@ const bookGallery=(()=>{
   // The anchor is an actual book ID, never a title or a position in a
   // sorted list. An issue still identifies the same shelf entry when another
   // chapter becomes the latest one. Do not write navigation to progress.
-  let anchor=null;
+  let anchor=null, shelfSpot=null;
+  function rememberShelf() {
+    if (!familySearch.fullShelf() || $("collection").hidden || shelfSelection.active) return;
+    shelfSpot=null;
+    if (window.scrollY<=0) return;
+    const cards=$("books").children;
+    const focused=document.activeElement?.closest("#books .volume");
+    const card=focused || Array.prototype.find.call(cards,node=>
+      node.workKey && node.getBoundingClientRect().bottom>32);
+    if (card) shelfSpot={key:card.workKey,top:card.getBoundingClientRect().top,y:scrollY};
+  }
+  function restoreShelf() {
+    const spot=shelfSpot;
+    shelfSpot=null;
+    if (!spot || !familySearch.fullShelf() || shelfSelection.active) return;
+    // The grid was rebuilt while hidden. Set columns for the current viewport
+    // before measuring the work, including after rotating inside the reader.
+    layoutShelf(true);
+    const card=Array.prototype.find.call($("books").children,node=>node.workKey===spot.key);
+    if (!card) return window.scrollTo(0,spot.y);
+    const top=Math.min(innerHeight*.55,Math.max(spot.top,-card.offsetHeight+48));
+    window.scrollBy(0,card.getBoundingClientRect().top-top);
+  }
   function turnShelf(direction){
     if(!preview || expanded || $("shelfPages").hidden || $("bookPanel").open)return;
     const limit=Number($("books").dataset.limit);
@@ -670,7 +703,7 @@ const bookGallery=(()=>{
     }
     return comicSeries.works(eligible,query);
   }
-  return {draw,works,init,reset,close,visibility,batch,details,fold(){expanded=false;anchor=null;},allKinds(){kind="all";}};
+  return {draw,works,init,reset,close,visibility,batch,details,rememberShelf,restoreShelf,fold(){expanded=false;anchor=shelfSpot=null;},allKinds(){kind="all";}};
 })();
 
 // Selection belongs to this account and collection. Filters only change

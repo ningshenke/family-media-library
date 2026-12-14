@@ -39,7 +39,7 @@ const stripSource = {
   },
   opened:(book,detail)=>detail.shelf && api("/books/"+book.id+"/opened","POST",{at:Date.now()}),
   start(s){
-    $("stripBack").textContent=s.fromSearch ? "← 返回搜索结果" : "← 返回书房";
+    $("stripBack").textContent=s.fromSearch ? "← 返回搜索结果" : familySearch.fullShelf() ? "← 返回书架" : "← 返回书房";
     stopSpeech();closePdf();nowPlaying.inStrip(true);
   },
   close(){ nowPlaying.inStrip(false);issueBrowser.close(); },

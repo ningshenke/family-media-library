@@ -128,6 +128,7 @@ async function resetSession() {
   $("uploadInfo").textContent = $("scanInfo").textContent = "";
 }
 function panel(name) {
+  if(name!=="collection" && document.body.dataset.panel==="collection")bookGallery.rememberShelf();
   listening.minimize();
   room.panel(name);
   activityMeter.setBook(name==="reader" ? reading?.book.id : null);
@@ -185,6 +186,7 @@ async function showAccount() {
 }
 async function loadCollection(view = collection) {
   const section = $("collection");
+  if(view==="shelf")bookGallery.rememberShelf();
   section.inert = true;
   try {
     const account=token;
@@ -205,6 +207,7 @@ async function loadCollection(view = collection) {
     drawBooks();
     await libraryFolders.display(view);
     panel("collection");
+    bookGallery.restoreShelf();
     if (view === "shelf") {
       homeLayout.loading(loadWatchHistory(true));
       homeShelf.load();
@@ -293,7 +296,7 @@ async function openBook(book, target = null) {
   state.selectChapter = chapterPicker(state.toc, $("toc"), $("tocGroup"), page, false);
   $("readBook").textContent = book.title;
   comicSeries.show(state);
-  $("back").textContent = state.returnToSearch ? "← 返回搜索结果" : "← 返回书房";
+  $("back").textContent = state.returnToSearch ? "← 返回搜索结果" : familySearch.fullShelf() && !state.returnToNotes && !state.returnToBookmarks ? "← 返回书架" : "← 返回书房";
   panel("reader");
   const resume=target?.page==null && offset>0 && document.documentElement.dataset.readingTheme;
   await drawPage(result, offset, resume ? {...target,resume:true} : target);
@@ -504,7 +507,10 @@ $("navigation").onclick = (event) => {
       } else await loadCollection(view);
     });
 };
-$("search").oninput = drawBooks;
+$("search").oninput = () => {
+  drawBooks();
+  if(familySearch.fullShelf())window.scrollTo(0,0);
+};
 $("back").onclick = () =>
   action(async () => {
     await bookNavigator.finish();

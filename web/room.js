@@ -956,7 +956,7 @@ const room = (() => {
           else bookGallery.allKinds();
           drawBooks();
         }));
-      if(query && !shelfSelection.active){
+      if(query && !shelfSelection.active && !familySearch.fullShelf()){
         const wider=element("button","搜全库","primary");
         wider.onclick=()=>familySearch.widen();
         box.append(wider);

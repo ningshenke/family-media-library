@@ -434,18 +434,7 @@ const resumeDesk = (() => {
       e.preventDefault();
       cycle(e.key==="ArrowRight"?1:-1,true);
     };
-    const shelf=element("button");
-    shelf.id="jumpShelf";
-    shelf.setAttribute("aria-label","跳到我的书架");
-    shelf.title="跳到我的书架";
-    shelf.append(room.icon("shelf"),element("span","书架"));
-    shelf.onclick=()=>{
-      const title=$("collectionTitle");
-      title.tabIndex=-1;
-      title.focus({preventScroll:true});
-      title.scrollIntoView({block:"start"});
-    };
-    strip.append(group,shelf);
+    strip.append(group);
     $("homeResume").before(strip);
     room.swipe(group,cycle);
   }

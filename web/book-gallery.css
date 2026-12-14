@@ -1547,3 +1547,77 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #home #watchShelfCards .resumeLine .mediaInfo .mediaContext { font-size:13px; }
   #home #watchShelfCards > :is(.resumeVideoRow,.resumeLine) { border:0; }
 }
+
+/* The personal library is available even with no recent media. */
+#roomBar #jumpShelf,#roomBar .backHome {
+  flex:none; display:inline-flex; align-items:center; justify-content:center;
+  gap:6px; padding:0 13px; min-height:44px; border:0; border-radius:24px;
+  color:var(--accent); background:var(--soft); font-weight:650; font-size:15px; white-space:nowrap;
+}
+#roomBar :is(#jumpShelf,.backHome) svg {
+  width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8;
+  stroke-linecap:round; stroke-linejoin:round;
+}
+#roomBar #jumpShelf:hover { box-shadow:inset 0 0 0 1px var(--accent); }
+#roomBar.browsingShelf #bookFind {
+  width:min(75%,640px); background:none; border:none; border-radius:0;
+}
+#roomBar.browsingShelf #bookSearchLabel {
+  background:var(--surface); border:1px solid var(--line); border-radius:24px 0 0 24px;
+  border-right:none;
+}
+#roomBar.browsingShelf #findFamily {
+  min-height:44px; border:1px solid var(--line); border-left:0;
+  border-radius:0 24px 24px 0; background:var(--surface); font-size:14px;
+}
+#roomBar.browsingShelf #closeShelfSearch {
+  order:-1; padding:0 10px 0 0; background:transparent; margin-right:6px; gap:3px;
+}
+#roomBar.browsingShelf #closeShelfSearch:hover { text-decoration:underline; text-underline-offset:4px; }
+.browsingShelf .bookHeading #collectionTitle:focus { outline:none; }
+.browsingShelf #shelfCount { font-size:14px; font-variant-numeric:tabular-nums; }
+@media(max-width:900px){
+  #roomBar:has(#jumpShelf:not([hidden])) { gap:7px; }
+  #roomBar.browsingShelf { gap:6px; }
+  #roomBar.browsingShelf #bookFind { flex:1; }
+  #roomBar.browsingShelf #search { font-size:16px; }
+}
+@media(max-width:460px){
+  #roomBar #jumpShelf { padding:0 11px; min-width:46px; }
+  #roomBar #jumpShelf svg { display:none; }
+  #roomBar.browsingShelf #findFamily { padding-inline:10px; }
+  #roomBar.browsingShelf #closeShelfSearch { padding-right:4px; }
+}
+@media(max-width:365px){
+  #roomBar:has(#jumpShelf:not([hidden])) { gap:5px; }
+  #roomBar:has(#jumpShelf:not([hidden])) #homeMark svg { display:none; }
+  #roomBar.browsingShelf #closeShelfSearch { min-width:40px; padding:0; margin-right:2px; }
+  #roomBar.browsingShelf .backHome span { display:none; }
+}
+
+#collection.browsingShelf #books.shelfGallery .galleryTile :is(.volumeTools,.volumeResume) {
+  margin-top:0;
+}
+#collection.browsingShelf #books.shelfGallery .volumeTools .volumeResume {
+  min-height:32px; font-weight:600; font-size:13px; border-radius:7px;
+}
+#collection.browsingShelf #books.shelfGallery .volumeTools .volumeResume.unstarted {
+  font-weight:400; color:var(--muted);
+}
+#collection.browsingShelf .volumeTools .unstarted svg { display:none; }
+#collection.browsingShelf #books.shelfGallery .volumeTools .volumeStat {
+  font-size:inherit; color:inherit; margin-left:4px;
+}
+#collection.browsingShelf #books.shelfGallery .volumeTools .volumeStat::before { content:"· "; }
+#collection.browsingShelf #books.shelfGallery { row-gap:16px; }
+#collection.browsingShelf #books .volumeArt { margin-bottom:7px; }
+#collection.browsingShelf #books .galleryTile .volumeText .meta { margin-bottom:0; }
+#collection.browsingShelf #shelfFilter button[aria-pressed=true] { font-weight:700; }
+
+@media(min-height:540px){
+  #roomBar.browsingShelf {
+    position:sticky; top:0; z-index:8; background:var(--paper);
+    box-shadow:0 -1px var(--paper),0 5px 7px -8px #152d2a42;
+  }
+  #collection.browsingShelf .volume :is(button,a) { scroll-margin-block:90px; }
+}
