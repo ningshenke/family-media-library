@@ -2,13 +2,20 @@
 
 const soundLibrary=(()=>{
   const covers=mediaThumbnails(id=>"/audio-covers/"+id,".soundArt");
-  const tabs=[["albums","专辑"],["favorites","收藏"],["playlists","歌单"],["queue","队列"]];
+  const songCovers=mediaThumbnails(id=>"/audio-tracks/"+id+"/cover",".soundArt");
+  const tabs=[["albums","专辑"],["artists","艺人"],["favorites","收藏"],["playlists","歌单"],["queue","队列"]];
   const books=[["all","全部"],["listening","在听"],["finished","已听完"]];
-  const queries=["",""];
+  const queries=["","",""];
   let music=false, pane="all", recent=null, current=null, selection=null, epoch=0;
-  let refreshTimer;
-  const library=()=>!music || pane==="albums";
-  const submitted=()=>queries[Number(music)];
+  let refreshTimer,cancelArtist;
+  const artists=()=>music && pane==="artists";
+  const library=()=>!music || pane==="albums" || artists();
+  const querySlot=()=>artists()?2:Number(music);
+  const submitted=()=>queries[querySlot()];
+  function searchBox(){
+    $("musicQuery").placeholder=artists()?"查找艺人":music?"歌曲、艺人或专辑":"书名或章节名";
+    $("musicQuery").value=submitted();
+  }
   const actionLabel=(item,isMusic=music)=>isMusic ?
     item.finished?"重播专辑":item.playNext?"播放下一首":item.lastTrack?"继续收听":"播放专辑" :
     item.finished?"重听本章":item.playNext?"播放下一章":item.lastAvailable?"继续收听":"开始收听";
@@ -26,9 +33,13 @@ const soundLibrary=(()=>{
     cache.observe(box,item.id);
     return box;
   }
-  function close(){
+  function close(keepOpen=false){
+    cancelArtist?.();
+    cancelArtist=null;
     selection=null;
-    if ($("soundWork").open) $("soundWork").close();
+    songCovers.detach($("soundInfo"));
+    songCovers.detach($("soundTracks"));
+    if (!keepOpen && $("soundWork").open) $("soundWork").close();
     covers.detach($("soundInfo"));
     for (const id of ["soundTracks","soundInfo","trackNotice","soundName"]) $(id).replaceChildren();
     $("soundFind").value="";
@@ -40,6 +51,7 @@ const soundLibrary=(()=>{
     clearTimeout(refreshTimer);
     close();
     covers.clear();
+    songCovers.clear();
     $("soundOptions").open=false;
     $("audioUpload").open=false;
     recent=null;
@@ -57,7 +69,9 @@ const soundLibrary=(()=>{
   function playback(state) {
     const changed=current?.key!==state?.key || current?.failed!==state?.failed || current?.music!==state?.music;
     const stopped=!state && current?.music===music && !$("audioBooks").hidden;
+    const songChanged=current?.chapter!==state?.chapter || changed;
     current=state;
+    if(songChanged && cancelArtist)markCurrent();
     if(changed && !$("audioBooks").hidden) visibility();
     if(stopped)refreshRecent();
   }
@@ -81,7 +95,7 @@ const soundLibrary=(()=>{
     },350);
   }
   function visibility(){
-    $("soundRecent").hidden=!recent || !library() || !!submitted() || pane==="finished" ||
+    $("soundRecent").hidden=!recent || artists() || !library() || !!submitted() || pane==="finished" ||
       (current?.music===music && !current.failed);
     $("musicLists").hidden=library();
     $("musicSearch").hidden=$("audioList").hidden=!library();
@@ -154,6 +168,181 @@ const soundLibrary=(()=>{
     return card;
   }
 
+  const artistLabel=item=>item.name || "未标注艺人";
+  function portrait(item) {
+    const art=artwork({id:item.cover},true,songCovers);
+    art.classList.add("portrait");
+    art.replaceChildren(element("span",Array.from(item.name)[0] || "♪"));
+    return art;
+  }
+  function artistTile(item){
+    const row=element("article","","artistTile");
+    const show=button("",()=>artistDetails(item),"artistBrowse");
+    const name=artistLabel(item);
+    show.setAttribute("aria-label","查看艺人「"+name+"」的歌曲");
+    const copy=element("span","","artistCopy");
+    const title=element("strong",name);
+    title.title=name;
+    copy.append(title,element("small",item.tracks+" 首歌曲 · "+item.albums+" 张专辑"));
+    show.append(portrait(item),copy);
+    const play=button("",()=>artistDetails(item,true),"playSound");
+    play.append(room.icon("play"));
+    play.setAttribute("aria-label","播放「"+name+"」"+(item.tracks>item.limit?"的前 "+item.limit+" 首":"的全部歌曲"));
+    row.append(show,play);
+    return row;
+  }
+  function markCurrent(){
+    for(const b of $("soundTracks").querySelectorAll("[data-song]")){
+      if(current?.music && !current.failed && b.dataset.song===current.chapter)b.setAttribute("aria-current","true");
+      else b.removeAttribute("aria-current");
+    }
+  }
+  async function artistDetails(item,quick=false){
+    // Reuse the album dialog. Its queued close event would otherwise cancel
+    // the pending artist request on slower connections.
+    close(true);
+    selection=item;
+    const login=token, key=epoch;
+    const panel=$("soundWork"), host=$("soundInfo"), list=$("soundTracks"), input=$("soundFind");
+    const info=element("div","","soundSynopsis"), count=element("strong","");
+    const choose=element("select","");
+    choose.setAttribute("aria-label","按专辑筛选");
+    choose.onchange=()=>refresh();
+    const pages=element("div","","artistPages");
+    const play=button("全部播放",()=>start(),"primary");
+    play.disabled=true;
+    count.textContent="正在查找歌曲…";
+    choose.hidden=pages.hidden=true;
+    info.append(count,play);
+    host.append(portrait(item),info);
+    $("soundName").textContent=artistLabel(item);
+    $("locateSound").hidden=true;
+    panel.classList.add("artistDetail");
+    input.placeholder="查找歌曲或专辑";
+    input.maxLength=150;
+    $("soundTracks").before(choose,pages);
+    input.oninput=()=>refresh(0,180);
+    let scope, timer, pending;
+    cancelArtist=()=>{
+      clearTimeout(timer);
+      pending?.abort();
+      choose.remove();
+      pages.remove();
+      input.removeAttribute("maxlength");
+      panel.classList.remove("artistDetail");
+    };
+    function active(){
+      return selection===item && key===epoch && login===token;
+    }
+    function start(t){
+      if(!active() || !scope)return;
+      const artist=scope;
+      close();
+      if(t && nowPlaying.matchesTrack(t.book,t.id))return listening.openSearch({parent:t.book,id:t.id,type:"track"},"library");
+      return listening.openQueue({artist,track:t?.id});
+    }
+    function draw(data,filter){
+      const {albums,tracks,total,limit,snapshot}=data;
+      scope={...filter,snapshot};
+      const names=new Map();
+      for(const album of albums)names.set(album.title,(names.get(album.title)||0)+1);
+      const originals=new Map(albums.map(a=>[a.id,a.title]));
+      const credited=album=>album.title+(names.get(album.title)>1 && album.artist?" · "+album.artist:"");
+      const versions=new Map(),labels=new Map(),totals=new Map();
+      for(const album of albums)totals.set(credited(album),(totals.get(credited(album))||0)+1);
+      choose.replaceChildren(new Option("全部专辑 · "+albums.length,""));
+      for(const album of albums){
+        const title=credited(album),n=(versions.get(title)||0)+1;
+        versions.set(title,n);
+        const label=title+(totals.get(title)>1?" 〔"+n+"〕":"");
+        labels.set(album.id,label);
+        choose.append(new Option(label+" · "+album.count+" 首",album.id));
+      }
+      choose.value=filter.book;
+      choose.hidden=albums.length<2 && !filter.book;
+      count.textContent=total+" 首歌曲"+(filter.book || filter.q?"":" · "+albums.length+" 张专辑");
+      play.replaceChildren(room.icon("play"),total>limit?"播放本组":filter.q || filter.book?"播放所选":"全部播放");
+      play.disabled=!total;
+      const offset=filter.offset;
+      pages.hidden=total<=limit;
+      pages.replaceChildren();
+      if(!pages.hidden){
+        const back=button("上一组",()=>refresh(offset-limit));
+        const next=button("下一组",()=>refresh(offset+limit));
+        back.disabled=!offset;
+        next.disabled=offset+limit>=total;
+        pages.append(back,element("span",(offset+1)+"–"+(offset+tracks.length)+" / "+total),next);
+      }
+      $("trackNotice").textContent=total?"":albums.length?"没有找到匹配的歌曲。":"艺人曲目已变化，请返回重新选择。";
+      let shown=0;
+      function append(){
+        list.querySelector(".moreTracks")?.remove();
+        const end=Math.min(tracks.length,shown+50);
+        for(;shown<end;shown++){
+          const t=tracks[shown], row=element("li","","soundRow");
+          const jump=button("",()=>start(t),"soundJump");
+          jump.dataset.song=t.id;
+          const copy=element("span","");
+          const number=t.track?(t.disc>1?t.disc+".":"")+String(t.track).padStart(2,"0"):"";
+          const album=labels.get(t.book);
+          const details=[number,album,t.album!==originals.get(t.book) && t.album,t.date].filter(Boolean).join(" · ");
+          copy.append(element("strong",t.title),element("small",details));
+          jump.title=t.title+" · "+details;
+          jump.append(artwork(t,true,songCovers),copy);
+          row.append(jump);
+          rowControls(row,t,item);
+          list.append(row);
+        }
+        if(shown<tracks.length){
+          const more=element("li","","moreTracks");
+          more.append(button("显示更多歌曲",append));
+          list.append(more);
+        }
+        markCurrent();
+      }
+      append();
+    }
+    function refresh(offset=0,delay=0){
+      clearTimeout(timer);
+      pending?.abort();
+      const next=pending=new AbortController();
+      scope=null;
+      play.disabled=true;
+      pages.hidden=true;
+      songCovers.detach(list);
+      list.replaceChildren();
+      $("trackNotice").textContent="正在查找歌曲…";
+      timer=setTimeout(async()=>{
+        if(!active())return;
+        const filter={name:item.name,book:choose.value,q:input.value.trim(),offset};
+        try {
+          const data=await api("/music/artists/tracks?"+new URLSearchParams(filter),"GET",undefined,next.signal);
+          if(!active() || next.signal.aborted)return;
+          draw(data,filter);
+          panel.scrollTop=0;
+        }catch(e){
+          if(active() && !next.signal.aborted)$("trackNotice").textContent=e.message;
+        }
+      },delay);
+    }
+    const filter={name:item.name,book:"",q:"",offset:0};
+    try {
+      const data=await api("/music/artists/tracks?"+new URLSearchParams(filter));
+      if(!active())return;
+      if(!data.total)throw Error("艺人曲目已变化，请刷新音乐库。");
+      if(quick){
+        scope={...filter,snapshot:data.snapshot};
+        return start();
+      }
+      draw(data,filter);
+      if(!panel.open)panel.showModal();
+      panel.scrollTop=0;
+    } catch(e) {
+      if(active())close();
+      throw e;
+    }
+  }
+
   function rowControls(row,track,item){
     const more=element("details","","songOptions");
     const toggle=element("summary","更多");
@@ -164,9 +353,10 @@ const soundLibrary=(()=>{
       if(!more.open || buttons.childElementCount)return;
       $("trackNotice").textContent="";
       musicLists.controls(buttons,track);
+      if(item && !cancelArtist)buttons.append(button("查看艺人",()=>artistDetails({name:track.artist,cover:track.id})));
       if(item)buttons.append(button("曲目资料",()=>trackMetadata.open(track,async()=>{
         await musicLists.refresh();
-        if (submitted()) { close(); await show(true); }
+        if (cancelArtist || submitted()) { close(); await show(true); }
         else if(selection===item)await details(item);
       })));
     };
@@ -268,23 +458,25 @@ const soundLibrary=(()=>{
   async function load(offset=0){
     const key=++epoch, login=token;
     const q=submitted();
-    const path=music?"/music/albums?"+new URLSearchParams({q,offset}):"/audiobooks?"+new URLSearchParams({q});
-    const [catalog,history]=await Promise.all([api(path),offset||q||!library()?null:api("/home").catch(()=>null)]);
+    const path=music?(artists()?"/music/artists?":"/music/albums?")+new URLSearchParams({q,offset}):"/audiobooks?"+new URLSearchParams({q});
+    const [catalog,history]=await Promise.all([api(path),offset||q||artists()||!library()?null:api("/home").catch(()=>null)]);
     if(key!==epoch || login!==token)return;
     $("scanAudio").hidden=$("addSound").hidden=!user.admin || !catalog.configured;
     await audioUploads.show(music,user.admin && catalog.configured);
     if(key!==epoch || login!==token)return;
     const list=$("audioList");
     if(!offset) {
+      list.classList.toggle("artistList",artists());
+      songCovers.detach(list);
       covers.detach(list);
       list.replaceChildren();
       resume(history?.audio.find(a=>a.music===music));
     }else $("musicMore")?.remove();
-    const items=music?catalog.albums:catalog.books.filter(b=>pane==="all" ||
+    const items=artists()?catalog.artists:music?catalog.albums:catalog.books.filter(b=>pane==="all" ||
       (pane==="finished" ? b.finished : b.lastAvailable && !b.finished));
-    for(const item of items)list.append(tile(item));
+    for(const item of items)list.append(artists()?artistTile({...item,limit:catalog.limit}):tile(item));
     if(music && catalog.next!=null){
-      const more=button("更多专辑",()=>load(catalog.next));
+      const more=button(artists()?"更多艺人":"更多专辑",()=>load(catalog.next));
       more.id="musicMore";
       list.append(more);
     }
@@ -299,6 +491,7 @@ const soundLibrary=(()=>{
 
   async function change(key){
     pane=key;
+    searchBox();
     close();
     if(music)await musicLists.choose(pane);
     if(library())await load();
@@ -310,14 +503,13 @@ const soundLibrary=(()=>{
       leave();
       music=mode;
       pane=music?"albums":"all";
-      $("musicQuery").value=submitted();
+      searchBox();
       $("audioScanInfo").textContent="";
       const name=music?"音乐":"有声书";
       $("audioBooks").dataset.view=music?"music":"audioBooks";
       $("audioLibraryTitle").textContent=name;
       $("offlineAudioLink").href="/offline/?media="+(music?"music":"audiobook");
       $("scanAudio").textContent="扫描"+name+"目录";
-      $("musicQuery").placeholder=music?"歌曲、艺人或专辑":"书名或章节名";
       $("soundTabs").replaceChildren(...(music?tabs:books).map(([key,title])=>{
         const tab=button(title,()=>change(key));
         tab.dataset.pane=key;
@@ -337,10 +529,10 @@ const soundLibrary=(()=>{
     });
     $("musicSearch").onsubmit=e=>{
       e.preventDefault();
-      action(()=>{ queries[Number(music)]=$("musicQuery").value.trim();return load(); });
+      action(()=>{ queries[querySlot()]=$("musicQuery").value.trim();return load(); });
     };
     $("musicQuery").onsearch=()=>{if(!$("musicQuery").value && submitted())$("musicSearch").requestSubmit();};
-    $("closeSound").onclick=close;
+    $("closeSound").onclick=()=>close();
     $("soundWork").onclose=()=>{if(!$("soundWork").open)close();};
     $("addSound").onclick=()=>{
       const upload=$("audioUpload");

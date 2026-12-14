@@ -399,14 +399,14 @@ const listening = (() => {
     }
     return begin(book,track,null,origin,music);
   }
-  function openSearch(hit) {
+  function openSearch(hit,origin="search") {
     const work=hit.parent || hit.id, track=hit.parent ? hit.id : undefined;
     // Reopening the currently playing track must not replace a cross-album queue.
     if(nowPlaying.matchesTrack(work,track)){
-      if(active)return nowPlaying.expand("search");
+      if(active)return nowPlaying.expand(origin);
       if(nativePlayer)return nativeCommand("expand");
     }
-    return open({id:work},track,"search",hit.type==="album" || hit.type==="track");
+    return open({id:work},track,origin,hit.type==="album" || hit.type==="track");
   }
   function openHome(item,origin="home") {
     if (nowPlaying.matches(item)) {

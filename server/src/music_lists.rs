@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const LIMIT: usize = 2000;
+pub(crate) const LIMIT: usize = 2000;
 pub(crate) struct List {
     id: String,
     name: String,
@@ -91,8 +91,11 @@ impl List {
         self.shuffled.as_deref().unwrap_or(&self.tracks)
     }
     pub fn rows(&self, db: &Connection) -> Result<Vec<Value>> {
-        let mut q=db.prepare_cached("SELECT c.id,c.title,c.book,c.album,c.mime,c.available,c.artist
-            FROM json_each(?) j JOIN audio_display c ON c.id=j.value WHERE c.is_music ORDER BY j.key")?;
+        let mut q = db.prepare_cached(&format!(
+            "{} SELECT c.id,c.title,c.book,c.album,c.mime,c.available,c.credit
+            FROM json_each(?) j JOIN credits c ON c.id=j.value ORDER BY j.key",
+            crate::music_artists::CREDITS
+        ))?;
         Ok(q.query_map([encoded(self.ordered())?],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,
             "book":r.get::<_,String>(2)?,"album":r.get::<_,String>(3)?,"type":r.get::<_,String>(4)?,"available":r.get::<_,bool>(5)?,"artist":r.get::<_,String>(6)?})))?.collect::<rusqlite::Result<_>>()?)
     }

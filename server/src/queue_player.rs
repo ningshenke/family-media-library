@@ -44,6 +44,7 @@ fn grant(db: &Connection, key: &str, revision: i64) -> Result<Value> {
 }
 #[derive(Deserialize, Default)]
 pub struct Start {
+    artist: Option<crate::music_artists::Selection>,
     album: Option<String>,
     list: Option<String>,
     track: Option<String>,
@@ -60,7 +61,11 @@ pub async fn open(
         music_lists::defaults(&tx,uid)?;let mut list=music_lists::get(&tx,uid,"queue")?;
         let old=position(&tx,uid)?;
         let mut wanted=v.track.clone();let mut offset=0;let mut duration=0;
-        if let Some(album)=v.album{
+        if let Some(artist)=v.artist{
+            if v.album.is_some() || v.list.is_some(){return Err(Error::bad("只能选择一种队列来源"))}
+            let ids=artist.ids(&tx)?;
+            list.replace(&tx,ids,wanted.as_deref())?;list.store(&tx,uid)?;
+        }else if let Some(album)=v.album{
             let mut q=tx.prepare("SELECT id FROM audio_chapters WHERE book=? AND is_music AND available ORDER BY ordinal,id")?;
             let ids=q.query_map([&album],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
             let saved=tx.query_row("SELECT chapter,position_ms,duration_ms FROM audio_progress WHERE user_id=? AND book=?",params![uid,album],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?))).optional()?;

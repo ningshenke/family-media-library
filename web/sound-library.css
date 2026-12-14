@@ -219,3 +219,33 @@ button.soundJump { text-align:left; flex:1; border:none; min-height:48px; paddin
   #familyGroups li.soundHit.insideWork { grid-template-columns:40px minmax(0,1fr); padding:10px; }
   #familyGroups .insideWork .hitCover { height:40px; }
 }
+
+/* Performer credits belong to songs, including individual cuts on a compilation. */
+#audioList.artistList {
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));
+  gap:0 28px;
+}
+.artistTile { display:flex; align-items:center; min-width:0; gap:10px; margin:0; font:inherit; white-space:normal; padding:9px 2px; border-bottom:1px solid var(--line); }
+.artistBrowse {
+  display:flex; align-items:center; justify-content:flex-start; flex:1; min-width:0; text-align:left;
+  gap:16px; padding:3px 0; background:transparent; border:none; color:inherit;
+}
+.artistCopy { min-width:0; display:grid; gap:5px; }
+.artistCopy strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:17px; }
+.artistCopy small { font-size:13px; color:var(--muted); }
+.artistTile .playSound { width:44px; height:44px; min-height:44px; border:0; color:var(--accent); border-radius:50%; padding:0; background:var(--soft); display:grid; place-items:center; }
+.soundArt.portrait { width:60px; flex:none; border-radius:50%; display:grid; place-items:center; }
+.portrait > span { color:white; font-size:26px; font-weight:600; text-shadow:0 1px 5px #0005; }
+.artistDetail .soundSynopsis { display:grid; justify-items:start; }
+.artistDetail .soundSynopsis button { margin-right:0; }
+.artistDetail .soundJump .soundArt { flex:none; width:44px; border-radius:7px; }
+.artistDetail .soundJump { gap:13px; padding:5px 4px; }
+.artistDetail .soundJump strong { font-weight:600; }
+.artistDetail .soundJump small { white-space:normal; overflow-wrap:anywhere; }
+.artistDetail > select { display:block; width:100%; min-width:0; margin-top:10px; font-size:14px; }
+.artistPages { margin-top:10px; display:flex; align-items:center; justify-content:space-between; gap:4px; font-size:13px; }
+.artistPages button { padding-inline:9px; }
+@media (max-width:370px) {
+  .artistTile .portrait { width:56px; }
+  .artistBrowse { gap:12px; }
+}

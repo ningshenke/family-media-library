@@ -198,9 +198,9 @@ fn album_page(db: &Connection, uid: i64, search: Search, configured: bool) -> Re
 }
 
 fn tracks(db: &Connection, id: &str, term: &str, limit: i64) -> Result<Vec<Value>> {
-    let mut q=db.prepare("SELECT c.id,c.title,c.artist,c.disc,c.track,c.album,c.date
-        FROM audio_display c WHERE c.available AND c.book=?1 AND
-        (?2='' OR instr(lower(c.title||' '||c.artist||' '||c.album||' '||c.date),lower(?2))>0) ORDER BY c.ordinal,c.id LIMIT ?3")?;
+    let mut q=db.prepare(&format!("{} SELECT c.id,c.title,c.credit,c.disc,c.track,c.album,c.date
+        FROM credits c WHERE c.available AND c.book=?1 AND
+        (?2='' OR instr(lower(c.title||' '||c.credit||' '||c.album||' '||c.date),lower(?2))>0) ORDER BY c.ordinal,c.id LIMIT ?3",crate::music_artists::CREDITS))?;
     let rows = q.query_map(params![id, term, limit], |r| {
         Ok(
             json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,
