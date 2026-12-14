@@ -23,7 +23,32 @@ async page => {
   await hero.getByRole("button",{name:"上一本"}).click();
   await idle();
   if((await hero.locator("h2").innerText())!=="云海行舟")throw Error("Did not restore the most recent series");
+  for (const [width,height] of [[320,568],[390,844],[568,320],[844,390]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    const problem=await page.evaluate(()=>{
+      const box=sel=>document.querySelector(sel).getBoundingClientRect();
+      const rail=box("#rail").top, landscape=innerWidth>innerHeight;
+      if(landscape && box("#lastReading").left<box("#watchShelfCards").right)return "not paired";
+      const controls=["#lastReading .primary","#lastReading .homePick","#watchShelfCards .resumeAction"];
+      if(!landscape)controls.push("#watchShelfCards .resumeChoice");
+      for(const sel of controls){
+        const r=box(sel), hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        if(r.height<40 || r.bottom>rail || hit?.closest("button")!==document.querySelector(sel).closest("button"))
+          return sel+" covered or too small "+JSON.stringify(r);
+      }
+      const times=[...document.querySelectorAll("#watchShelfCards .mediaTime")].filter(el=>el.getClientRects().length)
+        .map(el=>el.innerText);
+      if(!times.includes("0:07 / 0:24") || !times.includes("0:11 / 0:44"))return "lost times "+times;
+    });
+    if(problem)throw Error(width+" "+problem);
+  }
   await page.setViewportSize({width:390,height:844});
+  const details=id("watchShelfCards").getByRole("button",{name:"详情 · 山河纪行",exact:true});
+  await details.click();
+  await id("filmWork").waitFor();
+  await page.keyboard.press("Escape");
+  if(!await details.evaluate(n=>n===document.activeElement))throw Error("Focus lost on closing movie details");
   const flip=arrivals.getByRole("button",{name:"换一组"});
   const names=arrivals.locator(".arrivalName");
   await page.waitForFunction(()=>document.querySelectorAll(".arrivalName").length===3);

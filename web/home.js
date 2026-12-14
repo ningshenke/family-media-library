@@ -246,11 +246,11 @@ const resumeDesk = (() => {
       positionMs:fresh?0:next.positionMs,durationMs:fresh?0:next.durationMs};
   }
 
-  function feature({kind,item},lead){
+  function feature({kind,item},lead,withReading){
     const play=mediaCard(item,kind);
     if(!lead && kind!=="videos")return play;
-    if(item.next)play.querySelector(".mediaTime").textContent="上一集已看完";
-    const box=element("div","",lead?"spotlight":"resumeFilm");
+    if(item.next)play.querySelector(".mediaTime").textContent=!lead && withReading?"下一集":"上一集已看完";
+    const box=element("div","",lead?"spotlight":withReading?"resumeVideoRow":"resumeFilm");
     box.append(play);
     if(lead){
       if(kind!=="videos")box.classList.add("audioLead");
@@ -300,12 +300,9 @@ const resumeDesk = (() => {
     const shared=featured && readingVisible;
     $("watchShelfCards").classList.toggle("mixed",shared && !!picks.length);
     $("watchShelfCards").classList.toggle("screening",featured && !!picks.length);
-    return picks.sort(homeLayout.compare).map((e,i)=>{
-      if(featured && (!shared || i===0))return feature(e,i===0);
-      const card=mediaCard(e.item,e.kind);
-      if(e.item.next)card.querySelector(".mediaTime").textContent="下一集";
-      return card;
-    });
+    // Keep the season / version picker available even when a book or
+    // audio recording is ahead of the film in this member's layout.
+    return picks.sort(homeLayout.compare).map((e,i)=>feature(e,featured && i===0,readingVisible));
   }
   function hasHistory(){
     return media.length>0;
@@ -320,6 +317,7 @@ const resumeDesk = (() => {
     if(dialog.open)return;
     const first=!play.hidden && $("watchShelfCards").classList.contains("mixed");
     parent.classList.toggle("mediaFirst",first);
+    parent.classList.toggle("hasBoth",!reading.hidden && !play.hidden && !!$("watchShelfCards").querySelector(".mediaResume"));
     const target=first ? play : reading;
     if(parent.firstElementChild!==target)parent.prepend(target);
     const head=play.querySelector(".resumeHeading");
@@ -357,7 +355,7 @@ const resumeDesk = (() => {
     close();
     release();
     $("watchShelf").hidden=true;
-    $("homeResume").classList.remove("mediaFirst");
+    $("homeResume").classList.remove("mediaFirst","hasBoth");
     $("watchShelfCards").classList.remove("mixed","screening");
     $("watchShelfCards").replaceChildren();
     $("watchShelf").querySelector(".recentListLink")?.remove();

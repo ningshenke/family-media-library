@@ -107,6 +107,28 @@ def exercise(root, args):
         assert [v["id"] for v in extended[12:]] == [long_show[-2]["id"], versions[0]]
         print("PASS two pinned works beyond the 12 most recent works and unchanged legacy response")
 
+        # A book can outrank all media. Both earlier groups must still be
+        # actionable, including a version other than the last one played.
+        (root/"books"/"夜航手札.txt").write_text("第一章 归途\n"+"月光照在水面上。\n"*80, encoding="utf8")
+        admin.call("/books/scan", "POST")
+        book, = admin.call("/books")
+        path = "/books/"+book["id"]
+        admin.call(path+"/progress", "PUT", dict(page=0, offset=18, revision=0))
+        prefs = admin.call("/me/home-layout")
+        pins = ["books/"+book["id"], "series/"+shows[2]["series"]["id"], pinned[1]]
+        admin.call("/me/home-layout", "PUT", dict(prefs, layout=dict(pinned=pins, hidden=[], order=[])))
+        before = {v["id"]: v["progress"]["positionMs"] for v in admin.call("/videos") if v.get("progress")}
+        with browser_session(guest.base, root, login["password"]) as run:
+            result = run(Path(__file__).with_name("mixed_films.cjs"))
+            assert "mixedFilmsOK" in result.split("### Ran Playwright code")[0]
+        after = {v["id"]: v["progress"]["positionMs"] for v in admin.call("/videos") if v.get("progress")}
+        for ident in [shows[0]["id"], versions[1]]:
+            start = before.pop(ident)
+            assert start < after.pop(ident) < start+4000
+        assert after == before and admin.call(path)["offset"] == 18
+        print("PASS pinned reading, pick another season and edition, independent saved positions")
+
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

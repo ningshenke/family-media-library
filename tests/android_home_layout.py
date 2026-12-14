@@ -33,6 +33,8 @@ def exercise(directory, args):
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, account)
+        tap("详情 · 山河纪行")
+        tap("关闭影片详情")
         tap("最近使用")
         tap("整理首页")
         tap("置顶 · 青鸟")
@@ -53,7 +55,7 @@ def exercise(directory, args):
         wait_for(lambda: layout() == dict(expected, hidden=[]), "restore while keeping the pin")
         assert client.call("/books/" + book["id"])["revision"] == 1
         assert client.call("/videos")[0]["progress"]["positionMs"] == 7000
-        print("PASS WebView pin, hide, process restart, restore and untouched reading/video positions")
+        print("PASS WebView secondary movie details, pin, hide, process restart, restore and untouched reading/video positions")
 
 
 if __name__ == "__main__":

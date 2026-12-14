@@ -1245,3 +1245,113 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #home .issuePages .issuePageBar { column-gap:2px; }
   #home .nearIssues .issuePageList button { font-size:14px; }
 }
+
+/* When playback leads, the book stays within reach without a second scene. */
+@media(max-width:720px) {
+  #homeResume.mediaFirst #lastReading {
+    background:var(--surface); border:1px solid var(--line); border-radius:16px;
+    grid-template-columns:clamp(56px,16vw,74px) minmax(0,1fr) auto;
+    gap:0 10px; align-items:center; padding:10px 12px; margin-bottom:16px;
+  }
+  #homeResume.mediaFirst #lastReading .jacket { grid-area:1/1/3/2; align-self:center; }
+  #homeResume.mediaFirst #lastReading .recentHead {
+    grid-area:1/3; justify-self:end; align-self:center; width:auto; gap:1px;
+  }
+  #homeResume.mediaFirst #lastReading .recentHead > span { display:none; }
+  #homeResume.mediaFirst #lastReading .readingSwitch { gap:0; padding:0; background:none; }
+  #homeResume.mediaFirst #lastReading .readingSwitch button { width:38px; height:40px; }
+  #homeResume.mediaFirst #lastReading h2 { grid-area:1/2; font-size:18px; min-width:0; }
+  #homeResume.mediaFirst #lastReading .homeSeriesTitle {
+    line-height:1.3; min-height:40px; font-family:system-ui,sans-serif; font-size:16px;
+  }
+  #homeResume.mediaFirst #lastReading .readingPosition {
+    grid-area:2/2/3/-1; width:100%; min-width:0; display:grid;
+    grid-template-columns:auto minmax(65px,1fr); column-gap:9px; align-items:center;
+  }
+  #homeResume.mediaFirst #lastReading .readingPosition p { line-height:1.35; grid-column:1/-1; }
+  #homeResume.mediaFirst #lastReading .readingPosition small { grid-area:3/1; overflow-wrap:anywhere; }
+  #homeResume.mediaFirst #lastReading .readingPosition .currentChapter {
+    max-width:100%; grid-column:1/-1; font-size:13px; margin:0; line-height:1.35;
+  }
+  #homeResume.mediaFirst #lastReading .readingPosition small { font-size:11px; margin:0; color:var(--muted); }
+  #homeResume.mediaFirst #lastReading .homeProgress { grid-area:3/1/4/-1; margin:3px 0 0; }
+  #homeResume.mediaFirst #lastReading .homeProgress:has(+ small) {
+    grid-column:2; margin:0; gap:6px;
+  }
+  #homeResume.mediaFirst #lastReading .bookFoot { grid-column:1/-1; gap:8px; margin-top:10px; width:100%; }
+  #homeResume.mediaFirst #lastReading .bookFoot button {
+    font-size:14px; min-height:44px; background:var(--soft); color:var(--accent);
+    border:0; border-radius:12px;
+  }
+  #homeResume.mediaFirst #lastReading .bookFoot .primary { font-weight:650; }
+  #homeResume.mediaFirst #lastReading .bookFoot button:enabled:hover { background:var(--accent); color:white; }
+  #homeResume.mediaFirst #lastReading .bookFoot .homeAdd { background:none; }
+  #homeResume.mediaFirst #lastReading .nearbyIssues { margin-top:6px; padding-top:0; }
+  #homeResume.mediaFirst #lastReading.soloSeries .readingPosition { display:block; }
+  #homeResume.mediaFirst #lastReading.soloSeries .readingPosition button { min-height:32px; }
+  #homeResume.mediaFirst #lastReading.soloSeries .readingAlternate { padding-inline:3px; font-size:13px; }
+  #homeResume.mediaFirst #lastReading.soloSeries .readingAlternate svg { display:none; }
+}
+@media(max-width:720px) and (max-height:700px) {
+  #homeResume.mediaFirst #lastReading {
+    padding:5px 9px 7px; grid-template-columns:49px minmax(0,1fr) auto; column-gap:7px;
+  }
+  #homeResume.mediaFirst #lastReading .bookFoot { margin-top:6px; }
+  #homeResume.mediaFirst #lastReading .readingSwitch button { width:36px; height:36px; }
+  #homeResume.mediaFirst #lastReading .homeSeriesTitle { min-height:36px; }
+  #homeResume.mediaFirst #lastReading .readingSwitch span { display:none; }
+  #homeResume.mediaFirst #lastReading .homeProgress { margin-top:0; }
+}
+
+
+/* A low, wide screen has room for two columns but very little height
+   between the search field and the system navigation bar. */
+@media(orientation:landscape) and (min-width:568px) and (max-width:900px) and (max-height:500px) {
+  #homeResume.hasBoth {
+    grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start;
+  }
+  #homeResume.hasBoth #watchShelf .resumeHeading { margin:0; min-height:36px; }
+  #homeResume.hasBoth #watchShelf .resumeHeading h2 { font-size:17px; }
+  #homeResume.hasBoth #watchShelf .recentListLink { min-height:36px; font-size:13px; }
+  #homeResume.hasBoth #watchShelfCards {
+    grid-template-columns:minmax(0,1fr); margin:0; gap:0; padding:0; background:none; border:0;
+  }
+  #homeResume.hasBoth #watchShelfCards .spotlight { margin:0 0 2px; }
+  #homeResume.hasBoth #watchShelfCards :is(.mediaInfo,.mediaResume) { min-width:0; }
+  #homeResume.hasBoth #watchShelfCards.mixed.screening .spotlight { --inset:10px; --action:115px; }
+  #homeResume.hasBoth #watchShelfCards.mixed.screening .spotlight .mediaResume { min-height:116px; gap:6px; }
+  #homeResume.hasBoth #watchShelfCards.mixed.screening .spotlight .mediaInfo { row-gap:2px; column-gap:8px; }
+  #homeResume.hasBoth #watchShelfCards.mixed.screening .spotlight .mediaInfo strong { font-size:19px; }
+  #homeResume.hasBoth #watchShelfCards.mixed .spotlight .mediaInfo .mediaTime { font-size:11px; }
+  #homeResume.hasBoth #watchShelfCards.mixed .spotlight :is(.resumeChoice,.resumeAction) { font-size:14px; padding:5px 8px; }
+  #homeResume.hasBoth #watchShelfCards.mixed .spotlight .mediaInfo .mediaContext { font-size:12px; }
+  #homeResume.hasBoth #homeReading #lastReading {
+    margin:0 0 8px; padding:5px 10px 8px; border-radius:16px; gap:0 8px;
+    grid-template-columns:clamp(50px,8vw,70px) minmax(0,1fr) auto;
+  }
+  #homeResume.hasBoth.mediaFirst #homeReading #lastReading {
+    background:var(--surface); border:1px solid var(--line);
+  }
+  #homeResume.hasBoth #homeReading #lastReading .jacket { grid-area:1/1/3/2; width:100%; }
+  #homeResume.hasBoth #homeReading #lastReading h2 { font-size:18px; max-width:100%; grid-area:1/2; min-width:0; }
+  #homeResume.hasBoth #homeReading #lastReading .homeSeriesTitle { min-height:36px; }
+  #homeResume.hasBoth #homeReading #lastReading .recentHead { width:auto; grid-area:1/3; gap:0; }
+  #homeResume.hasBoth #homeReading #lastReading .recentHead > span { display:none; }
+  #homeResume.hasBoth #homeReading #lastReading .readingPosition { grid-area:2/2/3/-1; width:100%; }
+  #homeResume.hasBoth #homeReading #lastReading .readingPosition :is(p,.currentChapter) { font-size:13px; margin:0; }
+  #homeResume.hasBoth #homeReading #lastReading .bookFoot { grid-column:1/-1; margin-top:6px; width:100%; gap:5px; }
+  #homeResume.hasBoth #homeReading #lastReading .bookFoot button {
+    font-size:14px; min-height:40px; padding:0 5px; border-radius:12px;
+  }
+  #homeResume.hasBoth #homeReading #lastReading .bookFoot .homePick { flex:0 1 34%;
+    display:flex; align-items:center; justify-content:center; gap:6px;
+  }
+  #homeResume.hasBoth #homeReading #lastReading .bookFoot :is(.homePick svg,.readingAlternate) { display:none; }
+  #homeResume.hasBoth #homeReading #lastReading .readingSwitch { gap:0; padding:0; }
+  #homeResume.hasBoth #homeReading #lastReading .readingSwitch button { width:36px; height:36px; }
+  #homeResume.hasBoth #homeReading #lastReading .homeProgress { margin:0; font-size:12px; }
+  #homeResume.hasBoth #homeReading #lastReading .readingPosition small { font-size:12px; }
+  #homeResume.hasBoth #homeReading #lastReading.soloSeries .readingAlternate svg { display:none; }
+  #homeResume.hasBoth #homeReading #lastReading.soloSeries .readingAlternate { font-size:13px; padding:0; }
+  #homeResume.hasBoth #homeReading #homeIssues:not(.issuePages) { display:none; }
+}
