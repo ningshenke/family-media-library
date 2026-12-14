@@ -225,7 +225,12 @@ const room = (() => {
       }
     });
   }
+  const phoneIssues=matchMedia("(max-width:720px)");
   function init() {
+    // Only the mounted chapter grid receives a change on rotation.
+    phoneIssues.addEventListener("change",()=>{
+      $("homeIssueGrid")?.dispatchEvent(new Event("layoutchange"));
+    });
     fitMenu($("bookActions"));
     fitMenu($("shelfOptions"));
     $("speechTools").addEventListener("toggle", () => {
@@ -307,7 +312,6 @@ const room = (() => {
   }
   function issuePages(host,group,numbered,index,all,pick) {
     // Keep the actual chapter index. Numbers may be duplicated or missing.
-    const size=8;
     const current=numbered.findIndex(c=>c.index===index);
     // Mark both copies even if a repeated number straddles the page break.
     const ranks=new Map(),first=new Map();
@@ -319,8 +323,16 @@ const room = (() => {
         ranks.set(c,++previous.count);
       }
     }
-    const start=Math.max(0,Math.floor(current/size));
-    let page=start;
+    // Center the actual reading file, including when its number has two copies.
+    // Build the other groups outwards from it so swiping back restores that file.
+    const modeKey="reader.home.issueGroups."+user.id;
+    let grouped=false,starts=[],page=0,start=0,size=8;
+    try{grouped=localStorage.getItem(modeKey)==="wide";}catch{}
+    const mode=button("",()=>{
+      grouped=!grouped;
+      try{localStorage.setItem(modeKey,grouped?"wide":"near");}catch{}
+      layout();
+    },"issueMode");
     const bar=element("div","","issuePageBar");
     const heading=element("h2","");
     const toggle=button("选话",()=>{setExpanded(section.hidden,true);render();},"issueToggle");
@@ -344,12 +356,11 @@ const room = (() => {
     locate.className="returnIssue";
     const row=element("div","","issuePageList");
     const log=issueLog(group,group.chapters[index].book);
-    const lastPage=Math.floor((numbered.length-1)/size);
+    let lastPage;
     const navigation=element("div","","issueRanges");
     const seek=document.createElement("input");
     seek.type="range";
     seek.min="0";
-    seek.max=String(lastPage);
     seek.step="1";
     seek.setAttribute("aria-label","滑动切换分话组");
     const label=element("output","");
@@ -372,12 +383,35 @@ const room = (() => {
     };
     const prev=change(-1,"上一组选话","left"), next=change(1,"下一组选话","right");
     navigation.append(label,prev,seek,next);
+    function layout(){
+      const compact=phoneIssues.matches && !grouped;
+      const away=page!==start?starts[page]:null;
+      size=compact?5:8;
+      const anchor=compact ? Math.min(Math.max(0,current-2),Math.max(0,numbered.length-size)) :
+        Math.floor(Math.max(0,current)/size)*size;
+      starts=[];
+      // The first and last group can be short. Do not overlap, skip or invent files.
+      for(let n=anchor%size;n<numbered.length;n+=size)starts.push(n);
+      if(starts[0]!==0)starts.unshift(0);
+      start=starts.indexOf(anchor);
+      lastPage=starts.length-1;
+      page=away==null?start:starts.findLastIndex(n=>n<=away);
+      seek.max=String(lastPage);
+      mode.textContent=grouped?"附近":"分组";
+      mode.title=grouped?"显示当前话附近五话":"每组八话，拖动滑杆换组";
+      mode.setAttribute("aria-description",mode.title);
+      section.classList.toggle("nearIssues",compact);
+      render();
+    }
+    section.addEventListener("layoutchange",layout);
     function render(){
       prev.disabled=page===0;
       next.disabled=page===lastPage;
       locate.hidden=page===start || current<0;
       row.replaceChildren();
-      const shown=numbered.slice(page*size,(page+1)*size);
+      const shown=numbered.slice(starts[page],starts[page+1]);
+      navigation.hidden=!lastPage || (size===5 && page===start);
+      mode.hidden=section.hidden || !phoneIssues.matches || numbered.length<=5 || page!==start;
       const left=shown[0].number,right=shown.at(-1).number;
       const range=(left===right?left:left+"–"+right)+" 话";
       label.value=range;
@@ -395,7 +429,7 @@ const room = (() => {
         open.dataset.state=state;
         open.title=rank ? c.label+" · "+b.title : c.label;
         open.setAttribute("aria-label",rank ? c.label+"，第 "+rank+" 项，"+b.title : c.label);
-        open.append(element("span",c.number+" 话"+(rank?" · "+rank:"")));
+        open.append(element("span",c.number+(size===5?"":" 话")+(rank?" · "+rank:"")));
         if(label){
           open.append(element("small",label));
           open.setAttribute("aria-description",label);
@@ -411,7 +445,7 @@ const room = (() => {
     }
     // Keep vertical scrolling and pinch zoom native. A swipe at either
     // boundary is still a swipe and must never fall through to a book.
-    if(lastPage){
+    if(numbered.length>5){
       let startTouch;
       row.addEventListener("touchstart",event=>{
         startTouch=event.touches.length===1 ? event.touches[0] : null;
@@ -430,12 +464,11 @@ const room = (() => {
     }
     row.setAttribute("aria-live","polite");
     bar.append(heading);
-    bar.append(locate,jumpControl(group,index),all,pick);
-    section.append(row);
-    if(lastPage)section.append(navigation);
+    bar.append(locate,mode,jumpControl(group,index),all,pick);
+    section.append(row,navigation);
     host.append(bar,section);
-    if(log)host.append(log.panel);
-    render();
+    if(log)host.append(log.panel,log.preview);
+    layout();
   }
   function issues({group,index},quickPick) {
     const host = $("homeIssues");
@@ -642,7 +675,7 @@ const room = (() => {
       const percent=Math.round(meter.value*100)+"%";
       summary.append(meter);
       if(solo && total){
-        total.textContent+=" · "+percent;
+        summary.append(element("span","全套 "+percent,"overallPercent"));
         position.append(currentIssue(detail,total));
       }else{
         position.append(element("p",detail));
@@ -651,7 +684,7 @@ const room = (() => {
       position.append(summary);
       if(total)position.append(total);
     }
-    if(solo && alternate)position.append(alternate);
+    if(solo && alternate)top.insertBefore(alternate,top.querySelector(".homeAdd"));
     resume.prepend(icon("library"));
     const heading=element("h2",title);
     heading.title=title;
@@ -736,26 +769,14 @@ const room = (() => {
     const more=button("",()=>append(true),"logMore");
     panel.append(summary,rows,more);
     const title=group.folder.split("/").at(-1);
+    const preview=dialog?null:element("section","","logPreview");
+    if(preview)summary.append(element("span","最近读过","previewHeading"));
     let visible=[],end=0;
     function append(focus=false){
       const stop=Math.min(end+12,visible.length);
       let first;
       for(;end<stop;end++){
-        const {chapter:c,rank}=visible[end],book=c.book;
-        const extra=book.title && book.title!==c.label?" · "+book.title:"";
-        const label=counts.get(c.number)>1 ? c.label+" · "+rank+extra : c.label;
-        const detail="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
-        const row=button("",()=>{
-          dialog?.close();
-          return openBook(book,{issue:{group,index:c.index}});
-        },"logEntry");
-        row.dataset.book=book.id;
-        row.title=label+" · "+detail;
-        row.setAttribute("aria-label","继续阅读《"+title+"》 "+row.title);
-        const progress=element("progress","");
-        progress.value=positionOf(book);
-        progress.setAttribute("aria-label","本话位置");
-        row.append(element("strong",label),element("span",detail),progress,icon("right"));
+        const row=entry(visible[end]);
         rows.append(row);
         first??=row;
       }
@@ -763,12 +784,42 @@ const room = (() => {
       more.textContent=more.hidden?"":"再显示 "+Math.min(12,visible.length-end)+" 条";
       if(focus)first?.focus();
     }
+    function entry({chapter:c,rank},shortcut=false){
+      const book=c.book;
+      const extra=book.title && book.title!==c.label?" · "+book.title:"";
+      const label=counts.get(c.number)>1 ? c.label+" · "+rank+extra : c.label;
+      const detail="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
+      const row=button("",()=>{
+        dialog?.close();
+        return openBook(book,{issue:{group,index:c.index}});
+      },shortcut?"previewIssue":"logEntry");
+      row.dataset.book=book.id;
+      row.title=label+" · "+detail;
+      row.setAttribute("aria-label","继续阅读《"+title+"》 "+row.title);
+      if(shortcut){
+        const art=element("span","","jacket");
+        art.setAttribute("aria-hidden","true");
+        bookCovers.bookplate(art,book.id,label);
+        row.append(art,element("strong",label),element("span",detail),icon("right"));
+        return row;
+      }
+      const progress=element("progress","");
+      progress.value=positionOf(book);
+      progress.setAttribute("aria-label","本话位置");
+      row.append(element("strong",label),element("span",detail),progress,icon("right"));
+      return row;
+    }
     function omit(shown){
       // The open grid already has direct shortcuts to nearby chapters.
       const excluded=new Set(shown);
       visible=prior.filter(item=>!excluded.has(item.chapter));
       panel.hidden=!visible.length;
       count.textContent=visible.length+" 条";
+      if(preview){
+        preview.replaceChildren(...visible.slice(0,2).map(item=>entry(item,true)));
+        if(visible.length<=2)preview.prepend(element("h2","最近读过"));
+        panel.classList.toggle("shortLog",visible.length<=2);
+      }
       const last=visible[0]?.chapter;
       hint.textContent=last ? last.label+" · 第 "+((last.book.displayPage??last.book.page)+1)+" 页" : "";
       rows.replaceChildren();
@@ -778,7 +829,7 @@ const room = (() => {
     }
     panel.ontoggle=()=>{if(panel.open && !end)append();};
     omit([]);
-    return {panel,omit};
+    return {panel,omit,preview};
   }
   function empty(grid, query, onShelf, recent) {
     const box=element("div","","empty");

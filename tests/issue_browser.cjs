@@ -15,7 +15,8 @@ async page => {
   await id("enter").click();
   await id("homeIssues").locator(".homePick").waitFor();
   check(await id("homeIssues").isVisible() && !await id("lastReading").locator(".homePick").count(),"single mobile directory");
-  check(await id("homeIssues").locator(".issuePageList button:visible").count()===8,"eight shortcuts on phone");
+  const nearby=id("homeIssues").locator(".issuePageList button:visible");
+  check(await nearby.count()===5 && await nearby.nth(2).getAttribute("aria-current")==="step","nearby shortcuts on phone");
   check(await id("lastReading").locator(".readingAlternate").isVisible(),"alternate mode hidden");
   await page.setViewportSize({width:1120,height:800});
   await id("homeIssues").waitFor();
@@ -29,6 +30,7 @@ async page => {
     "Home position lost the saved in-page anchor");
   const shortcuts=id("homeIssues").locator(".issuePageList button");
   const pageAction=name=>click(id("homeIssues").getByRole("button",{name,exact:true}));
+  await shortcuts.nth(7).waitFor();
   check(await shortcuts.count()===8 && (await shortcuts.nth(4).innerText()).includes("已读") &&
     (await shortcuts.nth(5).innerText()).includes("第 2 页"),"Home shortcuts lost state");
   const range=id("homeIssues").getByRole("slider",{name:"滑动切换分话组"});

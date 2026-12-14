@@ -24,10 +24,15 @@ async page=>{
   if(!(await panel.locator("[aria-current]").innerText()).includes("72 话 · 2"))
     throw Error("Wrong duplicate selected after returning to the shelf");
   await page.setViewportSize({width:320,height:568});
-  const log=panel.locator(".issueLog"),history=log.locator(".logEntry");
-  if(await history.count() || await log.evaluate(el=>el.open))throw Error("History should start folded");
-  await click(log.locator("summary"));
+  await panel.locator(".nearIssues").waitFor();
+  const compact=panel.locator(".issuePageList button");
+  if(await compact.count()!==5 || !(await compact.nth(2).innerText()).includes("72 · 2") ||
+    !(await compact.nth(1).innerText()).includes("72 · 1") || !(await compact.first().innerText()).includes("70"))
+    throw Error("Compact grid invented a gap or selected the wrong copy");
+  const history=panel.locator(".previewIssue:visible");
   await history.first().waitFor();
+  if(!await panel.locator(".logPreview h2").isVisible() || await panel.locator(".issueLog summary").isVisible())
+    throw Error("Repeated the short history");
   if(await history.count()!==2 || !(await history.allInnerTexts()).every(t=>/第00[24]话/.test(t) && t.includes("第 2 / 3 页")))
     throw Error("Earlier issues lost their saved positions or included another member");
   await click(history.filter({hasText:"第002话"}));
@@ -35,10 +40,10 @@ async page=>{
     document.querySelector("#comicIssue").innerText.includes("第002话") &&
     document.querySelector("#position").innerText.startsWith("2 / "),null,{timeout:5000});
   await click(id("back"));
-  await click(log.locator("summary"));
   await history.filter({hasText:"下篇"}).waitFor({timeout:4500});
   if(await history.count()!==1 || await history.filter({hasText:/第00[24]话/}).count())
     throw Error("Current or nearby issue repeated in previous reads");
+  await click(panel.locator(".issueMode"));
   await click(next);
   if(!(await history.filter({hasText:"第004话"}).isVisible()))throw Error("Lost earlier issue after paging");
   await click(panel.getByRole("button",{name:"回到本话"}));

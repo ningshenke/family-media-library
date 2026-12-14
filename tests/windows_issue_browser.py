@@ -66,6 +66,16 @@ def exercise(root, host):
         assert member.call(path(72))["revision"] > 0
         assert admin.call(path(72))["revision"] == 0
         print("PASS second duplicate rendered, saved to the correct book and isolated by member")
+        for i in (1, 6, 12, 22, 38):
+            member.call(path(i)+"/progress", "PUT", dict(page=1, revision=0))
+        with browser_session(guest.base, root, account["password"]) as run:
+            result = run(Path(__file__).with_name("home_nearby.cjs"))
+            assert "nearbyOK" in result.split("### Ran Playwright code")[0]
+        for i in (1, 6, 12, 22, 38):
+            saved = member.call(path(i))
+            assert saved["revision"] == 1 and saved["page"] == 1
+        print("PASS nearby preview, paging, rotation, shortcuts and unchanged saved positions")
+
         other = dict(name="读者", password=secrets.token_hex(16))
         admin.call("/users", "POST", other)
         reader = Client(guest.base, guest.call("/auth/login", "POST", other)["token"])

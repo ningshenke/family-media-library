@@ -31,12 +31,18 @@ async page=>{
             document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b;
         });
     }),"blocked comic actions at "+width);
-    check(await total.isHidden(),"extra numbers on initial card");
+    check(await total.isHidden() && await $(".overallPercent").innerText()==="全套 28%","wrong scope on percentage");
     await $(".currentIssue").click();
-    check(await total.isVisible() && (await total.innerText()).includes("113 / 407 页 · 28%"),"overall position");
+    check(await total.isVisible() && (await total.innerText()).includes("113 / 407 页"),"overall position");
     await $(".currentIssue").click();
   }
   await page.setViewportSize({width:320,height:568});
+  await $(".nearIssues").waitFor();
+  const labels=()=>$(".issuePageList button").evaluateAll(nodes=>nodes.map(n=>n.getAttribute("aria-label")));
+  const near=["第036话","第037话","第038话","第039话","第040话"];
+  check((await labels()).join()===near.join() && await $(".issueRanges").isHidden(),"not centered on latest issue");
+  await $(".issueMode").click();await idle();
+  check((await labels()).length===8 && await $(".issueRanges").isVisible(),"cannot show grouped shortcuts");
   await $(".issueRanges [aria-label=下一组选话]").click();
   await toggle.click();await idle();
   check(await grid.isHidden() && await $(".returnIssue").isHidden() &&
@@ -55,12 +61,15 @@ async page=>{
   const now=await read();
   check(now.revision===saved.revision && now.imageY===saved.imageY,"browsing changed reading progress");
   await logout();await login("新成员");
-  check(await grid.isVisible() && await $("#lastReading .primary").innerText()==="开始阅读",
+  check(await grid.isVisible() && (await labels()).length===5 && await $("#lastReading .primary").innerText()==="开始阅读",
     "another member inherited folded view or reading position");
   await logout();await login("馆员");
   check(await grid.isHidden(),"sign-in lost personal preference");
   await toggle.click();await idle();
   check(await grid.isVisible() && await $(".issuePageList [aria-current]").getAttribute("aria-label")==="第038话",
     "reopening grid lost location");
+  check((await labels()).length===8,"member group preference lost");
+  await $(".issueMode").click();await idle();
+  check((await labels()).join()===near.join(),"nearby mode did not return to saved file");
   return {comicHomeOK:true};
 }

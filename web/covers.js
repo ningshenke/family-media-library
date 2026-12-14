@@ -311,5 +311,5 @@ const bookCovers = (() => {
     $("coverSave").onclick = () => action(() => save(false));
     $("coverReset").onclick = () => action(() => save(true));
   }
-  return { mount, clearCards, open, close, init };
+  return { mount, bookplate, clearCards, open, close, init };
 })();

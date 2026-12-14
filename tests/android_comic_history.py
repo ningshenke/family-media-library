@@ -36,6 +36,17 @@ def exercise(directory, args):
             client.call(path[i]+"/progress", "PUT", dict(page=1, revision=0))
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, account)
+        def near_swipe(number, direction):
+            label = f"第{number:03}话"
+            def locate():
+                return next((n.get("bounds") for n in controls(adb) if n.get("text") == label), None)
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", wait_for(locate, label)))
+            x, y = (x1+x2)//2, str((y1+y2)//2)
+            adb("shell", "input", "swipe", str(x), y, str(x+direction*(x2-x1)), y, "350")
+        near_swipe(38, -1)
+        near_swipe(43, 1)
+        wait_for(lambda: any(n.get("text") == "第038话" for n in controls(adb)), "nearby group restored")
+        assert client.call(path[43])["revision"] == 0
         tap_control(adb, "text", "最近使用")
         tap("分话记录")
         assert all(client.call(path[i])["revision"] == 1 for i in (1, 16, 38))
@@ -51,7 +62,16 @@ def exercise(directory, args):
         wait_for(lambda: any("第016话" in (n.get("text") or "") and "第 2 / 3 页" in n.get("text")
                              for n in controls(adb)), "changed hero and retained page")
         assert all(client.call(path[i])["revision"] == 1 for i in (1, 38))
-        print("PASS WebView grouped history, previous issue on page two, Back and other positions intact")
+        tap("继续阅读《云海行舟》 第038话")
+        def resumed():
+            labels = {node.get("text") for node in controls(adb)}
+            return "第038话" in labels and "2 / 3" in labels
+        wait_for(resumed, "inline preview on the saved page")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: any("第038话" in (n.get("text") or "") and "第 2 / 3 页" in n.get("text")
+                             for n in controls(adb)), "returned to the five nearby issues")
+        assert all(client.call(path[i])["revision"] == 1 for i in (1, 16, 38))
+        print("PASS WebView nearby swipe, grouped and inline history, both saved pages and Back")
 
 
 if __name__ == "__main__":
