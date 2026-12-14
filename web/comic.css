@@ -373,6 +373,9 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; --dock-height:
 @media(max-width:370px) {
   #comicDock { padding-inline:4px; gap:2px; }
   :is(#comicDock,#strip) .issueSteps { gap:0; }
+  #reader.comicPage #comicDock :is(#comicIssue,#seriesChapters),#strip .issueSteps #stripIssue {
+    gap:0; padding-inline:2px;
+  }
   :is(#comicDock,#strip) .issueStep { min-width:36px; padding-inline:6px; }
   #strip footer { gap:2px; padding-inline:4px; }
   #reader.comicPage #comicDock #position { font-size:12px; }
@@ -462,4 +465,116 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; --dock-height:
   #stripAutoDialog .motionHead { margin-bottom:0; }
   #stripAutoDialog .motionScale { padding-bottom:4px; margin-bottom:6px; }
   #stripAutoDialog p { margin:5px 0; }
+}
+
+/* Shared in-reader directory. Keep the jacket and synopsis on the library
+   detail screen and give this space to the issues while reading. */
+#issueBrowser.readerSheet,#seriesDialog.localDirectory.readerSheet {
+  --sheet-text:var(--series-ink,var(--ink));
+  --sheet-accent:var(--selected,var(--solid,#146654));
+  --sheet-line:var(--series-line,var(--line));
+  --sheet-gap:clamp(12px,4vw,20px);
+  width:min(720px,96vw); max-height:92dvh;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto auto auto minmax(0,1fr) auto;
+}
+#seriesDialog.localDirectory.readerSheet { grid-template-rows:auto auto auto minmax(0,1fr) auto; }
+#issueBrowser.readerSheet .issueActions { padding:4px var(--sheet-gap); }
+#issueBrowser.readerSheet .issueOptions { grid-row:3; }
+#issueBrowser.readerSheet .issueRanges { grid-row:4; }
+#issueBrowser.readerSheet .issueTiles { grid-row:5; }
+#issueBrowser.readerSheet .issueFind { grid-row:6; }
+#issueBrowser.readerSheet .issueTiles.withArt { grid-template-columns:repeat(4,minmax(0,1fr)); }
+#issueBrowser.readerSheet .issueTiles.withArt .issueArt { height:min(108px,109cqw); }
+.readerSheet .readerSheetHead {
+  display:flex; align-items:center; gap:6px; padding:14px var(--sheet-gap) 10px;
+  position:relative; border-bottom:1px solid var(--sheet-line);
+  touch-action:pan-x pinch-zoom; user-select:none; cursor:grab;
+}
+.readerSheet .readerSheetHead:active { cursor:grabbing; }
+.readerSheetHead > div { flex:1; min-width:0; }
+.readerSheet .readerSheetHead h2,.readerSheet .readerSheetHead span {
+  display:block; margin:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+}
+.readerSheet .readerSheetHead h2 { font:bold 18px/1.45 system-ui,sans-serif; color:var(--sheet-text); }
+.readerSheet .readerSheetHead span,.readerSheet .readerSheetHead h2 small {
+  color:var(--shade,var(--muted)); font:400 13px/1.5 system-ui,sans-serif;
+}
+.readerSheet .readerSheetHead h2 small { margin-left:9px; }
+:is(#seriesDialog,#issueBrowser).readerSheet .readerSheetHead button {
+  min-width:44px; height:44px; margin:0; padding:0 6px; color:var(--sheet-text);
+  background:transparent; border:0; font-size:14px; cursor:pointer;
+}
+:is(#seriesDialog,#issueBrowser).readerSheet .readerSheetHead .readerSheetExit {
+  border-radius:50%; background:var(--badge,var(--soft)); font:400 25px/1 system-ui,sans-serif;
+}
+:is(#seriesDialog,#issueBrowser).readerSheet .readerSheetHead button:hover { box-shadow:inset 0 0 0 1px currentColor; }
+:is(#seriesDialog,#issueBrowser).readerSheet :is(.directoryFind,.issueFind) {
+  display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px var(--sheet-gap) max(8px,env(safe-area-inset-bottom));
+}
+:is(#seriesDialog,#issueBrowser).readerSheet :is(.directoryFind,.issueFind) input {
+  flex:1 1 80px; min-width:0; max-width:none; font-size:16px; height:44px;
+}
+:is(#seriesDialog,#issueBrowser).readerSheet :is(.directoryFind,.issueFind) button {
+  flex:none; min-height:44px; padding:0 14px; margin:0;
+}
+:is(#seriesDialog,#issueBrowser).readerSheet button.jumpNow {
+  background:var(--sheet-accent); color:white; font-weight:600; border:none;
+}
+.readerSheet :is(.directoryFind,.issueFind) span { flex-basis:100%; }
+.readerSheet :is(.directoryFind,.issueFind) span:empty { display:none; }
+@media (max-width:899px), (max-height:559px) {
+  #issueBrowser.readerSheet,#seriesDialog.localDirectory.readerSheet {
+    width:100%; max-width:none; margin:auto 0 0; border-radius:20px 20px 0 0;
+    max-height:90dvh;
+  }
+  .readerSheet .readerSheetHead::before {
+    content:""; width:36px; height:4px; border-radius:5px; position:absolute;
+    background:currentColor; opacity:.25; top:7px; left:calc(50% - 18px);
+  }
+}
+@media (max-width:359px) {
+  #issueBrowser.readerSheet .issueTiles.withArt { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (min-width:641px) and (min-height:560px) {
+  #issueBrowser.readerSheet.manyIssues .issueTiles.withArt {
+    container:issues / size; grid-template-columns:repeat(6,minmax(0,1fr));
+    row-gap:12px; padding-block:10px;
+  }
+  #issueBrowser.readerSheet.manyIssues .issueTiles.withArt .issueArt {
+    height:clamp(52px,calc((100cqh - 27px)/3 - 26px),105px);
+  }
+  @container issues (min-height:435px) {
+    #issueBrowser.readerSheet.manyIssues .issueTiles.withArt .issueArt {
+      height:min(111cqw,calc((100cqh - 40px)/4 - 26px));
+    }
+  }
+}
+@media (max-height:530px) {
+  #issueBrowser.readerSheet,#seriesDialog.localDirectory.readerSheet {
+    max-height:100dvh; border-radius:0;
+  }
+  .readerSheet .readerSheetHead { padding-block:2px; }
+  .readerSheet .readerSheetHead::before,.readerSheet .readerSheetHead h2 small { display:none; }
+  .readerSheet .readerSheetHead h2 { font-size:15px; }
+  #issueBrowser.readerSheet .issueTiles.withArt .issueArt { height:44px; }
+  :is(#seriesDialog,#issueBrowser).readerSheet :is(.directoryFind,.issueFind) { padding-block:2px; }
+  #issueBrowser.readerSheet .issueOptions { overflow:auto; max-height:32dvh; }
+}
+
+@media (max-width:640px) and (min-height:531px) {
+  #issueBrowser.readerSheet.manyIssues .issueTiles.withArt .issueArt {
+    height:clamp(48px,calc((100cqh - 22px)/3 - 25px),110px);
+  }
+  @container issues (min-height:395px) {
+    #issueBrowser.readerSheet.manyIssues .issueTiles.withArt .issueArt {
+      height:min(125cqw,calc((100cqh - 32px)/4 - 25px));
+    }
+  }
+}
+@media (max-width:680px) {
+  #comicDock :is(#comicIssue,#seriesChapters)::after,#stripIssue::after {
+    content:""; flex:none; width:6px; height:6px; margin:-3px 3px 0 5px;
+    border:solid #a4ddd0; border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+  }
 }

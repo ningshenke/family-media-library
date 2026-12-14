@@ -177,6 +177,27 @@ async page=>{
     await click(state("reading"));
     check((await numbers()).join(",")==="5,7,23","Draft did not take priority");
     await click(button("关闭"));
+    stage="offline reading";
+    await click(card.locator(".localDirectoryOpen"));
+    await lookup("12");
+    await click(panel.locator('.seriesTiles [data-number="12"]'));
+    await click(el("seriesChapters"));
+    check(await panel.locator(".readerSheetHead").isVisible() && !await panel.locator(".localJacket").count(),
+      "Missing compact offline directory");
+    const jump=async n=>{
+      await panel.getByPlaceholder("输入话数").fill(n);
+      await click(panel.locator(".jumpNow"));
+    };
+    await jump("50");
+    check((await panel.getByRole("status").innerText()).includes("没有第 50 话"),"Opened missing local chapter");
+    await jump("第０３３话");
+    await panel.waitFor({state:"hidden",timeout:3000});
+    await click(el("seriesChapters"));
+    check(await panel.locator(".seriesTiles [aria-current]").getAttribute("data-number")==="33","Wrong offline issue");
+    await click(button("关闭选话"));
+    await click(el("back"));
+    await card.waitFor();
+    check(!requests.length,"Offline jump requested data from the server");
     await page.context().setOffline(false);await click(el("sync"));await idle();
     check(!errors.length,errors.join(", "));
     return "directoryOK";

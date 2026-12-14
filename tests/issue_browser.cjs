@@ -123,7 +123,7 @@ async page => {
   check(await dialog.locator(".issueTiles button").first().getAttribute("data-number")==="136","Descending order");
   const lookup=async n=>{
     await dialog.getByPlaceholder("输入话数").fill(n);
-    await dialog.locator(".issueFind button").click();
+    await dialog.locator(".issueFind").getByRole("button",{name:"查找",exact:true}).click();
   };
   await lookup("71");
   check(await dialog.getByRole("status").textContent()==="无此话","Missing number routed to a different chapter");
@@ -136,6 +136,31 @@ async page => {
   await id("comicSurface").locator("img").waitFor();
   await click(id("comicIssue"));
   check(await byNumber(136).getAttribute("aria-current")==="step","Paged position");
+  check(!await dialog.locator(".issueHero").count() &&
+    (await dialog.locator(".readerSheetHead").innerText()).includes("第 136 话"),"Wrong reading context");
+  const pull=async distance=>{
+    const rect=await dialog.locator(".readerSheetHead > div").boundingBox();
+    const x=rect.x+25,y=rect.y+15;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x,y+distance,{steps:8});
+    await page.mouse.up();
+  };
+  await pull(23);
+  check(await dialog.isVisible() && !await dialog.evaluate(d=>d.style.translate),"Short drag dismissed the sheet");
+  await pull(114);
+  await dialog.waitFor({state:"hidden",timeout:2000});
+  check(await id("comicSurface").isVisible(),"Dismissed the reader");
+  await click(id("comicIssue"));
+  const direct=async n=>{
+    await dialog.getByPlaceholder("输入话数").fill(n);
+    await click(dialog.locator(".jumpNow"));
+  };
+  await direct("71");
+  check(await dialog.locator(".issueMatches button").count()===3,"Missing issue needs nearby suggestions");
+  await direct("第７２話");
+  check(await dialog.locator(".issueMatches button").count()===2,"A duplicate opened without asking");
+  await click(dialog.getByText("定位本话"));
   await click(dialog.locator(".issueTabs button").nth(1));
   await click(byNumber(38));
   const stripReady = n=>page.waitForFunction(n=>{
@@ -148,8 +173,23 @@ async page => {
   await dialog.waitFor({state:"hidden"});
   check(await id("strip").isVisible(),"Closing directory also closed strip");
   await click(id("stripIssue"));
-  await lookup("135");
-  await click(byNumber(135));
+  const art=dialog.locator(".directoryArt");
+  if(await art.getAttribute("aria-pressed")==="false")await click(art);
+  for(const [width,height,minimum] of [[320,568,9],[740,360,4],[1280,820,18],[390,844,16]]){
+    await page.setViewportSize({width,height});
+    await click(dialog.getByText("定位本话"));
+    check(await dialog.evaluate((d,min)=>{
+      const grid=d.querySelector(".issueTiles"), viewport=grid.getBoundingClientRect();
+      const visible=[...grid.children].filter(tile=>{
+        const r=tile.getBoundingClientRect();
+        return r.top>=viewport.top-1 && r.bottom<=viewport.bottom+1;
+      });
+      const here=d.querySelector("[aria-current]");
+      return d.scrollWidth<=d.clientWidth+1 && visible.length>=min && visible.includes(here) &&
+        here.dataset.number==="38" && d.querySelector(".jumpNow").getBoundingClientRect().bottom<=innerHeight+1;
+    },minimum),"Clipped preview grid or jump controls at "+width);
+  }
+  await direct("135");
   await stripReady(135);
   await click(id("stripIssue"));
   await lookup("38");

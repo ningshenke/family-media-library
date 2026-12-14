@@ -12,7 +12,8 @@ const offlineSeries=(()=>{
     posterTask?.abort();
     if(posterURL)URL.revokeObjectURL(posterURL);
     posterURL=posterTask=null;
-    dialog().classList.remove("localDirectory","longDirectory","illustrated");
+    dialog().classList.remove("localDirectory","longDirectory","illustrated","readerSheet");
+    dialog().style.removeProperty("translate");
     if (dialog().open) dialog().close();
     dialog().replaceChildren();
   }
@@ -345,42 +346,49 @@ const offlineSeries=(()=>{
     const header=panel.firstElementChild;
     const title=header.firstElementChild;
     const exit=header.lastElementChild;
-    const art=cover || items.find(b=>b.cover?.blob) || here;
-    const thumb=cover ? button("",()=>pick(cover)) : node("div");
-    if(cover)thumb.setAttribute("aria-label","查看封面");
-    else thumb.setAttribute("aria-hidden","true");
-    thumb.className="localJacket";
-    thumb.append(node("span",Array.from(here.series.title).slice(0,8).join("")));
-    const ctrl=posterTask=new AbortController();
-    poster(art,ctrl.signal).then(blob=>{
-      if(!blob || ctrl.signal.aborted || owner!==account || !sameLogin())return;
-      const photo=new Image();
-      photo.alt="";
-      photo.onerror=()=>photo.remove();
-      photo.src=posterURL=URL.createObjectURL(blob);
-      thumb.append(photo);
-    }).catch(()=>{}); // A missing optional cover must not block reading.
-    const info=node("div",null,"localIssueInfo");
     const at=states.get(here.id);
     const page=livePage ?? (at.inside ? at.page : null);
-    const pageLabel=page==null ? "" : " · 第 "+(page+1)+" / "+here.series.pages+" 页";
-    const overview=node("p","本机 "+numbered.length+" / "+here.series.total+" 话"+(cover?" · 含封面":""));
-    const main=button(reader?"返回阅读":page==null?"开始阅读":"继续阅读",()=>pick(here));
-    main.className="primary";
-    const tools=node("div",null,"directoryStart");
-    tools.append(main);
-    if(!reader && stripSource.supports(here)){
-      const scroll=at.inside && at.point.imageY!=null;
-      tools.append(button(scroll?"切到单页":"切到连读",async()=>{
-        close();
-        if(account===owner && sameLogin()){
-          if(scroll)await openBook(here,null,true);
-          else await strip(here);
-        }
-      }));
+    if(reader){
+      comicTravel.drawer(panel,header,title,{
+        label:here.series.label,page,pages:here.series.pages,count:"本机 "+numbered.length+" 话",
+        exit,cover:cover && (()=>run(()=>pick(cover))),close
+      });
+    }else{
+      const art=cover || items.find(b=>b.cover?.blob) || here;
+      const thumb=cover ? button("",()=>pick(cover)) : node("div");
+      if(cover)thumb.setAttribute("aria-label","查看封面");
+      else thumb.setAttribute("aria-hidden","true");
+      thumb.className="localJacket";
+      thumb.append(node("span",Array.from(here.series.title).slice(0,8).join("")));
+      const ctrl=posterTask=new AbortController();
+      poster(art,ctrl.signal).then(blob=>{
+        if(!blob || ctrl.signal.aborted || owner!==account || !sameLogin())return;
+        const photo=new Image();
+        photo.alt="";
+        photo.onerror=()=>photo.remove();
+        photo.src=posterURL=URL.createObjectURL(blob);
+        thumb.append(photo);
+      }).catch(()=>{}); // A missing optional cover must not block reading.
+      const info=node("div",null,"localIssueInfo");
+      const pageLabel=page==null ? "" : " · 第 "+(page+1)+" / "+here.series.pages+" 页";
+      const overview=node("p","本机 "+numbered.length+" / "+here.series.total+" 话"+(cover?" · 含封面":""));
+      const main=button(page==null?"开始阅读":"继续阅读",()=>pick(here));
+      main.className="primary";
+      const tools=node("div",null,"directoryStart");
+      tools.append(main);
+      if(stripSource.supports(here)){
+        const scroll=at.inside && at.point.imageY!=null;
+        tools.append(button(scroll?"切到单页":"切到连读",async()=>{
+          close();
+          if(account===owner && sameLogin()){
+            if(scroll)await openBook(here,null,true);
+            else await strip(here);
+          }
+        }));
+      }
+      info.append(title,overview,node("strong",here.series.label+pageLabel),tools);
+      header.replaceChildren(thumb,info,exit);
     }
-    info.append(title,overview,node("strong",here.series.label+pageLabel),tools);
-    header.replaceChildren(thumb,info,exit);
     const bar=node("div",null,"directoryNav");
     const caption=node("h3","离线选话");
     const locate=button(reader?"定位本话":at.page==null?"定位首话":"定位上次",()=>locateIssue(here));
@@ -444,7 +452,11 @@ const offlineSeries=(()=>{
     submit.type="submit";
     const hint=node("span");
     hint.setAttribute("role","status");
-    find.append(input,submit,hint);
+    const jumpNow=node("button","打开","jumpNow");
+    jumpNow.type="submit";
+    find.append(input,submit);
+    if(reader)find.append(jumpNow);
+    find.append(hint);
     function locateIssue(item){
       input.value="";
       filter="all";
@@ -454,9 +466,11 @@ const offlineSeries=(()=>{
       event.preventDefault();
       const number=comicIssueNumber(input.value);
       if(number==null){hint.textContent="请输入话数";return;}
-      const found=numbered.find(b=>b.series.number===number);
-      if(!found){hint.textContent="本机没有第 "+number+" 话";return;}
-      locateIssue(found);
+      const found=numbered.filter(b=>b.series.number===number);
+      if(!found.length){hint.textContent="本机没有第 "+number+" 话";return;}
+      if(reader && event.submitter===jumpNow && found.length===1)return run(()=>pick(found[0]));
+      locateIssue(found[0]);
+      if(found.length>1)hint.textContent="本机有 "+found.length+" 份，请选择文件。";
     };
     input.oninput=()=>{hint.textContent="";};
     function tile(b){
@@ -522,7 +536,7 @@ const offlineSeries=(()=>{
       body.replaceChildren(section);
       if(focus)requestAnimationFrame(()=>{
         if(!section.isConnected)return;
-        const el=target===cover ? thumb : section.querySelector('[data-order="'+target.series.order+'"]');
+        const el=target===cover ? header.querySelector("[aria-label=查看封面]") : section.querySelector('[data-order="'+target.series.order+'"]');
         if(el){
           el.focus({preventScroll:true});
           el.scrollIntoView({block:"nearest",inline:"nearest"});

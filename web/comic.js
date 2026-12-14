@@ -477,7 +477,63 @@ const comicTravel = (() => {
       cancel();
     };
   }
-  return {surround,remember,start,moved,bindRange};
+  // The directory is a temporary layer over a live reader. Only a pull on
+  // its heading dismisses it. Scrolling tiles and swiping ranges stay local.
+  function drawer(panel,head,title,{label,page,pages,count,exit,cover,close}){
+    panel.classList.add("readerSheet");
+    head.className="readerSheetHead";
+    const detail=document.createElement("span");
+    detail.textContent=label.replace(/^第\s*0*(\d+)\s*[話话回]$/,"第 $1 话")+
+      " · 第 "+(page+1)+" / "+pages+" 页";
+    const copy=document.createElement("div");
+    copy.append(title,detail);
+    const total=document.createElement("small");
+    total.textContent=count;
+    title.append(total);
+    exit.className="readerSheetExit";
+    if(!exit.hasAttribute("aria-label"))exit.setAttribute("aria-label","关闭选话");
+    exit.title="返回阅读";
+    exit.textContent="×";
+    head.replaceChildren(copy);
+    if(cover){
+      const jacket=document.createElement("button");
+      jacket.type="button";
+      jacket.textContent="封面";
+      jacket.setAttribute("aria-label","查看封面");
+      jacket.onclick=cover;
+      head.append(jacket);
+    }
+    head.append(exit);
+
+    let drag;
+    function cancel(){
+      drag=null;
+      panel.style.removeProperty("translate");
+    }
+    head.addEventListener("pointerdown",e=>{
+      if(!e.isPrimary || e.button!==0 || e.target.closest("button") || drag){
+        cancel();
+        return;
+      }
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+      head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener("pointermove",e=>{
+      if(drag?.id!==e.pointerId)return;
+      const dy=e.clientY-drag.y,dx=Math.abs(e.clientX-drag.x);
+      if(dy< -8 || (dx>12 && dx>dy))return cancel();
+      if(dy>6)panel.style.translate="0 "+Math.min(dy,160)+"px";
+    });
+    head.addEventListener("pointerup",e=>{
+      if(drag?.id!==e.pointerId)return;
+      const dy=e.clientY-drag.y,dx=Math.abs(e.clientX-drag.x);
+      cancel();
+      if(dy>=60 && dy>dx*1.6 && panel.open && head.isConnected)close();
+    });
+    head.addEventListener("lostpointercapture",cancel);
+    head.addEventListener("pointercancel",cancel);
+  }
+  return {surround,remember,start,moved,bindRange,drawer};
 })();
 
 // The same bounded picker is used for a single image, a comic PDF and a
