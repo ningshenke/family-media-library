@@ -96,6 +96,19 @@ class ReadingActivity : Activity() {
             else decor.systemUiVisibility or light
     }
 
+    private var holdingStripScreen = false
+    private fun stripScreen(active: Boolean) {
+        if (holdingStripScreen == active) return
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (active) {
+            if (!hasWindowFocus() || window.attributes.flags and flag != 0) return
+            window.addFlags(flag)
+        } else {
+            window.clearFlags(flag)
+        }
+        holdingStripScreen = active
+    }
+
     private fun attachPaper(view: WebView, origin: Uri) {
         val channels = view.createWebMessageChannel()
         paperPort?.close()
@@ -106,7 +119,11 @@ class ReadingActivity : Activity() {
                 val current = Uri.parse(view.url ?: return)
                 if (current.scheme != origin.scheme || current.encodedAuthority != origin.encodedAuthority ||
                     current.encodedPath !in setOf("/", "/offline/")) return
-                applyPaper(message.data ?: return)
+                when (val command = message.data ?: return) {
+                    "strip:active" -> stripScreen(true)
+                    "strip:idle" -> stripScreen(false)
+                    else -> applyPaper(command)
+                }
             }
         })
         view.postWebMessage(android.webkit.WebMessage("family-paper-v1", arrayOf(channels[1])), origin)
@@ -221,7 +238,7 @@ class ReadingActivity : Activity() {
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
-            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1"
+            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1 FamilyStripScreen/1"
             val generation = intent.getLongExtra("loginGeneration", 0L)
             if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
             javaScriptEnabled = true
@@ -265,6 +282,7 @@ class ReadingActivity : Activity() {
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 closeFullscreen()
+                stripScreen(false)
                 paperPort?.close()
                 paperPort = null
                 applyPaper("default")
@@ -429,6 +447,8 @@ class ReadingActivity : Activity() {
                     const strip = document.getElementById('strip');
                     if (strip?.open) {
                         if (document.getElementById('stripZoom')?.getAttribute('aria-expanded') === 'true') return;
+                        const automatic = document.getElementById('stripPause');
+                        if (automatic?.offsetWidth) { automatic.click(); return; }
                         const view = document.getElementById('stripView');
                         view.scrollBy(0, Math.round(view.clientHeight * ('$turn' === 'next' ? 0.9 : -0.9)));
                         return;
@@ -462,7 +482,7 @@ class ReadingActivity : Activity() {
     override fun onBackPressed() = navigateBack()
 
     private fun navigateBack() {
-        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]:not(#editionDialog)'); if (dialog) { const zoom = dialog.querySelector('#stripZoom[aria-expanded=true]'); if (zoom) zoom.click(); else dialog.close(); return true; } if (typeof cinema !== 'undefined' && cinema.back()) return true; if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true; if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') { action(editionBack); return true; } if (typeof room !== 'undefined' && room.libraryBack?.()) return true; const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','notesBack','backToShelf','closeShelfSearch','findBooks','pickCancel','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
+        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]:not(#editionDialog)'); if (dialog) { const pause = dialog.querySelector('#stripPause'); const zoom = dialog.querySelector('#stripZoom[aria-expanded=true]'); if (pause?.offsetWidth) pause.click(); else if (zoom) zoom.click(); else dialog.close(); return true; } if (typeof cinema !== 'undefined' && cinema.back()) return true; if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true; if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') { action(editionBack); return true; } if (typeof room !== 'undefined' && room.libraryBack?.()) return true; const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','notesBack','backToShelf','closeShelfSearch','findBooks','pickCancel','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
             if (it != "true" && !isFinishing) {
                 if (fullView != null) closeFullscreen() else finish()
             }
@@ -472,6 +492,11 @@ class ReadingActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (::speech.isInitialized) speech.foreground(true)
+    }
+
+    override fun onPause() {
+        stripScreen(false)
+        super.onPause()
     }
 
     override fun onStop() {

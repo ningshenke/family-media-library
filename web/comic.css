@@ -348,3 +348,73 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; }
     font-size:13px; font-variant-numeric:tabular-nums; border-radius:20px;
   }
 }
+
+/* Automatic movement is opt-in. The compact control stays reachable without
+   covering the top edge used for bookmarks and progress. */
+#strip #stripAuto {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px;
+  background:none; border:none; color:#b5eadb; padding:6px 8px;
+}
+#strip #stripAuto:hover { background:#33574e; }
+#stripAuto svg { width:17px; height:17px; }
+#stripAutoDialog {
+  box-sizing:border-box; margin:auto; color:#f2f6f2; background:#192320;
+  border:1px solid #43524b; border-radius:20px; padding:18px 22px 22px;
+  width:min(380px,calc(100% - 24px)); max-height:calc(100% - 24px); overflow:auto;
+  font:15px/1.4 system-ui,sans-serif; box-shadow:0 16px 60px #0005;
+}
+#stripAutoDialog::backdrop { background:#0712109e; }
+#stripAutoDialog .motionHead,#stripAutoDialog label,#stripAutoDialog .motionScale {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+#stripAutoDialog .motionHead { margin-bottom:14px; }
+#stripAutoTitle { color:inherit; font:650 20px/1.4 system-ui,sans-serif; margin:0; }
+#stripAutoDialog label { min-height:44px; color:inherit; margin:6px 0 0; font-weight:500; }
+#stripAutoDialog [hidden],#strip #stripAutoBar[hidden] { display:none; }
+#stripAutoDialog :is(button,select) {
+  box-sizing:border-box; margin:0; background:#283c35; border:1px solid #41574e;
+  border-radius:10px; min-height:44px; color:inherit; padding:6px 12px; font:inherit; width:auto;
+}
+#stripAutoDialog :is(button,input,select):focus-visible { outline:2px solid #b6ead8; outline-offset:2px; }
+#stripAutoDialog #stripAutoClose {
+  font-size:23px; line-height:1; width:44px; padding:0; background:transparent; border:0;
+}
+#stripAutoDialog #stripAutoStart {
+  width:100%; color:#10392c; background:#a7e4cd; border:0; min-height:48px; font-weight:700;
+}
+#stripAutoDialog #stripSpeedText { color:#b4efd8; font-variant-numeric:tabular-nums; }
+#stripAutoDialog input { accent-color:#a7e4cd; padding:0; margin:0; cursor:pointer; }
+#stripAutoDialog #stripSpeed { display:block; width:100%; height:40px; background:none; border:0; }
+#stripAutoDialog #stripCross { width:22px; height:22px; }
+#stripAutoDialog p,#stripAutoDialog .motionScale { color:#c0d0c9; font-size:13px; }
+#stripAutoDialog .motionScale { border-bottom:1px solid #34453f; padding-bottom:16px; margin-bottom:12px; }
+#stripAutoDialog p { margin:10px 0 15px; }
+#stripAutoBar {
+  position:absolute; display:flex; align-items:center; gap:2px;
+  bottom:max(14px,env(safe-area-inset-bottom)); right:max(12px,env(safe-area-inset-right));
+  border:1px solid #ffffff3b; border-radius:28px; padding:3px;
+  color:white; background:#101f1def; box-shadow:0 2px 14px #0004;
+}
+#strip #stripAutoBar button { background:none; border:none; border-radius:24px; padding:2px; min-width:44px; font-size:21px; }
+#strip #stripAutoBar button:disabled { color:#9babaa; }
+#strip #stripAutoBar button:enabled:hover { background:#33574e; }
+#strip #stripPause { color:#bff5dc; min-width:86px; font:600 14px/1.35 system-ui,sans-serif; }
+#stripPause span::before { content:""; display:inline-block; margin-right:5px; height:10px; width:3px; border-inline:3px solid; box-sizing:content-box; }
+#stripPause small { color:#e1eee8; font:12px/1.3 system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+#stripPace { display:block; }
+@media(max-width:480px) {
+  #strip #stripAuto { padding-inline:4px; }
+  #strip #stripBack { flex:none; max-width:32%; overflow:hidden; text-overflow:ellipsis; }
+}
+@media(max-width:390px) {
+  #strip #stripBack { font-size:0; width:44px; }
+  #strip #stripBack::before { content:"‹"; font:30px/1 system-ui,sans-serif; }
+  #strip #stripAuto svg { display:none; }
+  #strip #stripAuto { min-width:44px; }
+}
+@media(max-height:450px) {
+  #stripAutoDialog { padding-block:8px 12px; }
+  #stripAutoDialog .motionHead { margin-bottom:0; }
+  #stripAutoDialog .motionScale { padding-bottom:4px; margin-bottom:6px; }
+  #stripAutoDialog p { margin:5px 0; }
+}

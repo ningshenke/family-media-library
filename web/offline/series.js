@@ -21,9 +21,14 @@ const offlineSeries=(()=>{
       const title=row.folder.split("/").at(-1);
       const key=sha256(row.folder);
       const total=row.chapters.filter(c=>c.number!=null).length;
+      const duplicate=new Set(),seen=new Set();
+      for(const c of row.chapters){
+        if(seen.has(c.number))duplicate.add(c.number);
+        seen.add(c.number);
+      }
       const items=row.chapters.map((c,i)=>({
         id:c.book,format:c.format,pages:c.pages,bytes:c.originalBytes,
-        series:{title,key,total,number:c.number,label:c.label,order:i,pages:c.pages,
+        series:{title,key,total,number:c.number,label:c.label,order:i,pages:c.pages,unique:!duplicate.has(c.number),
           prev:row.chapters[i-1]?.book,next:row.chapters[i+1]?.book}
       }));
       return {title,folder:row.folder,items,total};
@@ -590,7 +595,7 @@ const offlineSeries=(()=>{
       .sort((a,b)=>a.series.order-b.series.order) : [book];
     if (account!==owner || !sameLogin()) return;
     const chapters=rows.map(b=>({
-      label:b.series?.label ?? b.title,
+      label:b.series?.label ?? b.title,number:b.series?.number,
       book:stripPart(b)
     }));
     const index=rows.findIndex(b=>b.id===book.id && b.gen===book.gen);

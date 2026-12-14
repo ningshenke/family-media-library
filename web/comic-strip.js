@@ -108,11 +108,242 @@ const comicStrip = (() => {
     return {x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,
       gap:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))};
   }
+  // An explicit start is required for each session. Keep the timer, decoded
+  // page boundary and the saved reading position independent of frame rate.
+  const automatic = (()=>{
+    const rates=[40,30,24,20,16,12,10,8,6,4];
+    const settings=()=>$("stripAutoDialog");
+    const key=()=> "reader.strip.speed.v1."+(stripSource.local?"offline.":"online.")+stripSource.deviceOwner();
+    function loadRate(){
+      try{
+        const i=rates.indexOf(Number(localStorage.getItem(key())));
+        if(i>=0)return i;
+      }catch{}
+      return 4;
+    }
+    function saveRate(i){
+      try{if(stripSource.deviceOwner())localStorage.setItem(key(),String(rates[i]));}catch{}
+    }
+    function bounds(s,cross){
+      let index=s.at.index;
+      while(index<s.chapters.length-1){
+        const here=s.chapters[index],next=s.chapters[index+1];
+        if(!cross)return {index,note:"已到本话末尾"};
+        if(!stripSource.adjacent(here.book,next.book,1))break;
+        const expected=here.number==null?1:here.number+1;
+        if(next.number!==expected || s.chapters[index+2]?.number===expected ||
+            (stripSource.local && next.book.series?.unique!==true))
+          return {index,note:"下一话缺失或有多个版本，请手动选话"};
+        index++;
+      }
+      return {index,note:stripSource.tail(s.chapters[index].book)};
+    }
+    function rateText(index){
+      return rates[index]+" 秒 / 屏";
+    }
+    function label(m,now){
+      $("stripSlower").disabled=m.index===0;
+      $("stripFaster").disabled=m.index===rates.length-1;
+      $("stripPace").textContent=rateText(m.index);
+      $("stripPause").setAttribute("aria-description",rateText(m.index));
+      if(!m.end)return;
+      const t=Math.max(0,Math.ceil((m.end-now)/1000));
+      if(t===m.seconds)return;
+      m.seconds=t;
+      $("stripRemaining").textContent=Math.floor(t/60)+":"+String(t%60).padStart(2,"0");
+    }
+    function change(step){
+      const m=current?.motion;
+      if(!m)return;
+      m.index=Math.max(0,Math.min(rates.length-1,m.index+step));
+      saveRate(m.index);
+      label(m,performance.now());
+    }
+    function clear(s){
+      if(s.motion){
+        $("strip").removeAttribute("data-scrolling");
+        s.motion.screen?.release().catch(()=>{});
+        cancelAnimationFrame(s.motion.frame);
+        clearTimeout(s.motion.timer);
+        s.motion=null;
+      }
+      $("stripAutoBar").hidden=true;
+    }
+    function pause(s,note){
+      if(!s?.motion)return;
+      clear(s);
+      if(!active(s) || !$("strip").open)return;
+      locate(s);
+      $("strip").classList.remove("immersive");
+      view().focus({preventScroll:true});
+      flush(s,true);
+      if(note && !s.saveError && !s.loadError && !s.preview){
+        message(note);
+        clearTimeout(s.noteTimer);
+        s.noteTimer=setTimeout(()=>{if(active(s) && !s.jumping)errorMessage(s);},3200);
+      }
+    }
+    function tick(s,m,now){
+      if(s.motion!==m)return;
+      if(!active(s) || document.hidden || !$("strip").open || s.leaving || s.loadError || s.saveError)
+        return pause(s);
+      if(m.end && now>=m.end)return pause(s,"定时结束，已暂停滚动");
+      if(m.end && now>=m.nextLabel){label(m,now);m.nextLabel=now+1000;}
+      // Never make up lost time after a blocked frame or a page decode.
+      const elapsed=Math.max(0,Math.min(now-m.last,80));
+      m.last=now;
+      const v=view(), box=v.getBoundingClientRect();
+      let last;
+      for(const item of s.items)if(item.index<=m.limit.index)last=item;
+      if(!last)return pause(s);
+      const edge=last.node.getBoundingClientRect().bottom-box.top;
+      const final=last.index===m.limit.index && last.page===last.book.pages-1;
+      // At the end allow space for the restored controls. While waiting for
+      // the next surface, keep the viewport on the decoded image.
+      const visible=final ? Math.max(1,v.clientHeight-m.chrome) : v.clientHeight;
+      const room=edge-visible;
+      if(final && room<=1)return pause(s,m.limit.note);
+      if(room>1){
+        m.distance+=elapsed*v.clientHeight/(1000*rates[m.index]);
+        const step=Math.min(Math.floor(m.distance),Math.floor(room));
+        if(step>0){
+          v.scrollTop+=step;
+          m.distance-=step;
+        }
+      }else if(!s.loading){
+        const [next]=pending(s);
+        if(next)fill(s);
+        else if(!final && edge>2){
+          // Very short panels may fill all eight look-ahead slots.
+          m.distance+=elapsed*v.clientHeight/(1000*rates[m.index]);
+          const step=Math.min(Math.floor(m.distance),Math.floor(edge-1));
+          if(step>0){v.scrollTop+=step;m.distance-=step;}
+        }
+      }
+      if(s.motion===m)m.frame=requestAnimationFrame(time=>tick(s,m,time));
+    }
+    function start(){
+      const s=current;
+      settings().close();
+      if(!active(s) || !s.at || s.jumping || s.leaving || s.pinch || s.motion || document.hidden)return;
+      if(s.loadError || s.saveError)return errorMessage(s);
+      const index=Number($("stripSpeed").value);
+      const minutes=Number($("stripTimer").value);
+      const now=performance.now();
+      saveRate(index);
+      locate(s);
+      const m=s.motion={index,last:now,distance:0,nextLabel:now+1000,
+        chrome:Math.max(0,$("strip").clientHeight-view().clientHeight),
+        end:minutes ? now+minutes*60000 : 0,limit:bounds(s,$("stripCross").checked)};
+      clearTimeout(s.noteTimer);
+      clearTimeout(s.tapTimer);
+      s.tap=s.finger=null;
+      $("stripRemaining").textContent="";
+      $("stripPause").removeAttribute("aria-description");
+      if(minutes)m.timer=setTimeout(()=>{
+        if(s.motion===m)pause(s,"定时结束，已暂停滚动");
+      },minutes*60000);
+      label(m,now);
+      message("");
+      $("strip").classList.add("immersive");
+      $("strip").setAttribute("data-scrolling","");
+      // The Android host handles LAN HTTP. Browsers may reject screen
+      // wake requests in power-saving mode or on an insecure origin.
+      if(isSecureContext && navigator.wakeLock && !navigator.userAgent.includes("FamilyStripScreen/1")){
+        navigator.wakeLock.request("screen").then(lock=>{
+          if(s.motion===m)m.screen=lock;
+          else return lock.release();
+        }).catch(()=>{});
+      }
+      $("stripAutoBar").hidden=false;
+      $("stripPause").focus({preventScroll:true});
+      m.frame=requestAnimationFrame(time=>tick(s,m,time));
+    }
+    function rate(){
+      const text=rateText(Number($("stripSpeed").value));
+      $("stripSpeedText").textContent=text;
+      $("stripSpeed").setAttribute("aria-valuetext",text);
+    }
+    function show(){
+      const s=current;
+      if(!active(s) || !s.at || s.jumping || s.leaving || s.motion)return;
+      if(s.loadError || s.saveError)return errorMessage(s);
+      tools(false);
+      $("stripSpeed").value=String(loadRate());
+      rate();
+      $("stripCrossRow").hidden=!s.group;
+      $("stripCross").checked=false;
+      $("stripTimer").value="0";
+      settings().showModal();
+    }
+    function init(){
+      const strip=$("strip");
+      // Both readers use the same controls. Put settings before the main
+      // dialog so Android Back dismisses only the topmost sheet.
+      strip.insertAdjacentHTML("beforebegin",`
+        <dialog id="stripAutoDialog" aria-labelledby="stripAutoTitle">
+          <div class="motionHead"><h2 id="stripAutoTitle">自动滚动</h2>
+            <button id="stripAutoClose" type="button" aria-label="关闭滚动设置">×</button></div>
+          <label for="stripSpeed">滚动速度 <output id="stripSpeedText" for="stripSpeed"></output></label>
+          <input type="range" min="0" max="9" step="1" id="stripSpeed" autofocus>
+          <div class="motionScale" aria-hidden="true"><span>慢</span><span>快</span></div>
+          <label for="stripTimer">定时停止<select id="stripTimer">
+            <option value="0">不定时</option><option value="5">5 分钟</option>
+            <option value="10">10 分钟</option><option value="15">15 分钟</option>
+            <option value="30">30 分钟</option><option value="60">60 分钟</option>
+          </select></label>
+          <label id="stripCrossRow">自动进入下一话<input type="checkbox" id="stripCross"></label>
+          <p>轻点画面或切到后台即暂停。</p>
+          <button type="button" id="stripAutoStart">开始滚动</button>
+        </dialog>`);
+      $("stripZoom").insertAdjacentHTML("beforebegin",`
+        <button type="button" id="stripAuto" aria-haspopup="dialog" aria-label="自动滚动" title="自动滚动">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m5 5 7 6 7-6M5 13l7 6 7-6"/>
+          </svg>自动</button>`);
+      strip.insertAdjacentHTML("beforeend",`
+        <div id="stripAutoBar" role="group" aria-label="滚动控制" hidden>
+          <button type="button" id="stripSlower" aria-label="减慢滚动">−</button>
+          <button type="button" id="stripPause" aria-label="暂停自动滚动">
+            <span>暂停 <small id="stripRemaining"></small></span><small id="stripPace"></small>
+          </button>
+          <button type="button" id="stripFaster" aria-label="加快滚动">＋</button>
+        </div>`);
+      $("stripAuto").onclick=show;
+      $("stripAutoClose").onclick=()=>settings().close();
+      $("stripSpeed").oninput=rate;
+      $("stripAutoStart").onclick=start;
+      $("stripSlower").onclick=()=>change(-1);
+      $("stripFaster").onclick=()=>change(1);
+      $("stripPause").onclick=()=>pause(current);
+      view().addEventListener("pointerdown",()=>{
+        if(!current)return;
+        current.stopTap=!!current.motion;
+        if(current.motion)pause(current);
+      },{capture:true});
+      view().addEventListener("wheel",()=>pause(current),{passive:true});
+      strip.addEventListener("keydown",e=>{
+        if(!current?.motion || e.altKey || e.metaKey || e.ctrlKey)return;
+        if(e.key==="Escape" || e.key===" " || e.key==="MediaPause"){
+          e.preventDefault();pause(current);
+        }else if(["ArrowDown","ArrowUp","Home","End","PageDown","PageUp","+","=","-","0"].includes(e.key))pause(current);
+      });
+      window.addEventListener("blur",()=>pause(current));
+    }
+    function stop(s){
+      clear(s);
+      clearTimeout(s.noteTimer);
+      settings().close();
+    }
+    return {init,pause,stop};
+  })();
+
   function touchStart(event) {
     const s = current;
     if (!active(s) || !s.items.length || s.jumping) return;
     const [finger] = event.touches;
     if (event.touches.length===1) {
+      if(s.stopTap)return;
       s.finger = {x:finger.clientX,y:finger.clientY,time:performance.now()};
       return;
     }
@@ -198,7 +429,7 @@ const comicStrip = (() => {
     };
     pages().onlostpointercapture = ()=>{if (current) current.drag=null;};
     pages().onclick = e=>{
-      if (e.pointerType!=="touch" && !e.sourceCapabilities?.firesTouchEvents && !current?.dragged) toggleMenu();
+      if (e.pointerType!=="touch" && !e.sourceCapabilities?.firesTouchEvents && !current?.dragged && !current?.stopTap) toggleMenu();
     };
   }
 
@@ -259,7 +490,9 @@ const comicStrip = (() => {
   function reset() {
     const s = current;
     if (!s) return;
+    automatic.stop(s);
     current = null;
+    clearTimeout(s.saveTimer);
     clearTimeout(s.timer);
     clearTimeout(s.tapTimer);
     clearTimeout(s.frameTimer);
@@ -364,6 +597,8 @@ const comicStrip = (() => {
   // was read before the page was shown. Never rebase a conflicting write.
   async function flush(s, keepalive = false) {
     clearTimeout(s.timer);
+    clearTimeout(s.saveTimer);
+    s.saveTimer=null;
     // A fallback page is a preview until the reader moves away from it.
     if (s.preview && same(s.preview,s.at)) return;
     remember(s);
@@ -416,7 +651,12 @@ const comicStrip = (() => {
     s.at = at;
     clearTimeout(s.timer);
     if (crossing) flush(s);
-    else s.timer = setTimeout(()=>flush(s),340);
+    else {
+      s.timer = setTimeout(()=>flush(s),340);
+      // Smooth movement never settles. Bound unsaved progress without
+      // writing to SQLite or IndexedDB on every animation frame.
+      if(!s.saveTimer)s.saveTimer=setTimeout(()=>flush(s),5000);
+    }
   }
   function anchor(s, at) {
     const item = s.items.find(it=>it.index === at.index && it.page === at.page);
@@ -601,6 +841,7 @@ const comicStrip = (() => {
   }
   async function jump(s, index, page, imageY = 0) {
     if (!active(s) || s.jumping) return;
+    automatic.stop(s);
     const book=s.chapters[index].book;
     const detail=s.details.get(book.id);
     const preview=stripSource.local && (!s.at || s.at.book.id!==book.id) &&
@@ -657,6 +898,7 @@ const comicStrip = (() => {
   async function leave(paged = false) {
     const s = current;
     if (!active(s) || s.leaving) return;
+    automatic.stop(s);
     s.leaving = true;
     s.pinch = null;
     locate(s);
@@ -708,12 +950,14 @@ const comicStrip = (() => {
   }
   function checkpoint(){
     if (!current || !current.items.length) return;
+    automatic.pause(current);
     locate(current);
     return flush(current,true);
   }
   function init() {
     steps=comicTravel.surround($("stripIssue"),"strip");
     initSeek();
+    automatic.init();
     $("readStrip").onclick = ()=>stripSource.run(stripSource.fromPage);
     $("stripRange").onchange = e=>jump(current,current.at.index,Number(e.target.value)-1);
     $("stripRange").oninput = e=>{
@@ -727,6 +971,7 @@ const comicStrip = (() => {
     };
     $("strip").oncancel = event => {
       event.preventDefault();
+      if(current?.motion){automatic.pause(current);return;}
       if (!$("stripScaleTools").hidden) {
         tools(false);
         view().focus({preventScroll:true});
