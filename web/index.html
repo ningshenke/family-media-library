@@ -497,7 +497,14 @@
         <dialog id="chosenBooks" aria-labelledby="chosenTitle"></dialog>
         <dialog id="pickIssues" aria-labelledby="pickIssueTitle"></dialog>
         <div class="books" id="books"></div>
-        <button id="expandShelf" aria-controls="books" aria-expanded="false" hidden></button>
+        <div id="shelfFoot" hidden>
+          <div id="shelfPages" role="group" aria-label="书架翻排" hidden>
+            <button id="shelfPrevious" data-icon="left" aria-controls="books" aria-label="书架上一排"></button>
+            <span id="shelfPage" role="status" aria-live="polite" aria-atomic="true"></span>
+            <button id="shelfNext" data-icon="right" aria-controls="books" aria-label="书架下一排"></button>
+          </div>
+          <button id="expandShelf" aria-controls="books" aria-expanded="false" hidden></button>
+        </div>
         <section id="arrivals" hidden aria-label="最近入库"></section>
         <dialog id="bookPanel" aria-labelledby="bookPanelTitle">
           <div class="bookPanelHead">

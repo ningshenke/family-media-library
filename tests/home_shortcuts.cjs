@@ -27,6 +27,24 @@ async page=>{
     check(!errors.length,errors.join(","));
     return "emptyRoutesOK";
   }
+  const fold=$("#arrivals .arrivalFold[aria-expanded]");
+  if(await fold.isVisible()){
+    check(await fold.getAttribute("aria-expanded")==="false" && (await fold.innerText()).includes("4 部") &&
+      !await $(".arrivalRail").count(),"Fully shelved books repeated");
+    await click(fold);
+    check(await fold.evaluate(n=>n===document.activeElement) && await fold.getAttribute("aria-expanded")==="true",
+      "Keyboard focus left the arrivals disclosure");
+    const initial=await $(".arrivalName").allTextContents();
+    await click($(".arrivalsNav [data-kind=flip]"));
+    const last=await $(".arrivalName").allTextContents();
+    check(initial.length===2 && last.length===2 && new Set([...initial,...last]).size===4,
+      "Cannot browse all covered arrivals");
+    await click(fold);
+    check(await fold.getAttribute("aria-expanded")==="false" && !await $(".arrivalRail").count() &&
+      await $("#shelfCount").innerText()==="4 部","Collapsing removed shelf works");
+    check(!errors.length,errors.join(","));
+    return "shelvedArrivalsOK";
+  }
   const gesture=async(selector,dx,dy=0,cancel=false)=>{
     await idle();
     const prevented=await $(selector).first().evaluate((node,[dx,dy,cancel])=>{

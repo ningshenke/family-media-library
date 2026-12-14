@@ -48,7 +48,10 @@ const personalShelf = (() => {
       { passive: true },
     );
     $("shelfGroup").onchange = drawBooks;
-    $("shelfSort").onchange = $("shelfOrder").onchange = drawBooks;
+    $("shelfSort").onchange = $("shelfOrder").onchange = () => {
+      bookGallery.fold();
+      drawBooks(library.find(b => b.id === $("lastReading").dataset.book));
+    };
     const density = $("shelfDensity"), view = $("shelfView");
     const stored = localStorage.getItem("reader.shelfDensity");
     let covers = localStorage.getItem("reader.shelfCovers") === "large" ? "large" : "normal";

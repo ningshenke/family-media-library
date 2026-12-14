@@ -229,17 +229,17 @@ const room = (() => {
   }
   // Do not let a horizontal gesture activate the button underneath. A second
   // finger or a re-render invalidates the whole gesture, including its end.
-  function swipe(row,turn){
+  function swipe(row,turn,enabled=()=>true){
     let first,anchor;
     row.addEventListener("touchstart",event=>{
-      first=event.touches.length===1 ? event.touches[0] : null;
+      first=enabled() && event.touches.length===1 ? event.touches[0] : null;
       anchor=row.firstElementChild;
     },{passive:true});
     row.addEventListener("touchcancel",()=>{first=anchor=null;});
     row.addEventListener("touchend",event=>{
       const start=first,origin=anchor,last=event.changedTouches[0];
       first=anchor=null;
-      if(!start || event.touches.length || start.identifier!==last?.identifier)return;
+      if(!start || !enabled() || event.touches.length || start.identifier!==last?.identifier)return;
       const dx=last.clientX-start.clientX,dy=last.clientY-start.clientY;
       if(Math.abs(dx)<42 || Math.abs(dx)<1.6*Math.abs(dy))return;
       if(event.cancelable)event.preventDefault();

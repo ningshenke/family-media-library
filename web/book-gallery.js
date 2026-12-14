@@ -24,7 +24,11 @@ const bookGallery=(()=>{
     close();
     shelfSelection.reset();
     expanded=false;
+    anchor=null;
     preview=null;
+    $("shelfFoot").hidden=true;
+    $("shelfPage").replaceChildren();
+    $("shelfPage").removeAttribute("aria-label");
     $("expandShelf").replaceChildren();
     kind="all";
     $("libraryOrder").value="title";
@@ -44,6 +48,10 @@ const bookGallery=(()=>{
     shelfSelection.init();
     initCoverMenu();
     new ResizeObserver(()=>layoutShelf()).observe($("books"));
+    $("shelfPrevious").onclick=()=>turnShelf(-1);
+    $("shelfNext").onclick=()=>turnShelf(1);
+    room.swipe($("books"),turnShelf,()=>$("books").classList.contains("pagedShelf") &&
+      !$("collection").hidden && !$("bookPanel").open && !busy);
     $("expandShelf").onclick=()=>{
       expanded=!expanded;
       layoutShelf(true);
@@ -51,7 +59,9 @@ const bookGallery=(()=>{
         $("collectionTitle").scrollIntoView({block:"start"});
       }else{
         const grid=$("books");
-        grid.children[Number(grid.dataset.limit)]?.querySelector("button")?.focus();
+        const target=grid.children[preview.start || Number(grid.dataset.limit)];
+        target?.querySelector("button")?.focus({preventScroll:true});
+        target?.scrollIntoView({block:"nearest"});
       }
     };
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
@@ -366,7 +376,7 @@ const bookGallery=(()=>{
         info.textContent="共 "+group.chapters.filter(c=>c.number!=null).length+" 话";
     }
     if (!same) {
-      bookCovers.mount(cover,w.cover,title,main,!!group);
+      card.releaseCover=bookCovers.mount(cover,w.cover,title,main,!!group);
       if (!solo) cover.append(meter(w));
       const type=element("span",group ? "合集" : format(book),"volumeFormat");
       cover.append(type);
@@ -383,25 +393,64 @@ const bookGallery=(()=>{
     return card;
   }
 
+  // The anchor is an actual book ID, never a title or a position in a
+  // sorted list. An issue still identifies the same shelf entry when another
+  // chapter becomes the latest one. Do not write navigation to progress.
+  let anchor=null;
+  function turnShelf(direction){
+    if(!preview || expanded || $("shelfPages").hidden || $("bookPanel").open)return;
+    const limit=Number($("books").dataset.limit);
+    const pages=Math.ceil(preview.works.length/limit);
+    const page=(Math.floor(preview.start/limit)+direction+pages)%pages;
+    anchor=preview.works[page*limit].book.id;
+    layoutShelf(true);
+  }
   function layoutShelf(force=false) {
     const grid=$("books"),toggle=$("expandShelf");
     if(!grid.classList.contains("shelfGallery"))return;
     const width=grid.clientWidth;
+    // First draw may precede revealing the collection. Populate its initial
+    // cards now, but ignore subsequent notifications while the reader is open.
+    if(!width && !force)return;
     const large=$("shelfDensity").value==="large";
     const limit=large ? Math.max(2,Math.min(6,Math.floor((width+18)/185))) :
       width>=1050?7:width>=875?6:width>=710?5:width>=505?4:width>=302?3:2;
-    if(!force && +grid.dataset.limit===limit)return;
+    if(!force && +grid.dataset.limit===limit && (!preview || preview.nodes.size))return;
     grid.style.setProperty("--columns",limit);
     grid.dataset.limit=limit;
     if(!preview)return;
-    // Create only the visible row on first load. Growing or expanding the
-    // shelf preserves both the chosen resume card and loaded cover images.
-    const count=expanded ? preview.length : Math.min(limit,preview.length);
-    for(let i=grid.childElementCount;i<count;i++)grid.append(tile(preview[i],false,false));
-    for(let i=0;i<grid.childElementCount;i++)grid.children[i].hidden=i>=count;
-    toggle.hidden=preview.length<=limit;
+    const {works,nodes}=preview;
+    const at=anchor ? works.findIndex(w=>w.group ? w.subset.some(c=>c.book.id===anchor) : w.book.id===anchor) : 0;
+    if(at<0)anchor=null;
+    const page=Math.floor(Math.max(at,0)/limit),pages=Math.ceil(works.length/limit);
+    preview.start=page*limit;
+    const start=expanded?0:preview.start, end=expanded?works.length:Math.min(start+limit,works.length);
+    // Visiting more rows must not gradually mount the entire library. Reuse
+    // overlapping cards on rotation and release thumbnails that left the row.
+    for(const [index,node] of nodes){
+      if(index<start || index>=end){
+        node.releaseCover?.();
+        node.remove();
+        nodes.delete(index);
+      }
+    }
+    let before=grid.firstElementChild;
+    for(let i=start;i<end;i++){
+      let card=nodes.get(i);
+      if(!card){
+        card=tile(works[i],false,false);
+        nodes.set(i,card);
+        grid.insertBefore(card,before);
+      }else before=card.nextElementSibling;
+    }
+    $("shelfFoot").hidden=toggle.hidden=pages<2;
+    const paging=pages>1 && !expanded;
+    grid.classList.toggle("pagedShelf",paging);
+    $("shelfPages").hidden=!paging;
+    $("shelfPage").textContent=paging ? (page+1)+" / "+pages : "";
+    $("shelfPage").setAttribute("aria-label","书架第 "+(page+1)+" 排，共 "+pages+" 排");
     toggle.setAttribute("aria-expanded",String(expanded));
-    toggle.replaceChildren(element("span",expanded?"收起书架":"展开全部 "+preview.length+" 部"),
+    toggle.replaceChildren(element("span",expanded?"收起书架":"展开全部 "+works.length+" 部"),
       room.icon(expanded?"up":"down"));
   }
 
@@ -431,8 +480,9 @@ const bookGallery=(()=>{
     $("shelfCount").textContent=works.length+" 部";
     const gallery=shelf && !shelfSelection.active && !compactView();
     grid.classList.toggle("shelfGallery",gallery);
-    preview=gallery && !$("home").hidden && works.length>1 ? works : null;
-    $("expandShelf").hidden=true;
+    preview=gallery && !$("home").hidden && works.length>1 ? {works,nodes:new Map(),start:0} : null;
+    grid.classList.remove("pagedShelf");
+    $("shelfFoot").hidden=$("expandShelf").hidden=$("shelfPages").hidden=true;
     $("libraryOrder").parentElement.title=$("libraryOrder").selectedOptions[0].text;
     $("bookDensity").title=$("bookDensity").getAttribute("aria-label");
     shelfSelection.prepare();
@@ -620,7 +670,7 @@ const bookGallery=(()=>{
     }
     return comicSeries.works(eligible,query);
   }
-  return {draw,works,init,reset,close,visibility,batch,details,fold(){expanded=false;},allKinds(){kind="all";}};
+  return {draw,works,init,reset,close,visibility,batch,details,fold(){expanded=false;anchor=null;},allKinds(){kind="all";}};
 })();
 
 // Selection belongs to this account and collection. Filters only change

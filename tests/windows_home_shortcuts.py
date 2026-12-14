@@ -48,6 +48,13 @@ def exercise(root, host):
         assert admin.call("/books/" + books[titles[0]])["offset"] == 57
         assert all(admin.call("/books/" + issues[i])["revision"] == 1 for i in (1, 3))
 
+        # An unused standalone jacket should not count as an unshelved chapter.
+        for id_ in [books[t] for t in titles] + [book for number, book in issues.items() if number]:
+            admin.call("/books/" + id_ + "/shelf", "PUT", dict(on=True), 204)
+        before = {b["id"]: (b["onShelf"], b["page"]) for b in admin.call("/books")}
+        check("shelvedArrivalsOK")
+        assert before == {b["id"]: (b["onShelf"], b["page"]) for b in admin.call("/books")}
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

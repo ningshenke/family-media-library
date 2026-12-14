@@ -19,7 +19,7 @@ const homeShelf = (() => {
   const labels = {library:"书籍",videos:"影视",music:"音乐",audioBooks:"有声书"};
   const host = document.getElementById("arrivals");
   let active="library", preferred=null, page=0, columns=0, sections={}, request, unavailable=false;
-  let releases=[],catalog,latest=[];
+  let releases=[],catalog,latest=[],includeShelved=false;
 
   function artwork(node,kind,id) {
     const film=kind==="videos";
@@ -39,7 +39,7 @@ const homeShelf = (() => {
 
   function clear(signOut=false) {
     resumeDesk.reset();
-    if(signOut){preferred=null;homeLayout.reset();}
+    if(signOut){preferred=null;includeShelved=false;homeLayout.reset();}
     request?.abort();
     request=null;
     discardCards();
@@ -142,7 +142,7 @@ const homeShelf = (() => {
     // Keep keyboard order consistent with the visible shelves.
     const hasShelf=library.some(b=>b.onShelf);
     const anchor=!hasShelf && kinds.length && (!library.length || !$("lastReading").hidden)
-      ? $("home") : $("expandShelf");
+      ? $("home") : $("shelfFoot");
     if(host.previousElementSibling!==anchor)anchor.after(host);
     columns=capacity();
     if(kinds.length) {
@@ -168,8 +168,33 @@ const homeShelf = (() => {
         tab.setAttribute("aria-pressed",String(active===key));
         tabs.append(tab);
       }
-      const rows=sections[active], pages=Math.ceil(rows.length/columns);
+      const allRows=sections[active];
+      // A cover by itself is not a new chapter. A partially shelved series
+      // stays discoverable as long as any numbered issue is still missing.
+      const fresh=active!=="library" ? allRows : allRows.filter(w=>{
+        if(!w.group)return !w.book.onShelf;
+        return w.subset.some(c=>c.number!=null && !c.book.onShelf);
+      });
+      const duplicates=allRows.length-fresh.length;
+      // If other tabs exist and this one is entirely shelved, the reader
+      // explicitly switched back to Books. Show those books immediately.
+      const canFold=duplicates>0 && (fresh.length>0 || kinds.length===1);
+      const rows=canFold && !includeShelved ? fresh : allRows;
+      const pages=Math.max(1,Math.ceil(rows.length/columns));
       page=Math.min(page,pages-1);
+      let fold;
+      if(canFold){
+        const label=!fresh.length ? (includeShelved?"收起":"共 "+duplicates+" 部，均已入架") :
+          includeShelved?"隐藏已入架的 "+duplicates+" 部":"显示已入架的 "+duplicates+" 部";
+        fold=button(label,()=>{
+          includeShelved=!includeShelved;
+          page=0;
+          draw("shelved");
+        },"arrivalFold");
+        fold.dataset.kind="shelved";
+        fold.setAttribute(fresh.length?"aria-pressed":"aria-expanded",String(includeShelved));
+        fold.append(room.icon(includeShelved?"up":"down"));
+      }
       const tools=element("div","","arrivalsNav");
       const turn=step=>{
         page=(page+step+pages)%pages;
@@ -198,8 +223,16 @@ const homeShelf = (() => {
         room.swipe(rail,turn);
       }
       for(const item of rows.slice(page*columns,(page+1)*columns))rail.append(entry(item));
-      host.append(head,rail);
-      if(focus)head.querySelector('[data-kind="'+focus+'"]')?.focus({preventScroll:true});
+      // Keep the disclosure in the same position on expansion, including
+      // for keyboard users who have not visited the first cover yet.
+      if(fold && !fresh.length){
+        head.replaceChildren(head.firstElementChild,fold);
+        if(rows.length)head.append(tools);
+      }
+      host.append(head);
+      if(rows.length)host.append(rail);
+      if(fold && fresh.length)host.append(fold);
+      if(focus)host.querySelector('button[data-kind="'+focus+'"]')?.focus({preventScroll:true});
     }
     if(unavailable)host.append(button("影音入库记录未载入，点此重试",load,"quiet"));
   }
