@@ -8,7 +8,7 @@ import time
 from urllib.parse import urlsplit
 
 from android_comic_release import controls, sign_in, wait_for
-from android_session import enter_room, install_emulator_apk
+from android_session import enter_room, install_emulator_apk, tap_control
 from music_lists import detail, edit
 from windows_sound import prepare, seed
 from windows_comic_upgrade import windows_host
@@ -43,7 +43,7 @@ def exercise(root, args):
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, account)
-        wait_for(lambda: bounds("我的书架"), "signed in")
+        wait_for(lambda: bounds("书房导航"), "signed in")
         tap("音乐")
         tap("收藏")
         wait_for(lambda: bounds("1 林间"), "favorite track")
@@ -66,7 +66,7 @@ def exercise(root, args):
         print("PASS queue changed during screen-off playback and media transport advanced",flush=True)
         key("BACK")
         wait_for(lambda: bounds("书房导航"), "back to online music")
-        tap("更多")
+        tap_control(adb, "text", "我的")
         tap("有声书")
         tap("在听")
         tap("查看章节《山居笔记》")

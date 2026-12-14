@@ -150,13 +150,42 @@
           <button data-view="library" data-icon="library">书库</button>
           <button data-view="videos" data-icon="videos">视频</button>
           <button data-view="music" data-icon="music">音乐</button>
-          <button id="moreViews" aria-expanded="false" aria-controls="extraViews" data-icon="grid">更多</button>
+          <button id="moreViews" aria-haspopup="dialog" aria-expanded="false" aria-controls="memberHub" data-icon="person">我的</button>
           <div id="extraViews">
             <button data-view="audioBooks" data-icon="headset">有声书</button>
             <button data-view="sources" data-icon="globe">外部书库</button>
             <button data-view="statistics" data-icon="chart">时长统计</button>
             <button data-view="manage" id="manageTab" data-icon="settings">管理</button>
           </div>
+          <dialog id="memberHub" aria-label="我的">
+            <div class="memberHeader">
+              <span id="memberBadge" aria-hidden="true"></span>
+              <div><h2 id="hubName"></h2><span id="memberRole"></span></div>
+              <button id="closeMember" aria-label="关闭我的面板" data-icon="close" autofocus></button>
+            </div>
+            <div class="memberBody">
+              <div id="memberShortcuts">
+                <button data-view="bookmarkLibrary" data-icon="bookmark">我的书签</button>
+                <button data-view="noteLibrary" data-icon="note">我的笔记</button>
+              </div>
+              <div class="memberDownloads">
+                <a href="/offline/" data-icon="download">离线书房</a>
+                <a href="/offline/?media=1" data-icon="film">离线影音</a>
+              </div>
+              <div class="memberSettings">
+                <div class="memberPreference">
+                  <span>底栏收听入口</span>
+                  <div id="listenPreference" role="group" aria-label="底栏收听入口">
+                    <button data-pin="music" aria-label="将音乐放到底栏">音乐</button>
+                    <button data-pin="audioBooks" aria-label="将有声书放到底栏">有声书</button>
+                  </div>
+                </div>
+                <div id="memberServices"></div>
+              </div>
+              <div id="memberAccount"></div>
+              <div id="preferenceStatus" role="status" class="visuallyHidden"></div>
+            </div>
+          </dialog>
         </nav>
         <div class="offlineLinks">
           <a href="/offline/" data-icon="download">离线书房</a>
@@ -183,10 +212,8 @@
       <button id="findBooks" type="button" class="quiet" hidden>返回书库</button>
       <details id="profileMenu" class="flyout">
         <summary aria-label="我的账号"><span id="avatar"></span><span id="owner"></span></summary>
-        <div>
+        <div id="profileActions">
           <button id="changeMyPassword" data-icon="key">修改我的密码</button>
-          <a href="/offline/" data-icon="download">离线书房</a>
-          <a href="/offline/?media=1" data-icon="film">离线影音</a>
           <button id="logout" data-icon="exit" hidden>退出登录</button>
         </div>
       </details>

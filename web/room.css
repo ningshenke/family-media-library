@@ -98,7 +98,6 @@ main { max-width:1500px; margin:0 auto; padding:0 var(--page-gap) 80px; }
 .flyout > summary::-webkit-details-marker { display:none; }
 .flyout > div { display:flex; flex-direction:column; position:absolute; z-index:12; min-width:176px; width:max-content; max-width:calc(100vw - 32px); top:calc(100% + 8px); right:0; padding:6px; border:1px solid var(--line); background:var(--surface); box-shadow:0 10px 42px #102e2421; border-radius:14px; }
 .flyout > div > :is(button,a) { height:42px; font-size:14px; padding:0 12px; border-radius:7px; }
-#profileMenu a { display:none; }
 
 /* Collections */
 .titleRow,.readerTools,.actions { flex-wrap:wrap; }
@@ -271,20 +270,67 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   #rail { inset:auto 0 0; width:100%; height:auto; overflow:visible; border:0; border-top:1px solid var(--line); box-shadow:0 -3px 16px #17352b06; }
   #rail .bar { display:block; padding:0; min-height:0; }
   #rail .brand,#rail .offlineLinks { display:none; }
-  #profileMenu a { display:flex; }
   #navigation { flex-direction:row; gap:0; padding:4px 5px calc(4px + env(safe-area-inset-bottom)); }
-  #navigation > button, #navigation #moreViews { display:flex; flex:1; flex-direction:column; justify-content:center; height:57px; gap:5px; font-size:12px; padding:0; }
-  #navigation > button[aria-current=page], #navigation:has(#extraViews [aria-current=page]) #moreViews { background:transparent; color:#116251; font-weight:700; }
-  #navigation > button[aria-current=page] svg { stroke-width:2.4; }
-  #extraViews { position:absolute; bottom:calc(100% + 10px); right:12px; padding:8px; gap:0; border:1px solid var(--line); border-radius:15px; background:white; box-shadow:0 12px 60px #142b282e; }
-  #extraViews::before, #moreViews[aria-expanded=false] + #extraViews { display:none; }
-  #extraViews button { min-width:172px; }
+  #navigation > button, #navigation #moreViews { display:flex; flex:1; flex-direction:column; justify-content:center; height:57px; gap:2px; font-size:12px; padding:0; color:#586863; }
+  #navigation > button svg { width:50px; height:29px; padding:4px 13px; border-radius:18px; }
+  #navigation > button[aria-current=page], #navigation:has(#memberHub [aria-current=page]) #moreViews { background:transparent; color:#105b49; font-weight:700; }
+  #navigation > button[aria-current=page] svg, #navigation:has(#memberHub [aria-current=page]) #moreViews svg { background:#d9efe4; stroke-width:2.2; }
+  #extraViews { display:none; }
+
+  /* Personal shortcuts, downloads and per-device navigation */
+  body:has(#memberHub[open]) { overflow:hidden; }
+  #memberHub {
+    position:fixed; inset:auto 0 0; width:min(100%,500px); max-width:none; margin:auto auto 0;
+    max-height:calc(100vh - 12px); max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));
+    border:0; padding:0; border-radius:24px 24px 0 0; background:#f3f5f2; color:#1d302e;
+    overflow:auto; overscroll-behavior:contain; box-shadow:0 -12px 52px #13261c24;
+  }
+  #memberHub::backdrop { background:#0c241f80; }
+  .memberHeader {
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; padding:22px 18px;
+    background:linear-gradient(95deg,#0b3b35f7,#10443cd6 46%,#12362c3b),url(/reading-room.webp) center 62%/cover; color:white;
+  }
+  #memberBadge { display:grid; place-items:center; width:50px; height:50px; background:#f7e3bd; color:#75451d; font-size:22px; font-weight:650; border-radius:50%; }
+  #hubName { margin:0 0 3px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:21px; line-height:1.35; font-family:inherit; }
+  #memberRole { color:#e0efe8; font-size:13px; }
+  #memberHub #closeMember { width:44px; height:44px; border-radius:50%; justify-content:center; color:white; background:#0e302c99; }
+  .memberBody { padding:0 14px calc(16px + env(safe-area-inset-bottom)); }
+  #memberShortcuts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:14px 0 12px; }
+  #memberShortcuts button { flex-direction:column; justify-content:center; color:#223934; font-size:13px; padding:0; gap:7px; height:80px; }
+  #memberShortcuts svg { width:44px; height:44px; padding:11px; background:#dceee5; color:#136754; border-radius:15px; }
+  #memberShortcuts [data-view=bookmarkLibrary] svg { background:#f6e6d4; color:#a05727; }
+  #memberShortcuts [data-view=noteLibrary] svg { background:#e4e8f5; color:#465e95; }
+  #memberShortcuts [data-view=statistics] svg { background:#e8e4ef; color:#755988; }
+  .memberDownloads, .memberSettings, #memberAccount { background:white; border-radius:15px; }
+  .memberDownloads, #memberAccount { display:flex; align-items:center; }
+  .memberDownloads a, #memberAccount button { flex:1; gap:9px; height:54px; justify-content:center; font-size:14px; color:#284a42; text-decoration:none; }
+  .memberDownloads a + a, #memberAccount button + button { border-left:1px solid #edf0ee; border-radius:0 15px 15px 0; }
+  .memberDownloads a:active { background:var(--soft); }
+  .memberSettings { margin:12px 0; }
+  .memberPreference { padding:9px 14px; font-size:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
+  #listenPreference { display:flex; padding:3px; background:#edf2ee; border-radius:12px; }
+  #listenPreference button { height:44px; min-width:62px; padding:0 10px; justify-content:center; font-size:14px; }
+  #listenPreference button[aria-pressed=true] { background:white; color:#105c48; font-weight:650; box-shadow:0 1px 5px #24392d1c; }
+  #memberServices button { width:100%; height:53px; border-top:1px solid #edf0ee; border-radius:0; font-size:14px; color:#284a42; gap:10px; }
+  #memberServices button::after { content:""; width:6px; height:6px; border:solid #82918b; border-width:1.5px 1.5px 0 0; transform:rotate(45deg); margin:0 4px 0 auto; }
+  #memberAccount #logout { color:#9b4538; }
+  #preferenceStatus:not(.visuallyHidden):not(:empty) { margin-top:10px; font-size:13px; }
   #roomBar { min-height:70px; margin-bottom:20px; }
   #familySearchForm { width:min(80%,440px); }
   #account { grid-template-columns:1fr 1fr; }
   .auth { width:82%; }
   .loginBrand { font-size:18px; }
   #shelfOptions > div { right:-120px; }
+}
+@media (min-width:640px) and (max-width:900px) and (max-height:520px) {
+  #memberHub { width:min(100%,752px); }
+  .memberHeader { padding-block:12px; }
+  .memberBody { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; padding-top:12px; }
+  #memberShortcuts { padding:0; }
+  .memberSettings { grid-column:2; grid-row:1 / span 2; margin:0; }
+  #memberAccount, #preferenceStatus { grid-column:1 / -1; }
+  #memberHub .memberDownloads { align-self:end; }
+  #preferenceStatus:empty { display:none; }
 }
 @media (max-width:720px) {
   :root { --page-gap:16px; }

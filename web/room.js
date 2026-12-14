@@ -5,6 +5,7 @@ const room = (() => {
     left: "m15 5-7 7 7 7",
     right: "m9 5 7 7-7 7",
     list: "M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11",
+    person: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2Z",
     home: "M3 10l9-7 9 7v10H15v-7H9v7H3Z",
     play: "M8 5v14l11-7Z",
     pause: "M8 5v14M16 5v14",
@@ -61,8 +62,105 @@ const room = (() => {
     node.prepend(icon(node.dataset.icon));
   }
 
-  function more(open) {
-    $("moreViews").setAttribute("aria-expanded", String(open));
+  const compact=matchMedia("(max-width:900px)");
+  const hub=document.getElementById("memberHub"),profile=document.getElementById("profileMenu");
+  const accountButton=profile.querySelector("summary");
+  const nav=document.getElementById("navigation"),shortcut=document.getElementById("moreViews");
+  const entry=name=>nav.querySelector('button[data-view="'+name+'"]');
+  const pinKey=()=>user ? "reader.navigation.audio."+user.id : null;
+  let owner, pinned="music";
+  function loadPin(){
+    const key=pinKey();
+    if(owner===key)return;
+    owner=key;
+    pinned="music";
+    if(key)try{
+      if(localStorage.getItem(key)==="audioBooks")pinned="audioBooks";
+    }catch{}
+    placeAudio();
+  }
+  function placeAudio(){
+    const useBooks=compact.matches && pinned==="audioBooks";
+    const chosen=entry(useBooks?"audioBooks":"music");
+    if(chosen.nextElementSibling!==shortcut)shortcut.before(chosen);
+    const other=entry(useBooks?"music":"audioBooks");
+    const list=compact.matches ? $("memberShortcuts") : $("extraViews");
+    if(list.firstElementChild!==other)list.prepend(other);
+    for(const button of $("listenPreference").children)
+      button.setAttribute("aria-pressed",String(button.dataset.pin===pinned));
+  }
+  function expanded(value){
+    shortcut.setAttribute("aria-expanded",String(value));
+    if(compact.matches)accountButton.setAttribute("aria-expanded",String(value));
+    else accountButton.removeAttribute("aria-expanded");
+  }
+  function closeHub(){
+    if(hub.open)hub.close();
+    expanded(false);
+    for(const id of ["hubName","memberBadge","memberRole","preferenceStatus"])$(id).textContent="";
+  }
+  function layout(){
+    const wasOpen=hub.open;
+    closeHub();
+    profile.open=false;
+    // Move the actual buttons. There is one active view, one permission
+    // check and one handler per destination at every screen width.
+    if(compact.matches){
+      $("memberShortcuts").append(entry("statistics"));
+      $("memberServices").append(entry("sources"),$("manageTab"));
+      $("memberAccount").append($("changeMyPassword"),$("logout"));
+      accountButton.setAttribute("aria-haspopup","dialog");
+      accountButton.setAttribute("aria-controls",hub.id);
+    }else{
+      $("extraViews").append(entry("sources"),entry("statistics"),$("manageTab"));
+      $("profileActions").append($("changeMyPassword"),$("logout"));
+      accountButton.removeAttribute("aria-haspopup");
+      accountButton.removeAttribute("aria-controls");
+    }
+    placeAudio();
+    if(wasOpen)accountButton.focus({preventScroll:true});
+  }
+  function openHub(){
+    if(!compact.matches || !user || hub.open)return;
+    dismiss();
+    $("hubName").textContent=user.name;
+    $("memberBadge").textContent=$("avatar").textContent;
+    $("memberRole").textContent=user.admin?"家庭管理员":"家庭成员";
+    expanded(true);
+    hub.showModal();
+    $("preferenceStatus").classList.add("visuallyHidden");
+    hub.scrollTop=0;
+  }
+  function initHub(){
+    layout();
+    compact.addEventListener("change",layout);
+    shortcut.onclick=openHub;
+    accountButton.onclick=event=>{
+      if(!compact.matches)return;
+      event.preventDefault();
+      openHub();
+    };
+    hub.onclose=()=>{if(!hub.open)closeHub();};
+    hub.addEventListener("click",event=>{
+      if(event.target===hub){
+        const r=hub.getBoundingClientRect();
+        if(event.clientX<r.left || event.clientX>r.right || event.clientY<r.top || event.clientY>r.bottom)closeHub();
+        return;
+      }
+      const control=event.target.closest("button,a");
+      if(control && !control.dataset.pin)closeHub();
+    },true);
+    $("listenPreference").onclick=event=>{
+      const control=event.target.closest("[data-pin]");
+      if(!control || !user || !hub.open)return;
+      pinned=control.dataset.pin;
+      placeAudio();
+      let saved=true;
+      try{localStorage.setItem(pinKey(),pinned);}catch{saved=false;}
+      const status=$("preferenceStatus");
+      status.classList.toggle("visuallyHidden",saved);
+      status.textContent="底栏已切换到"+control.textContent+(saved?"":"，浏览器无法保存此次偏好");
+    };
   }
   function tools(open) {
     if(textTools.active()){textTools.toggle(open);return;}
@@ -84,14 +182,15 @@ const room = (() => {
     $("owner").textContent = account;
     $("avatar").textContent = Array.from(account)[0]?.toUpperCase() || "";
     dismiss();
-    more(false);
+    closeHub();
+    loadPin();
     tools(false);
   }
   function init() {
     $("speechTools").addEventListener("toggle", () => {
       if ($("speechTools").open) tools(true);
     });
-    $("moreViews").onclick = () => more($("moreViews").getAttribute("aria-expanded") !== "true");
+    initHub();
     $("toggleTools").onclick = () => tools($("toggleTools").getAttribute("aria-expanded")!=="true");
     $("closeUploader").onclick = () => {
       placeUploader(false);
@@ -99,7 +198,6 @@ const room = (() => {
     };
     document.addEventListener("click", event => {
       const target = event.target;
-      if (!target.closest("#moreViews,#extraViews")) more(false);
       const menu = target.closest(".flyout");
       dismiss(target.closest("a,button") && menu !== $("shelfOptions") ? null : menu);
     });
@@ -109,9 +207,6 @@ const room = (() => {
       if (menu) {
         dismiss();
         menu.querySelector("summary").focus();
-      } else if ($("moreViews").getAttribute("aria-expanded") === "true") {
-        more(false);
-        $("moreViews").focus();
       } else if (!$("readingOptions").hidden) {
         tools(false);
         $("toggleTools").focus();

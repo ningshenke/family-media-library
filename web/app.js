@@ -465,7 +465,7 @@ $("logout").onclick = () =>
   });
 $("navigation").onclick = (event) => {
   const view = event.target.closest("button")?.dataset.view;
-  if (view)
+  if (view && user && (view!=="manage" || user.admin))
     action(async () => {
       await leaveVideo();
       clearTimeout(scanTimer);
@@ -473,6 +473,8 @@ $("navigation").onclick = (event) => {
         $("audioScanInfo").textContent = "";
         return listening.show(view === "music");
       }
+      if (view === "noteLibrary") return openNoteLibrary();
+      if (view === "bookmarkLibrary") return openBookmarkLibrary();
       if (view === "statistics") { reading=null; panel("statistics"); return statistics.open(); }
       if (view === "sources") { reading = null; return panel("sources"); }
       if (view === "videos") return showVideos();
