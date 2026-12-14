@@ -3,7 +3,7 @@
 // The leading edge of the viewport is the reading position. Keep it attached
 // to a page while inserting or removing neighbours, including across books.
 const comicStrip = (() => {
-  let current = null, steps;
+  let current = null, steps, syncRange;
   const active = s => !!s && s === current && !!s.account && s.account === stripSource.account();
   const view = () => $("stripView");
   const pages = () => $("stripPages");
@@ -511,7 +511,8 @@ const comicStrip = (() => {
     tools(false);
     s.resize.disconnect();
     cancelRender(s);
-    $("stripPageDialog").close();
+    comicPagePicker.close();
+    syncRange(null);
     steps.update(null);
     stripSource.close();
     $("strip").close();
@@ -588,11 +589,10 @@ const comicStrip = (() => {
     return item;
   }
   function info(s, item) {
-    const range = $("stripRange");
-    range.min = (item.book.firstPage ?? 0) + 1;
-    range.max = item.book.pages;
-    range.value = item.page + 1;
-    comicTravel.fill(range);
+    const first=item.book.firstPage ?? 0,last=item.book.pages-1;
+    $("stripPrevPage").disabled=item.page<=first;
+    $("stripNextPage").disabled=item.page>=last;
+    syncRange({first,last,page:item.page,go:page=>seekPage(s,item.index,page)});
     stepControls(s,item.index);
     $("stripCount").disabled=false;
     $("stripCount").setAttribute("aria-label","跳到指定页，当前第 "+(item.page+1)+" 页");
@@ -812,53 +812,41 @@ const comicStrip = (() => {
       })};
     }));
   }
-  function initSeek() {
-    const seek=document.createElement("dialog");
-    seek.id="stripPageDialog";
-    seek.setAttribute("aria-labelledby","stripPageLabel");
-    seek.innerHTML=`<form novalidate>
-      <label id="stripPageLabel" for="stripNumber">跳到指定页</label>
-      <p id="stripPageHint"></p>
-      <input id="stripNumber" type="number" inputmode="numeric" step="1" aria-describedby="stripPageHint" required>
-      <p id="stripPageError" role="alert"></p>
-      <div><button type="button">取消</button><button class="primary" type="submit">跳转</button></div>
-    </form>`;
-    // Older Android clients close the first open dialog in document order.
-    $("strip").before(seek);
-    const input=$("stripNumber"),error=$("stripPageError");
-    seek.querySelector("button").onclick=()=>seek.close();
-    input.oninput=()=>{error.textContent="";};
-    $("stripCount").onclick=()=>{
-      const s=current;
-      if (!active(s) || !s.at || s.jumping || s.leaving)return;
-      const {book,index,page}=s.at;
-      const first=(book.firstPage ?? 0)+1,last=book.pages;
-      input.min=first;
-      input.max=last;
-      input.value=page+1;
-      error.textContent="";
-      $("stripPageHint").textContent=(s.group?s.chapters[index].label:s.name)+" · "+
-        (stripSource.local?"已下载第 ":"第 ")+first+" 至 "+last+" 页";
-      seek.querySelector("form").onsubmit=e=>{
-        e.preventDefault();
-        const n=input.valueAsNumber;
-        if (!Number.isInteger(n) || n<first || n>last) {
-          error.textContent="请输入 "+first+" 至 "+last+" 之间的整数。";
-          input.focus();
-          return;
-        }
-        seek.close();
-        if (active(s) && s.at?.index===index && !s.leaving)
-          stripSource.run(()=>jump(s,index,n-1));
+  function seekPage(s,index,page){
+    if(!active(s) || s.at?.index!==index || s.jumping || s.leaving)return;
+    const book=s.at.book;
+    if(page<(book.firstPage ?? 0) || page>=book.pages || page===s.at.page)return;
+    return stripSource.run(()=>jump(s,index,page));
+  }
+  function initSeek(){
+    const slider=$("stripRange"),count=$("stripCount");
+    const preview=document.createElement("output");
+    preview.id="stripPreview";
+    preview.hidden=true;
+    slider.after(preview);
+    syncRange=comicTravel.bindRange(slider,preview);
+    for(const step of [-1,1]){
+      const button=document.createElement("button");
+      button.type="button";
+      button.id=step===-1?"stripPrevPage":"stripNextPage";
+      button.textContent=step===-1?"上一页":"下一页";
+      button.disabled=true;
+      button.onclick=()=>{
+        const s=current;
+        if(s?.at)seekPage(s,s.at.index,s.at.page+step);
       };
-      seek.showModal();
-      input.focus();
-      input.select();
-    };
-    seek.onclose=()=>{
-      if(seek.open)return;
-      seek.querySelector("form").onsubmit=null;
-      $("stripPageHint").textContent=input.value=error.textContent="";
+      if(step===-1)count.before(button);else count.after(button);
+    }
+    count.onclick=()=>{
+      const s=current;
+      if(!active(s) || !s.at || s.jumping || s.leaving)return;
+      const {book,index,page}=s.at;
+      tools(false);
+      comicPagePicker.open({
+        first:book.firstPage ?? 0,last:book.pages-1,page,offline:!!stripSource.local,
+        title:s.group?s.chapters[index].label:s.name,
+        go:target=>seekPage(s,index,target)
+      });
     };
   }
   function showIssue(s,index) {
@@ -913,6 +901,7 @@ const comicStrip = (() => {
     showIssue(s,index);
     steps.lock();
     $("stripCount").disabled = $("stripPaged").disabled = $("stripRange").disabled = $("stripIssue").disabled = true;
+    $("stripPrevPage").disabled=$("stripNextPage").disabled=true;
     $("stripCount").textContent = "";
     message("正在载入图页…");
     try {
@@ -1014,11 +1003,6 @@ const comicStrip = (() => {
     initSeek();
     automatic.init();
     $("readStrip").onclick = ()=>stripSource.run(stripSource.fromPage);
-    $("stripRange").onchange = e=>jump(current,current.at.index,Number(e.target.value)-1);
-    $("stripRange").oninput = e=>{
-      comicTravel.fill(e.target);
-      $("stripCount").textContent = e.target.value+" / "+e.target.max;
-    };
     $("stripBack").onclick = () => stripSource.run(()=>leave());
     $("stripPaged").onclick = () => stripSource.run(()=>leave(true));
     $("strip").onclose = () => {

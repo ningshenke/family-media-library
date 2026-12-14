@@ -134,8 +134,7 @@ async page=>{
     };
     await inspect("img");
     await click(id("comicSeek"));
-    await id("comicNumber").fill("3");
-    await page.keyboard.press("Enter");
+    await click(btn("第 3 页",id("stripPageDialog")));
     await page.waitForFunction(()=>document.getElementById("position").textContent.startsWith("3 / "));
     check(!await id("comicOptions").isVisible(),"Tools blocked the new image");
     await idle();
@@ -160,7 +159,7 @@ async page=>{
       return el.width>2 && pixel[3]===255 && pixel[0]<180;
     }),"Stored PDF content missing");
     await click(id("comicSeek"));
-    await id("pdfPage").fill("2");
+    await id("stripNumber").fill("2");
     await page.keyboard.press("Enter");
     await page.waitForFunction(()=>document.getElementById("position").textContent.startsWith("2 / "));
     await click(id("seriesChapters"));

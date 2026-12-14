@@ -38,7 +38,8 @@ async page=>{
     return rect.top<=56 && rect.bottom<=innerHeight-56 && rect.height>=innerHeight-112;
   }),"Image hidden behind actions");
   await click(id("comicSeek"));
-  await id("comicNumber").fill("3");
+  check(!await id("readingOptions").isVisible(),"Page picker opened settings");
+  await id("stripNumber").fill("３");
   await page.keyboard.press("Enter");
   await position(3);
   await click(id("toggleTools"));
@@ -62,7 +63,7 @@ async page=>{
     await page.setViewportSize({width,height});
     await fit(false);
   }
-  await click(id("comicSeek"));
+  await click(id("toggleTools"));
   await id("pdfZoom").selectOption("1");
   await click(id("toggleTools"));
   const cdp=await page.context().newCDPSession(page);
@@ -82,7 +83,7 @@ async page=>{
   await cdp.detach();
   await click(id("prev"));
   await position(1);
-  await click(id("comicSeek"));
+  await click(id("toggleTools"));
   await id("pdfZoom").selectOption("1.5");
   await idle();
   await id("comicDismiss").click({position:{x:4,y:100}});
@@ -91,8 +92,7 @@ async page=>{
     return el.scrollLeft>0 && el.scrollTop>0;
   }),"Magnified page cannot pan");
   await click(id("comicSeek"));
-  await id("pdfPage").fill("2");
-  await page.keyboard.press("Enter");
+  await click(id("stripPageDialog").getByRole("button",{name:"第 2 页",exact:true}));
   await position(2);
   await idle();
   check(await id("pdfScroll").evaluate(el=>!el.scrollTop && !el.scrollLeft),"New page still panned");

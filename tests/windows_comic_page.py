@@ -51,6 +51,19 @@ def exercise(root, host):
         assert client.call(path(first))["page"] == 1
         print("PASS mixed issue controls, slider preview, single commit, same-panel crop and page changes")
 
+        with ZipFile(root / "books" / "云海长卷.cbz", "w") as package:
+            for i in range(29):
+                package.writestr(f"{i:02}.png", landscape(i))
+        assert not client.call("/books/scan", "POST")["failed"]
+        volume = next(row for row in member.call("/books") if row["title"] == "云海长卷")
+        route = "/books/" + volume["id"]
+        member.call(route + "/progress", "PUT", dict(page=14, revision=0))
+        with browser_session(guest.base, root, family["password"]) as run:
+            assert "pagePickerOK" in run(Path(__file__).with_name("comic_picker_browser.cjs"))
+        assert member.call(route)["page"] == 17
+        assert client.call(route)["revision"] == 0
+        print("PASS direct page picks, 12-page groups, cancellation, validation and isolated saves")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

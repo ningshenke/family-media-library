@@ -436,7 +436,169 @@ const comicTravel = (() => {
     range.style.setProperty("--read",fraction*100+"%");
     range.setAttribute("aria-valuetext","第 "+range.value+" 页");
   }
-  return {surround,remember,start,moved,fill};
+  // Show only the proposed page during a drag. The reader commits once on
+  // change. Cancelling the gesture must also restore the slider's value.
+  function bindRange(slider,preview){
+    let state=null;
+    function cancel(){
+      preview.hidden=true;
+      if(!state)return;
+      slider.value=state.page+1;
+      fill(slider);
+    }
+    slider.oninput=()=>{
+      fill(slider);
+      preview.textContent="第 "+slider.value+" 页";
+      preview.hidden=false;
+    };
+    slider.onchange=async()=>{
+      const target=Number(slider.value)-1;
+      const from=state;
+      preview.hidden=true;
+      if(!from || target===from.page)return;
+      try{await from.go(target);}
+      finally{if(state===from)cancel();}
+    };
+    slider.onpointercancel=slider.onblur=cancel;
+    slider.onkeydown=e=>{
+      if(e.key==="Escape" && !preview.hidden){
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      }
+    };
+    return point=>{
+      state=point;
+      preview.hidden=true;
+      slider.hidden=!point || point.first===point.last;
+      if(!point)return;
+      slider.min=point.first+1;
+      slider.max=point.last+1;
+      cancel();
+    };
+  }
+  return {surround,remember,start,moved,bindRange};
+})();
+
+// The same bounded picker is used for a single image, a comic PDF and a
+// continuously scrolling strip. Browsing the page grid is a local preview.
+const comicPagePicker=(()=>{
+  let panel,source;
+  const id=name=>document.getElementById(name);
+  function close(){
+    source=null;
+    panel?.close();
+  }
+  function init(){
+    panel=document.createElement("dialog");
+    panel.id="stripPageDialog";
+    panel.setAttribute("aria-labelledby","stripPageLabel");
+    panel.innerHTML=`<form novalidate>
+      <div class="pagePickerHead">
+        <label id="stripPageLabel" for="stripNumber">跳到指定页</label>
+        <button type="button" class="pagePickerClose" aria-label="取消">×</button>
+      </div>
+      <p id="stripPageHint"></p>
+      <div class="pagePickerEntry">
+        <input id="stripNumber" type="text" inputmode="numeric" autocomplete="off" maxlength="12"
+          aria-describedby="stripPageHint stripPageError" required>
+        <button class="primary" type="submit">跳转</button>
+      </div>
+      <p id="stripPageError" role="alert"></p>
+      <div class="pagePickerNav">
+        <button type="button" aria-label="上一组页码">‹</button>
+        <button type="button" id="pagePickerHere" title="定位当前页"></button>
+        <button type="button" aria-label="下一组页码">›</button>
+      </div>
+      <div class="pagePickerGrid" role="group" aria-label="选择页码"></div>
+    </form>`;
+    // Keep this dialog ahead of the strip for older Android Back handlers.
+    id("strip").before(panel);
+    panel.querySelector(".pagePickerClose").onclick=close;
+    panel.onclick=e=>{
+      if(e.target!==panel)return;
+      const r=panel.getBoundingClientRect();
+      if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)close();
+    };
+    panel.onclose=()=>{
+      if(panel.open)return;
+      source=null;
+      panel.querySelector("form").onsubmit=null;
+      panel.querySelector(".pagePickerGrid").replaceChildren();
+      id("stripPageHint").textContent=id("stripNumber").value=id("stripPageError").textContent="";
+    };
+  }
+  function open({title,page,first,last,offline,go}){
+    if(panel?.open)return;
+    if(!panel)init();
+    const input=id("stripNumber"),error=id("stripPageError");
+    const low=first+1,high=last+1,here=page+1;
+    const grid=panel.querySelector(".pagePickerGrid");
+    const row=panel.querySelector(".pagePickerNav");
+    const [prev,locate,next]=row.children;
+    const size=12;
+    const group=Math.floor((here-low)/size);
+    let index=group;
+    source=go;
+    const select=n=>{
+      if(!panel.open || !source)return;
+      const commit=source;
+      close();
+      if(n!==here)commit(n-1);
+    };
+    function draw(i){
+      index=i;
+      const start=low+i*size,end=Math.min(high,start+size-1);
+      prev.disabled=start===low;
+      next.disabled=end===high;
+      locate.textContent="当前第 "+here+" 页";
+      grid.replaceChildren();
+      for(let n=start;n<=end;n++){
+        const cell=document.createElement("button");
+        cell.type="button";
+        cell.textContent=String(n);
+        cell.setAttribute("aria-label","第 "+n+" 页");
+        if(n===here)cell.setAttribute("aria-current","page");
+        cell.onclick=()=>select(n);
+        grid.append(cell);
+      }
+    }
+    row.hidden=high-low<size;
+    prev.onclick=()=>draw(index-1);
+    next.onclick=()=>draw(index+1);
+    locate.onclick=()=>draw(group);
+    draw(group);
+    input.min=low;
+    input.max=high;
+    input.value=here;
+    error.textContent="";
+    input.removeAttribute("aria-invalid");
+    input.oninput=()=>{
+      error.textContent="";
+      input.removeAttribute("aria-invalid");
+    };
+    id("stripPageHint").textContent=title+" · "+(offline?"已下载第 ":"第 ")+low+" 至 "+high+" 页";
+    panel.querySelector("form").onsubmit=e=>{
+      e.preventDefault();
+      const text=input.value.normalize("NFKC").trim();
+      const n=Number(text);
+      if(!/^\d+$/.test(text) || !Number.isSafeInteger(n) || n<low || n>high){
+        error.textContent="请输入 "+low+" 至 "+high+" 之间的整数。";
+        input.setAttribute("aria-invalid","true");
+        input.focus();
+        input.select();
+        return;
+      }
+      select(n);
+    };
+    panel.showModal();
+    panel.scrollTop=0;
+    if(matchMedia("(pointer:fine)").matches){
+      input.focus();
+      input.select();
+    }
+  }
+  return {open,close};
 })();
 
 // Preserve the actual controls (and their listeners) while a comic is active.
@@ -462,15 +624,6 @@ const comicPage = (() => {
     trigger.focus({preventScroll:true});
     return true;
   }
-  function jump() {
-    if(!mode)return;
-    trigger.setAttribute("aria-expanded","true");
-    sheet.hidden=false;
-    sheet.scrollTop=0;
-    const input=id(mode==="pdf"?"pdfPage":"comicNumber");
-    input.focus();
-    input.select();
-  }
   let refresh;
   function mountDock(reader,offline,seek) {
     const dock=document.createElement("div");
@@ -492,43 +645,24 @@ const comicPage = (() => {
     dock.append(seek);
     move(id("next"),dock);
     let point=null;
-    function cancel() {
-      preview.hidden=true;
-      if (!point)return;
-      slider.value=point.page+1;
-      comicTravel.fill(slider);
-    }
-    slider.oninput=()=>{
-      comicTravel.fill(slider);
-      preview.textContent="第 "+slider.value+" 页";
-      preview.hidden=false;
-    };
-    slider.onchange=async()=>{
-      const target=Number(slider.value)-1;
+    const update=comicTravel.bindRange(slider,preview);
+    seek.onclick=()=>{
+      if(!point)return;
       const from=point;
-      preview.hidden=true;
-      if (!from || target===from.page) return;
-      try {await from.go(target);}
-      finally {if (point===from) cancel();}
-    };
-    slider.onpointercancel=slider.onblur=cancel;
-    slider.onkeydown=e=>{
-      if(e.key==="Escape" && !preview.hidden) {
-        e.preventDefault();
-        e.stopPropagation();
-        cancel();
-      }
+      fold();
+      comicPagePicker.open({
+        ...from,offline:!!offline,title:id(offline?"title":"readBook").textContent,
+        go:page=>{if(from===point && reader.isConnected && !reader.hidden)from.go(page);}
+      });
     };
     refresh=state=>{
       point=state;
       steps.update(point?.adjacent);
-      slider.hidden=!point || point.first===point.last;
-      if(!point)return;
-      slider.min=point.first+1;
-      slider.max=point.last+1;
-      cancel();
+      update(point);
+      seek.disabled=!point;
+      seek.setAttribute("aria-description","跳到指定页");
     };
-    undo.push(()=>{refresh=null;steps.remove();});
+    undo.push(()=>{comicPagePicker.close();refresh=null;steps.remove();});
     undo.unshift(()=>dock.remove());
   }
   function set(next) {
@@ -588,8 +722,7 @@ const comicPage = (() => {
     seek.id="comicSeek";
     seek.type="button";
     seek.title="跳转到指定页";
-    seek.setAttribute("aria-controls",sheet.id);
-    seek.onclick=jump;
+    seek.setAttribute("aria-haspopup","dialog");
     id("position").before(seek);
     move(id("position"),seek);
     mountDock(reader,offline,seek);

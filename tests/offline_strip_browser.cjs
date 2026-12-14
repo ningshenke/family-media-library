@@ -166,12 +166,19 @@ async page=>{
     await el("comicSurface").locator("img").waitFor({timeout:6500});
     check(await el("comicRange").evaluate(n=>n.min==="2" && n.max==="4" && n.value==="2"),
       "partial single page slider");
+    await click(el("comicSeek"));
+    const numbers=()=>el("stripPageDialog").locator(".pagePickerGrid button").allTextContents();
+    check((await numbers()).join()==="2,3,4","partial single page exposed missing pages");
+    await el("stripNumber").fill("1");await el("stripNumber").press("Enter");
+    check(await el("stripPageError").isVisible(),"partial single page accepted missing page");
+    await page.keyboard.press("Escape");
     await click(el("back"));await idle();
     check(await stillOriginal(),"Opening partial single page replaced remote anchor");
     await click(strip);
     await anchor(1,2,0);
     await click(el("stripCount"));
     check(await el("stripNumber").evaluate(n=>n.min==="2" && n.max==="4"),"partial page input bounds");
+    check((await numbers()).join()==="2,3,4" && await el("stripPrevPage").isDisabled(),"partial strip page bounds");
     await el("stripNumber").fill("5");await el("stripNumber").press("Enter");
     check(await el("stripPageError").isVisible(),"partial input accepted missing page");
     await page.keyboard.press("Escape");

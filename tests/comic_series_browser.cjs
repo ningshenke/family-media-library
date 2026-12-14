@@ -8,7 +8,7 @@ async page => {
     await el("password").fill(FIXTURE_PASSWORD);
     await el("enter").click();
     await page.locator('button[data-view="library"]').click();
-    const card = page.locator("#books .book").filter({hasText:"漫画合集"}).first();
+    const card = page.locator("#books .seriesVolume").filter({hasText:"新书名"});
     await card.waitFor();
     await card.locator(".issuePicker").click();
     await el("issueBrowser").getByRole("button",{name:"查看封面"}).waitFor();
@@ -33,11 +33,11 @@ async page => {
     await el("pdfZoom").waitFor();
     await el("toggleTools").click();
     await el("comicSeek").click();
-    const last=await el("pdfPage").getAttribute("max");
-    await el("pdfPage").fill(last);
+    const last=await el("stripNumber").getAttribute("max");
+    await el("stripNumber").fill(last);
     stage="jumping to the final page";
     await idle();
-    await el("pdfTurn").click();
+    await el("stripPageDialog").getByRole("button",{name:"跳转",exact:true}).click();
     await page.waitForFunction(n=>document.querySelector("#position").textContent.startsWith(n+" / "),last);
     stage="crossing a page boundary";
     await idle();

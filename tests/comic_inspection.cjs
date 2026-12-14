@@ -127,7 +127,7 @@ async page=>{
   await page.keyboard.press("Escape");await tick();
   assert(await saved()===pdf && await page.evaluate(()=>readingGestures.focused()),"Escape left original page");
   await cdp.detach();await page.keyboard.press("Escape");
-  await id("comicSeek").click();
+  await id("toggleTools").click();
   await id("pdfZoom").selectOption("1.5");await idle();
   await id("comicDismiss").click({position:{x:4,y:100}});
   await id("pdfScroll").evaluate(v=>v.scrollTo(70,76));await tick();
