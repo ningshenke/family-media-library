@@ -21,6 +21,27 @@ from rollback_to_0_112 import rollback
 
 
 @contextmanager
+def unpacked_pdf(root, host):
+    temp = tempfile.TemporaryDirectory(dir=root)
+    try:
+        with ZipFile(host / "pdf-runtime.zip") as package:
+            package.extractall(temp.name)
+        yield temp.name
+    finally:
+        # Test teardown terminates the server abruptly. Windows may keep the
+        # native canvas DLL mapped until the preview child sees EOF and exits.
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                temp.cleanup()
+                break
+            except PermissionError:
+                if os.name != "nt" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(.1)
+
+
+@contextmanager
 def windows_host(root, host, *, setup=False, port=0):
     # Launch only the packaged server. Never start the desktop application,
     # read its profile or let the child bind the household LAN interface.
@@ -40,9 +61,7 @@ def windows_host(root, host, *, setup=False, port=0):
         sock.bind(("127.0.0.1", port))
         port = sock.getsockname()[1]
     assert port != 5890
-    with tempfile.TemporaryDirectory(dir=root) as pdf:
-        with ZipFile(host / "pdf-runtime.zip") as package:
-            package.extractall(pdf)
+    with unpacked_pdf(root, host) as pdf:
         env.update(HOST="127.0.0.1", PORT=str(port), READER_RS_NODE=str(node),
                    READER_RS_PDF_DIR=pdf)
         guest = Client(f"http://127.0.0.1:{port}")

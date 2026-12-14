@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 const packageDir = new URL("./node_modules/pdfjs-dist/", import.meta.url);
-console.log = (...args) => console.error(...args); // keep stdout exclusively for the index.
+console.log = (...args) => console.error(...args); // reserve stdout for results.
 const { getDocument } = await import(
   new URL("legacy/build/pdf.mjs", packageDir)
 );
@@ -113,12 +113,10 @@ async function preview(doc) {
     background: "#ffffff",
     annotationMode: 0,
   }).promise;
-  process.stdout.write(canvas.toBuffer("image/jpeg", 82));
+  return canvas.toBuffer("image/jpeg", 82);
 }
 
-async function main() {
-  const thumbnail = process.argv[2] === "--preview";
-  const bytes = new Uint8Array(readFileSync(0));
+async function processDocument(bytes, thumbnail) {
   const task = getDocument({
     data: bytes,
     isEvalSupported: false,
@@ -132,8 +130,8 @@ async function main() {
     verbosity: 0,
     ...(thumbnail && { maxImageSize: 16777216, canvasMaxAreaInBytes: 67108864 }),
   });
-  const doc = await task.promise;
   try {
+    const doc = await task.promise;
     if (doc.numPages > 10000) throw Error("PDF 超过一万页");
     if (thumbnail) return await preview(doc);
     const outline = [],
@@ -199,10 +197,51 @@ async function main() {
       pages: bodies,
       reflow: bodies.some((s) => s.trim().length > 0),
     };
-    process.stdout.write(JSON.stringify(result));
+    return JSON.stringify(result);
   } finally {
     await task.destroy();
   }
+}
+// Preview requests are strictly serial. Each frame is a big-endian job
+// number and byte length, followed by a single PDF (or JPEG on stdout).
+// Never pass a slice of a shared stream buffer into PDF.js, which takes
+// ownership of the document's backing ArrayBuffer.
+async function previewStream() {
+  const header = Buffer.alloc(8);
+  let target = header, offset = 0, job = 0;
+  for await (const chunk of process.stdin) {
+    let pos = 0;
+    while (pos < chunk.length) {
+      const count = Math.min(target.length - offset, chunk.length - pos);
+      target.set(chunk.subarray(pos, pos + count), offset);
+      offset += count;
+      pos += count;
+      if (offset !== target.length) continue;
+      offset = 0;
+      if (target === header) {
+        const length = header.readUInt32BE(4);
+        if (header.readUInt32BE(0) !== ++job || !length || length > 96 * 1024 * 1024)
+          throw Error("预览请求无效");
+        target = new Uint8Array(length);
+      } else {
+        const jpeg = await processDocument(target, true);
+        target = header;
+        if (jpeg.length > 256 * 1024) throw Error("预览过大");
+        header.writeUInt32BE(jpeg.length, 4);
+        process.stdout.write(header);
+        await new Promise((resolve, reject) => {
+          process.stdout.write(jpeg, error => error ? reject(error) : resolve());
+        });
+      }
+    }
+  }
+  if (offset || target !== header) throw Error("预览输入不完整");
+}
+
+async function main() {
+  if (process.argv[2] === "--preview-stream") return previewStream();
+  const bytes = new Uint8Array(readFileSync(0));
+  process.stdout.write(await processDocument(bytes, process.argv[2] === "--preview"));
 }
 main().catch((e) => {
   process.stderr.write(

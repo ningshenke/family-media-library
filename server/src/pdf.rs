@@ -48,34 +48,30 @@ fn component() -> PathBuf {
         .unwrap_or_else(|| FsPath::new("components").join("pdf"))
 }
 
-fn run_pdf(bytes: &[u8], preview: bool) -> Result<std::fs::File> {
-    if !bytes[..bytes.len().min(1024)]
+mod preview;
+
+fn has_header(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(1024)]
         .windows(5)
         .any(|s| s == b"%PDF-")
-    {
-        return Err(Error::bad("文件没有有效的 PDF 标头"));
-    }
+}
+
+fn pdf_command() -> Result<Command> {
     let root = component();
     if !root.join("extract.mjs").is_file() {
         return Err(Error::internal("PDF 组件目录缺失"));
     }
-    let mut input = tempfile::tempfile()?;
-    input.write_all(bytes)?;
-    input.rewind()?;
-    let mut output = tempfile::tempfile()?;
-    let mut errors = tempfile::tempfile()?;
     let mut cmd = Command::new(std::env::var_os("READER_RS_NODE").unwrap_or_else(|| "node".into()));
     cmd.arg("--max-old-space-size=320")
         .arg("--disable-warning=ExperimentalWarning")
         .arg("extract.mjs")
         .current_dir(&root)
         .env_clear();
-    let (seconds, limit) = if preview {
-        cmd.arg("--preview");
-        (12, 256 * 1024)
-    } else {
-        (120, 48 * 1024 * 1024)
-    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     for key in [
         "SystemRoot",
         "WINDIR",
@@ -89,6 +85,20 @@ fn run_pdf(bytes: &[u8], preview: bool) -> Result<std::fs::File> {
             cmd.env(key, value);
         }
     }
+    Ok(cmd)
+}
+
+fn run_pdf(bytes: &[u8]) -> Result<std::fs::File> {
+    if !has_header(bytes) {
+        return Err(Error::bad("文件没有有效的 PDF 标头"));
+    }
+    let (seconds, limit) = (120, 48 * 1024 * 1024);
+    let mut cmd = pdf_command()?;
+    let mut input = tempfile::tempfile()?;
+    input.write_all(bytes)?;
+    input.rewind()?;
+    let mut output = tempfile::tempfile()?;
+    let mut errors = tempfile::tempfile()?;
     let mut child = cmd
         .stdin(input)
         .stdout(Stdio::from(output.try_clone()?))
@@ -136,7 +146,7 @@ fn run_pdf(bytes: &[u8], preview: bool) -> Result<std::fs::File> {
 }
 
 pub fn extract(bytes: &[u8], book: &mut Book) -> Result<()> {
-    let output = run_pdf(bytes, false)?;
+    let output = run_pdf(bytes)?;
     let result: Extraction = serde_json::from_reader(output)
         .map_err(|_| Error::internal("PDF 索引子进程返回了无效结果"))?;
     if result.pages.is_empty() || result.pages.len() > 10000 {
@@ -179,16 +189,39 @@ pub struct Originals(Mutex<VecDeque<Snapshot>>);
 impl Originals {
     fn bytes(&self, db: &Connection, root: &FsPath, id: &str) -> Result<Bytes> {
         let mut cache = self.0.lock().map_err(Error::internal)?;
-        load_snapshot(db, root, id, &mut cache, false)
+        match load_snapshot(db, root, id, &mut cache, false)? {
+            Loaded::Cached(bytes) => Ok(bytes),
+            Loaded::Source(source) => Ok(source.remember(&mut cache, 3, crate::format::PDF_LIMIT)),
+        }
     }
 }
+enum Loaded {
+    Cached(Bytes),
+    Source(Snapshot),
+}
+
+impl Snapshot {
+    fn remember(self, cache: &mut VecDeque<Self>, count: usize, capacity: usize) -> Bytes {
+        let bytes = self.bytes.clone();
+        while cache.len() >= count
+            || cache.iter().map(|s| s.bytes.len()).sum::<usize>() + bytes.len() > capacity
+        {
+            if cache.pop_front().is_none() {
+                break;
+            }
+        }
+        cache.push_back(self);
+        bytes
+    }
+}
+
 fn load_snapshot(
     db: &Connection,
     root: &FsPath,
     id: &str,
     cache: &mut VecDeque<Snapshot>,
     preview: bool,
-) -> Result<Bytes> {
+) -> Result<Loaded> {
     let mut q = db.prepare(
         "SELECT l.path FROM locations l JOIN pdf_books p ON p.book=l.book
             WHERE l.book=? ORDER BY l.path",
@@ -212,9 +245,9 @@ fn load_snapshot(
             let s = cache.remove(i).expect("position exists");
             let bytes = s.bytes.clone();
             cache.push_back(s);
-            return Ok(bytes);
+            return Ok(Loaded::Cached(bytes));
         }
-        if preview && meta.len() > 96 * 1024 * 1024 {
+        if preview && meta.len() > preview::SOURCE_LIMIT as u64 {
             continue;
         }
         let Ok(raw) = read_book(root, &path) else {
@@ -223,31 +256,13 @@ fn load_snapshot(
         if digest(&raw) != id {
             continue;
         }
-        let bytes = if preview {
-            render_preview(raw)?
-        } else {
-            Bytes::from(raw)
-        };
-        let (count, capacity) = if preview {
-            (96, 8 * 1024 * 1024)
-        } else {
-            (3, crate::format::PDF_LIMIT)
-        };
-        while cache.len() >= count
-            || cache.iter().map(|s| s.bytes.len()).sum::<usize>() + bytes.len() > capacity
-        {
-            if cache.pop_front().is_none() {
-                break;
-            }
-        }
-        cache.push_back(Snapshot {
+        return Ok(Loaded::Source(Snapshot {
             id: id.into(),
             path,
             modified,
             source_size: meta.len(),
-            bytes: bytes.clone(),
-        });
-        return Ok(bytes);
+            bytes: Bytes::from(raw),
+        }));
     }
     Err(Error(
         StatusCode::NOT_FOUND,
@@ -255,18 +270,11 @@ fn load_snapshot(
     ))
 }
 
+// The reader's three original documents must survive a long preview scroll.
 #[derive(Default)]
-pub(crate) struct Previews(VecDeque<Snapshot>);
-
-// Loading the full PDFs for an eight-issue row would evict the reader's active
-// documents. Keep only small JPEGs here, keyed by content and source metadata.
-fn render_preview(raw: Vec<u8>) -> Result<Bytes> {
-    let mut jpeg = Vec::new();
-    run_pdf(&raw, true)?.read_to_end(&mut jpeg)?;
-    if !jpeg.starts_with(&[0xff, 0xd8]) || !jpeg.ends_with(&[0xff, 0xd9]) {
-        return Err(Error::bad("无法生成图页预览"));
-    }
-    Ok(jpeg.into())
+pub(crate) struct Previews {
+    cache: VecDeque<Snapshot>,
+    renderer: Option<preview::Renderer>,
 }
 
 pub async fn preview(
@@ -276,18 +284,42 @@ pub async fn preview(
 ) -> Result<Response> {
     let key = session(&headers)?;
     let root = store.books.clone();
-    // One preview subprocess at a time. A dropped request waiting in the
-    // queue costs no worker, and a running job owns its permit until exit.
+    // Keep the serial permit through source verification and rendering,
+    // but release the SQLite connection while waiting on the child.
     let mut previews = store.pdf_previews.clone().lock_owned().await;
-    let data = store
+    let auth = key.clone();
+    let (mut previews, uid, loaded) = store
         .work(move |db| {
-            let uid = user(db, &key)?.id;
+            let uid = user(db, &auth)?.id;
             crate::library::available(db, uid, &id)?;
-            let bytes = load_snapshot(db, &root, &id, &mut previews.0, true)?;
-            crate::library::available(db, user(db, &key)?.id, &id)?;
-            Ok(bytes)
+            let loaded = load_snapshot(db, &root, &id, &mut previews.cache, true)?;
+            Ok((previews, uid, loaded))
         })
         .await?;
+    let data = match loaded {
+        Loaded::Cached(bytes) => bytes,
+        Loaded::Source(mut source) => {
+            source.bytes = previews
+                .render(&store.pdf_previews, uid, &source.bytes)
+                .await?;
+            let source = store
+                .work(move |db| {
+                    crate::library::available(db, user(db, &key)?.id, &source.id)?;
+                    let unchanged = source.path.metadata().is_ok_and(|meta| {
+                        meta.len() == source.source_size && meta.modified().ok() == source.modified
+                    });
+                    if !unchanged {
+                        return Err(Error(
+                            StatusCode::NOT_FOUND,
+                            "PDF 原件已变化，请重扫书库".into(),
+                        ));
+                    }
+                    Ok(source)
+                })
+                .await?;
+            source.remember(&mut previews.cache, 96, 8 * 1024 * 1024)
+        }
+    };
     Response::builder()
         .header(header::CONTENT_TYPE, "image/jpeg")
         .header(header::CACHE_CONTROL, "private, no-store")
