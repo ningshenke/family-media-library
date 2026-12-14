@@ -26,6 +26,8 @@ const room = (() => {
     download: "M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     film: "M3 4h18v16H3ZM7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4",
     note: "M16 4H5v16h14v-8M10 14l1-4 8-8 3 3-8 8Z",
+    shelfAdd: "M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5ZM9 10h6m-3-3v6",
+    swap: "M3 8h17l-4-4m5 12H4l4 4",
     bookmark: "M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5Z",
     key: "M14 12a6 6 0 1 1-3-3L18 2h4v5h-3v3h-3Z",
     refresh: "M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5",
@@ -165,12 +167,16 @@ const room = (() => {
     });
     const actions = element("div", "", "bookFoot");
     actions.append(resume);
-    if (issue || comicFormat(last.format)) {
-      actions.append(button("连续阅读",()=>comicStrip.open(last,issue)));
-    }
+    const alternate=comicSeries.alternate(last,issue);
+    if (alternate) actions.append(alternate);
     const count = group ? comicSeries.outside(group).length : (last.onShelf ? 0 : 1);
-    if (group) add.setAttribute("aria-label","加入整套到书架");
-    if (count) actions.append(add);
+    if (count) {
+      add.title=group?"加入整套到书架":"加入书架";
+      add.setAttribute("aria-label",add.title);
+      add.classList.add("homeAdd");
+      add.replaceChildren(icon("shelfAdd"),element("span",add.textContent));
+      actions.append(add);
+    }
     const position = element("div","","readingPosition");
     const meter = element("progress","");
     meter.value = last.imageY==null ? (last.shelf?.progress ?? (page-1)/last.pages)

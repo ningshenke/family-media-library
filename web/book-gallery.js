@@ -38,6 +38,7 @@ const bookGallery=(()=>{
   }
   function init() {
     shelfSelection.init();
+    initCoverMenu();
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
     $("closeBookPanel").onclick=close;
     $("libraryOrder").onchange=drawBooks;
@@ -50,6 +51,46 @@ const bookGallery=(()=>{
       kind=tab.dataset.kind;
       drawBooks();
     };
+  }
+
+  // A long press on a cover must not also activate the book on release.
+  function initCoverMenu() {
+    const grid=$("books");
+    let press=null, held=null;
+    const menuFor=target=>target.closest(".volume .jacket")?.closest(".volume").querySelector(".volumeMenu");
+    function cancel() {
+      clearTimeout(press?.timer);
+      press=null;
+    }
+    function show(menu) {
+      cancel();
+      if (!menu.isConnected || $("bookPanel").open) return;
+      held=menu;
+      menu.click();
+    }
+    grid.addEventListener("pointerdown",event=>{
+      cancel();
+      held=null;
+      const menu=menuFor(event.target);
+      if (!menu || !event.isPrimary || event.pointerType!=="touch") return;
+      press={x:event.clientX,y:event.clientY,timer:setTimeout(()=>show(menu),520)};
+    });
+    grid.addEventListener("pointermove",event=>{
+      if (press && Math.hypot(event.clientX-press.x,event.clientY-press.y)>9) cancel();
+    });
+    for (const type of ["pointerup","pointercancel","lostpointercapture"]) grid.addEventListener(type,cancel);
+    grid.addEventListener("contextmenu",event=>{
+      const menu=menuFor(event.target);
+      if (!menu) return;
+      event.preventDefault();
+      if (menu!==held) show(menu);
+    });
+    grid.addEventListener("click",event=>{
+      if (!held || event.detail===0 || held!==menuFor(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      held=null;
+    },true);
   }
 
   async function batch(ids,command,returnHome=false) {
@@ -123,7 +164,8 @@ const bookGallery=(()=>{
       const count=w.group.chapters.filter(c=>c.number!==null).length;
       const subset=w.subset.filter(c=>c.number!==null).length;
       const limited=w.group.chapters.length!==w.subset.length;
-      const label=collection==="shelf" && !$("search").value && !personalShelf.filtered() ? "在架 " : "匹配 ";
+      const label=collection==="shelf" && !$("search").value && !personalShelf.filtered() ? "在架 " :
+        collection==="library" && kind==="reading" && !$("search").value ? "在读 " : "匹配 ";
       return limited ? (subset ? label+subset+" / "+count+" 话" : "封面") : "漫画合集 · "+count+" 话";
     }
     const {book}=w;
@@ -136,10 +178,6 @@ const bookGallery=(()=>{
   function read(w) {
     close();
     return openBook(w.book,{issue:issueOf(w)});
-  }
-  function continuous(w) {
-    close();
-    return comicStrip.open(w.book,issueOf(w));
   }
 
   // Keep the work's main picker and its download options. This index is for
@@ -157,6 +195,10 @@ const bookGallery=(()=>{
     const current=chapters.indexOf(w.recent);
     const page=Math.max(0,Math.floor(current/size));
     const grid=element("div","","quickGrid");
+    const ranges=element("div","","quickRanges");
+    ranges.setAttribute("role","group");
+    ranges.setAttribute("aria-label","分话范围");
+    if (!choosing) section.classList.add("browsingIssues");
     function entry(c) {
       const b=c.book;
       const pick=button("",()=>choosing ? shelfSelection.toggle(b.id) : read({...w,book:b,recent:c}));
@@ -165,6 +207,7 @@ const bookGallery=(()=>{
       pick.title=c.label;
       pick.append(element("span",c.number==null?"封面":String(c.number)));
       if (here) pick.setAttribute("aria-current","step");
+      else if (b.page!=null) pick.classList.add("visitedIssue");
       if (choosing) {
         if (b.onShelf) pick.disabled=true;
         else pick.dataset.choose=b.id;
@@ -178,6 +221,8 @@ const bookGallery=(()=>{
     }
     function render() {
       const start=group.selectedIndex*size;
+      for (const item of ranges.children)
+        item.setAttribute("aria-pressed",String(item.dataset.range===String(group.selectedIndex)));
       grid.replaceChildren(...chapters.slice(start,start+size).map(entry));
       if (choosing) shelfSelection.markIssues(section);
     }
@@ -187,19 +232,39 @@ const bookGallery=(()=>{
         chapters[i].number+" – "+last.number+" 话"));
     }
     group.selectedIndex=page;
-    group.hidden=chapters.length<=size;
+    // Keep the native selector for distant jumps in very long series and
+    // for batch selection. Four ranges cover 144 issues on one phone row.
+    const pages=group.length;
+    const shortcuts=!choosing && pages>1 && pages<=4;
+    group.hidden=pages<=1 || shortcuts;
     group.onchange=render;
+    if (shortcuts) {
+      for (let i=0;i<pages;i++) {
+        const first=chapters[i*size].number;
+        const last=chapters[Math.min(chapters.length,(i+1)*size)-1].number;
+        const label=first===last?String(first):first+"–"+last;
+        const go=button(label,()=>{
+          group.selectedIndex=i;
+          render();
+        });
+        go.dataset.range=i;
+        go.setAttribute("aria-label",group.options[i].text);
+        ranges.append(go);
+      }
+    }
     header.append(element("h2",choosing?"点选分话":"分话目录"));
     if (jacket) header.append(entry(jacket));
-    if (current>=0 && w.recent.book.page!=null && !group.hidden) {
-      header.append(button("上次",()=>{
+    if (current>=0 && w.recent.book.page!=null && pages>1) {
+      header.append(button(shortcuts?"定位上次":"上次",()=>{
         group.selectedIndex=page;
         render();
         grid.querySelector("[aria-current]")?.focus();
       },"quiet"));
     }
     header.append(group);
-    section.append(header,grid);
+    section.append(header);
+    if (shortcuts) section.append(ranges);
+    section.append(grid);
     render();
     return section;
   }
@@ -241,7 +306,16 @@ const bookGallery=(()=>{
     }
     actions.append(main,menu);
     if (solo) {
-      actions.prepend(button(book.page==null?"开始阅读":"继续阅读",()=>read(w),"primary"));
+      const resume=button(book.page==null?"开始阅读":"继续阅读",()=>read(w),"primary");
+      actions.prepend(resume);
+      if (book.page!=null) {
+        const p=progress(w);
+        if (p!=null) {
+          const summary=element("div","","seriesProgress");
+          summary.append(meter(w),element("span",Math.round(p*100)+"%"));
+          description.append(summary);
+        }
+      }
     } else if (collection==="library" && !compact) {
       main.classList.add("volumeName");
       main.textContent=title;
@@ -249,10 +323,22 @@ const bookGallery=(()=>{
       actions.prepend(heading);
       description.prepend(actions);
       card.classList.add("galleryTile");
+      cover.append(menu);
+      if (where) {
+        const label=recent?.number!=null ? "续读第 "+recent.number+" 话" : "续读第 "+pageOf(book)+" 页";
+        const resume=button(label,()=>read(w),"volumeResume");
+        resume.append(room.icon("right"));
+        resume.title=where;
+        resume.setAttribute("aria-label",title+"，"+label);
+        description.querySelector(".volumePosition").replaceWith(resume);
+        if (group && subset.length===group.chapters.length) info.hidden=true;
+      }
+      if (group && !info.hidden && subset.length===group.chapters.length)
+        info.textContent="共 "+group.chapters.filter(c=>c.number!=null).length+" 话";
     }
     if (!same) {
       bookCovers.mount(cover,w.cover,title,main,!!group);
-      cover.append(meter(w));
+      if (!solo) cover.append(meter(w));
       const type=element("span",group ? "合集" : format(book),"volumeFormat");
       cover.append(type);
       if (collection==="library" && (group ? subset.some(c=>c.book.onShelf) : book.onShelf)) {
@@ -279,7 +365,7 @@ const bookGallery=(()=>{
       const label=compact ? "封面" : "列表";
       $("bookDensity").replaceChildren(room.icon(compact?"grid":"list"),element("span",label));
       $("bookDensity").setAttribute("aria-label","切换到"+label);
-      if (kind!=="all") works=works.filter(w=>w.kind===kind);
+      if (kind!=="all" && kind!=="reading") works=works.filter(w=>w.kind===kind);
     }
     const byTitle=(a,b)=>names.compare(a.title,b.title) || a.position-b.position;
     const author=w=>w.book.metadata?.author || "";
@@ -301,13 +387,18 @@ const bookGallery=(()=>{
       work.duplicate=work.group && counts.get(work.title)>1;
       const current=last && (work.group ? last.group===work.group : last.id===work.book.id);
       const solo=!shelf && works.length===1 && work.group && work.subset.some(c=>c.number!=null);
-      grid.append(tile(work,current,solo));
-      if (solo) grid.append(issueIndex(work));
+      // On the reading tab the shortcut should open the current chapter,
+      // but the directory should also let readers advance to unread ones.
+      const browse=work.group && !shelf && kind==="reading" && !shelfSelection.active && !$("search").value.trim()
+        ? {...work,subset:work.group.chapters} : work;
+      grid.append(tile(browse,current,solo));
+      if (solo) grid.append(issueIndex(browse));
     }
     if (shelfSelection.active) shelfSelection.update();
     if (!works.length && !shelf && kind!=="all") {
       const box=element("div","","empty");
-      box.append(element("p","此分类中没有匹配的作品。"),
+      const emptyReading=kind==="reading" && !$("search").value.trim();
+      box.append(element("p",emptyReading?"还没有在读的作品。开始阅读后可以在这里找到它，无需加入书架。":"此分类中没有匹配的作品。"),
         button("查看全部分类",()=>{kind="all";drawBooks();}));
       grid.append(box);
     }
@@ -437,7 +528,8 @@ const bookGallery=(()=>{
     releaseCover=bookCovers.mount(top,cover,title,go,!!group);
     const actions=element("div","","overviewActions");
     actions.append(go);
-    if (group || comicFormat(book.format)) actions.append(button("连续阅读",()=>continuous(w)));
+    const alternate=comicSeries.alternate(book,issueOf(w),close);
+    if (alternate) actions.append(alternate);
     const link=element("a","下载");
     link.href=download(w);
     actions.append(link);
@@ -462,7 +554,16 @@ const bookGallery=(()=>{
     panel.scrollTop=0;
   }
 
-  return {draw,init,reset,close,visibility,batch,details,allKinds(){kind="all";}};
+  function works(eligible,query) {
+    // Filter before grouping, so a later finished chapter cannot win over
+    // the most recent one still in progress, or be selected in a batch.
+    if (collection==="library" && kind==="reading") {
+      eligible=eligible.filter(b=>b.shelf?.mark==="reading" ||
+        b.page!=null && b.shelf?.mark!=="finished" && b.shelf?.effective!=="finished");
+    }
+    return comicSeries.works(eligible,query);
+  }
+  return {draw,works,init,reset,close,visibility,batch,details,allKinds(){kind="all";}};
 })();
 
 // Selection belongs to this account and collection. Filters only change

@@ -12,19 +12,19 @@ from notebook import Client
 from windows_comic_upgrade import windows_host
 
 
-def prepare(root):
+def prepare(root, count=40):
     books = root / "books"
     folder = books / "云海行舟"
     folder.mkdir(parents=True)
     with ZipFile(folder / "封面.cbz", "w") as archive:
         archive.write(Path(__file__).resolve().parents[1] / "web/reading-room.webp", "01.webp")
-    for number in range(1, 41):
+    for number in range(1, count+1):
         if number == 2:
             (folder / "第002话.pdf").write_bytes(pdf(.62))
         else:
             with ZipFile(folder / f"第{number:03}话.cbz", "w") as archive:
                 for page in range(3):
-                    archive.writestr(f"{page}.png", picture(number * 3 + page))
+                    archive.writestr(f"{page}.png", picture((number * 3 + page) % 256))
     mixed = books / "林间漫步"
     (mixed / "第002话 秋景.下").mkdir(parents=True)
     (mixed / "第001话.pdf").write_bytes(pdf(.76))
@@ -46,13 +46,13 @@ def prepare(root):
         (books / (title + ".txt")).write_text(title+"\n第一章 初见\n"+"小船驶过了渡口。\n"*120, encoding="utf8")
 
 
-def seed(root, guest, code, login):
+def seed(root, guest, code, login, count=40):
     admin = Client(guest.base, guest.call("/auth/setup", "POST", dict(login, code=code))["token"])
     result = admin.call("/books/scan", "POST", timeout=60)
     assert not result["failed"], result
     groups = {g["folder"]: g["chapters"] for g in admin.call("/comic-series?offline=1")}
     group = groups["云海行舟"]
-    assert len(group) == 41 and group[0]["number"] is None
+    assert len(group) == count+1 and group[0]["number"] is None
     mixed = groups["林间漫步"]
     assert len(mixed) == 2 and mixed[1]["label"] == "第002话 秋景.下"
     assert mixed[1]["format"] == "comic-dir" and mixed[1]["originalBytes"] is None

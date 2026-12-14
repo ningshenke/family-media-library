@@ -67,7 +67,7 @@ const BOOKS: &str = "SELECT b.id,b.title,b.format,b.pages,p.page,s.book IS NOT N
     b.format IN ('epub','kindle','cbz','comic-dir') AND base.book IS NULL AND choice.image IS NULL,
     (SELECT j.key FROM epub_layouts e,json_each(e.page_order) j WHERE e.book=b.id AND j.value=p.page) AS display_page,
     (SELECT image_y FROM comic_positions cp WHERE cp.user_id=?1 AND cp.book=b.id AND cp.revision=p.revision),
-    row_number() OVER (ORDER BY (SELECT rowid FROM books WHERE id=b.id))
+    row_number() OVER (ORDER BY (SELECT rowid FROM books WHERE id=b.id)),coalesce(p.revision,0)
     FROM catalog b
     LEFT JOIN book_source_covers base ON base.book=b.id
     LEFT JOIN book_cover_choices choice ON choice.book=b.id AND choice.scope=CASE WHEN b.format='network' THEN ?1 ELSE 0 END LEFT JOIN shelf s ON s.book=b.id AND s.user_id=?1
@@ -133,6 +133,7 @@ pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json
                     "id": r.get::<_,String>(0)?, "title": r.get::<_,String>(1)?,
                     "format": r.get::<_,String>(2)?, "pages": r.get::<_,u32>(3)?,
                     "page": r.get::<_,Option<u32>>(4)?, "displayPage":r.get::<_,Option<u32>>(17)?,
+                    "progressRevision":r.get::<_, i64>(20)?,
                     "libraryOrder":r.get::<_,i64>(19)?, "imageY":r.get::<_,Option<u32>>(18)?, "onShelf": shelf.on_shelf, "shelf": shelf, "metadata":metadata, "cover":crate::covers::row_state(r,13)?
                 }))
             })?;

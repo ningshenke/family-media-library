@@ -39,9 +39,23 @@ def exercise(root, args):
         enter_room(adb, origin)
         sign_in(adb, account)
         wait_for(lambda: bounds("全套第 13 / 119 页"), "series progress")
+        wait_for(lambda: bounds("切到单页"), "alternate reading mode")
         tap("书库")
+        tap("在读")
+        wait_for(lambda: bounds("1 部"), "in progress works")
+        wait_for(lambda: bounds("分话目录"), "full series directory")
+        tap("37 – 40 话")
+        wait_for(lambda: bounds("第040话"), "last range")
+        tap("定位上次")
+        wait_for(lambda: bounds("第005话，"), "located current issue")
+        x, y, right, bottom = wait_for(lambda: bounds("打开《云海行舟》"), "book cover")
+        middle = [str((x+right)//2), str((y+bottom)//2)]
+        adb("shell", "input", "swipe", *middle, *middle, "720")
+        wait_for(lambda: bounds("关闭作品详情"), "long press opens details")
+        tap("关闭作品详情")
+        wait_for(lambda: bounds("分话目录"), "dismiss details without reading")
         tap("漫画")
-        wait_for(lambda: bounds("4 部作品"), "grouped titles")
+        wait_for(lambda: bounds("4 部"), "grouped titles")
         tap("切换到列表")
         tap("云海行舟的更多操作")
         tap("整套入架")
@@ -52,7 +66,7 @@ def exercise(root, args):
         tap("继续阅读")
         wait_for(lambda: bounds("单页"), "strip mode")
         wait_for(lambda: bounds("第005话"), "saved issue")
-        print("PASS Android shelf position, comic filter, list, series details, add all and resume")
+        print("PASS Android long press, in-progress library, shelf position, comic filter, list, series details, add all and resume")
 
 
 if __name__ == "__main__":

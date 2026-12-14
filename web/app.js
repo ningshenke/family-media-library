@@ -230,7 +230,7 @@ function drawBooks(selected) {
   const recent=$("home").hidden ? room.recent([]) : homeShelf.books(library,selected);
   $("catalogBar").hidden = collection === "shelf" && !library.some(b => b.onShelf) && !query && !personalShelf.filtered();
   const eligible = personalShelf.arrange(library.filter(b => collection === "library" || b.onShelf));
-  bookGallery.draw(grid,comicSeries.works(eligible,query),recent);
+  bookGallery.draw(grid,bookGallery.works(eligible,query),recent);
   if (!grid.childElementCount) {
     room.empty(grid, query, collection === "shelf", recent);
   }

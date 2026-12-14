@@ -75,6 +75,21 @@ const comicSeries = (() => {
   async function addToShelf(group) {
     await bookGallery.batch(outside(group),"add");
   }
+  // Normal open follows the latest server position. The alternate action
+  // offers just the other mode, never two buttons opening the same reader.
+  function alternate(book,issue,beforeOpen=()=>{}) {
+    if (!comicStrip.supports(book)) return null;
+    const paged=book.imageY!=null;
+    if (paged && !Number.isInteger(book.progressRevision)) return null;
+    const control=button(paged?"切到单页":"切到连读",()=>{
+      beforeOpen();
+      if (!paged) return comicStrip.open(book,issue);
+      return openBook(book,{issue,paged:true,expectedRevision:book.progressRevision});
+    },"readingAlternate");
+    control.prepend(room.icon("swap"));
+    control.title=paged?"在当前页切换到单页阅读":"从当前页开始连续阅读";
+    return control;
+  }
   function picker(group,index,subset=group.chapters,beforeOpen=()=>{}) {
     const count = subset.filter(c=>c.number!==null).length;
     const label = subset.length === group.chapters.length ? "全部 "+count+" 话" : "选话";
@@ -172,5 +187,5 @@ const comicSeries = (() => {
     const next=neighbor(state,step);
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1);
   }
-  return {reset,load,context,works,location,show,neighbor,cross,outside,addToShelf,picker};
+  return {reset,load,context,works,location,show,neighbor,cross,outside,addToShelf,picker,alternate};
 })();

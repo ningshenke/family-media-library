@@ -113,7 +113,7 @@ async page => {
   await id("back").click();
   await idle();
   for (let i=0;i<3;i++) {
-    await id("lastReading").getByRole("button",{name:"连续阅读"}).click();
+    await id("lastReading").getByRole("button",{name:i===0?"切到连读":"继续阅读",exact:true}).click();
     await page.locator("#stripPages canvas").first().waitFor();
     await idle();
     await id("stripBack").click();
