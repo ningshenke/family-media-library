@@ -138,8 +138,7 @@ const directoryRules = (() => {
       const selected = [...$("ruleResults").querySelectorAll("input:checked")].filter(input => !input.disabled).map(input => input.value);
       const folder = current.folder;
       const data = await api("/video-rules/apply","POST",{token:previewToken,selected});
-      await listVideos();
-      await loadWatchHistory(false);
+      await listVideos({refreshHistory:true});
       if ($("videoRules").open && current?.folder === folder) await load(folder,"已保存规则，并更新 " + data.applied + " 个文件的识别结果。");
     });
   }

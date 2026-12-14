@@ -15,13 +15,14 @@ function clockTime(ms) {
   );
 }
 
-async function listVideos() {
+async function listVideos({refreshHistory=false}={}) {
   if(!$("familyResults").hidden || (!$("collection").hidden && $("filmWork").open))return filmLibrary.refreshHit();
   const account = token;
   const result = await api("/videos");
   if (token !== account || $("videos").hidden) return;
   videoCatalog = result;
   drawVideos();
+  if(refreshHistory)await loadWatchHistory(false);
 }
 
 function seasonLabel(season) {
@@ -239,7 +240,7 @@ async function scanStatus(loadCatalog = false) {
     ...report.errors.map((e) => element("li", e.path + " · " + e.reason)),
   );
   filmLibrary.scan(active,report.phase === "failed" || report.failed>0);
-  if (loadCatalog || !active) await listVideos();
+  if (loadCatalog || !active) await listVideos({refreshHistory:!loadCatalog});
   if ($("videos").hidden || !user?.admin) return;
   $("startVideoScan").disabled = active;
   if (active)

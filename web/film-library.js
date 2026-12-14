@@ -77,7 +77,8 @@ const filmPosters = (()=>{
   function art(item, title, wide=false, manager=covers) {
     const box = element("span","","filmArt" + (wide ? " wideArt" : ""));
     box.setAttribute("aria-hidden","true");
-    const style = parseInt(item.id.slice(0,7),16) % 6;
+    const identity = item.versionGroup?.id || item.series?.id || item.id;
+    const style = parseInt(identity.slice(0,7),16) % 6;
     box.dataset.style = String(style);
     if (!wide) box.append(element("span",title,"posterName"));
     if (item.available) { manager.observe(box,item.id); }
@@ -399,45 +400,82 @@ const filmLibrary = (() => {
     historyControls();
   }
 
-  function history(items,before) {
-    const cards=$("watchRecentCards");
-    const previous=cards.childElementCount;
-    for (const item of items) {
-      const replay=item.positionMs===item.durationMs;
-      const verb=!item.available ? "文件暂缺" : replay ? "重新观看" : "继续观看";
-      const title=item.series?.title || item.title;
-      const episode=item.series && seasonLabel(item.series.seasonName ?? item.series.season)+" 第 "+item.series.episode+" 集";
-      const time=clockTime(item.positionMs)+" / "+clockTime(item.durationMs);
-      const caption=[episode,item.edition].filter(Boolean).join(" · ");
-      const card=button("",()=>openVideo(item,true,replay),"filmResume");
-      card.disabled=!item.available;
-      card.setAttribute("aria-label",verb+"《"+title+"》 "+caption+" "+time);
-      const info=element("span","","filmCaption");
-      info.append(element("strong",title));
-      if (caption) info.append(element("span",caption));
-      info.append(element("span",verb+"　"+time));
+  function resumeCard(item) {
+    const replay=item.durationMs>0 && item.positionMs===item.durationMs;
+    const verb=!item.available ? "文件暂缺" : replay ? "重新观看" : item.next ? "播放下一集" : "继续观看";
+    const title=titleOf(item);
+    const episode=item.series && seasonLabel(seasonOf(item))+" 第 "+item.series.episode+" 集";
+    const caption=[episode,item.versionGroup ? videoVersions.label(item) : item.edition].filter(Boolean).join(" · ");
+    const time=item.durationMs>0 ? clockTime(item.positionMs)+" / "+clockTime(item.durationMs) : "";
+    const card=button("",()=>{
+      $("watchHistory").close();
+      // Playback fetches current progress for this file again, even after a
+      // history selection or another device finishing it in the meantime.
+      return openVideo(item,true,true);
+    },"filmResume");
+    card.disabled=!item.available;
+    card.title=[title,caption].filter(Boolean).join(" · ");
+    card.setAttribute("aria-label",[verb+"《"+title+"》",caption,time].filter(Boolean).join(" "));
+    const info=element("span","","filmCaption");
+    info.append(element("strong",title));
+    if (caption) info.append(element("span",caption));
+    const line=!item.available ? verb : replay ? "已看完 · 重新观看" : item.next ? verb : "已看 "+time;
+    info.append(element("span",line,"filmTime"));
+    const art=filmPosters.art(item,title,true);
+    if (item.durationMs>0) {
+      const meter=element("progress","");
+      meter.max=item.durationMs;
+      meter.value=item.positionMs;
+      meter.setAttribute("aria-hidden","true");
+      art.append(meter);
+    }
+    card.append(art,info);
+    if (item.available) {
       const play=element("span","","filmPlay");
       play.append(room.icon("play"));
-      const meter=element("progress","");
-      meter.max=item.durationMs;meter.value=item.positionMs;meter.setAttribute("aria-hidden","true");
-      card.append(filmPosters.art(item,title,true),info,meter);
-      if (item.available) card.append(play);
-      cards.append(card);
+      card.append(play);
     }
-    cards.scrollLeft=before ? cards.children[previous]?.offsetLeft || 0 : 0;
+    return card;
   }
 
+  const wideFilms=matchMedia("(min-width:1240px)");
   function historyControls() {
-    const cards=$("watchRecentCards");
-    const count=cards.childElementCount;
-    if (!count || !cards.clientWidth) { $("filmHistoryNav").hidden=true; return; }
-    const step=cards.firstElementChild.getBoundingClientRect().width+14;
-    const visible=Math.max(1,Math.round((cards.clientWidth+14)/step));
-    const index=Math.round(cards.scrollLeft/step);
-    $("filmHistoryNav").hidden=count<=visible && $("watchMore").hidden;
-    $("filmEarlier").disabled=cards.scrollLeft<2;
-    $("filmLater").disabled=cards.scrollLeft+cards.clientWidth>=cards.scrollWidth-2;
-    $("filmHistoryPosition").textContent=(index+1)+(visible>1 ? "–"+Math.min(index+visible,count) : "")+" / "+count;
+    const cards=$("watchRecentCards"),toggle=$("filmShowAll");
+    const max=wideFilms.matches ? 3 : 2;
+    toggle.hidden=cards.childElementCount<=max;
+    const expanded=toggle.getAttribute("aria-expanded")==="true";
+    toggle.textContent=expanded ? "收起" : "展开 "+cards.childElementCount+" 部";
+    for(const [i,card] of [...cards.children].entries())card.hidden=!expanded && i>=max;
+  }
+
+  function clearHistory(){
+    $("watchHistory").close();
+    for (const id of ["watchRecentCards","watchHistoryRows"]) {
+      filmPosters.detach($(id));
+      $(id).replaceChildren();
+    }
+    $("filmShowAll").setAttribute("aria-expanded","false");
+    $("filmShowAll").hidden=$("openWatchHistory").hidden=true;
+    $("watchMore").onclick=null;
+    $("watchHistoryError").textContent="";
+  }
+
+  function history(data,before) {
+    const items=data.items.filter(item=>item.mime);
+    const log=$("watchHistoryRows");
+    const first=log.childElementCount;
+    for (const item of items) log.append(resumeCard(item));
+    if (before) {
+      if ($("watchHistory").open) log.children[first]?.focus();
+      return;
+    }
+    // A legacy host only has per-file history. Never collapse those records.
+    const picks=(data.videoWorks || items).map(resumeDesk.continueWork).filter(Boolean);
+    const resume=picks.length>0 && !!data.videoWorks;
+    $("watchHeading").textContent=resume ? "继续观看" : "最近观看";
+    $("openWatchHistory").hidden=!log.childElementCount;
+    $("watchRecentCards").replaceChildren(...(picks.length ? picks : items.slice(0,1)).map(resumeCard));
+    historyControls();
   }
 
   function choose(type) {
@@ -494,7 +532,7 @@ const filmLibrary = (() => {
     closeWork();
     filmPosters.clear();
     $("videoList").replaceChildren();
-    $("watchRecentCards").replaceChildren();
+    clearHistory();
   }
   function reset() {
     leave();
@@ -520,13 +558,19 @@ const filmLibrary = (() => {
     $("favoriteVideosOnly").onchange=()=>{filter="all";drawVideos();};
     $("closeFilmWork").onclick=closeWork;
     $("filmWork").onclose=()=>{if(!$("filmWork").open)closeWork();};
-    $("watchRecentCards").onscroll=historyControls;
-    new ResizeObserver(historyControls).observe($("watchRecentCards"));
-    for (const [id,delta] of [["filmEarlier",-1],["filmLater",1]]) $(id).onclick=()=>{
-      const cards=$("watchRecentCards");
-      cards.scrollBy({left:delta*(cards.firstElementChild.offsetWidth+14),behavior:"auto"});
+    wideFilms.addEventListener("change",historyControls);
+    $("filmShowAll").onclick=()=>{
+      const toggle=$("filmShowAll");
+      toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
+      historyControls();
     };
+    $("openWatchHistory").append(room.icon("right"));
+    $("openWatchHistory").onclick=()=>{
+      $("watchHistory").showModal();
+      $("watchHistory").scrollTop=0;
+    };
+    $("closeWatchHistory").onclick=()=>$("watchHistory").close();
     new MutationObserver(task).observe($("videoTasks"),{childList:true});
   }
-  return {init,reset,leave,enter,remember,restore,scan,draw,history,historyControls,closeWork,playFromHome,playHit,showHit,refreshHit};
+  return {init,reset,leave,enter,remember,restore,scan,draw,history,clearHistory,closeWork,playFromHome,playHit,showHit,refreshHit};
 })();

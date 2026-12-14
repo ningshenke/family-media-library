@@ -45,6 +45,15 @@ def exercise(root, args):
         wait_for(lambda: find("版本 · 群山回响"), "Back to home")
         assert cut_position(0) == 0
         print("PASS home edition panel, Back, playback and independent position", flush=True)
+        saved = cut_position(1)
+        tap("视频")
+        wait_for(lambda: find("继续观看《群山来信》 第 2 季 第 1 集"), "latest episode")
+        tap("继续观看《群山回响》 导演版")
+        wait_for(lambda: cut_position(1) > saved+400, "same version from gallery")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: find("我的片库"), "Back to gallery")
+        assert cut_position(0) == 0
+        print("PASS same director cut from video gallery, other version untouched", flush=True)
         tap("")
         adb("shell", "input", "text", "S01E02")
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")

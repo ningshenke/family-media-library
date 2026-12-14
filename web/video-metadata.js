@@ -156,8 +156,7 @@ const videoMetadata = (() => {
           });
           if (current !== record) return;
           close();
-          await listVideos();
-          await loadWatchHistory(false);
+          await listVideos({refreshHistory:true});
           notice("影片资料已保存。");
         } catch (error) {
           if (current === record) $("filmError").textContent = error.message;

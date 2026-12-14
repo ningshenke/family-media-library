@@ -26,6 +26,7 @@ pub fn record(db: &Connection, uid: i64, video: &str) -> Result<()> {
 pub struct Page {
     before: Option<i64>,
     unfinished: bool,
+    works: bool,
 }
 
 pub async fn list(
@@ -35,7 +36,18 @@ pub async fn list(
 ) -> Result<Json<Value>> {
     let key = session(&headers)?;
     store
-        .work(move |db| history_page(db, user(db, &key)?.id, page, None))
+        .work(move |db| {
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            let include_works = page.works && page.before.is_none() && !page.unfinished;
+            let Json(mut result) = history_page(&tx, uid, page, None)?;
+            // Only the first page needs the independent, per-work resume list.
+            // Share a snapshot so a concurrent progress update cannot split the two views.
+            if include_works {
+                result["videoWorks"] = Value::Array(works(&tx, uid)?);
+            }
+            Ok(Json(result))
+        })
         .await
 }
 
@@ -43,6 +55,7 @@ pub(crate) fn resume(db: &Connection, uid: i64, limit: usize) -> Result<Value> {
     let page = Page {
         before: None,
         unfinished: true,
+        works: true,
     };
     let Json(mut data) = history_page(db, uid, page, Some(limit))?;
     Ok(data["items"].take())
@@ -78,7 +91,7 @@ fn history_page(
             more = true;
             break;
         }
-        let data = history_item(row, available_only)?;
+        let data = history_item(row, page.works)?;
         items.push(data);
         cursor = Some(row.get::<_, i64>(1)?);
     }
@@ -92,13 +105,13 @@ const HISTORY: &str = "SELECT h.video,h.sequence,p.position_ms,p.duration_ms,v.t
              FROM watch_history h JOIN video_progress p ON p.user_id=h.user_id AND p.video=h.video
              JOIN video_editions v ON v.id=h.video";
 
-fn history_item(row: &rusqlite::Row<'_>, available_only: bool) -> Result<Value> {
+fn history_item(row: &rusqlite::Row<'_>, work_details: bool) -> Result<Value> {
     let video: String = row.get(0)?;
     let local: Option<String> = row.get(4)?;
     let mut data =
         json!({"id":video,"positionMs":row.get::<_,i64>(2)?,"durationMs":row.get::<_,i64>(3)?});
     if let Some(title) = local {
-        if let Some(group) = row.get::<_, Option<String>>(16)?.filter(|_| available_only) {
+        if let Some(group) = row.get::<_, Option<String>>(16)?.filter(|_| work_details) {
             data["versionGroup"] = json!({"id":group,"title":row.get::<_,String>(17)?,"label":row.get::<_,String>(18)?});
         } else if let Some(group) = row.get::<_, Option<String>>(7)? {
             data["series"] = json!({"id":group,"title":row.get::<_,String>(8)?,
@@ -107,7 +120,7 @@ fn history_item(row: &rusqlite::Row<'_>, available_only: bool) -> Result<Value> 
                 data["series"]["seasonName"] = json!(name);
             }
         }
-        if available_only {
+        if work_details {
             data["updatedAt"] = json!(row.get::<_, i64>(15)?);
         }
         data["title"] = json!(title);

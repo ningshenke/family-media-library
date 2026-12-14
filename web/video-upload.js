@@ -27,7 +27,7 @@ async function refreshVideoTasks() {
         button("完成入库", async () => {
           await api("/video-uploads/" + task.id + "/finish", "POST");
           await refreshVideoTasks();
-          await listVideos();
+          await listVideos({refreshHistory:true});
           transferMessage(task.name + " · 已入库");
         }),
       );
@@ -104,7 +104,7 @@ async function uploadSelectedVideos(files=Array.from($("videoFiles").files), res
     $("pauseVideoUpload").hidden = true;
     if (user === owner) {
       await refreshVideoTasks();
-      if (!$("videos").hidden) await listVideos();
+      if (!$("videos").hidden) await listVideos({refreshHistory:true});
     }
   }
 }

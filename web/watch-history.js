@@ -103,15 +103,19 @@ async function loadWatchHistory(shelf,before,refresh = false) {
   const request = new AbortController();
   historyRequests.set(id,request);
   const more = $("watchMore");
-  if (!shelf) more.hidden = true;
+  if (!shelf) {
+    more.disabled=true;
+    more.hidden=!before;
+    $("watchHistoryError").textContent="";
+  }
   if (!before && !refresh) {
-    if (!shelf) filmPosters.detach(cards);
+    if (!shelf) filmLibrary.clearHistory();
     else homeShelf.detach(cards);
     if(shelf)cards.classList.remove("screening");
     section.hidden = true;
     cards.replaceChildren();
   }
-  const query = new URLSearchParams({unfinished:String(shelf)});
+  const query = new URLSearchParams({works:"true"});
   if (before) query.set("before",String(before));
   try {
     const data = await api(shelf ? "/home?extended=true&works=true&chapters=true" : "/watch-history?" + query,"GET",undefined,request.signal);
@@ -125,22 +129,28 @@ async function loadWatchHistory(shelf,before,refresh = false) {
       }
       homeShelf.detach(cards);
       cards.replaceChildren(...resumeDesk.playback(data));
-    } else filmLibrary.history(data.items.filter(item=>item.mime), before);
+    } else filmLibrary.history(data,before);
     section.hidden = !cards.childElementCount && !(shelf && resumeDesk.hasHistory());
     if (shelf) { resumeDesk.layout(); nowPlaying.updateHome(); }
-    if (!shelf && data.next != null) {
-      more.hidden = false;
-      more.onclick = () => loadWatchHistory(false,data.next);
+    if (!shelf) {
+      more.hidden=data.next==null;
+      more.onclick=more.hidden ? null : () => loadWatchHistory(false,data.next);
     }
-    if (!shelf) filmLibrary.historyControls();
   } catch (error) {
     if (request.signal.aborted || !user || error.status === 404 || refresh) return;
+    if (!shelf && before) {
+      $("watchHistoryError").textContent=error.message;
+      return;
+    }
     section.hidden = false;
     const retry = button("重试",() => { message.remove(); retry.remove(); return loadWatchHistory(shelf,before); });
     const message = element("p",error.message,"meta");
     cards.append(message,retry);
     if(shelf)resumeDesk.layout();
   } finally {
-    if (historyRequests.get(id) === request) historyRequests.delete(id);
+    if (historyRequests.get(id) === request) {
+      if(!shelf)more.disabled=false;
+      historyRequests.delete(id);
+    }
   }
 }

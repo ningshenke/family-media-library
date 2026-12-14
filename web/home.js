@@ -397,5 +397,5 @@ const resumeDesk = (() => {
   }
   dialog.addEventListener("close",()=>{if(!dialog.open){release();layout();}});
   dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
-  return {reading,playback,layout,reset,hasHistory};
+  return {reading,playback,layout,reset,hasHistory,continueWork};
 })();

@@ -135,7 +135,7 @@ const videoVersions = (() => {
     const id=g?.id || Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
     const members=g ? ordered(await api("/videos?group="+encodeURIComponent(id))) : [video];
     if(g && (!members.length || members.some(v=>v.versionGroup.revision!==g.revision))){
-      await listVideos();throw Error("分组已变更，请重新打开整理窗口。");
+      await listVideos({refreshHistory:true});throw Error("分组已变更，请重新打开整理窗口。");
     }
     editor={id,group:g,catalog:[...videoCatalog],limit:20,selected:members.map(v=>({video:v,label:v.versionGroup?.label || v.edition || ""}))};
     $("versionTitle").value=g?.title || video.title;
@@ -159,7 +159,7 @@ const videoVersions = (() => {
     if(otherGroups.size && !confirm("所选原片将从「"+[...otherGroups].join("」「")+"」移入本组。只剩一份原片的旧组会拆开。继续吗？"))return;
     try{
       await api("/video-versions/"+e.id,"PUT",{title,members,expected});
-      close();await listVideos();
+      close();await listVideos({refreshHistory:true});
       notice(split?"已拆开版本组。":"已保存影片版本。");
     }catch(err){if(editor===e)$("versionStatus").textContent=err.message;}
   }
