@@ -309,6 +309,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/settings/media",get(media_settings::get).put(media_settings::update))
         .route("/api/v1/settings/pdf", get(pdf::default_mode).put(pdf::set_default))
         .route("/pdfjs/6.5.438/{*path}", get(pdf::asset))
+        .route("/strip-recovery.js",get(||async{javascript(include_str!("../../web/strip-recovery.js"))}))
         .route("/comic-series.js",get(||async{javascript(include_str!("../../web/comic-series.js"))}))
         .route("/issue-browser.js",get(||async{javascript(include_str!("../../web/issue-browser.js"))}))
         .route("/comic-strip.js",get(||async{javascript(include_str!("../../web/comic-strip.js"))}))

@@ -1,6 +1,7 @@
 "use strict";
 const stripSource = {
   account:()=>token,
+  recovery:stripRecovery,
   deviceOwner:()=>user?.id,
   supports:book=>book.format==="pdf" || comicFormat(book.format),
   adjacent:()=>true,
@@ -14,9 +15,21 @@ const stripSource = {
     if (!response.ok) throw Error("图页不可用，请检查连接或重新扫描书库");
     return response.blob();
   },
-  save:(at,detail,keepalive)=>api("/books/"+at.book.id+"/progress","PUT",{
-    revision:detail.revision,page:at.page,offset:0,imageY:at.imageY
-  },undefined,keepalive),
+  async save(at,detail,keepalive){
+    const path="/books/"+at.book.id;
+    const account=token;
+    try{
+      return await api(path+"/progress","PUT",{
+        revision:detail.revision,page:at.page,offset:0,imageY:at.imageY
+      },AbortSignal.timeout(10000),keepalive);
+    }catch(error){
+      if(error.status!==409 || token!==account)throw error;
+      // A retry after a dropped response may already be at this exact spot.
+      const check=await api(path,"GET",undefined,AbortSignal.timeout(8000)).catch(()=>null);
+      if(check?.page===at.page && check.imageY===at.imageY)return {revision:check.revision};
+      throw error;
+    }
+  },
   opened:(book,detail)=>detail.shelf && api("/books/"+book.id+"/opened","POST",{at:Date.now()}),
   start(s){
     $("stripBack").textContent=s.fromSearch ? "← 返回搜索结果" : "← 返回书房";
@@ -33,7 +46,14 @@ const stripSource = {
     issue:s.group ? {group:s.group,index:at.index} : null,page:at.page,
     fromSearch:s.fromSearch,paged:true,expectedRevision:s.details.get(at.book.id).revision
   }),
-  shelf:s=>s.fromSearch ? familySearch.back() : loadCollection(),
+  async shelf(s){
+    try{await (s.fromSearch ? familySearch.back() : loadCollection());}
+    catch(e){
+      if(!s.saveError || token!==s.account)throw e;
+      stripRecovery.show();
+      panel("collection");
+    }
+  },
   error:text=>notice(text,true),
   run:fn=>action(fn)
 };

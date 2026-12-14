@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/comic.css" />
     <script src="/vendor/js-sha256/sha256.js" defer></script>
     <script src="/comic.js" defer></script>
+    <script src="/strip-recovery.js" defer></script>
     <script src="/comic-series.js" defer></script>
     <script src="/issue-browser.js" defer></script>
     <script src="/comic-strip.js" defer></script>
@@ -378,6 +379,8 @@
         <p id="statNote" role="status"></p>
       </section>
       <section id="collection" hidden>
+        <button id="stripPending" aria-haspopup="dialog" aria-controls="stripReview" hidden></button>
+        <dialog id="stripReview" aria-labelledby="stripReviewTitle"></dialog>
         <div id="home" hidden>
           <div id="homeResume">
             <div id="homeReading">

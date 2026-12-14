@@ -504,6 +504,7 @@ const comicStrip = (() => {
     automatic.stop(s);
     current = null;
     clearTimeout(s.saveTimer);
+    clearTimeout(s.stageTimer);
     clearTimeout(s.timer);
     clearTimeout(s.tapTimer);
     clearTimeout(s.frameTimer);
@@ -604,44 +605,70 @@ const comicStrip = (() => {
   function same(a,b) {
     return a && b && a.book.id === b.book.id && a.page === b.page && a.imageY === b.imageY;
   }
-  // Serialize all writes, including immediate exits, using the revision that
-  // was read before the page was shown. Never rebase a conflicting write.
-  async function flush(s, keepalive = false) {
+  // Capture the visible position before waiting for any outstanding request.
+  // Keep each visited chapter, coalescing multiple moves within one chapter.
+  function stage(s) {
+    const at=s.at;
+    if(!at || !active(s) || (s.preview && same(s.preview,at)))return;
+    const id=at.book.id;
+    if(!s.pending.size && same(s.saved,at))return;
+    if(same(s.pending.get(id),at))return;
+    s.pending.delete(id);
+    s.pending.set(id,at);
+    if(s.journal)at.stored=s.journal.stage(at,s.details.get(id).revision);
+  }
+  function flush(s, keepalive = false) {
     clearTimeout(s.timer);
     clearTimeout(s.saveTimer);
-    s.saveTimer=null;
-    // A fallback page is a preview until the reader moves away from it.
-    if (s.preview && same(s.preview,s.at)) return;
+    clearTimeout(s.stageTimer);
+    s.saveTimer=s.stageTimer=null;
     remember(s);
-    if (s.saving) {
-      await s.saving;
-      if (active(s) && !s.saveError && !same(s.saved,s.at) && s.at) return flush(s,keepalive);
-      return;
+    stage(s);
+    if(keepalive && s.pending.size)s.keepalive=true;
+    if(!s.saving && active(s) && !s.saveError && s.pending.size){
+      s.saving=drain(s).finally(()=>{s.saving=null;s.keepalive=false;});
     }
-    if (!active(s) || s.saveError || !s.at || same(s.saved,s.at)) return;
-    const at = s.at;
-    const detail = s.details.get(at.book.id);
-    s.saving = (async () => {
+    return s.saving;
+  }
+  async function drain(s) {
+    while(active(s) && s.pending.size){
+      const at=s.pending.values().next().value;
+      const id=at.book.id,detail=s.details.get(id);
       try {
-        const saved = await stripSource.save(at,detail,keepalive,s.saved?.book.id!==at.book.id);
+        const saved=await stripSource.save(at,detail,s.keepalive,s.saved?.book.id!==id);
+        if(!active(s))return;
         Object.assign(detail,{...saved,page:at.page,offset:0,imageY:at.imageY});
-        at.book.page = at.page;
-        s.saved = at;
-      } catch (e) {
-        if (!active(s)) return;
-        s.saveError = {
-          message:"进度未保存 · "+e.message,
-          retry:e.status === 409 ? null : () => {
-            s.saveError = null;
+        at.book.page=at.page;
+        s.saved=at;
+        const next=s.pending.get(id);
+        if(same(next,at)){
+          s.pending.delete(id);
+          s.journal?.ack(at);
+        }else if(s.journal){
+          next.stored=s.journal.stage(next,saved.revision);
+        }
+      }catch(e){
+        if(!active(s))return;
+        const conflict=e.status===409;
+        const stored=s.journal && Array.from(s.pending.values()).every(p=>p.stored);
+        let reason=e.message;
+        if(s.journal){
+          reason=conflict?"另一客户端已更新进度":"连接暂时中断";
+          reason+=stored?"，本机已暂存，可回书房核对":"，本机未能暂存";
+        }
+        s.saveError={
+          message:(s.journal?"进度未保存到家庭库 · ":"进度未保存 · ")+reason,
+          retry:conflict ? null : ()=>{
+            if(!active(s) || s.saving)return;
+            s.saveError=null;
             errorMessage(s);
             flush(s);
           }
         };
         errorMessage(s);
+        return;
       }
-    })();
-    await s.saving;
-    s.saving = null;
+    }
   }
   function locate(s) {
     if (!active(s) || !s.items.length || !$("strip").open || s.pinch || s.width!==view().clientWidth) return;
@@ -664,6 +691,10 @@ const comicStrip = (() => {
     if (crossing) flush(s);
     else {
       s.timer = setTimeout(()=>flush(s),340);
+      if(s.journal && !s.stageTimer)s.stageTimer=setTimeout(()=>{
+        s.stageTimer=null;
+        stage(s);
+      },750);
       // Smooth movement never settles. Bound unsaved progress without
       // writing to SQLite or IndexedDB on every animation frame.
       if(!s.saveTimer)s.saveTimer=setTimeout(()=>flush(s),5000);
@@ -922,12 +953,13 @@ const comicStrip = (() => {
     } else {
       await stripSource.shelf(s);
     }
-    if (failed) stripSource.error(failed.message);
+    if (failed && !stripSource.recovery?.visible()) stripSource.error(failed.message);
   }
   async function open(book, issue, detail, start) {
     const account=stripSource.account();
     if (!account || current || !stripSource.supports(book)) return;
     detail ||= await stripSource.position(book);
+    await stripSource.recovery?.ready();
     if (current || stripSource.account()!==account) return;
     const group = issue?.group;
     const chapters = group?.chapters || [{book,label:book.title}];
@@ -935,6 +967,7 @@ const comicStrip = (() => {
     const name = group ? group.folder.split("/").at(-1) : book.title;
     const s = current = {
       chapters,group,name,title:document.title,account,run:0,items:[],fromSearch:!!detail.returnToSearch,
+      pending:new Map(),journal:stripSource.recovery?.journal(start?.pending),
       saved:detail.imageY == null || stripSource.local ? null : {index,book,page:detail.page,imageY:detail.imageY},
       docs:new Map(),abort:new AbortController(),details:new Map([[book.id,detail]]),
       resize:new ResizeObserver(()=>{
@@ -1002,6 +1035,7 @@ const comicStrip = (() => {
     };
     initZoom();
     window.addEventListener("pagehide",checkpoint);
+    if(stripSource.recovery)window.addEventListener("online",()=>current?.saveError?.retry?.());
     document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();});
   }
   return {init,open,reset,back,checkpoint,supports:stripSource.supports};

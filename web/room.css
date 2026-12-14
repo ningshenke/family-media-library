@@ -1414,3 +1414,42 @@ body:has(#recentActivity[open]) { overflow:hidden; }
   #watchShelfCards.mixed.screening .spotlight .mediaResume { min-height:136px; }
   #watchShelfCards.mixed .mediaInfo { row-gap:0; line-height:1.32; }
 }
+
+/* Only visible while this member has unresolved strip positions. */
+#stripPending {
+  width:100%; display:flex; align-items:center; text-align:left; gap:10px;
+  padding:12px 15px; margin:0 0 16px; background:#fff5e4; border:1px solid #f1dec0;
+  color:#77461d; border-radius:14px;
+}
+#stripPending:hover { background:#ffefd1; border-color:#e0c396; }
+#stripPending svg,#stripReview svg {
+  stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round;
+  width:20px; height:20px; flex:none; fill:none;
+}
+#stripPending svg:last-child { width:16px; margin-left:-6px; }
+#stripPending span { flex:1; min-width:0; }
+#stripPending small,#stripPending strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#stripPending small { font-size:13px; margin-top:3px; }
+#stripPending b { font-size:13px; }
+#stripReview { width:min(440px,93vw); padding:0 22px 20px; max-height:85dvh; overscroll-behavior:contain; }
+#stripReview header,#stripReview section div { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#stripReview header { padding:14px 0 6px; position:sticky; top:0; background:var(--surface); }
+#stripReview header button { padding:10px; display:grid; place-items:center; margin-right:-8px; }
+#stripReview :is(h2,h3,p) { margin:0; }
+#stripReview p:not(:empty) { color:#934516; margin:6px 0; }
+#stripReview section { padding:14px 0 0; }
+#stripReview section+section { margin-top:20px; border-top:1px solid var(--line); }
+#stripReview h3 { font-size:17px; }
+#stripReview small { color:var(--muted); display:block; margin:4px 0 12px; }
+#stripReview section div {
+  padding:9px 12px; background:var(--paper); color:var(--muted); border-radius:9px;
+  font-size:14px; font-variant-numeric:tabular-nums;
+}
+#stripReview section div:first-of-type { background:var(--soft); color:var(--accent); margin-bottom:5px; }
+#stripReview footer { display:grid; grid-template-columns:1.3fr 1fr; gap:9px; margin-top:15px; }
+#stripReview footer button { min-height:44px; padding-inline:6px; }
+@media(max-width:380px) {
+  #stripReview { padding-inline:14px; }
+  #stripPending { padding-inline:10px; gap:7px; }
+  #stripPending svg:first-child { display:none; }
+}

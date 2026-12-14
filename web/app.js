@@ -69,6 +69,7 @@ async function api(path, method = "GET", body, signal, keepalive = false) {
 }
 async function resetSession() {
   comicStrip.reset();
+  stripRecovery.disconnect();
   activityMeter.reset();
   readingAssist.reset();mediaClasses.reset();
   statistics.close();
@@ -198,6 +199,7 @@ async function loadCollection(view = collection) {
     homeShelf.clear();
     library = books;
     comicSeries.load(series, books);
+    stripRecovery.show();
     homeLayout.reset(home);
     collection = view;
     reading = null;
@@ -640,7 +642,7 @@ async function connectActivity() {
   clearTimeout(activityRetry);
   if (!key) return;
   try {
-    const identity=await api("/offline/identity", "GET", undefined, AbortSignal.timeout(10000));
+    const identity=await stripRecovery.connect(key,api("/offline/identity", "GET", undefined, AbortSignal.timeout(10000)));
     if (key!==token) return;
     readingPresets.connect(identity.instance+"/"+identity.account,key,api);
     bindSpeechAccount(identity);
