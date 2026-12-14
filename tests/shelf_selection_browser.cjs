@@ -63,16 +63,16 @@ async page=>{
     await click(id("pickMore"));
     const quickGrid=page.locator("#books .quickGrid");
     const range=page.locator("#books .quickHeading select");
-    check(await range.inputValue()==="37 – 56 话","incorrect initial issue range");
+    check(await range.inputValue()==="49–56 话","incorrect initial issue range");
     check(await quickGrid.locator("[aria-current]").isDisabled(),"already shelved issue selectable");
-    await click(button(quickGrid,"第041话"));
+    await click(button(quickGrid,"第051话"));
     await range.selectOption({index:0});
     await click(button(quickGrid,"第006话"));
     await click(id("pickReview"));
     check(await id("chosenBooks").locator("label").count()===2,"range changed selection");
     await click(button(id("chosenBooks"),"取消"));
     await click(page.locator(".quickHeading").getByRole("button",{name:"上次",exact:true}));
-    check(await button(quickGrid,"第041话").getAttribute("aria-pressed")==="true","lost issue after locating");
+    check(await button(quickGrid,"第051话").getAttribute("aria-pressed")==="true","lost issue after locating");
     await click(id("pickClear"));
     await click(card("云海行舟").locator(".pickSome"));
     await dialog.locator("input").fill("52");
@@ -114,6 +114,8 @@ async page=>{
   await id("libraryOrder").selectOption("added");
   check(!(await page.locator("#books .volume").first().innerText()).includes("云海行舟"),"wrong arrival order");
   await id("libraryOrder").selectOption("title");
+  await click(id("bookActions").locator("summary"));
+  check(await id("batchBooksOpen").isHidden(),"batch edit exposed to member");
   await click(id("folderToggle"));
   check(await id("familyQuery").isVisible() && await id("search").isHidden(),"folder search");
   await click(id("folderToggle"));

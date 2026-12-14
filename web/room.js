@@ -606,5 +606,21 @@ const room = (() => {
     }
     grid.append(box);
   }
-  return { init, panel, empty, recent, icon };
+  function libraryBack(){
+    if($("collection").hidden)return false;
+    const menu=document.querySelector("#collection .flyout[open]");
+    if(menu){
+      menu.open=false;
+      menu.querySelector("summary").focus({preventScroll:true});
+      return true;
+    }
+    if(!$("libraryUploader").hidden){
+      $("closeUploader").click();
+      return true;
+    }
+    if($("folderPanel").hidden)return false;
+    ($("folderParent").hidden ? $("folderToggle") : $("folderParent")).click();
+    return true;
+  }
+  return { init, panel, empty, recent, icon, libraryBack };
 })();

@@ -45,7 +45,6 @@ function issueDownload(group,id){
 // All entry points use the original chapter indices. Ranges and order are
 // presentation choices and never change the order used by the reader.
 const issueBrowser = (() => {
-  const size = 24;
   let releaseCover,loading,onVisible,metadata,resize;
   function close() {
     const dialog = $("issueBrowser");
@@ -333,18 +332,12 @@ const issueBrowser = (() => {
       all.hidden=!partial;
       headingLabel.textContent=partial ? "筛选结果" : "全部章节";
       const pool=visible();
-      dialog.classList.toggle("manyIssues",pool.length>size);
+      dialog.classList.toggle("manyIssues",pool.length>comicRangeSize);
       refreshCounts(pool);
       const items=pool.filter(c=>filter==="all" || (filter==="local" ? copies?.has(c.book.id) : stateOf(c)===filter));
-      ranges=[];
-      for(let i=0;i<items.length;i+=size)ranges.push(items.slice(i,i+size));
-      if(reverse)ranges.reverse().forEach(range=>range.reverse());
+      ranges=comicIssueRanges(reverse ? items.reverse() : items);
       tabs.hidden=ranges.length<2;
-      tabs.replaceChildren(...ranges.map((range,n)=>{
-        const first=range[0].number ?? range[0].label;
-        const last=range.at(-1).number ?? range.at(-1).label;
-        return button(first===last ? String(first) : first+"–"+last,()=>render(n));
-      }));
+      tabs.replaceChildren(...ranges.map(({label},n)=>button(label,()=>render(n))));
       message.textContent="";
       if(!items.length){
         grid.setAttribute("aria-label","章节");
@@ -359,7 +352,7 @@ const issueBrowser = (() => {
       else go(target);
     }
     function go(target){
-      const n=ranges.findIndex(range=>range.some(c=>c.index===target));
+      const n=ranges.findIndex(range=>range.entries.some(c=>c.index===target));
       render(Math.max(0,n),target);
     }
     function render(n,target) {
@@ -368,7 +361,7 @@ const issueBrowser = (() => {
       const tab = tabs.children[n];
       tabs.scrollLeft = tab.offsetLeft-(tabs.clientWidth-tab.offsetWidth)/2;
       grid.setAttribute("aria-label",tabs.hidden ? "章节" : "第 "+tab.textContent+" 话");
-      grid.replaceChildren(...ranges[n].map(c=>{
+      grid.replaceChildren(...ranges[n].entries.map(c=>{
         const here = c.index===index && (at!=null || inReader);
         const position = here ? at : c.book.page;
         const state = description(c.book,position);

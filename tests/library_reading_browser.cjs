@@ -10,7 +10,8 @@ async page=>{
   const library=()=>click(page.locator('#navigation [data-view="library"]'));
   const mode=async name=>{
     await click(home.locator(".homePick"));
-    await click(el("issueBrowser").getByRole("button",{name,exact:true}));
+    await el("issueBrowser").getByRole("radio",{name,exact:true}).check();
+    await click(el("issueBrowser").getByRole("button",{name:name+"打开",exact:true}));
   };
   const card=title=>page.locator("#books .volume").filter({has:page.getByRole("heading",{name:title,exact:true})});
   await page.setViewportSize({width:390,height:844});
@@ -29,20 +30,22 @@ async page=>{
     return api(path+"/progress","PUT",{revision,page:1,offset:0,...(y==null?{}:{imageY:y})});
   },[path,y]);
   await update(paths.fifth,5800);
-  await mode("切到单页");
+  await mode("单页");
   check((await read(paths.fifth)).imageY===5800 && (await el("status").innerText()).includes("另一客户端"),"overwrote a newer position");
-  await mode("切到单页");
+  await mode("单页");
   await el("readStrip").waitFor({timeout:5000});
   const paged=await read(paths.fifth);
   check(paged.page===1 && paged.imageY==null,"failed to switch to single page");
   await click(el("back"));
-  await mode("切到连读");
+  await mode("连读");
   await page.locator('#stripPages [data-page="2"][data-issue="5"]').waitFor({timeout:5000});
   await click(el("stripBack"));
   await library();await click(filter("reading"));
   const ranges=page.locator(".quickRanges button");
   await page.setViewportSize({width:320,height:680});
-  check(await ranges.count()===4,"expected four ranges");
+  check((await ranges.allTextContents()).join()==="1–24,25–48,49–72,73–96,97–120,121–136","unexpected range boundaries");
+  check(await ranges.evaluateAll(nodes=>nodes.every(n=>n.clientWidth>=n.scrollWidth &&
+    n.getBoundingClientRect().right<=innerWidth && n.offsetHeight>=44)),"range text clipped");
   await click(ranges.last());
   const end=page.locator(".quickGrid button").last();
   check((await end.innerText()).trim()==="136" && await ranges.last().getAttribute("aria-pressed")==="true",
@@ -83,6 +86,7 @@ async page=>{
   await el("search").fill("第007话");
   check(await el("books").locator(".quickGrid button").count()===1,"search widened");
   await el("search").fill("");
+  await click(el("bookActions").locator("summary"));
   await click(el("pickStart"));
   check(await page.locator("#books .quickRanges").count()===0,"selection exposed other issues");
   await click(el("pickAll"));

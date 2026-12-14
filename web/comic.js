@@ -13,6 +13,29 @@ function comicReadingState(shelf,page) {
   return page!=null || shelf?.mark==="reading" ? "reading" : "new";
 }
 
+// Group by issue number, never by a file's position in the search results.
+// A missing download, duplicate file or cover cannot shift later issues.
+const comicRangeSize=24;
+function comicIssueRanges(items,numberOf=item=>item.number){
+  const buckets=new Map(),covers=[];
+  for(const item of items){
+    const number=numberOf(item);
+    if(number==null){covers.push(item);continue;}
+    const key=Math.floor(Math.max(0,number-1)/comicRangeSize);
+    if(!buckets.has(key))buckets.set(key,[]);
+    buckets.get(key).push(item);
+  }
+  const result=[...buckets.values()].map(entries=>{
+    const first=numberOf(entries[0]),last=numberOf(entries.at(-1));
+    return {entries,label:first===last?String(first):first+"–"+last};
+  });
+  if(covers.length){
+    if(result.length)result[0].entries.unshift(...covers);
+    else result.push({entries:covers,label:"封面"});
+  }
+  return result;
+}
+
 function comicIssueNumber(input) {
   const match=input.normalize("NFKC").replace(/\s+/g,"").match(/^第?(\d+)[话話回]?$/);
   return match ? Number(match[1]) : null;

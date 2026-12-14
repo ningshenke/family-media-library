@@ -64,7 +64,7 @@ const libraryFolders = (() => {
         else selected.delete(selectionKey(entry));
         updateSelection();
       };
-      label.append(check, element("span", entry.name));
+      label.append(check, room.icon(entry.folder ? "folder" : "library"), element("span", entry.name));
       const state = entry.folder
         ? entry.onShelf + " / " + entry.books + " 本在书架"
         : entry.onShelf

@@ -66,23 +66,17 @@ const offlineSeries=(()=>{
     const section=node("div",null,"seriesGrid");
     const ranges=node("div",null,"seriesRanges");
     const tiles=node("div",null,"seriesTiles");
-    const size=24;
-    const go=n=>{
-      tiles.replaceChildren(...items.slice(n,n+size).map(make));
-      tiles.scrollTop=0;
-      for (const [i,t] of [...ranges.children].entries()) t.setAttribute("aria-pressed",String(i===n/size));
-      const tab=ranges.children[n/size];
-      if (tab) ranges.scrollLeft=tab.offsetLeft-(ranges.clientWidth-tab.offsetWidth)/2;
-    };
-    // Cover files do not consume a slot in the numbered ranges.
     const covered=items.filter(x=>x.series.number==null);
     const numbered=items.filter(x=>x.series.number!=null);
-    items=numbered.length ? numbered : covered;
-    for (let start=0;start<items.length;start+=size) {
-      const first=items[start].series.number;
-      const last=items[Math.min(start+size,items.length)-1].series.number;
-      ranges.append(button(first===last?String(first ?? "封面"):first+"–"+last,()=>go(start)));
-    }
+    const groups=comicIssueRanges(numbered.length ? numbered : covered,b=>b.series.number);
+    const go=n=>{
+      tiles.replaceChildren(...(groups[n]?.entries ?? []).map(make));
+      tiles.scrollTop=0;
+      for (const [i,t] of [...ranges.children].entries()) t.setAttribute("aria-pressed",String(i===n));
+      const tab=ranges.children[n];
+      if (tab) ranges.scrollLeft=tab.offsetLeft-(ranges.clientWidth-tab.offsetWidth)/2;
+    };
+    groups.forEach(({label},n)=>ranges.append(button(label,()=>go(n))));
     ranges.hidden=ranges.childElementCount<2;
     section.append(ranges,tiles);
     if (numbered.length && covered.length) {
@@ -91,8 +85,7 @@ const offlineSeries=(()=>{
       section.prepend(covers);
     }
     const showGroup=id=>{
-      const n=Math.max(0,items.findIndex(b=>b.id===id));
-      go(n-n%size);
+      go(Math.max(0,groups.findIndex(g=>g.entries.some(b=>b.id===id))));
     };
     showGroup(initial);
     requestAnimationFrame(()=>{
@@ -323,7 +316,7 @@ const offlineSeries=(()=>{
     frame(here.series.title);
     const panel=dialog();
     panel.classList.add("localDirectory");
-    panel.classList.toggle("longDirectory",cards.length>24);
+    panel.classList.toggle("longDirectory",cards.length>comicRangeSize);
     const header=panel.firstElementChild;
     const title=header.firstElementChild;
     const exit=header.lastElementChild;

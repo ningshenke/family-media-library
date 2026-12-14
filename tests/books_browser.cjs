@@ -54,6 +54,7 @@ async page=>{
     check(await tiles.count()===1 && await tiles.first().getAttribute("data-number")==="38","number lookup");
     await click(button(directory,"关闭选话"));await id("search").fill("");
     await click(id("bookDensity"));
+    await click(id("bookActions").locator("summary"));
     await click(id("folderToggle"));check(await id("libraryKinds").isHidden(),"overlapping controls");
     await click(id("folderToggle"));check(await id("libraryKinds").isVisible(),"missing controls");
     stage="manage";

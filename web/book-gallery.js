@@ -202,13 +202,13 @@ const bookGallery=(()=>{
     section.setAttribute("aria-label","分话目录");
     const header=element("div","","quickHeading");
     const choosing=shelfSelection.active;
-    const size=36;
     const chapters=w.subset.filter(c=>c.number!=null);
     const jacket=w.subset.find(c=>c.number==null);
     const group=element("select","");
     group.setAttribute("aria-label","分话范围");
     const current=chapters.indexOf(w.recent);
-    const page=Math.max(0,Math.floor(current/size));
+    const groups=comicIssueRanges(chapters);
+    const page=Math.max(0,groups.findIndex(g=>g.entries.includes(w.recent)));
     const grid=element("div","","quickGrid");
     const ranges=element("div","","quickRanges");
     ranges.setAttribute("role","group");
@@ -235,29 +235,23 @@ const bookGallery=(()=>{
       return pick;
     }
     function render() {
-      const start=group.selectedIndex*size;
       for (const item of ranges.children)
         item.setAttribute("aria-pressed",String(item.dataset.range===String(group.selectedIndex)));
-      grid.replaceChildren(...chapters.slice(start,start+size).map(entry));
+      grid.replaceChildren(...(groups[group.selectedIndex]?.entries ?? []).map(entry));
       if (choosing) shelfSelection.markIssues(section);
     }
-    for (let i=0;i<chapters.length;i+=size) {
-      const last=chapters[Math.min(chapters.length,i+size)-1];
-      group.add(new Option(chapters[i].number===last.number ? "第 "+last.number+" 话" :
-        chapters[i].number+" – "+last.number+" 话"));
-    }
+    for(const {label} of groups)group.add(new Option(label+" 话"));
     group.selectedIndex=page;
     // Keep the native selector for distant jumps in very long series and
-    // for batch selection. Four ranges cover 144 issues on one phone row.
+    // for batch selection. Smaller catalogs fit in one or two rows.
     const pages=group.length;
-    const shortcuts=!choosing && pages>1 && pages<=4;
+    const shortcuts=!choosing && pages>1 && pages<=8 && groups.every(g=>g.label.length<=7);
+    ranges.style.setProperty("--range-columns",pages>4 ? Math.ceil(pages/2) : pages);
     group.hidden=pages<=1 || shortcuts;
     group.onchange=render;
     if (shortcuts) {
       for (let i=0;i<pages;i++) {
-        const first=chapters[i*size].number;
-        const last=chapters[Math.min(chapters.length,(i+1)*size)-1].number;
-        const label=first===last?String(first):first+"–"+last;
+        const label=groups[i].label;
         const go=button(label,()=>{
           group.selectedIndex=i;
           render();
@@ -674,7 +668,7 @@ const shelfSelection=(()=>{
     }
     reset();
     drawBooks();
-    (collection==="shelf"?$("bookActions").querySelector("summary"):$("pickStart")).focus();
+    ($("pickStart").closest("details")?.querySelector("summary") || $("pickStart")).focus();
   }
   function change(ids,on) {
     for (const id of ids) {
@@ -710,6 +704,7 @@ const shelfSelection=(()=>{
     $("chosenBooks").onclose=()=>{
       if (!$("chosenBooks").open) $("chosenBooks").replaceChildren();
     };
+    smallLibrary.addEventListener("change",()=>placeActions(collection==="shelf"));
     $("pickStart").onclick=()=>action(()=>begin());
     $("pickMore").onclick=()=>action(browse);
     $("pickCancel").onclick=()=>action(cancel);
@@ -724,18 +719,43 @@ const shelfSelection=(()=>{
       }
     },true);
   }
+  const smallLibrary=matchMedia("(max-width:720px)");
+  function placeActions(shelf){
+    const compact=smallLibrary.matches && !shelf && !$("books").hidden;
+    const menu=$("bookActions"),more=$("moreBookActions"),summary=menu.querySelector("summary");
+    const start=$("pickStart"),folder=$("folderToggle"),upload=$("bookUploadEntry");
+    // Move the original controls to keep permissions, task state and handlers.
+    // Folder browsing always keeps the return button directly accessible.
+    start.dataset.icon=shelf?"minus":"shelfAdd";
+    if(compact){
+      if(folder.parentElement!==more || start.parentElement!==more)more.prepend(folder,start);
+      start.replaceChildren(room.icon("shelfAdd"),element("span","选书入架"));
+    }else{
+      if(folder.parentElement!==$("collectionActions"))upload.before(folder);
+      if(shelf){
+        if(start.parentElement!==more || start!==more.lastElementChild)more.append(start);
+        start.replaceChildren(room.icon("minus"),element("span","批量移出"));
+      }else{
+        if(start.parentElement!==$("collectionActions"))menu.before(start);
+        start.textContent="选书入架";
+      }
+    }
+    upload.querySelector("span").textContent=compact?"上传":"上传书籍";
+    const label=compact?"整理书库":"更多书籍操作";
+    if(summary.getAttribute("aria-label")!==label){
+      menu.open=false;
+      summary.setAttribute("aria-label",label);
+      summary.title=label;
+      if(compact)summary.replaceChildren(room.icon("sliders"),element("span","整理"));
+      else summary.replaceChildren(room.icon("dots"));
+    }
+  }
   function controls(shelf,hasBooks) {
     const off=$("books").hidden || !hasBooks;
     $("shelfCount").hidden=$("pickRow").hidden=off || active || !shelf;
     $("pickBar").hidden=!active;
     $("pickStart").hidden=off || active;
-    const parent=$(shelf?"moreBookActions":"collectionActions");
-    if ($("pickStart").parentElement!==parent) {
-      if (shelf) parent.append($("pickStart"));
-      else parent.insertBefore($("pickStart"),$("bookActions"));
-    }
-    if(shelf)$("pickStart").replaceChildren(room.icon("minus"),element("span","批量移出"));
-    else $("pickStart").textContent="选书入架";
+    placeActions(shelf);
     $("pickApply").textContent=shelf?"移出书架":"加入书架";
     $("collection").classList.toggle("picking",active);
     $("collectionTitle").textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":$("books").hidden?"书籍目录":"书库");
@@ -866,7 +886,7 @@ const shelfSelection=(()=>{
 
   // Changes stay local to the dialog until confirmation, including Escape.
   function issues(title,chapters,recent) {
-    const dialog=$("pickIssues"), local=new Set(), size=48;
+    const dialog=$("pickIssues"), local=new Set();
     const ids=new Set(chapters.map(c=>c.book.id));
     if (active) for (const id of ids) if (chosen.has(id)) local.add(id);
     const head=element("div","","bookPanelHead");
@@ -891,8 +911,8 @@ const shelfSelection=(()=>{
     },"primary");
     const clear=button("清空",()=>{local.clear();render();},"quiet");
     bar.append(total,clear,submit);
-    const at=chapters.findIndex(c=>c.index>=recent.index);
-    let page=Math.floor((at<0?chapters.length-1:at)/size);
+    const at=chapters.find(c=>c.index>=recent.index) ?? chapters.at(-1);
+    let page=Math.max(0,comicIssueRanges(chapters).findIndex(g=>g.entries.includes(at)));
     const back=button("上一组",()=>{page--;render();},"quiet");
     const next=button("下一组",()=>{page++;render();},"quiet");
     const range=element("span","");
@@ -907,14 +927,15 @@ const shelfSelection=(()=>{
       const number=key.match(/^第?(\d+)[话話回]?$/);
       const list=chapters.filter(c=>number ? c.number===Number(number[1]) :
         c.label.normalize("NFKC").toLowerCase().replace(/\s/g,"").includes(key));
-      nav.hidden=list.length<=size;
-      range.textContent=(page+1)+" / "+Math.ceil(list.length/size);
+      const groups=comicIssueRanges(list);
+      nav.hidden=groups.length<2;
+      range.textContent=groups[page]?.label ?? "";
       back.disabled=!page;
-      next.disabled=(page+1)*size>=list.length;
+      next.disabled=page+1>=groups.length;
       grid.replaceChildren();
       grid.scrollTop=0;
       if (!list.length) grid.append(element("p","没有匹配的分话。","empty"));
-      for (const c of list.slice(page*size,(page+1)*size)) {
+      for (const c of groups[page]?.entries ?? []) {
         const id=c.book.id;
         const pick=button(c.number==null?"封面":String(c.number),()=>{
           if (local.has(id)) local.delete(id);
