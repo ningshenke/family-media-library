@@ -122,6 +122,7 @@ function pdfFromRanges(view, lib, length, getRange, worker) {
     rangeChunkSize: pdfChunk,
     disableStream: true,
     disableAutoFetch: true,
+    maxImageSize: view.thumbnail ? 24000000 : -1,
     isEvalSupported: false,
     enableXfa: false,
     cMapUrl: "/pdfjs/6.5.438/cmaps/",

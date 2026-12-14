@@ -384,3 +384,86 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
   #seriesDialog.localDirectory { --sheet:#243e35; --cover:#17342d; --hero-ink:#eef8f0; --badge:#34473e; --shade:#bed2ca; --dot:#efbf6e; }
   #seriesDialog .directoryFilters button[aria-pressed=true],#seriesDialog .directoryNav button { color:#9edfc6; }
 }
+
+/* Only the local reading directory has art. Multi-select downloads keep
+   their compact checkboxes even after closing a gallery. */
+#seriesDialog .directoryPreview { display:inline-flex; align-items:center; gap:6px; }
+.directoryPreview::before {
+  content:""; width:13px; height:13px; background:currentColor;
+  clip-path:polygon(0 0,42% 0,42% 42%,0 42%,0 58%,42% 58%,42% 100%,0 100%,0 0,
+    58% 0,100% 0,100% 42%,58% 42%,58% 58%,100% 58%,100% 100%,58% 100%,58% 0);
+}
+#seriesDialog .directoryNav .directoryPreview[aria-pressed=true] { background:var(--badge); }
+#seriesDialog.illustrated .seriesTiles { grid-auto-rows:max-content; gap:10px; grid-template-columns:repeat(6,minmax(0,1fr)); }
+#seriesDialog.illustrated .seriesTiles button {
+  border:0; padding:3px 3px 5px; border-radius:9px; background:transparent; color:var(--series-ink);
+  align-content:start; gap:4px; min-height:max-content; font-weight:600; line-height:1.4; font-size:14px;
+}
+#seriesDialog.illustrated .seriesTiles button[aria-current] { box-shadow:0 0 0 2px var(--selected); background:var(--selected); color:white; }
+#seriesDialog.illustrated .seriesTiles button:focus-visible { outline:2px solid var(--dot); outline-offset:2px; }
+.localIssueArt {
+  position:relative; display:grid; place-items:center; overflow:hidden; width:100%;
+  border-radius:6px; height:clamp(76px,13dvh,118px);
+  background:linear-gradient(145deg,var(--badge),var(--sheet)); color:var(--shade);
+}
+.localIssueArt canvas { position:absolute; inset:0; height:100%; width:100%; object-fit:cover; object-position:center top; }
+.localIssueArt[data-unavailable]::after { content:"暂无预览"; font-size:12px; font-weight:400; }
+#seriesDialog.illustrated .seriesTiles small {
+  position:absolute; inset:8px auto auto 8px; max-width:calc(100% - 16px);
+  font-weight:500; background:#112c29e3; color:white; padding:2px 5px; border-radius:4px;
+}
+#seriesDialog.illustrated .seriesTiles small+small { top:auto; bottom:32px; }
+.illustrated .localIssues button[data-sync]::after { width:8px; height:8px; border:1px solid #fffe; }
+@media(min-width:900px) and (min-height:560px){
+  #seriesDialog.illustrated { height:min(780px,92dvh); }
+  .localIssueArt { height:clamp(74px,calc((92dvh - 334px)/4),106px); }
+}
+@media(max-width:640px) and (min-height:531px){
+  #seriesDialog.illustrated .seriesTiles { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+  #seriesDialog.localDirectory .seriesHead { grid-template-columns:62px minmax(0,1fr); gap:12px; padding-block:12px; }
+  #seriesDialog .localIssueInfo h2 { -webkit-line-clamp:1; }
+  #seriesDialog .localIssueInfo p { margin-block:1px 2px; }
+  .directoryStart { margin-top:7px; }
+  .localIssueArt { height:clamp(54px,calc((96dvh - 502px)/3),137px); }
+  #seriesDialog.illustrated.longDirectory { height:96dvh; }
+}
+@media(max-width:390px){
+  .directoryNav { gap:3px; }
+  .directoryNav h3 { font-size:16px; }
+  #seriesDialog .directoryNav button { padding-inline:5px; }
+}
+@media(max-width:355px){
+  .directoryPreview::before { display:none; }
+}
+@media(max-height:530px){
+  #seriesDialog.illustrated .seriesTiles { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  #seriesDialog.illustrated .seriesTiles button {
+    grid-template-columns:42px minmax(0,1fr); align-content:center; min-height:50px; padding:3px;
+    font-size:13px; text-align:left; justify-items:start;
+  }
+  #seriesDialog.illustrated .seriesTiles small { position:static; grid-column:2; color:inherit; background:transparent; padding:0; max-width:none; }
+  .localIssueArt { height:42px; grid-row:1/4; }
+  .localIssueArt[data-unavailable]::after { content:"—"; }
+}
+@media(max-height:530px) and (max-width:565px){
+  #seriesDialog.illustrated .seriesTiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+/* Use the actual space under the range controls, including when the
+   directory has two rows of ranges or the window rotates. */
+@media(min-height:531px){
+  #seriesDialog.illustrated.longDirectory .seriesGrid,
+  #seriesDialog.illustrated.longDirectory .seriesTiles { flex:1; }
+  #seriesDialog.illustrated.longDirectory .seriesTiles { container:localGrid / size; }
+  @container localGrid (min-height:140px){
+    .localIssueArt { height:clamp(44px,calc((100cqh - 76px)/2),140px); }
+  }
+  @container localGrid (min-height:296px){
+    .localIssueArt { height:min(146px,calc((100cqh - 120px)/3)); }
+  }
+}
+@media(min-width:641px) and (min-height:531px){
+  @container localGrid (min-height:456px){
+    .localIssueArt { height:min(120px,calc((100cqh - 159px)/4)); }
+  }
+}

@@ -34,10 +34,113 @@ async page=>{
     stage="offline";
     await page.context().setOffline(true);await page.reload();
     const card=el("books").locator(".seriesCard");
+    const requests=[];
+    page.on("request",req=>{if(/\/api\/v1\/books\//.test(req.url()))requests.push(req.url());});
     await click(card.locator(".downloadArt"));
     await panel.locator(".localJacket img").waitFor({timeout:6500});
     check(await panel.locator(".localJacket img").evaluate(img=>img.naturalWidth>0),"PDF cover did not decode");
     check(await state("all").getAttribute("aria-label")==="全部 49 话","Counted missing issues or cover");
+    stage="local art";
+    const toggle=button("分话预览");
+    const canvas=n=>panel.locator('.seriesTiles [data-number="'+n+'"] canvas');
+    const picture=async n=>{
+      await canvas(n).waitFor({timeout:10000});
+      return canvas(n).evaluate(c=>{
+        const color=c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data;
+        return [c.width,c.height,...color];
+      });
+    };
+    const current=await picture(23);
+    check(current[0]<=240 && current[1]<=240 && current[5]===255,"missing or oversized image");
+    check(await panel.locator(".seriesTiles canvas").count()<24,"offscreen gallery decoded all issues");
+    await page.evaluate(()=>{
+      window.testReadChunks=[];
+      const stored=storedPdfChunk;
+      storedPdfChunk=async(b,i)=>{
+        if(b.series.number===25)window.testReadChunks.push(i);
+        return stored(b,i);
+      };
+    });
+    await click(button("25–48"));
+    const pdf=await picture(25);
+    check(pdf[2]>=100 && pdf[2]<170 && pdf[5]===255,"large PDF preview is blank");
+    check(await page.evaluate(()=>new Set(window.testReadChunks).size>0 && new Set(window.testReadChunks).size<20),
+      "loaded entire large PDF for a preview");
+    await panel.locator(".seriesTiles").evaluate(grid=>grid.scrollTop=grid.scrollHeight);
+    await picture(48);
+    await click(toggle);
+    check(!await panel.locator(".localIssueArt").count(),"numbers still rendering thumbnails");
+    await click(toggle);
+    await picture(48);
+    check((await numbers())[0]===25,"switched group while toggling art");
+    await click(button("1–24"));
+    const smallPdf=await picture(2);
+    const folder=await picture(3);
+    check(smallPdf[2]<90 && smallPdf[5]===255 && folder[5]===255,"wrong PDF or folder preview");
+    // Simulate damaged bytes and a partial page range in this temporary vault.
+    await click(button("关闭"));
+    await page.evaluate(async()=>{
+      const rows=await list("books",owner);
+      const byNo=n=>rows.find(b=>b.series.number===n);
+      const first=byNo(1), short=byNo(4);
+      const asset=await one("assets",owner,first.id,first.gen,0);
+      window.restoreFixture=()=>transaction(["assets","books"],"readwrite",async s=>{
+        await read(s.assets.put(asset));await read(s.books.put(short));
+      });
+      await transaction(["assets","books"],"readwrite",async s=>{
+        await read(s.assets.put({...asset,checksum:"broken"}));
+        await read(s.books.put({...short,plan:{...short.plan,count:1}}));
+      });
+    });
+    await click(card.locator(".localDirectoryOpen"));
+    await lookup("1");
+    for(const n of [1,4]){
+      await panel.locator('.seriesTiles [data-number="'+n+'"] [data-unavailable]').waitFor({timeout:5000});
+      check(!await canvas(n).count(),"incomplete or damaged data displayed");
+    }
+    await picture(2);await picture(3);
+    await click(toggle);
+    await click(button("关闭"));
+    await page.evaluate(()=>window.restoreFixture());
+    await click(card.locator(".localDirectoryOpen"));
+    check(await toggle.getAttribute("aria-pressed")==="false" && !await panel.locator(".localIssueArt").count(),
+      "lost number-only setting");
+    await click(toggle);
+    await picture(23);
+    // Interleave active PDF work, range replacement and dialog teardown.
+    for(let i=0;i<3;i++){
+      await click(button("25–48"));
+      await click(button("1–24"));
+    }
+    // The active range anchors the last visit (23), so #1 is offscreen.
+    await picture(23);
+    check(!await canvas(1).count(),"loaded a distant thumbnail after rapid switching");
+    await lookup("1");
+    await picture(1);
+    check(!requests.length,"online requests for offline art "+requests.length);
+    stage="stalled decoder";
+    await page.evaluate(()=>{
+      const picture=stripSource.picture;
+      window.stalled=false;
+      const hold=new Promise(resolve=>window.releasePreview=resolve);
+      stripSource.picture=async (b,n)=>{
+        if(b.series.number===26 && !window.stalled){
+          window.stalled=true;
+          await hold;
+        }
+        return picture(b,n);
+      };
+    });
+    await click(button("25–48"));
+    await page.waitForFunction(()=>window.stalled,null,{timeout:6500});
+    await panel.locator(".seriesTiles").evaluate(grid=>grid.scrollTop=grid.scrollHeight);
+    await picture(48);
+    await page.evaluate(()=>window.releasePreview());
+    await panel.locator(".seriesTiles").evaluate(grid=>grid.scrollTop=0);
+    await picture(26);
+    check(!await canvas(48).count(),"kept offscreen canvas after scrolling back");
+    await click(button("1–24"));
+    stage="offline";
     await click(state("reading"));
     check((await numbers()).join(",")==="7,23","Reading classification");
     await click(state("finished"));
@@ -56,7 +159,10 @@ async page=>{
       check(await panel.evaluate(p=>{
         const current=p.querySelector(".seriesTiles [aria-current]");
         const box=current.getBoundingClientRect(), grid=p.querySelector(".seriesTiles").getBoundingClientRect();
-        return p.scrollWidth<=p.clientWidth+1 && current.dataset.number==="23" &&
+        const art=current.querySelector(".localIssueArt").getBoundingClientRect();
+        const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+        return hit?.closest("button")===current && art.top>=box.top-1 && art.bottom<=box.bottom+1 &&
+          p.scrollWidth<=p.clientWidth+1 && current.dataset.number==="23" &&
           box.y>=grid.y-1 && box.bottom<=grid.bottom+1 && p.querySelector(".directoryFind").getBoundingClientRect().bottom<=innerHeight+1;
       }),"Lost current issue at "+width);
     }

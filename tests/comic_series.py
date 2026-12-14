@@ -13,12 +13,14 @@ from notebook import Client, instance
 from originals import files
 
 
-def pdf(shade):
+def pdf(shade, *, padding=0):
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"]
     for _ in range(2):
         objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 240] /Resources << >> /Contents 5 0 R >>")
     paint = f"{shade} g 5 5 145 220 re f".encode()
     objects.append(b"<< /Length "+str(len(paint)).encode()+b" >>\nstream\n"+paint+b"\nendstream")
+    if padding:
+        objects.append(f"<< /Length {padding} >>\nstream\n".encode() + bytes(padding) + b"\nendstream")
     data = bytearray(b"%PDF-1.4\n")
     offsets = [0]
     for number, body in enumerate(objects,1):

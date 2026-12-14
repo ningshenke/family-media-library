@@ -5,13 +5,15 @@ import secrets
 import tempfile
 
 from browser_session import browser_session
+from comic_series import pdf
 from notebook import Client
 from windows_comic_upgrade import windows_host
 from windows_offline_series import prepare
 
 
 def exercise(root, host):
-    prepare(root, 52)
+    group = prepare(root, 52, with_directory=True)
+    (group / "第025话.pdf").write_bytes(pdf(.46, padding=5 * 1024 * 1024))
     login = dict(name="馆员", password=secrets.token_hex(16))
     with windows_host(root, host, setup=True) as (guest, code):
         admin = Client(guest.base, guest.call("/auth/setup", "POST", dict(login, code=code))["token"])
@@ -32,7 +34,7 @@ def exercise(root, host):
         assert (saved["revision"], saved["page"], saved["imageY"]) == (1, 1, 3510)
         for i in (0, 1, 5, 7, 49, 50, 51, 52):
             assert admin.call(paths[i])["revision"] == 0
-        print("PASS missing issues, PDF jacket, reverse order, offline marks, sync and unchanged progress")
+        print("PASS verified offline gallery, partial/damaged files, range PDF, missing issues, PDF jacket, reverse order, offline marks, sync and unchanged progress")
 
 
 if __name__ == "__main__":

@@ -2,12 +2,17 @@
 
 const offlineSeries=(()=>{
   const dialog=()=>document.getElementById("seriesDialog");
-  let posterTask,posterURL;
+  let posterTask,posterURL,clearGallery;
+  function releaseGallery(){
+    clearGallery?.();
+    clearGallery=null;
+  }
   function close() {
+    releaseGallery();
     posterTask?.abort();
     if(posterURL)URL.revokeObjectURL(posterURL);
     posterURL=posterTask=null;
-    dialog().classList.remove("localDirectory","longDirectory");
+    dialog().classList.remove("localDirectory","longDirectory","illustrated");
     if (dialog().open) dialog().close();
     dialog().replaceChildren();
   }
@@ -76,7 +81,7 @@ const offlineSeries=(()=>{
     dialog().append(header);
     dialog().onclose=()=>{if (!dialog().open) close();};
   }
-  function grid(items,make,initial) {
+  function grid(items,make,initial,decorate) {
     const section=node("div",null,"seriesGrid");
     const ranges=node("div",null,"seriesRanges");
     const tiles=node("div",null,"seriesTiles");
@@ -84,7 +89,9 @@ const offlineSeries=(()=>{
     const numbered=items.filter(x=>x.series.number!=null);
     const groups=comicIssueRanges(numbered.length ? numbered : covered,b=>b.series.number);
     const go=n=>{
-      tiles.replaceChildren(...(groups[n]?.entries ?? []).map(make));
+      const entries=groups[n]?.entries ?? [];
+      tiles.replaceChildren(...entries.map(make));
+      decorate?.(tiles,entries);
       tiles.scrollTop=0;
       for (const [i,t] of [...ranges.children].entries()) t.setAttribute("aria-pressed",String(i===n));
       const tab=ranges.children[n];
@@ -107,7 +114,7 @@ const offlineSeries=(()=>{
       if (!section.isConnected) return;
       const tab=ranges.querySelector('[aria-pressed="true"]');
       if (tab) ranges.scrollLeft=tab.offsetLeft-(ranges.clientWidth-tab.offsetWidth)/2;
-      const focus=tiles.querySelector("[aria-current]");
+      const focus=tiles.querySelector("[data-anchor]") ?? tiles.querySelector("[aria-current]");
       if(focus)tiles.scrollTop=focus.offsetTop-(tiles.clientHeight-focus.offsetHeight)/2;
     });
     return {section,showGroup};
@@ -383,7 +390,33 @@ const offlineSeries=(()=>{
       draw();
     });
     order.setAttribute("aria-label","切换正序和倒序");
-    bar.append(caption,locate,order);
+    const artKey="reader.offline.issueArt."+account;
+    const uid=account.split("/").at(-1);
+    let illustrated=true;
+    try{
+      const saved=localStorage.getItem(artKey) ?? localStorage.getItem("reader.directory.issueArt."+uid)
+        ?? localStorage.getItem("reader.home.issueArt."+uid);
+      if(saved!=null)illustrated=saved==="on";
+    }catch{}
+    const preview=button("预览",()=>{
+      const grid=body.querySelector(".seriesTiles");
+      if(!grid)return;
+      const rect=grid.getBoundingClientRect();
+      const visible=[...grid.children].filter(tile=>{
+        const r=tile.getBoundingClientRect();
+        return r.top<rect.bottom && r.bottom>rect.top;
+      });
+      const anchor=visible.find(tile=>tile.hasAttribute("data-anchor")) ??
+        visible.find(tile=>tile.hasAttribute("aria-current")) ??
+        visible[Math.floor(visible.length/2)] ?? grid.firstElementChild;
+      const target=cards.find(b=>String(b.series.order)===anchor?.dataset.order);
+      illustrated=!illustrated;
+      try{localStorage.setItem(artKey,illustrated?"on":"off");}catch{}
+      draw(target);
+    });
+    preview.className="directoryPreview";
+    preview.setAttribute("aria-label","分话预览");
+    bar.append(caption,locate,preview,order);
     let reverse=false,filter="all";
     const filters=node("div",null,"directoryFilters");
     filters.setAttribute("role","group");
@@ -428,7 +461,8 @@ const offlineSeries=(()=>{
     input.oninput=()=>{hint.textContent="";};
     function tile(b){
       const s=states.get(b.id);
-      const entry=button(b.series.label,()=>pick(b));
+      const label=b.series.label+(b.series.copy ? " · "+b.series.copy : "");
+      const entry=button(label,()=>pick(b));
       entry.dataset.number=b.series.number ?? "";
       entry.dataset.order=b.series.order;
       entry.dataset.state=s.state;
@@ -442,8 +476,12 @@ const offlineSeries=(()=>{
       return entry;
     }
     function draw(target,focus=false){
+      releaseGallery();
+      panel.classList.toggle("illustrated",illustrated);
+      preview.setAttribute("aria-pressed",String(illustrated));
       for(const btn of filters.children)btn.setAttribute("aria-pressed",String(btn.dataset.state===filter));
       const active=cards.filter(b=>matches(b,filter));
+      preview.disabled=!active.length;
       if(reverse)active.reverse();
       hint.textContent="";
       if(!active.length){
@@ -453,7 +491,34 @@ const offlineSeries=(()=>{
         body.replaceChildren(empty);
         return;
       }
-      const {section}=grid(active,tile,target?.id);
+      const {section}=grid(active,tile,target?.id,(tiles,entries)=>{
+        releaseGallery();
+        const anchor=entries.findIndex(b=>b.id===target?.id);
+        const selected=tiles.children[anchor];
+        let resize;
+        const watching=new AbortController();
+        if(selected){
+          selected.dataset.anchor="";
+          resize=new ResizeObserver(()=>{
+            if(tiles.contains(selected))
+              tiles.scrollTop=selected.offsetTop-(tiles.clientHeight-selected.offsetHeight)/2;
+          });
+          resize.observe(tiles);
+          // Do not pull the grid back to the checkpoint after a manual scroll.
+          for(const type of ["pointerdown","wheel","keydown"])
+            tiles.addEventListener(type,()=>{
+              watching.abort();
+              resize.disconnect();
+              delete selected.dataset.anchor;
+            },{signal:watching.signal});
+        }
+        const dispose=illustrated && offlineIssueGallery(tiles,entries);
+        clearGallery=()=>{
+          watching.abort();
+          resize?.disconnect();
+          if(dispose)dispose();
+        };
+      });
       body.replaceChildren(section);
       if(focus)requestAnimationFrame(()=>{
         if(!section.isConnected)return;

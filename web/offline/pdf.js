@@ -214,6 +214,7 @@ async function openStoredPdf(view) {
   const lib = await pdfEngine(),
     book = view.state.download,
     { length, chunk } = book.pdfSource;
+  if (view.abort.signal.aborted) throw Error("本次读取已结束。");
   return pdfFromRanges(
     view,
     lib,
@@ -242,7 +243,7 @@ async function openStoredPdf(view) {
       }
       return bytes;
     },
-    tabPdfWorker,
+    view.previewWorker ?? tabPdfWorker,
   );
 }
 function initOfflinePdf() {
