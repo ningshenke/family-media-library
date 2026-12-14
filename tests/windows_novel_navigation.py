@@ -51,7 +51,13 @@ def exercise_epub(directory, host):
         with browser_session(guest.base, directory, login["password"]) as run:
             result = run(Path(__file__).with_name("novel_epub_browser.cjs"))
             assert "epubOK" in result.split("### Ran Playwright code")[0]
-        print("PASS EPUB chapters across pages, same-page anchors and partial downloads")
+        for chapter in (end, following):
+            revision = client.call(path)["revision"]
+            client.call(path + "/progress", "PUT", dict(page=chapter["page"], offset=chapter["offset"],
+                                                         revision=revision))
+            labels = client.call("/home?extended=true&chapters=true")["chapters"]
+            assert labels[path.rsplit("/", 1)[1]] == dict(title=chapter["title"], revision=revision + 1)
+        print("PASS EPUB chapters across pages, same-page resume labels and partial downloads")
 
 
 def exercise(directory, host):
@@ -65,6 +71,23 @@ def exercise(directory, host):
         assert saved["page"] == 162
         assert saved["offset"] == int((len(client.call(path + "/pages/162")["text"]) - 1) * .75 + .5)
         print("PASS 245 chapters, range selection, reverse order, original numbers, previews, offline resume and sync")
+        endpoint = "/home?extended=true&chapters=true"
+        assert "chapters" not in client.call("/home?extended=true")
+        book = path.split("/")[-1]
+        original = client.call(endpoint)["chapters"][book]
+        assert original["title"].startswith("第163章")
+        client.call(path + "/txt-layout", "PUT", dict(prefix="老人", revision=0))
+        label = client.call(endpoint)["chapters"][book]
+        assert label["title"].startswith("老人") and label["revision"] == saved["revision"]
+        other = dict(name="访客", password=secrets.token_hex(14))
+        client.call("/users", "POST", other)
+        member = Client(guest.base, guest.call("/auth/login", "POST", other)["token"])
+        assert member.call(endpoint)["chapters"] == {}
+        member.call(path + "/progress", "PUT", dict(page=162, offset=saved["offset"], revision=0))
+        assert member.call(endpoint)["chapters"][book]["title"] == original["title"]
+        client.call(path + "/txt-layout/undo", "POST", dict(revision=1))
+        assert client.call(endpoint)["chapters"][book] == original
+        print("PASS personal TXT labels, undo, legacy response and account isolation")
 
 
 if __name__ == "__main__":

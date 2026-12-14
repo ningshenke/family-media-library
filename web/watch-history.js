@@ -114,7 +114,7 @@ async function loadWatchHistory(shelf,before,refresh = false) {
   const query = new URLSearchParams({unfinished:String(shelf)});
   if (before) query.set("before",String(before));
   try {
-    const data = await api(shelf ? "/home?extended=true&works=true" : "/watch-history?" + query,"GET",undefined,request.signal);
+    const data = await api(shelf ? "/home?extended=true&works=true&chapters=true" : "/watch-history?" + query,"GET",undefined,request.signal);
     if (request.signal.aborted || !user || (shelf && collection !== "shelf")) return;
     if (shelf) {
       if (refresh && data.lastReadAt && !busy && !document.hidden && !$("home").hidden &&

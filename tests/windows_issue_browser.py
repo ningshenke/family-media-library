@@ -57,6 +57,18 @@ def exercise(root, host):
         assert member.call(path(72))["revision"] > 0
         assert admin.call(path(72))["revision"] == 0
         print("PASS second duplicate rendered, saved to the correct book and isolated by member")
+        other = dict(name="读者", password=secrets.token_hex(16))
+        admin.call("/users", "POST", other)
+        reader = Client(guest.base, guest.call("/auth/login", "POST", other)["token"])
+        with browser_session(guest.base, root, other["password"]) as run:
+            result = run(Path(__file__).with_name("home_reading_menu.cjs"))
+            assert "jumpMenuOK" in result.split("### Ran Playwright code")[0]
+        assert reader.call(path(71))["revision"] == reader.call(path(70))["revision"] == 0
+        assert reader.call(path(72))["revision"] > 0 and reader.call(path(136))["revision"] > 0
+        assert {b["id"] for b in reader.call("/books") if b["onShelf"]} == {c["book"] for c in chapters}
+        assert not any(b["onShelf"] for b in member.call("/books"))
+        assert admin.call(path(38))["imageY"] == 3250
+        print("PASS home number entry, gaps, duplicates, complete shelf, other accounts unchanged")
 
 
 if __name__ == "__main__":

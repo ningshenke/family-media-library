@@ -200,7 +200,20 @@ const resumeDesk = (() => {
   const phone=matchMedia("(max-width: 720px)");
   const byTime=(a,b)=>b.at-a.at;
 
+  let chapters={};
+  function chapterTitle(book){
+    const label=chapters[book.id];
+    return label && label.revision===book.progressRevision ? label.title : "";
+  }
+  function showChapter(){
+    const line=$("lastReading").querySelector(".currentChapter");
+    if(!line)return;
+    const title=chapterTitle(line.book);
+    line.textContent=line.title=title;
+    line.hidden=!title;
+  }
   function reading(list) {
+    showChapter();
     books=list.filter(b=>b.page!=null && b.shelf?.mark!=="finished")
       .map(book=>({kind:"books",at:book.shelf?.lastReadAt||0,book}))
       .sort(byTime).slice(0,24);
@@ -256,6 +269,8 @@ const resumeDesk = (() => {
   }
 
   function playback(data) {
+    chapters=data.chapters||{};
+    showChapter();
     media=timeline(data.videos,data.audio);
     const films=(data.videoWorks || data.videos).map(continueWork).filter(Boolean);
     const available=timeline(films,data.audio);
@@ -317,7 +332,9 @@ const resumeDesk = (() => {
     dialog.replaceChildren();
   }
   function reset() {
-    books=[];media=[];newest=0;earlier=false;
+    $("readingMenu").close();
+    $("readingMenu").replaceChildren();
+    books=[];media=[];chapters={};newest=0;earlier=false;
     close();
     release();
     $("watchShelf").hidden=true;
@@ -331,7 +348,7 @@ const resumeDesk = (() => {
     const title=group ? group.folder.split("/").at(-1) : book.title;
     const chapter=group?.chapters[issue.index];
     const page=(book.displayPage??book.page)+1;
-    const detail=[chapter?.label,"第 "+page+" / "+book.pages+" 页"].filter(Boolean).join(" · ");
+    const detail=[chapter?.label||chapterTitle(book),"第 "+page+" / "+book.pages+" 页"].filter(Boolean).join(" · ");
     const card=button("",()=>openBook(book,{issue}),"mediaResume");
     card.dataset.kind="books";
     card.setAttribute("aria-label","继续阅读《"+title+"》 "+detail);

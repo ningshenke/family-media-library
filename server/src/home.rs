@@ -8,7 +8,7 @@ use axum::{
     extract::{Query, State},
     http::HeaderMap,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 #[derive(serde::Deserialize, Default)]
@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 pub struct ResumeOptions {
     extended: bool,
     works: bool,
+    chapters: bool,
 }
 
 pub async fn resume(
@@ -51,6 +52,9 @@ pub async fn resume(
             }
             let mut result = json!({"videos":videos,"audio":audio});
             if options.extended {
+                if options.chapters {
+                    result["chapters"] = chapter_labels(&tx, uid)?;
+                }
                 if options.works {
                     result["videoWorks"] = Value::Array(watch_history::works(&tx, uid)?);
                 }
@@ -71,6 +75,73 @@ pub async fn resume(
             Ok(Json(result))
         })
         .await
+}
+
+// Only request labels for the resume carousel, not a ToC for every book.
+// Match the saved revision so a concurrent device cannot put a new chapter
+// title alongside an old page number in the already loaded shelf.
+fn chapter_labels(db: &Connection, uid: i64) -> Result<Value> {
+    let mut recent = db.prepare(
+        "SELECT p.book, b.format, p.page, p.offset, p.revision,
+           (SELECT prefix FROM txt_rule_edits t WHERE t.user_id=p.user_id AND t.book=p.book
+              ORDER BY revision DESC LIMIT 1)
+         FROM progress p JOIN books b ON p.book=b.id
+         LEFT JOIN book_last_opened o ON o.book=p.book AND o.user_id=p.user_id
+         WHERE p.user_id=?1 AND b.format IN ('txt','epub','kindle')
+           AND EXISTS(SELECT 1 FROM book_access WHERE book=b.id AND owner IN (0,?1))
+           AND NOT EXISTS(SELECT 1 FROM shelf_marks m
+                          WHERE m.user_id=?1 AND m.book=p.book AND m.mark='finished')
+           AND NOT EXISTS(SELECT 1 FROM epub_layouts e WHERE e.book=b.id AND e.page_order!='[]')
+         ORDER BY max(p.updated_at,coalesce(o.opened_at,0)) DESC,b.title,b.id LIMIT 8",
+    )?;
+    let mut custom = db.prepare(
+        "SELECT title FROM txt_headings WHERE book=? AND prefix=? AND (page,offset)<=(?,?)
+         ORDER BY page DESC,offset DESC LIMIT 1",
+    )?;
+    let mut automatic = db.prepare(
+        "SELECT heading FROM pages WHERE book=? AND number<=? AND heading IS NOT NULL
+         ORDER BY number DESC LIMIT 1",
+    )?;
+    let mut labels = serde_json::Map::new();
+    let mut rows = recent.query([uid])?;
+    while let Some(row) = rows.next()? {
+        let book: String = row.get(0)?;
+        let format: String = row.get(1)?;
+        let page: u32 = row.get(2)?;
+        let offset: u32 = row.get(3)?;
+        let prefix: Option<String> = row.get(5)?;
+        let title: Option<String> = if let Some(rule) = prefix.filter(|v| !v.is_empty()) {
+            custom
+                .query_row(params![book, rule, page, offset], |r| r.get(0))
+                .optional()?
+        } else {
+            let toc = if format == "txt" {
+                Vec::new()
+            } else {
+                crate::publication_nav::text_toc(db, &book)?
+            };
+            if toc.is_empty() {
+                automatic
+                    .query_row(params![book, page], |r| r.get(0))
+                    .optional()?
+            } else {
+                toc.iter()
+                    .rev()
+                    .find(|c| {
+                        (
+                            c["page"].as_u64().unwrap_or(0),
+                            c["offset"].as_u64().unwrap_or(0),
+                        ) <= (u64::from(page), u64::from(offset))
+                    })
+                    .and_then(|c| c["title"].as_str())
+                    .map(str::to_owned)
+            }
+        };
+        if let Some(title) = title {
+            labels.insert(book, json!({"revision":row.get::<_,i64>(4)?,"title":title}));
+        }
+    }
+    Ok(Value::Object(labels))
 }
 
 // Queue playback mirrors its current position into the album record. Reopen

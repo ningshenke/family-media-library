@@ -7,6 +7,8 @@ async page=>{
   const range=$(".journeyChapterRange");
   await page.setViewportSize({width:390,height:844});
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await click("#enter");
+  await $("#lastReading .currentChapter").waitFor({timeout:5500});
+  check(await $("#lastReading .currentChapter").innerText()==="进港","current publication chapter");
   await click("#lastReading .primary");await $("#text").waitFor();await idle();
   const orig=await checkpoint(), [_,start,end,third]=orig.publicationToc;
   const pos=p=>orig.pageUnits.slice(0,p.page).reduce((a,b)=>a+b,0)+p.offset;

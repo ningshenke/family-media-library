@@ -20,6 +20,11 @@ async page=>{
   };
   await page.setViewportSize({width:390,height:844});
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await click("#enter");
+  await $("#lastReading .currentChapter").waitFor({timeout:5500});
+  check((await $("#lastReading .currentChapter").innerText()).includes("第163章"),"current TXT chapter");
+  await click("#lastReading h2 button");
+  check(await $("#bookPanelTitle").innerText()==="青山渡","novel detail from home");
+  await page.keyboard.press("Escape");
   await click("#lastReading .primary");await $("#text").waitFor();await idle();
   const start=await checkpoint();
   check(start.page===162 && start.pageUnits.length===245,"fixture");

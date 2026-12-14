@@ -115,6 +115,125 @@ const room = (() => {
       }
     });
   }
+  // The home dialog has the same lifetime as the signed-in collection.
+  // Opening it or choosing a range does not change progress or membership.
+  function readingMenu(title,caption){
+    const menu=$("readingMenu");
+    const head=element("div","","readingMenuHead");
+    const name=element("h2",title);
+    name.id="readingMenuTitle";
+    const close=button("",()=>menu.close(),"quiet");
+    close.setAttribute("aria-label","关闭");
+    close.append(icon("close"));
+    head.append(name,close);
+    menu.replaceChildren(head,element("p",caption));
+    menu.onclose=()=>{if(!menu.open)menu.replaceChildren();};
+    return menu;
+  }
+
+  function jumpIssue(group,numbered,index){
+    const title=group.folder.split("/").at(-1);
+    const menu=readingMenu("跳到指定话",title+" · 共 "+numbered.length+" 话");
+    const form=element("form","","jumpIssue");
+    const input=element("input","");
+    input.type="text";
+    input.inputMode="numeric";
+    input.autocomplete="off";
+    input.autofocus=true;
+    input.maxLength=18;
+    input.placeholder="输入话号";
+    input.setAttribute("aria-label","话号");
+    const submit=element("button","打开","primary");
+    submit.type="submit";
+    form.append(input,submit);
+    const message=element("p","");
+    message.setAttribute("role","status");
+    const list=element("div","","issueMatches");
+    const open=chapter=>{
+      menu.close();
+      return openBook(chapter.book,{issue:{group,index:chapter.index}});
+    };
+    const offer=(c,rank)=>{
+      const book=c.book;
+      const item=button("",()=>open(c));
+      const number=rank ? "第 "+c.number+" 话 · "+rank : "第 "+c.number+" 话";
+      const name=c.label===book.title ? c.label : c.label+" · "+book.title;
+      const place=book.page==null?"未读":"第 "+((book.displayPage??book.page)+1)+" 页";
+      item.append(element("strong",number),element("span",name),
+        element("small",[book.format.toUpperCase(),book.pages+" 页",c.index===index && book.page!=null?"上次阅读":place].join(" · ")));
+      list.append(item);
+    };
+    function clear(){
+      list.replaceChildren();
+      message.textContent="";
+    }
+    input.oninput=clear;
+    form.onsubmit=event=>{
+      event.preventDefault();
+      clear();
+      const n=comicIssueNumber(input.value);
+      if(!Number.isSafeInteger(n)){
+        message.textContent="请输入数字话号，例如 38。";
+        input.focus();
+        return;
+      }
+      const matches=numbered.filter(c=>c.number===n);
+      if(matches.length===1)return action(()=>open(matches[0]));
+      if(matches.length) {
+        message.textContent="第 "+n+" 话有 "+matches.length+" 份，请选择要打开的文件。";
+        matches.forEach((c,i)=>offer(c,i+1));
+      } else {
+        message.textContent="没有第 "+n+" 话，可以打开相邻话。";
+        const before=[...numbered].reverse().find(c=>c.number<n);
+        const after=numbered.find(c=>c.number>n);
+        for(const num of [before?.number,after?.number]){
+          if(num==null)continue;
+          const nearby=numbered.filter(c=>c.number===num);
+          nearby.forEach((c,i)=>offer(c,nearby.length>1?i+1:null));
+        }
+      }
+      list.querySelector("button")?.focus();
+    };
+    menu.append(form,message,list);
+    menu.showModal();
+    input.focus();
+  }
+
+  function shelfChoices(group,current,first,menu){
+    const choices=element("div","","seriesSave");
+    const remaining=group.chapters.filter(c=>!c.book.onShelf);
+    const close=()=>menu?.close();
+    const whole=button(remaining.length===group.chapters.length?"整套入架":"补齐整套",()=>{
+      close();
+      return comicSeries.addToShelf(group);
+    },"primary");
+    whole.prepend(icon("shelfAdd"));
+    const one=button(current.book.onShelf?"本话已在架":current.number===null?"只收封面":first?"收藏第 "+current.number+" 话":"只收本话",()=>{
+      close();
+      return bookGallery.batch([current.book.id],"add");
+    });
+    one.disabled=current.book.onShelf;
+    const pick=button("挑选分话",()=>{
+      close();
+      shelfSelection.issues(group.folder.split("/").at(-1),remaining,current);
+    });
+    pick.setAttribute("aria-haspopup","dialog");
+    choices.append(whole,one,pick);
+    return choices;
+  }
+
+  function saveSeries(group,current){
+    const left=group.chapters.filter(c=>!c.book.onShelf && c.number!=null).length;
+    const caption=group.folder.split("/").at(-1)+" · "+(left?"还有 "+left+" 话未入架":"仅封面未入架");
+    const menu=readingMenu("加入我的书架",caption);
+    menu.append(shelfChoices(group,current,false,menu));
+    menu.showModal();
+  }
+  function jumpControl(group,numbered,index){
+    const jump=button("跳话",()=>jumpIssue(group,numbered,index),"jumpToIssue");
+    jump.setAttribute("aria-haspopup","dialog");
+    return jump;
+  }
   function issuePages(host,group,numbered,index,all) {
     // Keep the actual chapter index. Numbers may be duplicated or missing.
     const size=8;
@@ -134,6 +253,7 @@ const room = (() => {
     const bar=element("div","","issuePageBar");
     const heading=element("h2","选话");
     const locate=button("回到本话",()=>{page=start;render();row.querySelector("[aria-current]")?.focus();});
+    locate.className="returnIssue";
     const row=element("div","","issuePageList");
     const change=(step,name,key)=>{
       const control=button("",()=>{page+=step;render();});
@@ -164,11 +284,16 @@ const room = (() => {
           open.setAttribute("aria-description",label);
         }
         if(c.index===index)open.setAttribute("aria-current","step");
+        if(b.page!=null && b.pages>0){
+          const position=(b.page+(b.imageY||0)/10000)/b.pages;
+          open.style.setProperty("--at",Math.max(0,Math.min(100,position*100))+"%");
+          open.classList.add("hasPosition");
+        }
         row.append(open);
       }
     }
     row.setAttribute("aria-live","polite");
-    bar.append(heading,locate);
+    bar.append(heading,locate,jumpControl(group,numbered,index));
     if(numbered.length>size)bar.append(prev,next);
     bar.append(all);
     host.append(bar,row);
@@ -198,7 +323,16 @@ const room = (() => {
       if (i===index) go.setAttribute("aria-current","step");
       row.append(go);
     }
-    host.append(element("h2","选话"),row,all);
+    host.append(element("h2","选话"),row);
+    if(numbered.length>4){
+      host.append(jumpControl(group,numbered,index));
+      requestAnimationFrame(()=>{
+        const here=row.querySelector("[aria-current]");
+        if(here && row.isConnected && row.scrollWidth>row.clientWidth)
+          row.scrollLeft=here.offsetLeft-row.offsetLeft-(row.clientWidth-here.offsetWidth)/2;
+      });
+    }
+    host.append(all);
     host.hidden = false;
     return all;
   }
@@ -225,9 +359,11 @@ const room = (() => {
     const title = group ? group.folder.split("/").at(-1) : last.title;
     const page = (last.displayPage ?? last.page) + 1;
     const detail = (issue ? group.chapters[issue.index].label + " · " : "") + "第 " + page + " / " + last.pages + " 页";
+    host.classList.toggle("readingSeries",!!group);
     const resume = button(first?"开始阅读":"继续阅读", () => openBook(last,{issue}), "primary");
-    const add = button(group ? "整套入架" : "加入书架", async () => {
-      if (group) await comicSeries.addToShelf(group);
+    const inlineShelf=group && !books.some(book=>book.onShelf);
+    const add = button(group ? "入架" : "加入书架", async () => {
+      if (group) saveSeries(group,group.chapters[issue.index]);
       else {
         await api("/books/" + last.id + "/shelf", "PUT", {on:true});
         await loadCollection();
@@ -238,8 +374,9 @@ const room = (() => {
     const alternate=comicSeries.alternate(last,issue);
     if (alternate) actions.append(alternate);
     const count = group ? comicSeries.outside(group).length : (last.onShelf ? 0 : 1);
-    if (count) {
-      add.title=group?"加入整套到书架":"加入书架";
+    if (count && !inlineShelf) {
+      if(group)add.setAttribute("aria-haspopup","dialog");
+      add.title=group?"选择入架范围":"加入书架";
       add.setAttribute("aria-label",add.title);
       add.classList.add("homeAdd");
       add.replaceChildren(icon("shelfAdd"),element("span",add.textContent));
@@ -250,6 +387,12 @@ const room = (() => {
     meter.value = last.imageY==null ? (last.shelf?.progress ?? (page-1)/last.pages)
       : (page-1+last.imageY/10000)/last.pages;
     meter.setAttribute("aria-label",issue ? "本话进度" : "全书进度");
+    if(!issue && ["txt","epub","kindle"].includes(last.format)){
+      const chapter=element("span","","currentChapter");
+      chapter.book=last;
+      chapter.hidden=true;
+      position.append(chapter);
+    }
     position.append(element("p",detail));
     if (issue) {
       const overall=comicSeries.location(group,issue.index);
@@ -300,13 +443,14 @@ const room = (() => {
       jacket.title="查看漫画详情与选话";
       jacket.setAttribute("aria-haspopup","dialog");
       jacket.setAttribute("aria-label","查看《"+title+"》详情与选话");
-      const label=element("button",title,"homeSeriesTitle");
-      label.append(icon("right"));
-      label.setAttribute("aria-haspopup","dialog");
-      label.onclick=()=>details.click();
-      heading.replaceChildren(label);
     }
-    return {id:last.id,group,first};
+    const titleLink=element("button",title,"homeSeriesTitle");
+    titleLink.append(icon("right"));
+    titleLink.setAttribute("aria-haspopup","dialog");
+    titleLink.onclick=()=>details ? details.click() :
+      bookGallery.details({book:last,cover:last,title});
+    heading.replaceChildren(titleLink);
+    return {id:last.id,group,issue,first};
   }
   function empty(grid, query, onShelf, recent) {
     const box=element("div","","empty");
@@ -331,17 +475,15 @@ const room = (() => {
       const copy=element("div","","shelfCopy");
       const actions=element("div","","firstPicks");
       if (recent?.group) {
-        const {group,id}=recent;
-        const issue=group.chapters.find(c=>c.book.id===id);
-        copy.append(element("h2","收藏喜欢的分话"),element("p",group.folder.split("/").at(-1)+" · "+issue.label));
-        actions.append(button(recent.first?"收藏第 "+issue.number+" 话":"只收本话",()=>bookGallery.batch([id],"add"),"primary"),
-          button("挑选分话",()=>shelfSelection.issues(group.folder.split("/").at(-1),group.chapters,issue)));
+        const current=recent.group.chapters[recent.issue.index];
+        box.classList.add("seriesShelf");
+        box.append(shelfChoices(recent.group,current,recent.first));
+        if(homeShelf.multipleBooks())box.append(button("选书入架",shelfSelection.browse,"quiet"));
       } else {
         copy.append(element("h2","挑几本喜欢的书"),element("p","在这里收好想读的书，只有你能看到。"));
+        actions.append(button("选书入架",shelfSelection.browse,"primary"));
+        box.append(mark,copy,actions);
       }
-      if (!recent?.group || homeShelf.multipleBooks())
-        actions.append(button("选书入架",shelfSelection.browse,recent?.group?"quiet":"primary"));
-      box.append(mark,copy,actions);
     } else {
       box.classList.add("emptyShelf");
       box.append(element("h2","书库暂无书籍"));
