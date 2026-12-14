@@ -1,0 +1,29 @@
+async page=>{
+  const work=page.locator("#filmWork");
+  const episodes=work.locator(".workEpisodes");
+  const state=name=>work.locator(".episodeStates").getByRole("button",{name,exact:true});
+  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+  await page.setViewportSize({width:320,height:568});
+  await page.locator("#name").fill("馆员");
+  await page.locator("#password").fill(FIXTURE_PASSWORD);
+  await page.locator("#enter").click();
+  await page.locator('button[data-view="videos"]').click();
+  await page.locator('#videoList .filmDetail[aria-label*="群山来信"]').click();
+  await state("缺失 1 集").click({timeout:4500});
+  const lost=episodes.locator("button");
+  check(await lost.count()===1 && await lost.isDisabled() && await lost.innerText()==="76","missing file or invented episode");
+  await state("在看 2 集").click();
+  check(await episodes.locator("button").count()===3 && await episodes.locator(".filmVariant").count()===2,
+    "duplicate files counted separately or hidden");
+  await work.locator(".episodeLayout").click();
+  const cuts=episodes.locator(".filmEpisodePlay").filter({hasText:"第 80 集"});
+  check(await cuts.count()===2 && await cuts.filter({hasText:"看到 0:07"}).count()===1 &&
+    await cuts.filter({hasText:"未看"}).count()===1,"cuts share a position");
+  await state("未看 82 集").click();
+  await work.locator(".episodeFind input").fill("８０");
+  check(await episodes.locator(".episodeEmpty").isVisible(),"alternate edition repeated as unseen");
+  await work.locator(".episodeHere").click();
+  check(await state("全部 87 集").getAttribute("aria-pressed")==="true" &&
+    (await episodes.locator("[aria-current]").innerText()).includes("第 80 集"),"lost current cut");
+  return {statesOK:true};
+}

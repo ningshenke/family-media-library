@@ -59,8 +59,13 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
         tap("选集 ·")
         wait_for(lambda: find("播放 · 第 1 季 第 2 集"), "specific episode")
-        # The last-played caption also starts with the season label.
         tap_control(adb, "text", "第 2 季")
+        tap("在看 1 集")
+        wait_for(lambda: find("播放 第 1 集"), "watching filter")
+        assert not find("播放 第 2 集")
+        tap("未看 1 集")
+        wait_for(lambda: find("播放 第 2 集"), "unseen filter")
+        assert not find("播放 第 1 集")
         # The WebView reports both tabs as non-checkable. Assert the actual
         # season and episode against the saved video ID below.
         tap_control(adb, "text", "播放 第 2 集", button=True)

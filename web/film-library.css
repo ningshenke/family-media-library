@@ -159,83 +159,87 @@
 .filmHeart { top:5px; right:5px; font-size:14px; color:#ffdfab; }
 .filmMissing { bottom:8px; left:6px; font-size:12px; }
 #filmWork {
-  padding:0; border:0; width:min(650px,94vw); max-height:91dvh; overflow:auto;
-  overscroll-behavior:contain; border-radius:22px; scrollbar-width:thin;
+  box-sizing:border-box; padding:0; border:0; width:min(540px,94vw); max-height:92dvh;
+  overscroll-behavior:contain; border-radius:23px; overflow:hidden;
+  box-shadow:0 24px 90px #05171661;
 }
-#filmWork::backdrop { background:#071c1ba6; }
+#filmWork[open] { display:grid; grid-template-rows:auto minmax(0,1fr); }
+#filmWork::backdrop { background:#081b20a6; }
 #filmWork #closeFilmWork {
-  position:sticky; top:10px; margin:10px 10px -54px 0; float:right; z-index:2;
-  color:white; background:#0a1a1da8; border:1px solid #ffffff38;
+  position:absolute; right:12px; top:10px; z-index:2; width:44px; height:44px; margin:0;
+  color:white; background:#08191db3; border:1px solid #ffffff38;
 }
 #filmHero {
   display:flex; flex-direction:column; justify-content:end; position:relative; isolation:isolate;
-  min-height:clamp(160px,25dvh,252px); padding:52px 22px 18px; color:white;
+  min-width:0; min-height:clamp(240px,34dvh,320px); padding:75px 19px 18px; color:white;
   background:#0b2425; overflow-wrap:anywhere;
 }
 #filmHero::after {
   content:""; position:absolute; inset:0; z-index:-1;
-  background:linear-gradient(0deg,#061c1df2,rgba(6,29,29,.58) 40%,transparent 95%);
+  background:linear-gradient(0deg,#081f23 1%,#0a2329df 31%,#0d242a87 63%,#0d202420 96%);
 }
-#filmWorkTitle { color:inherit; font:700 clamp(28px,4vw,36px)/1.35 var(--serif); margin:0 0 6px; }
-#filmWorkMeta { color:#e4f1ed; font-size:14px; }
-#filmWorkContent { padding:18px 22px calc(20px + env(safe-area-inset-bottom)); }
+#filmWorkTitle {
+  color:inherit; font:700 clamp(28px,4vw,36px)/1.25 var(--serif); margin:0 0 6px;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+#filmWorkMeta { color:#f3f7f5; font-size:14px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#filmWorkContent { min-width:0; overflow:auto; padding:14px 18px max(16px,env(safe-area-inset-bottom)); scrollbar-width:thin; }
 #filmWorkContent summary { padding:12px 0; font-weight:600; }
 .workButtons,.workFile,.workProgress,.episodeBar,.seasonTabs,.episodeFind { display:flex; align-items:center; gap:10px; }
 .workProgress {
-  justify-content:space-between; position:relative; color:var(--muted); font-size:14px;
-  margin:0 0 15px; padding-bottom:10px; font-variant-numeric:tabular-nums;
+  justify-content:space-between; position:relative; color:#e3efeb; font-size:13px;
+  margin:14px 0 0; padding-bottom:11px; font-variant-numeric:tabular-nums;
 }
-.workProgress span:first-child { overflow-wrap:anywhere; }
+.workProgress span:first-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .workProgress span:nth-child(2) { white-space:nowrap; }
 #filmWork progress { color:var(--accent); background:var(--soft); }
-.workButtons button { min-height:48px; border-radius:13px; font-size:15px; }
-.workButtons .primary { flex:1; display:flex; justify-content:center; align-items:center; gap:6px; min-width:0; }
-.workButtons .primary span { overflow-wrap:anywhere; }
-.workButtons .primary svg { width:20px; height:20px; fill:currentColor; flex:none; }
-.workButtons .workFavorite { margin-left:auto; }
-#filmWork .workButtons :is(.workFavorite,.workDownload) {
-  display:flex; flex:none; align-items:center; justify-content:center; gap:6px;
-  color:var(--accent); padding:4px 14px;
+#filmWork .workProgress progress { background:#ffffff45; color:#9ce8c9; border-radius:4px; overflow:hidden; }
+#filmWork .workProgress progress::-webkit-progress-value { background:#9ce8c9; }
+#filmWork .workProgress progress::-moz-progress-bar { background:#9ce8c9; }
+#filmHero .workButtons { margin-top:16px; gap:9px; }
+#filmHero .workButtons button {
+  display:flex; min-height:54px; align-items:center; justify-content:center; gap:7px;
+  color:white; border:1px solid #ffffff49; border-radius:14px; background:#f2fafb18;
+}
+#filmHero .workButtons .primary {
+  flex:1; min-width:0; gap:10px; padding:5px 9px; border:0; color:#0d4136; background:#edfff6;
+}
+#filmHero .primary span { display:grid; min-width:0; gap:1px; text-align:left; }
+#filmHero .primary strong { font-size:16px; line-height:1.3; font-weight:650; }
+#filmHero .primary small {
+  font-size:13px; line-height:1.35; color:#315c52; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#filmHero .primary svg { width:22px; height:22px; fill:currentColor; flex:none; }
+#filmHero .workFavorite { margin-left:auto; }
+#filmHero .workButtons :is(.workFavorite,.workDownload) {
+  flex:none; flex-direction:column; width:53px; font-size:12px; gap:3px; line-height:1.25; padding:3px 0;
 }
 .workButtons :is(.workFavorite,.workDownload) svg {
-  width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round;
+  width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round;
 }
+#filmHero .workFavorite[aria-pressed=true] { color:#ffdb99; }
 .workButtons .workFavorite[aria-pressed=true] svg { fill:currentColor; }
-@media(max-width:540px) {
-  #filmWork .workButtons :is(.workFavorite,.workDownload) {
-    flex-direction:column; width:49px; font-size:12px; gap:1px; line-height:1.2; padding:3px 0;
-  }
+#filmHero .workButtons .meta { color:white; }
+@media(hover:hover){
+  #filmHero .workButtons .primary:hover { background:#b1efd8; }
+  #filmHero .workButtons button:hover { background:#ffffff36; }
 }
-#filmWork .workButtons button { font-size:15px; }
-.workFavorite[aria-pressed=true] { background:var(--soft); color:var(--accent); border-color:transparent; }
+
 .filmStory p {
-  white-space:pre-line; overflow-wrap:anywhere; overflow:hidden; margin:15px 0 0; font-size:15px; line-height:1.85;
+  white-space:pre-line; overflow-wrap:anywhere; overflow:hidden; margin:0; font-size:15px; line-height:1.85;
   display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
 }
 .filmStory.showStory p { display:block; }
 .filmStory button,.workFile button { border:none; background:none; color:var(--accent); padding:5px; min-height:42px; }
-.workFile,.workVersions { margin-top:16px; border-top:1px solid var(--line); padding-top:9px; }
 .workFile { flex-wrap:wrap; gap:6px; }
 .workFile span { margin-right:auto; }
-.workVersions>button { float:right; }
-.workSeasons { margin:15px 0 10px; }
+.filmStory:not(:empty) + .workFile { margin-top:16px; border-top:1px solid var(--line); padding-top:9px; }
+.workSeasons { margin:0 0 8px; }
 .workEpisodes.episodeList {
   position:relative; max-height:clamp(185px,34dvh,360px); overflow:auto;
   scrollbar-width:thin; scroll-padding-block:8px;
 }
 .episodeChoices .filmVariant { line-height:1.45; }
-@media(min-width:600px){
-  .workEpisodes.episodeChoices:not(.episodeList) { grid-template-columns:repeat(10,minmax(0,1fr)); }
-}
-@media(max-height:650px) and (orientation:portrait){
-  #filmWork[open] { max-height:96dvh; }
-  #filmWork[open] #filmHero { min-height:112px; padding:42px 16px 10px; }
-  #filmWorkTitle { font-size:24px; }
-  #filmWork[open] #filmWorkContent { padding-block:10px max(10px,env(safe-area-inset-bottom)); }
-  .workSeasons { margin:6px 0; }
-  .workProgress { margin-bottom:10px; }
-  .episodeChoices:not(.episodeList) { gap:5px; }
-}
 .seasonTabs {
   position:relative; min-width:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; gap:6px;
 }
@@ -291,21 +295,6 @@
   #videoList { grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:14px 12px; }
   #videoList .bookTitle { font-size:15px; }
   .filmMeta { font-size:12px; }
-  #filmWork { margin:auto 0 0; width:100%; max-width:100%; border-radius:20px 20px 0 0; }
-  #filmWorkContent { padding:14px 16px calc(18px + env(safe-area-inset-bottom)); }
-  #filmHero { padding:48px 18px 14px; min-height:clamp(140px,22dvh,205px); }
-  #filmWork .workButtons button { padding-inline:9px; font-size:14px; }
-}
-@media(max-width:370px) {
-  .episodeFind { gap:4px; }
-  .episodeFind :is(input,select) { font-size:14px; padding-inline:5px; }
-  .episodeFind .episodeLayout svg { display:none; }
-  .workButtons { gap:6px; }
-  .workButtons .primary svg { display:none; }
-}
-@media(max-height:480px) and (orientation:landscape){
-  #filmHero { min-height:100px; padding-block:26px 12px; }
-  #filmWorkTitle { font-size:23px; margin-right:50px; }
 }
 @media(max-width:356px) {
   #videoList { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -350,24 +339,25 @@
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px;
 }
 #filmWork .episodeFind:has(input[hidden]) { margin:0; }
+#filmWork .workSeasons:has(.episodeFind input[hidden]) .episodeStates { grid-column:1/-1; }
 #filmWork .workSeasons:has(.episodeFind input[hidden]) .seasonTabs button { padding-inline:10px; }
-#filmWork.searchWork .versionRow {
+#filmWork .versionRow {
   display:flex; align-items:center; gap:8px; padding:7px 0; border-top:1px solid var(--line);
 }
-#filmWork.searchWork .versionRow button {
+#filmWork .versionRow button {
   display:flex; align-items:center; justify-content:center; margin:0; min-height:46px;
   border:none; background:transparent; color:var(--accent); padding:4px;
 }
-#filmWork.searchWork .versionRow button:hover { background:var(--soft); }
-#filmWork.searchWork .versionRow svg {
+#filmWork .versionRow button:hover { background:var(--soft); }
+#filmWork .versionRow svg {
   flex:none; width:21px; height:21px; stroke:currentColor; fill:none; stroke-width:1.6;
 }
-#filmWork.searchWork .versionRow .playCut { flex:1; gap:9px; text-align:left; justify-content:start; }
-#filmWork.searchWork .playCut span { display:grid; gap:3px; overflow-wrap:anywhere; }
-#filmWork.searchWork .playCut strong { color:var(--ink); font-size:16px; }
-#filmWork.searchWork .playCut small { color:var(--muted); font-size:13px; }
-#filmWork.searchWork .versionRow [aria-pressed] { flex:none; width:44px; }
-#filmWork.searchWork .versionRow :is(.playCut,[aria-pressed=true]) svg { fill:currentColor; }
+#filmWork .versionRow .playCut { flex:1; gap:9px; text-align:left; justify-content:start; }
+#filmWork .playCut span { display:grid; gap:3px; overflow-wrap:anywhere; }
+#filmWork .playCut strong { color:var(--ink); font-size:16px; }
+#filmWork .playCut small { color:var(--muted); font-size:13px; }
+#filmWork .versionRow [aria-pressed] { flex:none; width:44px; }
+#filmWork .versionRow :is(.playCut,[aria-pressed=true]) svg { fill:currentColor; }
 @media(max-width:480px){
   #familyGroups li.videoHit { gap:3px 10px; padding:12px; }
 }
@@ -383,7 +373,6 @@
   position:absolute; left:14px; top:12px; z-index:2; min-height:40px; border-radius:20px;
   background:#071a1fc9; color:white; border:1px solid #ffffff45; padding:0 14px; font-size:14px;
 }
-#filmWork:has(#editPoster:not([hidden])) #filmHero { padding-top:58px; }
 #posterEditor {
   width:min(460px,100%); max-width:100%; max-height:94dvh; padding:14px 20px 20px;
   overscroll-behavior:contain; border-radius:20px;
@@ -500,4 +489,115 @@
 @media (min-width:960px) {
   #videos #videoAdmin:has(#uploadFilms:not([hidden])) { max-width:760px; margin-inline:auto; }
   #pickVideos { min-height:152px; }
+}
+
+.episodeStates:not([hidden]) {
+  display:flex; gap:4px; margin-top:7px; align-items:center; overflow-x:auto;
+  overscroll-behavior:contain; scrollbar-width:thin; min-width:0;
+}
+#filmWork .episodeStates button,#watch #watchSeasons .episodeStates button {
+  display:flex; align-items:center; justify-content:center; white-space:nowrap;
+  min-height:40px; padding:4px 10px; gap:5px; flex:1 0 auto; font-size:14px;
+  border:0; border-radius:10px; color:var(--muted); background:none;
+}
+.episodeStates button span { font-size:13px; font-variant-numeric:tabular-nums; }
+#filmWork .episodeStates [aria-pressed=true] { color:var(--accent); background:var(--soft); font-weight:650; }
+#watch #watchSeasons .episodeStates button { color:var(--filmMuted); }
+#watch #watchSeasons .episodeStates [aria-pressed=true] { color:var(--filmMint); background:#9be2d923; font-weight:650; }
+.episodeChoices button.episodeComplete svg {
+  position:absolute; width:14px; height:14px; right:1px; bottom:1px; fill:none;
+  stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round;
+}
+#filmWork .filmEpisodePlay.episodeComplete svg { position:static; width:22px; height:22px; color:var(--accent); }
+#filmWork .workEpisodes>button.episodeComplete:not([aria-current]) { color:#53706a; }
+#filmWork .workEpisodes>button.episodeTarget { border-color:var(--accent); color:var(--accent); font-weight:650; }
+#filmWork .workEpisodes .filmEpisode.episodeTarget .filmEpisodePlay { box-shadow:inset 3px 0 var(--accent); }
+#filmWork .workEpisodes>button:disabled { opacity:.5; text-decoration:line-through; }
+#filmWorkContent:has(.workSeasons) { display:flex; flex-direction:column; }
+#filmWorkContent .workSeasons { flex:none; }
+#filmWorkContent .workEpisodes {
+  overflow:auto; min-height:min(100px,22dvh); max-height:min(45dvh,435px);
+  overscroll-behavior:contain; scrollbar-width:thin; scroll-padding-block:5px;
+}
+#filmWorkContent .workEpisodes:has(> :only-child) { min-height:0; }
+#filmWorkContent .workEpisodes:not(.episodeList) { grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); grid-auto-rows:max-content; }
+#filmWorkContent .workEpisodes .filmVariant { min-height:44px; font-size:14px; }
+#filmWorkContent .episodeTools .actions { flex-wrap:wrap; }
+#filmWorkContent > .meta { margin:0 0 5px; font-size:13px; }
+#filmWork .cutHeading { display:flex; justify-content:space-between; align-items:center; min-height:44px; }
+#filmWork .cutHeading h3 { margin:0; font-size:17px; }
+#filmWork .cutHeading button { color:var(--accent); border:0; padding:5px; }
+#filmWork .workVersions .suggestedCut { background:var(--soft); border-radius:14px; border-color:transparent; }
+#filmWork .workVersions .versionRow .cutInfo { width:40px; flex:none; }
+#filmWork .workVersions .cutInfo svg { stroke-width:3; stroke-linecap:round; }
+#filmWork .versionRow + .versionRow.suggestedCut,.workVersions .suggestedCut + .versionRow { border-color:transparent; }
+#filmWork .versionRow .playCut span { min-width:0; text-wrap:pretty; }
+#filmWork .versionRow .playCut small { line-height:1.5; font-size:13px; }
+#filmWork .versionRow .playCut { padding-left:10px; }
+#filmWork .versionRow .playCut strong { font-weight:650; }
+#filmWork .workVersions .versionRow { gap:2px; }
+
+@media(max-width:720px){
+  #filmWork { width:100%; max-width:100%; margin:auto 0 0; border-radius:22px 22px 0 0; }
+  #filmHero { padding:64px 16px 15px; }
+  #filmWorkContent { padding:10px 16px max(14px,env(safe-area-inset-bottom)); }
+}
+@media(max-width:375px),(max-height:640px) {
+  #filmHero { min-height:190px; padding:56px 14px 12px; }
+  #filmWorkTitle { font-size:24px; margin-bottom:3px; }
+  #filmHero .workButtons { gap:6px; margin-top:10px; }
+  #filmHero .workButtons :is(.workFavorite,.workDownload) { width:46px; }
+  #filmHero .workProgress { margin-top:6px; padding-bottom:7px; }
+  #filmWorkContent { padding:8px 12px max(9px,env(safe-area-inset-bottom)); }
+  #filmWork .episodeFind { gap:4px; margin-top:4px; }
+  #filmWork .episodeFind :is(input,select) { font-size:14px; padding-inline:5px; }
+  #filmWork .episodeFind .episodeLayout svg { display:none; }
+  #filmWork .episodeStates button,#watch #watchSeasons .episodeStates button { padding-inline:6px; font-size:13px; }
+  #filmWork .episodeStates { margin-top:2px; }
+  #filmWork .workSeasons { margin-bottom:5px; }
+  #filmWork .workEpisodes { gap:5px; }
+  #filmWork .versionRow .playCut { padding-left:5px; gap:5px; }
+}
+@media(min-width:760px),(min-width:540px) and (max-height:520px) {
+  #filmWork:is(.hasEpisodes,.hasCuts) {
+    --poster-width:38%; width:min(95vw,960px); margin:auto; border-radius:22px;
+    grid-template-columns:var(--poster-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr);
+  }
+  #filmWork:is(.hasEpisodes,.hasCuts) #closeFilmWork { right:auto; left:calc(var(--poster-width) - 54px); }
+  #filmWork:is(.hasEpisodes,.hasCuts) #filmHero {
+    min-height:min(430px,78dvh); padding:70px 18px 22px; overflow:auto; scrollbar-width:thin;
+  }
+  #filmWork:is(.hasEpisodes,.hasCuts) #filmWorkContent { padding:21px 22px; }
+  #filmWork.hasEpisodes #filmWorkContent .workEpisodes { max-height:min(51dvh,460px); }
+  #filmWork.hasEpisodes #filmWorkContent .workEpisodes:not(.episodeList) { grid-template-columns:repeat(7,minmax(0,1fr)); }
+  #filmWork.hasEpisodes .workEpisodes:not(.episodeList)>button { min-height:48px; }
+  #filmWork.hasEpisodes .workSeasons { margin-bottom:14px; }
+}
+@media(min-width:540px) and (max-height:520px){
+  #filmWork:is(.hasEpisodes,.hasCuts) {
+    --poster-width:clamp(215px,36%,315px); width:98vw; max-height:97dvh; border-radius:16px;
+    height:min(97dvh,434px);
+  }
+  #filmWork:is(.hasEpisodes,.hasCuts) #filmHero {
+    min-height:0; padding:54px 12px max(12px,env(safe-area-inset-bottom)); justify-content:safe end;
+  }
+  #filmWork:is(.hasEpisodes,.hasCuts) #filmWorkContent { padding:8px 12px max(10px,env(safe-area-inset-bottom)); }
+  #filmWork:is(.hasEpisodes,.hasCuts) .workButtons :is(.workFavorite,.workDownload) { width:40px; }
+  #filmWork:is(.hasEpisodes,.hasCuts) .workButtons .primary { padding-inline:5px; gap:4px; }
+  #filmWork:is(.hasEpisodes,.hasCuts) .workButtons .primary strong { font-size:15px; }
+  #filmWork:is(.hasEpisodes,.hasCuts) .workButtons .primary small { font-size:12px; }
+  #filmWork.hasEpisodes .workSeasons { margin-bottom:5px; }
+  #filmWork.hasEpisodes #filmWorkContent .workEpisodes:not(.episodeList) { grid-template-columns:repeat(auto-fill,minmax(43px,1fr)); }
+  #filmWork.hasEpisodes .workEpisodes:not(.episodeList)>button { min-height:42px; }
+  #filmWork.hasEpisodes #filmWorkContent .workEpisodes { max-height:none; }
+}
+@media(min-width:540px) and (max-width:700px) and (max-height:520px){
+  #filmWork:is(.hasEpisodes,.hasCuts) .workButtons .primary svg { display:none; }
+  #filmWork:is(.hasEpisodes,.hasCuts) .workButtons .primary small { font-size:11px; }
+}
+
+@media(max-width:539px) and (max-height:460px){
+  #filmWork[open] { display:block; overflow:auto; max-height:98dvh; }
+  #filmWork #closeFilmWork { position:sticky; float:right; margin:10px 12px -54px 0; }
+  #filmWorkContent .workEpisodes { max-height:none; }
 }

@@ -59,6 +59,15 @@ function followingEpisode(ordered,video){
     (seasonOf(v)!==seasonOf(video) || v.series.episode!==video.series.episode));
 }
 
+// Multiple cuts of the same episode share one place in the season. Account
+// progress belongs to individual files, so filter numbers before offering cuts.
+function episodeStatus(files,playing){
+  const playable=files.filter(v=>v.available);
+  if(!playable.length)return "missing";
+  if(playable.some(finishedVideo))return "finished";
+  return playable.some(v=>v.id===playing || v.progress.positionMs>0)?"started":"unseen";
+}
+
 // Both the detail view and the fullscreen picker use actual episode numbers.
 // Group by distinct numbers so two editions of the same episode stay together.
 function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,play}){
@@ -78,8 +87,38 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
   if(current && (!row || current.progress.revision))choices.append(here);
   tools.append(query,ranges);
   if(row)tools.append(layout);
-  nav.replaceChildren(choices,tools);
+  const filters=element("div","","episodeStates");
+  filters.setAttribute("role","group");
+  filters.setAttribute("aria-label","按本季观看进度筛选");
+  const labels={all:"全部",unseen:"未看",started:"在看",finished:"看完",missing:"缺失"};
+  nav.replaceChildren(choices,tools,filters);
   tiles.classList.add("episodeChoices");
+
+  function setFilter(key){
+    state.filter=key;
+    for(const b of filters.children)b.setAttribute("aria-pressed",String(b.dataset.status===key));
+  }
+  function progressFilters(){
+    const counts={all:season.numbers.length,unseen:0,started:0,finished:0,missing:0};
+    for(const value of season.status.values())counts[value]++;
+    filters.replaceChildren();
+    filters.hidden=Object.values(counts).filter(Boolean).length<=2;
+    for(const [key,label] of Object.entries(labels)){
+      if(!counts[key])continue;
+      const b=element("button",label);
+      b.type="button";
+      b.dataset.status=key;
+      b.append(element("span",String(counts[key])));
+      b.setAttribute("aria-label",label+" "+counts[key]+" 集");
+      b.onclick=()=>{
+        setFilter(key);
+        state.page=0;
+        render();
+      };
+      filters.append(b);
+    }
+    setFilter(counts[state.filter]?state.filter:"all");
+  }
 
   function highlight(v){
     const number=v.series.episode;
@@ -89,13 +128,18 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
     const label=variants?"第 "+number+" 集 · "+(v.edition||v.series.fileTitle):String(number).padStart(2,"0");
     const tile=element("button",label,variants?"filmVariant":"");
     tile.disabled=!v.available;
-    const note=!v.available?"文件暂缺":active && (!row || v.progress.revision)?(row?"上次观看":"当前集"):finishedVideo(v)?"已看完":
-      v.progress.positionMs?"看到 "+clockTime(v.progress.positionMs):"";
+    const viewing=active && (!row || v.progress.revision) ? (row?"上次观看":"当前集") : "";
+    const progress=!v.available?"文件暂缺":finishedVideo(v)?"已看完":
+      v.progress.positionMs?"看到 "+clockTime(v.progress.positionMs):"未看";
+    const note=active && !row ? viewing : [viewing,progress].filter(Boolean).join(" · ");
     tile.title=[title,variants && v.series.fileTitle,note].filter(Boolean).join(" · ");
     tile.setAttribute("aria-label",tile.title);
     tile.onclick=()=>play(v);
     if(active && (!row || v.progress.revision))tile.setAttribute("aria-current","true");
-    if(v.available && v.progress.positionMs && v.progress.durationMs){
+    if(v.available && finishedVideo(v)){
+      tile.classList.add("episodeComplete");
+      tile.append(room.icon("check"));
+    }else if(v.available && v.progress.positionMs && v.progress.durationMs){
       const bar=element("progress","");
       bar.max=v.progress.durationMs;bar.value=v.progress.positionMs;
       bar.setAttribute("aria-hidden","true");tile.append(bar);
@@ -103,12 +147,14 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
     return tile;
   }
   function render(){
-    const term=query.value.trim().toLowerCase().replace(/\s/g,"");
+    const term=query.value.normalize("NFKC").trim().toLowerCase().replace(/\s/g,"");
     const number=/^(?:第)?(\d+)(?:集)?$/.exec(term);
     const matches=v=>number?v.series.episode===Number(number[1]):
-      [v.title,v.series.fileTitle,v.edition].some(s=>s?.toLowerCase().replace(/\s/g,"").includes(term));
-    const numbers=term ? season.numbers.filter(n=>season.byNumber.get(n).some(matches)) : season.numbers;
+      [v.title,v.series.fileTitle,v.edition].some(s=>s?.normalize("NFKC").toLowerCase().replace(/\s/g,"").includes(term));
+    const numbers=season.numbers.filter(n=>(state.filter==="all" || season.status.get(n)===state.filter) &&
+      (!term || season.byNumber.get(n).some(matches)));
     const page=Math.min(state.page,Math.max(0,Math.ceil(numbers.length/pageSize)-1));
+    state.page=page;
     ranges.replaceChildren();
     for(let i=0;i<numbers.length;i+=pageSize){
       const end=numbers[Math.min(i+pageSize,numbers.length)-1];
@@ -129,33 +175,40 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
         if(term && !matches(v))continue;
         const cell=list?row(v,files.length>1):highlight(v);
         if(list && v.id===current?.id && v.progress.revision)cell.setAttribute("aria-current","true");
+        if(row && v.id===initial?.id && initial.id!==current?.id)cell.classList.add("episodeTarget");
         cells.push(cell);
       }
     }
     if(!cells.length)cells.push(element("p","本季没有匹配的分集","episodeEmpty"));
-    // Keep the search field still as the result count changes in a bottom sheet.
-    if(!term)tiles.style.minHeight="";
-    else if(!tiles.style.minHeight)tiles.style.minHeight=Math.min(tiles.offsetHeight,212)+"px";
+    // Keep controls in place when narrowing the results in a phone sheet.
+    // A flex basis can shrink again when the keyboard or rotation takes space.
+    if(row){
+      if(!term && state.filter==="all")tiles.style.flexBasis="";
+      else if(!tiles.style.flexBasis && tiles.offsetHeight)tiles.style.flexBasis=tiles.offsetHeight+"px";
+    }else tiles.style.minHeight=term ? (tiles.style.minHeight || Math.min(tiles.offsetHeight,212)+"px") : "";
     tiles.replaceChildren(...cells);
     tiles.scrollTop=0;
-    if(list){
-      const active=(state.locating && tiles.querySelector("[aria-current]")) ||
-        tiles.querySelector("details[open]")?.closest(".filmEpisode") ||
-        tiles.querySelector(".filmMatch") || tiles.querySelector("[aria-current]");
-      if(active)requestAnimationFrame(()=>{
-        if(active.isConnected)tiles.scrollTop=active.offsetTop-(tiles.clientHeight-active.offsetHeight)/2;
-      });
-    }
+    const active=(state.locating && tiles.querySelector("[aria-current]")) ||
+      tiles.querySelector("details[open]")?.closest(".filmEpisode") ||
+      tiles.querySelector(".filmMatch") || tiles.querySelector(".episodeTarget") || tiles.querySelector("[aria-current]");
+    if(active)requestAnimationFrame(()=>{
+      if(!active.isConnected || tiles.scrollHeight<=tiles.clientHeight)return;
+      const a=active.getBoundingClientRect(),box=tiles.getBoundingClientRect();
+      tiles.scrollTop+=a.top-box.top-(box.height-a.height)/2;
+    });
   }
-  function show(key,position=0,filter=""){
+  function show(key,position=0,filter="",status="all"){
     const byNumber=new Map();
     for(const v of seasons.get(key)){
       const n=v.series.episode;
       if(!byNumber.has(n))byNumber.set(n,[]);
       byNumber.get(n).push(v);
     }
-    season={byNumber,numbers:[...byNumber.keys()]};
-    state.season=key;state.page=position;
+    const byStatus=new Map();
+    for(const [n,files] of byNumber)byStatus.set(n,episodeStatus(files,row?null:current.id));
+    season={byNumber,numbers:[...byNumber.keys()],status:byStatus};
+    state.season=key;state.page=position;state.filter=status;
+    progressFilters();
     query.value=state.query=season.numbers.length>12?filter:"";
     for(const tab of tabs.children)tab.setAttribute("aria-pressed",String(tab.season===key));
     const active=tabs.querySelector('[aria-pressed="true"]');
@@ -184,14 +237,14 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
   ranges.onchange=()=>{state.page=ranges.selectedIndex;render();};
   query.oninput=()=>{state.query=query.value;state.page=0;render();};
   layout.onclick=()=>{state.list=!state.list;render();};
-  if(seasons.has(state.season))show(state.season,state.page,state.query);
+  if(seasons.has(state.season))show(state.season,state.page,state.query,state.filter);
   else locate(initial);
 }
 
 function episodePicker(video, catalog) {
   const box=$("watchSeries"), groups=$("watchSeasons"), tiles=$("episodeTiles");
   box.hidden=!video.series;
-  groups.replaceChildren();tiles.replaceChildren();
+  groups.replaceChildren();tiles.replaceChildren();tiles.style.minHeight="";
   $("watchNext").onclick=null;
   if (!video.series) return null;
   const seasons=seasonsOf(catalog.filter(v => v.series?.id === video.series.id));

@@ -51,6 +51,8 @@ async page=>{
     check(await tiles.count()===1,"episode search");
     await click(tiles.locator(".filmPoster"));
     check(await work.locator(".filmMatch").count()===1 && await work.locator(".filmMatch").isVisible(),"match hidden");
+    check((await work.locator(".workButtons .primary").innerText()).includes("第 2 季 第 2 集") &&
+      !await work.locator(".workProgress").count(),"filtered query used the last episode");
     await click(work.locator(".filmMatch summary"));
     await click(button(work,"收藏本集"));
     check(await work.locator(".filmMatch").innerText().then(t=>t.includes("已收藏")),"lost episode favorite");
@@ -81,8 +83,8 @@ async page=>{
     check(await tiles.count()===8,"versions split");
     check(await recent.filter({hasText:"星港典藏"}).count()===1,"resume name after merge");
     await click(card("星港典藏").locator(".filmPoster"));
-    await click(work.locator("summary"));
-    check(await button(work,"播放此版本").count()===2,"version choice");
+    check(await work.locator(".playCut:visible").count()===2,"direct version choice");
+    await click(work.locator(".cutInfo").first());await id("filmForm").waitFor();await click(id("filmClose"));
     await click(button(work,"整理版本"));
     await page.evaluate(()=>{window.confirm=message=>message.startsWith("拆开「星港典藏」");});
     await click(id("splitVersions"));

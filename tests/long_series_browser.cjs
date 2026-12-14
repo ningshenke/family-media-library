@@ -22,23 +22,39 @@ async page=>{
   const current=episodes.locator("[aria-current]");
   check(await current.innerText()==="74" && !await episodes.getByText("75",{exact:true}).count(),"wrong resume group");
   check(await episodes.locator(".filmVariant").count()===2,"same number editions separated");
-  for(const [width,height] of [[320,568],[390,816],[1280,850]]){
+  const filter=(root,name)=>root.locator(".episodeStates").getByRole("button",{name,exact:true});
+  check(await filter(work,"全部 87 集").isVisible() && await filter(work,"未看 85 集").isVisible(),"counted duplicate or missing number");
+  check(await episodes.locator(".episodeTarget").innerText()==="76","next episode mark");
+  for(const [width,height] of [[320,568],[390,816],[568,320],[710,344],[1280,850]]){
     await page.setViewportSize({width,height});
     check(await current.evaluate(node=>{
       const rect=node.getBoundingClientRect(),dialog=node.closest("dialog");
-      return rect.top>=0 && rect.bottom<=innerHeight && dialog.scrollWidth<=dialog.clientWidth;
+      return rect.top>=0 && rect.bottom<=innerHeight && dialog.scrollWidth<=dialog.clientWidth &&
+        [node,dialog.querySelector(".primary"),dialog.querySelector("[data-status=finished]")].every(n=>{
+          const r=n.getBoundingClientRect();
+          return n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
     }),"current episode clipped at "+width);
   }
   await page.setViewportSize({width:390,height:816});
   const query=work.locator(".episodeFind input");
+  await click(filter(work,"看完 2 集"));
+  check((await episodes.locator(".episodeComplete").allTextContents()).join()==="73,74","wrong completed episodes");
+  await query.fill("第 ８０ 集");await episodes.getByText("本季没有匹配的分集").waitFor({timeout:2000});
+  await click(filter(work,"未看 85 集"));
+  check(await episodes.locator(".filmVariant").count()===2,"full width digits and two cuts");
+  await click(work.locator(".episodeHere"));
+  check(await query.inputValue()==="" && await filter(work,"全部 87 集").getAttribute("aria-pressed")==="true","locate did not reset filters");
   await work.locator(".episodeFind select").selectOption("0");
   check(await episodes.getByText("01",{exact:true}).count()===1,"first group");
   await query.fill("75");await episodes.getByText("本季没有匹配的分集").waitFor();
+  await click(filter(work,"未看 85 集"));
   await query.fill("第 80 集");await click(work.locator(".episodeLayout"));
   check(await episodes.locator(".filmEpisode").count()===2,"edition search");
   await click(episodes.locator("summary").last());
   await click(episodes.getByRole("button",{name:"收藏本集",exact:true}));
-  check(await query.inputValue()==="第 80 集" && await episodes.getByText("取消收藏本集").isVisible(),"lost state after favorite");
+  check(await filter(work,"未看 85 集").getAttribute("aria-pressed")==="true" &&
+    await query.inputValue()==="第 80 集" && await episodes.getByText("取消收藏本集").isVisible(),"lost state after favorite");
   await click(work.locator(".episodeHere"));
   await page.waitForFunction(()=>{
     const list=document.querySelector(".workEpisodes"),r=list.querySelector("[aria-current]")?.getBoundingClientRect();
@@ -64,6 +80,9 @@ async page=>{
   await page.setViewportSize({width:816,height:390});
   await click(page.locator('[data-film="episodes"]'));
   check(await id("episodeTiles").locator("[aria-current]").innerText()==="76","player not at current episode");
+  await click(filter(id("watchSeasons"),"在看 1 集"));
+  check(await id("episodeTiles").innerText()==="76","current episode classified as unseen");
+  await click(filter(id("watchSeasons"),"未看 84 集"));
   await id("watchSeasons").locator("input").fill("77");
   await click(id("episodeTiles").getByText("77",{exact:true}));
   await ready(77);
@@ -73,6 +92,8 @@ async page=>{
   await click(id("backVideo"));
   await click(card("群山来信").locator(".filmPoster"));
   check(await current.innerText()==="77","new watch checkpoint not selected");
+  await click(filter(work,"在看 2 集"));
+  check((await episodes.locator("button").allTextContents()).join()==="76,77","lost progress on episode change");
   check(!errors.length,errors.join(","));
   return {seriesOK:true};
 }

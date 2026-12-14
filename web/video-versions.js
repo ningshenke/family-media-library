@@ -15,7 +15,7 @@ const videoVersions = (() => {
   function ordered(versions) {
     return [...versions].sort((a,b)=>a.versionGroup.position-b.versionGroup.position);
   }
-  function versionChoice(v){
+  function versionChoice(v,fromSearch){
     const row=element("div","","versionRow");
     const name=label(v);
     const play=button("",()=>openVideo(v,true,true),"playCut");
@@ -23,9 +23,11 @@ const videoVersions = (() => {
     const position=finishedVideo(v)?"已看完":v.progress.positionMs ?
       "看至 "+clockTime(v.progress.positionMs) : "未观看";
     const line=[v.versionGroup.position===0 && "默认版本",v.mime.slice(6).toUpperCase(),
-      v.available?position:"文件暂缺"].filter(Boolean).join(" · ");
+      !fromSearch && (v.size/1048576).toFixed(1)+" MiB",v.available?position:"文件暂缺"].filter(Boolean).join(" · ");
     const text=element("span","");
-    text.append(element("strong",name),element("small",line));
+    text.append(element("strong",name));
+    if(!fromSearch && v.title!==name)text.append(element("small",v.title));
+    text.append(element("small",line));
     play.setAttribute("aria-label",(v.available?"播放":"文件暂缺")+" · "+name);
     play.append(room.icon("play"),text);
     const star=favoriteControl("此版本",v.favorite,"video",v.id);
@@ -33,28 +35,27 @@ const videoVersions = (() => {
     star.title=star.getAttribute("aria-label");
     star.replaceChildren(room.icon("heart"));
     row.append(play,star);
+    if(!fromSearch){
+      const info=button("",()=>videoMetadata.open(v),"cutInfo");
+      info.title=(user.admin?"编辑影片资料":"影片资料")+" · "+name;
+      info.setAttribute("aria-label",info.title);
+      info.append(room.icon("dots"));
+      row.append(info);
+    }
     return row;
   }
-  function card(versions,expanded,fromSearch=false) {
-    const items = ordered(versions);
-    const first = items[0], g = first.versionGroup;
+  function card(versions,target,fromSearch=false) {
+    const items=ordered(versions);
     const box=element("div","","workVersions");
-    if(user.admin && !fromSearch) box.append(button("整理版本",()=>edit(first)));
-    const detail=document.createElement("details");
-    detail.dataset.key="versions/"+g.id;
-    detail.open=expanded.has(detail.dataset.key);
-    detail.append(element("summary","选择版本"));
+    const head=element("div","","cutHeading");
+    head.append(element("h3","选择版本"));
+    if(user.admin && !fromSearch)head.append(button("整理版本",()=>edit(items[0])));
+    box.append(head);
     for(const v of items){
-      if(fromSearch){detail.append(versionChoice(v));continue;}
-      const row=element("div","","versionRow");
-      row.append(element("strong",label(v)),element("p",[v.versionGroup.position===0?"默认版本":"",v.title,v.mime.split("/")[1].toUpperCase(),
-        (v.size/1048576).toFixed(1)+" MiB",v.progress.revision?"已看到 "+clockTime(v.progress.positionMs):"",v.available?"":"文件暂缺"].filter(Boolean).join(" · "),"meta"));
-      if(v.available)row.append(button("播放此版本",()=>openVideo(v,true,true)));
-      row.append(favoriteControl("此版本",v.favorite,"video",v.id));
-      row.append(button(user.admin?"编辑影片资料":"影片资料",()=>videoMetadata.open(v)));
-      detail.append(row);
+      const row=versionChoice(v,fromSearch);
+      if(v.id===target?.id)row.classList.add("suggestedCut");
+      box.append(row);
     }
-    box.append(detail);
     return box;
   }
   function player(video,versions) {

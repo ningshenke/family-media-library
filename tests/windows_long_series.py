@@ -59,6 +59,25 @@ def exercise(root, args):
         assert any("S02E80" in v["title"] and v["favorite"] for v in catalog)
         print("PASS 90 episode files, missing number, duplicate, favorites, completed movie and player progress")
 
+        # A gap in the numbering (75) differs from a missing, previously
+        # watched episode (76). Only move the temporary generated fixture.
+        missing = next(v for v in catalog if "S02E76" in v["title"])
+        cut = next(v for v in catalog if "S02E80" in v["title"] and v["favorite"])
+        admin.call("/videos/" + cut["id"] + "/progress", "PUT",
+                   dict(positionMs=7000, durationMs=48000, revision=0))
+        original = group / "群山来信.S02E76.webm"
+        parked = root / "unmounted.webm"
+        original.rename(parked)
+        scan_video(admin)
+        with browser_session(guest.base, root, account["password"]) as run:
+            result = run(Path(__file__).with_name("episode_states_browser.cjs"))
+            assert "statesOK" in result.split("### Ran Playwright code")[0]
+        parked.rename(original)
+        scan_video(admin)
+        restored, = admin.call("/videos?id=" + missing["id"])
+        assert restored["available"] and restored["progress"] == missing["progress"]
+        print("PASS missing episode, independent edition positions, restored original ID and saved position")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
