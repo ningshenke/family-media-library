@@ -374,3 +374,36 @@ body:has(#shelf:not([hidden])) #account:empty { display:none; }
   #books .bookDownload .deviceStatus { font-size:11px; padding-inline:4px; margin-right:4px; }
 }
 @media(prefers-color-scheme:dark) { #shelf { --warning:#ffc28a; } }
+
+/* Download actions and reading history stay separate, including on small screens. */
+#books .seriesCard > .localTrail {
+  grid-column:1/-1; min-width:0; margin-top:6px; border-top:1px solid var(--line);
+  font-variant-numeric:tabular-nums;
+}
+#books .localTrail button {
+  width:100%; margin:0; padding:8px 0; min-height:46px; font-size:14px;
+  background:none; color:var(--ink); text-align:left; border:0; border-radius:0;
+}
+#books .localTrail button:focus-visible { outline:2px solid var(--action); outline-offset:-2px; }
+#books .localTrail .trailToggle { display:flex; gap:8px; align-items:center; }
+#books .trailToggle :is(span,small) { font-size:13px; color:var(--action); }
+#books .trailToggle small {
+  margin-left:auto; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:var(--hint);
+}
+#books .trailToggle > :not(small) { flex:none; }
+#books .trailToggle::after {
+  content:""; flex:none; width:7px; height:7px; border:solid var(--action); border-width:0 1.6px 1.6px 0;
+  margin:0 5px 4px; transform:rotate(45deg);
+}
+#books .trailToggle[aria-expanded=true]::after { transform:rotate(225deg); margin-block:4px 0; }
+#books .localTrail .trailEntry {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  gap:3px 8px; padding:10px 12px; margin-bottom:6px; border:1px solid var(--line); border-radius:12px;
+}
+#books .trailEntry strong { font-size:15px; overflow-wrap:anywhere; white-space:normal; }
+#books .trailEntry :is(span,small) { font-size:13px; color:var(--hint); overflow-wrap:anywhere; white-space:normal; }
+#books .trailEntry b { grid-area:1/2/3/3; font-size:14px; color:var(--action); }
+#books .trailEntry small { grid-column:1/-1; }
+#books .localTrail .attention :is(small,b) { color:var(--warning); }
+#books .localTrail .trailMore { text-align:center; color:var(--action); }
+#books .localTrail button:hover { color:var(--action); background:var(--wash); }

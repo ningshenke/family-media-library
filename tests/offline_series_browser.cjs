@@ -152,7 +152,16 @@ async page=>{
     await page.context().setOffline(false);
     const conflict=id("books").getByRole("button",{name:/处理冲突/});
     await conflict.waitFor({timeout:15000});
-    await click(conflict);
+    const trail=id("books").locator(".localTrail");
+    if(await trail.locator(".trailToggle").getAttribute("aria-expanded")!=="true")
+      await click(trail.locator(".trailToggle"));
+    const collision=trail.locator('.trailEntry[data-sync=conflict][data-number="3"]');
+    await collision.waitFor();
+    check((await collision.innerText()).includes("待核对"),"missing conflict marker on logged issue");
+    await click(collision);
+    await btn("使用本机位置",id("conflicts")).waitFor();
+    const choices=await id("conflicts").innerText();
+    check(choices.includes("第 3 页") && choices.includes("第 2 页"),"both versions should be visible before choosing");
     await click(btn("使用本机位置",id("conflicts")));
     await idle();
     await click(id("resolveBack"));

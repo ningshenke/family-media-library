@@ -742,7 +742,8 @@ const room = (() => {
       let first;
       for(;end<stop;end++){
         const {chapter:c,rank}=visible[end],book=c.book;
-        const label=counts.get(c.number)>1 ? c.label+" · "+rank+" · "+book.title : c.label;
+        const extra=book.title && book.title!==c.label?" · "+book.title:"";
+        const label=counts.get(c.number)>1 ? c.label+" · "+rank+extra : c.label;
         const detail="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
         const row=button("",()=>{
           dialog?.close();

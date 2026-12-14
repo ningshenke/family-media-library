@@ -12,6 +12,7 @@ const offlineSeries=(()=>{
     dialog().replaceChildren();
   }
   function reset() {
+    expanded.clear();
     close();
     $("seriesCatalog").disabled=true;
     reader(null);
@@ -26,9 +27,17 @@ const offlineSeries=(()=>{
         if(seen.has(c.number))duplicate.add(c.number);
         seen.add(c.number);
       }
+      const copies=new Map();
+      function copyNumber(number){
+        if(!duplicate.has(number))return;
+        const rank=(copies.get(number)||0)+1;
+        copies.set(number,rank);
+        return rank;
+      }
       const items=row.chapters.map((c,i)=>({
         id:c.book,format:c.format,pages:c.pages,bytes:c.originalBytes,
         series:{title,key,total,number:c.number,label:c.label,order:i,pages:c.pages,unique:!duplicate.has(c.number),
+          copy:copyNumber(c.number),
           prev:row.chapters[i-1]?.book,next:row.chapters[i+1]?.book}
       }));
       return {title,folder:row.folder,items,total};
@@ -247,9 +256,9 @@ const offlineSeries=(()=>{
     tell();
   }
 
+  const lastVisit=b=>Math.max(b.openedAt || 0,b.pendingOpen || 0,b.shelfState?.lastReadAt || 0);
   function recent(books) {
-    const last=b=>Math.max(b.openedAt || 0,b.pendingOpen || 0,b.shelfState?.lastReadAt || 0);
-    return books.reduce((a,b)=>last(b)>last(a)?b:a,books.find(b=>b.series.number!=null) || books[0]);
+    return books.reduce((a,b)=>lastVisit(b)>lastVisit(a)?b:a,books.find(b=>b.series.number!=null) || books[0]);
   }
   // A cached mark can be older than the local position. In particular,
   // clearing a manual "finished" mark offline must also clear its effect.
@@ -270,6 +279,15 @@ const offlineSeries=(()=>{
     const partial=!comicCopyComplete(book,{format:book.format,pages:book.series.pages});
     const range=partial ? "仅第 "+(book.plan.first+1)+"–"+(book.plan.first+book.plan.count)+" 页" : "";
     return {point,page,inside,state,conflict,pending,range};
+  }
+  function localStates(items,positions,notes){
+    const points=new Map(positions.map(p=>[p.id,p]));
+    const changes=new Map();
+    for(const n of notes){
+      if(!n.conflict && (!n.dirty || n.localOnly))continue;
+      changes.set(n.id,{pending:true,conflict:n.conflict || changes.get(n.id)?.conflict});
+    }
+    return new Map(items.map(b=>[b.id,progress(b,points.get(b.id),changes.get(b.id))]));
   }
   async function poster(book,signal){
     if(book.cover?.blob)return book.cover.blob;
@@ -303,13 +321,7 @@ const offlineSeries=(()=>{
     const items=books.filter(b=>b.series?.key===book.series.key).sort((a,b)=>a.series.order-b.series.order);
     const here=items.find(b=>b.id===book.id && b.gen===book.gen);
     if(!here)throw Error("下载已更新，请回到离线书房重新打开。");
-    const points=new Map(positions.map(p=>[p.id,p]));
-    const changes=new Map();
-    for(const n of notes){
-      if(!n.conflict && (!n.dirty || n.localOnly))continue;
-      changes.set(n.id,{pending:true,conflict:n.conflict || changes.get(n.id)?.conflict});
-    }
-    const states=new Map(items.map(b=>[b.id,progress(b,points.get(b.id),changes.get(b.id))]));
+    const states=localStates(items,positions,notes);
     const numbered=items.filter(b=>b.series.number!=null);
     const cover=items.find(b=>b.series.number==null);
     const cards=numbered.length ? numbered : items;
@@ -473,7 +485,96 @@ const offlineSeries=(()=>{
     if(end.series.next)return "下一话未完整下载";
     return "已到最后一话";
   }
+  // Only finished downloads are indexed here. Missing pages and conflicting
+  // points have distinct actions: neither may jump to the first cached page.
+  const expanded=new Map();
+  async function follow(book,state){
+    if(owner!==book.owner || !sameLogin())return;
+    const [live,point]=await Promise.all(["books","positions"].map(name=>one(name,book.owner,book.id)));
+    if(owner!==book.owner || !sameLogin())return;
+    if(live?.gen!==book.gen || !point || !samePos(point,state.point) ||
+        Boolean(point.conflict)!==Boolean(state.point.conflict)){
+      await renderShelf();
+      return tell("下载或位置已更新，请重新选择分话。",true);
+    }
+    if(state.conflict)return showConflicts(live);
+    if(!includesPage(live.plan,point.page)){
+      try{return await bookPicker.choose(live.id);}
+      catch(error){
+        if(!temporaryConnectionError(error))throw error;
+        return tell("原页未下载。连接家庭库后可更改下载范围。",true);
+      }
+    }
+    return openBook(live);
+  }
+  function issueHistory(items,current,states){
+    // Surface the issue flagged in the summary even when its visit is very old.
+    const priority=b=>{
+      const s=states.get(b.id);
+      return s.conflict?2:s.inside?0:1;
+    };
+    const rows=items.filter(b=>{
+      const s=states.get(b.id);
+      return b.series.number!=null && s.page!=null && (b!==current || !s.inside || s.conflict);
+    }).sort((a,b)=>priority(b)-priority(a) || lastVisit(b)-lastVisit(a));
+    const key=current.series.key;
+    if(!rows.length){expanded.delete(key);return null;}
+    const box=node("section",null,"localTrail");
+    const toggle=node("button",null,"trailToggle");
+    const list=node("div",null,"trailRows");
+    list.id="trail-"+key;
+    toggle.setAttribute("aria-controls",list.id);
+    const issue=rows[0];
+    const missing=rows.filter(b=>!states.get(b.id).inside).length;
+    const conflicts=rows.filter(b=>states.get(b.id).conflict).length;
+    const first="第 "+issue.series.number+" 话";
+    const hint=conflicts ? (conflicts===1?first:conflicts+" 条")+"待核对" :
+      missing ? (missing===1?first+"缺页":missing+" 处未下载") : issue.series.label;
+    toggle.append(node("strong","分话记录"),node("span",rows.length+" 条"),node("small",hint));
+    if(conflicts || missing)toggle.classList.add("attention");
+    const more=node("button",null,"trailMore");
+    let end=0;
+    function add(limit,focus=false){
+      let first;
+      for(;end<Math.min(rows.length,limit);end++){
+        const book=rows[end],s=states.get(book.id),c=book.series;
+        const extra=book.title && book.title!==c.label?" · "+book.title:"";
+        const title=c.unique===false ? c.label+" · "+(c.copy??c.order+1)+extra : c.label;
+        const inside=s.point.imageY==null ? "" : " · 图内 "+Math.floor(s.point.imageY/100)+"%";
+        const at="第 "+(s.page+1)+" / "+c.pages+" 页"+inside;
+        const action=s.conflict?"核对":!s.inside?"调整下载范围":"续读";
+        const entry=button("",()=>follow(book,s));
+        entry.className="trailEntry";
+        entry.dataset.number=c.number;
+        entry.dataset.sync=s.conflict?"conflict":s.pending?"pending":"";
+        const meta=[s.conflict?"待核对":s.pending?"待同步":"",s.inside?s.range:"原页未下载",
+          s.point.kept?"另有本机保留位置":""].filter(Boolean).join(" · ");
+        entry.append(node("strong",title),node("span",at),node("b",action));
+        if(meta)entry.append(node("small",meta));
+        if(s.conflict || !s.inside)entry.classList.add("attention");
+        list.append(entry);
+        first??=entry;
+      }
+      more.hidden=end===rows.length;
+      more.textContent=more.hidden?"":"再显示 "+Math.min(12,rows.length-end)+" 条";
+      list.append(more);
+      expanded.set(key,end);
+      if(focus)first?.focus();
+    }
+    function reveal(open){
+      list.hidden=!open;
+      toggle.setAttribute("aria-expanded",String(open));
+      if(open)add(Math.max(12,end,expanded.get(key)||0));
+      else expanded.delete(key);
+    }
+    toggle.onclick=()=>reveal(list.hidden);
+    more.onclick=()=>add(end+12,true);
+    box.append(toggle,list);
+    reveal(expanded.has(key));
+    return box;
+  }
   function shelf(books,positions,notes) {
+    const states=localStates(books.filter(b=>b.series),positions,notes);
     const rows=new Map(), containers=new Map();
     for (const b of books) {
       if (!b.series) continue;
@@ -483,15 +584,12 @@ const offlineSeries=(()=>{
     for (const items of rows.values()) {
       items.sort((a,b)=>a.series.order-b.series.order);
       const book=recent(items);
-      const ids=new Set(items.map(b=>b.id));
-      const drafts=[...positions,...notes].filter(p=>ids.has(p.id));
-      const conflict=drafts.some(p=>p.conflict) || items.some(b=>b.shelfDraft?.conflict);
+      const conflict=items.some(b=>states.get(b.id).conflict);
       const count=items.filter(b=>b.series.number!=null).length;
       const box=card(book.series.title);
       box.classList.add("seriesCard");
       box.append(node("p","已下载 "+count+" / "+book.series.total+" 话"+(count!==items.length?" · 含封面":"")));
-      const pos=positions.find(p=>p.id===book.id);
-      const inside=pos && includesPage(book.plan,pos.page);
+      const {point:pos,inside,page}=states.get(book.id);
       if (inside && (pos.dirty || pos.revision)) {
         const sub=pos.imageY==null ? "" : " · 图内 "+Math.floor(pos.imageY/100)+"%";
         box.append(node("div",book.series.label+" · 第 "+(pos.page+1)+" / "+book.series.pages+" 页"+sub,"seriesPoint"));
@@ -501,8 +599,10 @@ const offlineSeries=(()=>{
         track.setAttribute("aria-label","本话进度");
         box.append(track);
       }
+      const outside=page!=null && !inside;
+      if(outside)box.append(node("div",book.series.label+" · 第 "+(page+1)+" 页未下载","seriesPoint outsideRange"));
       if(stripSource.supports(book))box.append(node("div",localExtent(items,book),"seriesExtent"));
-      const read=button("阅读 · "+book.series.label,()=>openBook(book));
+      const read=button((outside?"试读 · ":"阅读 · ")+book.series.label,()=>openBook(book));
       read.className="primary";
       const directory=button("离线选话",()=>show(book));
       directory.className="localDirectoryOpen";
@@ -511,6 +611,8 @@ const offlineSeries=(()=>{
       if (stripSource.supports(book)) controls.splice(1,0,inside && pos.imageY!=null ?
         button("单页阅读",()=>openBook(book,null,true)) : button("连续阅读",()=>strip(book)));
       actions(box,...controls);
+      const history=issueHistory(items,book,states);
+      if(history)box.append(history);
       const details=node("details");
       const summary=node("summary","管理");
       summary.setAttribute("aria-label","逐话管理 · "+book.series.title);
