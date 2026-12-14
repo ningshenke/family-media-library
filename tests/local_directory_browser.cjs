@@ -18,8 +18,7 @@ async page=>{
   try{
     await page.setViewportSize({width:390,height:844});
     await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await click(el("enter"));
-    await el("homeIssues").waitFor();
-    await click(el("homeIssues").locator(".issuePicker"));
+    await click(el("lastReading").locator(".homePick"));
     const intro=el("issueBrowser").locator(".issueIntro");
     await click(intro.locator("summary"));
     check((await intro.innerText()).includes("风从山间来"),"Cover metadata was not resolved");

@@ -28,16 +28,17 @@ def exercise(directory, args):
         client.call("/books/"+issue[4]+"/progress", "PUT", dict(page=1, revision=0))
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, account)
-        tap("跳话")
-        wait_for(lambda: any(n.get("text") == "跳到指定话" for n in controls(adb)), "jump dialog")
+        tap("选话，共 8 话")
+        wait_for(lambda: any(n.get("text") == "全部章节" for n in controls(adb)), "combined directory")
+        tap_control(adb, "class", "android.widget.EditText")
         adb("shell", "input", "text", "7")
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
         wait_for(lambda: client.call("/books/"+issue[7])["revision"] > 0, "selected seventh issue")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        tap("跳话")
+        tap("选话，共 8 话")
         for _ in range(2):
             adb("shell", "input", "keyevent", "KEYCODE_BACK")
-            if not any(n.get("text") == "跳到指定话" for n in controls(adb)):
+            if not any(n.get("text") == "全部章节" for n in controls(adb)):
                 break
         assert not shelved(client) and client.call("/books/"+issue[4])["page"] == 1
         print("PASS direct jump, Back, cancel and retained fourth issue", flush=True)

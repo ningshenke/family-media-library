@@ -81,7 +81,10 @@ body:has(#strip[open]) { overflow:hidden; }
   justify-content:space-between; margin:0; padding:8px max(10px,calc((100% - 54rem)/2)); border:0;
 }
 #strip header { position:relative; z-index:1; padding-top:max(env(safe-area-inset-top),8px); }
-#strip footer { padding-bottom:max(env(safe-area-inset-bottom),8px); }
+#strip footer {
+  padding-bottom:max(env(safe-area-inset-bottom),8px);
+  padding-inline:max(8px,calc((100% - 54rem)/2 + 8px));
+}
 #strip.immersive { grid-template-rows:minmax(0,1fr); }
 #strip.immersive :is(header,footer) { display:none; }
 #strip button,#strip select {
@@ -230,7 +233,7 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; }
   #reader.comicPage #position::after { margin-left:5px; }
 }
 @media (max-height:430px) {
-  #reader.comicPage { --page-bar:46px; }
+  #reader.comicPage { --page-bar:52px; }
 }
 
 /* Keep both readers' page and chapter controls in a single thumb row. */
@@ -324,12 +327,10 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; }
   #comicDock { padding-inline:4px; gap:2px; }
   :is(#comicDock,#strip) .issueSteps { gap:0; }
   :is(#comicDock,#strip) .issueStep { min-width:36px; padding-inline:6px; }
-  #strip footer { gap:5px; padding-inline:5px; }
+  #strip footer { gap:5px; padding-inline:4px; }
   #reader.comicPage #comicDock #position { font-size:12px; }
 }
 @media(max-height:430px) {
   #comicDock:has(#comicRange:not([hidden])) { padding-top:11px; }
   #comicDock #comicRange { inset-block-start:-4px; }
-  #comicDock { --dock-button:35px; }
-  #comicDock .issueStep { min-height:var(--dock-button); }
 }

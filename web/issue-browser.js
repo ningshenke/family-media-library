@@ -69,7 +69,7 @@ const issueBrowser = (() => {
     return "";
   }
 
-  function show({group,index,subset=group.chapters,page,select}) {
+  function show({group,index,subset=group.chapters,page,select,direct=false,focusNumber=false}) {
     close();
     const dialog = $("issueBrowser");
     const inReader = page!==undefined;
@@ -101,7 +101,14 @@ const issueBrowser = (() => {
     save.href = issueDownload(group,current.book.id);
     save.setAttribute("aria-label","下载漫画分话");
     save.hidden = inReader;
-    line.append(resume,save);
+    dialog.classList.toggle("homePicker",direct);
+    line.append(resume);
+    if(direct){
+      const alternate=comicSeries.alternate(current.book,{group,index},close);
+      if(alternate)line.append(alternate);
+      save.title="下载漫画分话";
+    }
+    line.append(save);
     const total=element("p",count);
     const point=element("div","","issuePoint");
     point.append(caption);
@@ -166,10 +173,10 @@ const issueBrowser = (() => {
     input.type="text";
     input.inputMode="numeric";
     input.autocomplete="off";
-    input.placeholder="输入话数";
-    input.setAttribute("aria-label","输入话数");
-    input.maxLength=10;
-    const find = element("button","查找");
+    input.placeholder=direct?"输入话号":"输入话数";
+    input.setAttribute("aria-label",direct?"话号":"输入话数");
+    input.maxLength=18;
+    const find = element("button",direct?"打开":"查找");
     find.type="submit";
     const message = element("span","");
     message.setAttribute("role","status");
@@ -177,13 +184,49 @@ const issueBrowser = (() => {
     mode.append(continuing,"连续阅读");
     mode.hidden = inReader;
     bottom.append(input,find,message,mode);
+    // A direct jump may cross a range boundary. Never pick an arbitrary copy
+    // or open a neighboring book just because the requested number is absent.
+    function jump(value) {
+      const found=numbered.filter(c=>c.number===value);
+      if(found.length===1)return action(()=>open(found[0].index));
+      const candidates=element("div","","issueMatches");
+      const offer=n=>{
+        if(n==null)return;
+        const copies=numbered.filter(c=>c.number===n);
+        copies.forEach((c,i)=>{
+          const book=c.book;
+          const item=button("",()=>open(c.index));
+          const number="第 "+n+" 话"+(copies.length>1?" · "+(i+1):"");
+          const place=book.page==null?"未读":"第 "+((book.displayPage??book.page)+1)+" 页";
+          const label=c.label===book.title ? book.title : c.label+" · "+book.title;
+          item.append(element("strong",number));
+          if(copies.length>1 || c.label!==book.title)item.append(element("span",label));
+          item.append(element("small",[book.format.toUpperCase(),book.pages+" 页",c.index===index && book.page!=null?"上次阅读":place].join(" · ")));
+          candidates.append(item);
+        });
+      };
+      if(found.length){
+        message.textContent="第 "+value+" 话有 "+found.length+" 份，请选择文件。";
+        offer(value);
+      }else{
+        message.textContent="没有第 "+value+" 话，可以打开相邻话。";
+        offer([...numbered].reverse().find(c=>c.number<value)?.number);
+        offer(numbered.find(c=>c.number>value)?.number);
+      }
+      grid.setAttribute("aria-label","可选分话");
+      grid.replaceChildren(candidates);
+      grid.scrollTop=0;
+      candidates.querySelector("button")?.focus();
+    }
     bottom.onsubmit = event => {
       event.preventDefault();
       const value = comicIssueNumber(input.value);
-      if (value==null) {
-        message.textContent = "请输入数字";
+      if (!Number.isSafeInteger(value)) {
+        message.textContent = direct?"请输入数字话号，例如 38。":"请输入数字";
+        input.focus();
         return;
       }
+      if(direct)return jump(value);
       const exact = subset.find(c=>c.number===value);
       if (!exact) {
         message.textContent = chapters.some(c=>c.number===value) ? "不在筛选内" : "无此话";
@@ -192,7 +235,10 @@ const issueBrowser = (() => {
       filter="all";
       arrange(exact.index);
     };
-    input.oninput = ()=>{message.textContent="";};
+    input.oninput = ()=>{
+      message.textContent="";
+      if(grid.querySelector(".issueMatches"))arrange();
+    };
     let reverse=false, ranges, filter="all", copies=null;
     const filters=element("div","","issueFilters");
     filters.setAttribute("role","group");
@@ -247,7 +293,7 @@ const issueBrowser = (() => {
       copies=next;
       device.disabled=!copies;
       device.title=copies ? "当前账号在本机完整下载的分话" : "暂时无法读取本机下载记录";
-      if(filter==="local"){
+      if(filter==="local" && !grid.querySelector(".issueMatches")){
         if(!copies)filter="all";
         arrange();
       }else{
@@ -330,6 +376,7 @@ const issueBrowser = (() => {
       if (grid.contains(selected)) grid.scrollTop = selected.offsetTop-(grid.clientHeight-selected.offsetHeight)/2;
     }
     arrange(index);
+    if(focusNumber)input.focus();
     onVisible=()=>{if(!document.hidden)refresh();};
     document.addEventListener("visibilitychange",onVisible);
     refresh();

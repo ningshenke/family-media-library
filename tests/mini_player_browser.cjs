@@ -92,7 +92,7 @@ async page => {
       const mini=document.getElementById("miniPlayer").getBoundingClientRect();
       const row=el.getBoundingClientRect();
       return row.bottom<=mini.top && row.height>=40;
-    })) throw Error("Player obscured a page turn");
+    })) throw Error("Player obscured a page turn or target below 40 px at "+width+"×"+height);
   }
   await id("enterReadingFocus").click();
   if (await id("miniPlayer").isVisible()) throw Error("Player over focused page");

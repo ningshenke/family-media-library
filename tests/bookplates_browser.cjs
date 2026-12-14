@@ -70,6 +70,9 @@ async page=>{
   await cover.hover();
   check(await cover.evaluate(n=>getComputedStyle(n).backgroundImage.includes("gradient")),"hover erased jacket");
   check((await cover.locator(".spineTitle").innerText()).includes("第二卷"),"volume suffix lost");
+  check(await cover.locator(".spineTitle small").textContent()==="第二卷" &&
+    (await cover.locator(".spineTitle").textContent()).length<18,"long title crowded out volume");
+  check(await book("Far Beyond the Clouds • Vol. 3").locator(".spineTitle small").textContent()==="Vol. 3","Latin volume lost");
   for(const width of [320,360,376,390,680,742,1280]){
     await screen(width);
     const problem=await page.evaluate(()=>{

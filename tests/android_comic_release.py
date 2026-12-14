@@ -72,7 +72,7 @@ def exercise(root, args):
             detail = client.call(paths[index])
             return detail["page"], detail["imageY"], detail["revision"]
 
-        tap_control(adb, "text", "全部 3 话")
+        tap_control(adb, "text", "选话，共 3 话")
         wait_for(lambda: visible("全部章节"), "home directory")
         tap_control(adb, "text", "正序 ↑")
         wait_for(lambda: visible("倒序 ↓"), "reverse order")

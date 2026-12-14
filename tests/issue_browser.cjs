@@ -13,6 +13,9 @@ async page => {
   await id("name").fill("馆员");
   await id("password").fill(FIXTURE_PASSWORD);
   await id("enter").click();
+  await id("lastReading").locator(".homePick").waitFor();
+  check(await id("homeIssues").isHidden(),"duplicate directory on phone");
+  await page.setViewportSize({width:1120,height:800});
   await id("homeIssues").waitFor();
   check(!await id("arrivals").isVisible() && !await id("watchShelf").isVisible(),
     "A single series must not have a duplicate arrival or empty playback panel");
@@ -29,7 +32,7 @@ async page => {
   for(let i=0;i<4;i++)await pageAction("下一组选话");
   const labels=await shortcuts.allInnerTexts();
   check(labels[5]==="70 话" && labels[6]==="72 话 · 1" && labels[7]==="72 话 · 2","Invented or combined chapter");
-  await page.setViewportSize({width:320,height:568});
+  await page.setViewportSize({width:721,height:568});
   check(await id("homeIssues").evaluate(row=>row.scrollWidth<=row.clientWidth &&
     [...row.querySelectorAll("button")].every(b=>b.offsetHeight>=36 && b.scrollWidth<=b.clientWidth+1)),"Clipped shortcut");
   await pageAction("上一组选话");
@@ -62,6 +65,7 @@ async page => {
   await click(dialog.getByRole("button",{name:"关闭选话"}));
   await click(id("lastReading").locator(".homeSeriesTitle"));
   await click(dialog.getByRole("button",{name:"关闭选话"}));
+  await page.setViewportSize({width:1120,height:800});
   await click(id("homeIssues").locator(".issuePicker"));
   await dialog.waitFor();
   check(await byNumber(38).getAttribute("aria-current")==="step","Current chapter");

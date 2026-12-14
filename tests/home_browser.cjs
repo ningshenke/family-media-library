@@ -66,7 +66,7 @@ async page => {
     if(headingSize<20)throw Error("Small shelf title at "+width);
     if(!bounded)throw Error("Reading progress escaped its panel at "+width);
     const fits = await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth &&
-      [...document.querySelectorAll("#home button,#home select")].every(el=>{
+      [...document.querySelectorAll("#home button,#home select")].filter(el=>el.getClientRects().length).every(el=>{
         const r=el.getBoundingClientRect();
         return r.left >= 0 && r.right <= innerWidth && r.height >= 36;
       }));
@@ -109,7 +109,7 @@ async page => {
     await idle();
     await id("watchShelf").waitFor();
   }
-  await id("homeIssues").locator(".issuePicker").click();
+  await id("lastReading").locator(".homePick").click();
   await page.locator('.issueTiles [data-number="4"]').click();
   await id("pdfScroll").locator("canvas").waitFor();
   await idle();
@@ -117,7 +117,8 @@ async page => {
   await id("back").click();
   await idle();
   for (let i=0;i<3;i++) {
-    await id("lastReading").getByRole("button",{name:i===0?"切到连读":"继续阅读",exact:true}).click();
+    if(i===0)await id("lastReading").locator(".homePick").click();
+    await id(i===0?"issueBrowser":"lastReading").getByRole("button",{name:i===0?"切到连读":"继续阅读",exact:true}).click();
     await page.locator("#stripPages canvas").first().waitFor();
     await idle();
     await id("stripBack").click();

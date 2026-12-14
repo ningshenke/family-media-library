@@ -30,6 +30,9 @@ async page=>{
   await id("name").fill("家人");await id("password").fill(FIXTURE_PASSWORD);await click(id("enter"));
   await click(id("lastReading").getByRole("button",{name:"继续阅读",exact:true}));
   await anchor(0,2,.3725);
+  const issueX=async key=>(await id(key).boundingBox()).x;
+  const startX=await issueX("stripPrevIssue");
+  const backText=await id("stripBack").innerText();
   await fit(["stripIssue","stripNextIssue","stripRange","stripCount"]);
   check(await id("stripPrevIssue").isDisabled(),"before first issue");
   await click(id("stripCount"));
@@ -44,6 +47,7 @@ async page=>{
   await id("comicSurface").locator("img").waitFor({timeout:5000});
   check((await read(0)).imageY==null,"single page not recorded");
   await fit(["prev","next","comicIssue","comicNextIssue","comicSeek","comicRange"]);
+  check(Math.abs(startX-await issueX("comicPrevIssue"))<=1 && (await id("back").innerText())===backText,"issue navigation moved");
   check(await id("comicPrevIssue").isDisabled(),"single edge");
   await click(id("readStrip"));await anchor(0,2,.3725);
   check(await id("stripZoom").innerText()==="125%","same-panel zoom not restored");
@@ -73,7 +77,7 @@ async page=>{
   await click(id("stripPageDialog").getByRole("button",{name:"跳转"}));await anchor(1,2,0);
   await click(id("stripPrevIssue"));await anchor(0,1,0);
   await click(id("stripNextIssue"));await anchor(1,2,0);
-  await click(id("stripBack"));await id("homeIssues").waitFor();
+  await click(id("stripBack"));await id("lastReading").waitFor();
   check(!errors.length,errors.join(" / "));
   return "pageDockOK";
 }

@@ -19,7 +19,7 @@ const stripSource = {
   },undefined,keepalive),
   opened:(book,detail)=>detail.shelf && api("/books/"+book.id+"/opened","POST",{at:Date.now()}),
   start(s){
-    $("stripBack").textContent=s.fromSearch ? "← 搜索结果" : "← 书房";
+    $("stripBack").textContent=s.fromSearch ? "← 返回搜索结果" : "← 返回书房";
     stopSpeech();closePdf();nowPlaying.inStrip(true);
   },
   close(){ nowPlaying.inStrip(false);issueBrowser.close(); },
@@ -98,17 +98,20 @@ const comicSeries = (() => {
     control.title=paged?"在当前页切换到单页阅读":"从当前页开始连续阅读";
     return control;
   }
+  function choose(group,index,{focusNumber=false,subset=group.chapters,direct=true}={}){
+    return issueBrowser.show({
+      group,index,subset,direct,focusNumber,
+      select:(i,continuous)=>continuous
+        ? comicStrip.open(group.chapters[i].book,{group,index:i})
+        : open(group,i)
+    });
+  }
   function picker(group,index,subset=group.chapters,beforeOpen=()=>{}) {
     const count = subset.filter(c=>c.number!==null).length;
     const label = subset.length === group.chapters.length ? "全部 "+count+" 话" : "选话";
     const trigger = button(label,() => {
       beforeOpen();
-      return issueBrowser.show({
-      group,index,subset,
-      select:(i,continuous) => continuous
-        ? comicStrip.open(group.chapters[i].book,{group,index:i})
-        : open(group,i)
-      });
+      return choose(group,index,{subset,direct:false});
     },"issuePicker");
     trigger.prepend(room.icon("grid"));
     trigger.setAttribute("aria-haspopup","dialog");
@@ -217,5 +220,5 @@ const comicSeries = (() => {
     const next=neighbor(state,step);
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,locate,works,location,show,position,neighbor,cross,outside,addToShelf,picker,alternate};
+  return {reset,load,context,locate,works,location,show,position,neighbor,cross,outside,addToShelf,choose,picker,alternate};
 })();

@@ -103,19 +103,33 @@ const bookCovers = (() => {
     const scenes = ["#inkFerry", "#inkSummit", "#inkPagoda"];
     drawing.setAttribute("href", scenes[(seed >>> 8) % scenes.length]);
     scene.append(drawing);
-    // Reserve the end for volume numbers on very long labels. The full
-    // title always stays on the button and in the work's details.
-    const width = text => Array.from(text).reduce((n, c) => n + (c.codePointAt(0) < 128 ? 0.6 : 1), 0);
-    let short = title;
-    if (width(title) > 26) {
-      const letters = Array.from(title);
-      const first = letters.slice(0, 14).join("").trimEnd().replace(/\s+\w+$/, "");
-      const last = letters.slice(-8).join("").trimStart().replace(/^\w+\s+/, "");
-      short = first + "…" + last;
+    // The full title stays in the library and accessible name. Reserve a
+    // separate line for the volume so neighboring books remain distinguishable.
+    const width=text=>Array.from(text).reduce((n,c)=>n+(c.codePointAt(0)<128 ? .6 : 1),0);
+    let label=title.trim(),volume="";
+    if(width(label)>10){
+      const suffix=label.match(/[\s·•（(【\[-]*(第?[零〇一二三四五六七八九十百千两0-9０-９]+[部册卷集篇]|[上下中终][部册卷篇]|(?:vol(?:ume)?\.?|book)\s*[\divxlc]+)[）)】\]]?$/iu);
+      if(suffix && suffix.index>0 && width(suffix[1])<=7){
+        volume=suffix[1];
+        label=label.slice(0,suffix.index).trimEnd();
+      }
+      if(width(label)>10){
+        let prefix="";
+        for(const c of label){
+          if(width(prefix+c)>8.5)break;
+          prefix+=c;
+        }
+        if(/[a-z0-9]/i.test(label[prefix.length]||"") && /\s/.test(prefix))
+          prefix=prefix.replace(/\s+[a-z0-9]+$/i,"");
+        label=prefix.trimEnd()+"…";
+      }
     }
-    const size = width(short);
-    art.dataset.length = size > 14 ? "long" : size > 8 ? "medium" : size > 4 ? "short" : "mini";
-    art.append(scene, element("span", short, "spineTitle"));
+    const size=width(label);
+    art.dataset.length=volume ? "long" : size>8 ? "medium" : size>4 ? "short" : "mini";
+    const name=element("span",label,"spineTitle");
+    if(label!==title)art.title=title;
+    if(volume)name.append(element("small",volume));
+    art.append(scene,name);
   }
   function mount(card, book, title, read, explicitCover = false) {
     const art = element(read ? "button" : "div", "", "jacket");

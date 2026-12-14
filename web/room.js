@@ -134,74 +134,6 @@ const room = (() => {
     return menu;
   }
 
-  function jumpIssue(group,numbered,index){
-    const title=group.folder.split("/").at(-1);
-    const menu=readingMenu("跳到指定话",title+" · 共 "+numbered.length+" 话");
-    const form=element("form","","jumpIssue");
-    const input=element("input","");
-    input.type="text";
-    input.inputMode="numeric";
-    input.autocomplete="off";
-    input.autofocus=true;
-    input.maxLength=18;
-    input.placeholder="输入话号";
-    input.setAttribute("aria-label","话号");
-    const submit=element("button","打开","primary");
-    submit.type="submit";
-    form.append(input,submit);
-    const message=element("p","");
-    message.setAttribute("role","status");
-    const list=element("div","","issueMatches");
-    const open=chapter=>{
-      menu.close();
-      return openBook(chapter.book,{issue:{group,index:chapter.index}});
-    };
-    const offer=(c,rank)=>{
-      const book=c.book;
-      const item=button("",()=>open(c));
-      const number=rank ? "第 "+c.number+" 话 · "+rank : "第 "+c.number+" 话";
-      const name=c.label===book.title ? c.label : c.label+" · "+book.title;
-      const place=book.page==null?"未读":"第 "+((book.displayPage??book.page)+1)+" 页";
-      item.append(element("strong",number),element("span",name),
-        element("small",[book.format.toUpperCase(),book.pages+" 页",c.index===index && book.page!=null?"上次阅读":place].join(" · ")));
-      list.append(item);
-    };
-    function clear(){
-      list.replaceChildren();
-      message.textContent="";
-    }
-    input.oninput=clear;
-    form.onsubmit=event=>{
-      event.preventDefault();
-      clear();
-      const n=comicIssueNumber(input.value);
-      if(!Number.isSafeInteger(n)){
-        message.textContent="请输入数字话号，例如 38。";
-        input.focus();
-        return;
-      }
-      const matches=numbered.filter(c=>c.number===n);
-      if(matches.length===1)return action(()=>open(matches[0]));
-      if(matches.length) {
-        message.textContent="第 "+n+" 话有 "+matches.length+" 份，请选择要打开的文件。";
-        matches.forEach((c,i)=>offer(c,i+1));
-      } else {
-        message.textContent="没有第 "+n+" 话，可以打开相邻话。";
-        const before=[...numbered].reverse().find(c=>c.number<n);
-        const after=numbered.find(c=>c.number>n);
-        for(const num of [before?.number,after?.number]){
-          if(num==null)continue;
-          const nearby=numbered.filter(c=>c.number===num);
-          nearby.forEach((c,i)=>offer(c,nearby.length>1?i+1:null));
-        }
-      }
-      list.querySelector("button")?.focus();
-    };
-    menu.append(form,message,list);
-    menu.showModal();
-    input.focus();
-  }
-
   function shelfChoices(group,current,first,menu){
     const choices=element("div","","seriesSave");
     const remaining=group.chapters.filter(c=>!c.book.onShelf);
@@ -232,8 +164,8 @@ const room = (() => {
     menu.append(shelfChoices(group,current,false,menu));
     menu.showModal();
   }
-  function jumpControl(group,numbered,index){
-    const jump=button("跳话",()=>jumpIssue(group,numbered,index),"jumpToIssue");
+  function jumpControl(group,index){
+    const jump=button("跳话",()=>comicSeries.choose(group,index,{focusNumber:true}),"jumpToIssue");
     jump.setAttribute("aria-haspopup","dialog");
     return jump;
   }
@@ -296,7 +228,7 @@ const room = (() => {
       }
     }
     row.setAttribute("aria-live","polite");
-    bar.append(heading,locate,jumpControl(group,numbered,index));
+    bar.append(heading,locate,jumpControl(group,index));
     if(numbered.length>size)bar.append(prev,next);
     bar.append(all);
     host.append(bar,row);
@@ -328,7 +260,7 @@ const room = (() => {
     }
     host.append(element("h2","选话"),row);
     if(numbered.length>4){
-      host.append(jumpControl(group,numbered,index));
+      host.append(jumpControl(group,index));
       requestAnimationFrame(()=>{
         const here=row.querySelector("[aria-current]");
         if(here && row.isConnected && row.scrollWidth>row.clientWidth)
@@ -378,6 +310,15 @@ const room = (() => {
     actions.append(resume);
     const alternate=comicSeries.alternate(last,issue);
     if (alternate) actions.append(alternate);
+    if(group){
+      const count=group.chapters.filter(c=>c.number!==null).length;
+      const pick=button("选话",()=>comicSeries.choose(group,issue.index),"homePick");
+      pick.setAttribute("aria-haspopup","dialog");
+      pick.setAttribute("aria-label","选话，共 "+count+" 话");
+      pick.prepend(icon("grid"));
+      pick.append(element("small",String(count)));
+      actions.append(pick);
+    }
     const count = group ? comicSeries.outside(group).length : (last.onShelf ? 0 : 1);
     if (count && !inlineShelf) {
       if(group)add.setAttribute("aria-haspopup","dialog");
@@ -441,7 +382,17 @@ const room = (() => {
     heading.title=title;
     host.append(top,heading,position,actions);
     const details=issue ? issues(issue,single) : null;
-    bookCovers.mount(host,cover?.book || last,title,details || resume,Boolean(cover));
+    const titleLink=element("button",title,"homeSeriesTitle");
+    titleLink.append(icon("right"));
+    titleLink.setAttribute("aria-haspopup","dialog");
+    titleLink.onclick=()=>{
+      if(!details)return bookGallery.details({book:last,cover:last,title});
+      // Follow the visible picker even when rotating without a redraw.
+      const compact=actions.querySelector(".homePick");
+      (compact.getClientRects().length ? compact : details).click();
+    };
+    heading.replaceChildren(titleLink);
+    bookCovers.mount(host,cover?.book || last,title,details ? titleLink : resume,Boolean(cover));
     host.hidden=false;
     if(details){
       const jacket=host.querySelector(".jacket");
@@ -449,13 +400,28 @@ const room = (() => {
       jacket.setAttribute("aria-haspopup","dialog");
       jacket.setAttribute("aria-label","查看《"+title+"》详情与选话");
     }
-    const titleLink=element("button",title,"homeSeriesTitle");
-    titleLink.append(icon("right"));
-    titleLink.setAttribute("aria-haspopup","dialog");
-    titleLink.onclick=()=>details ? details.click() :
-      bookGallery.details({book:last,cover:last,title});
-    heading.replaceChildren(titleLink);
     return {id:last.id,group,issue,first};
+  }
+  function previousIssues(box,group,current){
+    const time=c=>c.book.shelf?.lastReadAt || 0;
+    const previous=group.chapters.filter(c=>c.number!==null && c.book.page!=null &&
+      c.book.id!==current.book.id && comicSeries.context(c.book)?.group===group)
+      .sort((a,b)=>time(b)-time(a)).slice(0,3);
+    if(!previous.length)return;
+    const list=element("section","","previousIssues");
+    list.append(element("h2","最近读过"));
+    for(const c of previous){
+      const b=c.book;
+      const item=button("",()=>openBook(b,{issue:{group,index:c.index}}));
+      const copies=group.chapters.filter(other=>other.number===c.number);
+      const label=copies.length>1 ? c.label+" · "+(copies.indexOf(c)+1)+" · "+b.title : c.label;
+      const page=(b.displayPage??b.page)+1;
+      const position="第 "+page+" / "+b.pages+" 页";
+      item.append(icon("library"),element("strong",label),element("span",position),icon("right"));
+      item.title=label;
+      list.append(item);
+    }
+    box.append(list);
   }
   function empty(grid, query, onShelf, recent) {
     const box=element("div","","empty");
@@ -484,6 +450,7 @@ const room = (() => {
         box.classList.add("seriesShelf");
         box.append(shelfChoices(recent.group,current,recent.first));
         if(homeShelf.multipleBooks())box.append(button("选书入架",shelfSelection.browse,"quiet"));
+        else previousIssues(box,recent.group,current);
       } else {
         copy.append(element("h2","挑几本喜欢的书"),element("p","在这里收好想读的书，只有你能看到。"));
         actions.append(button("选书入架",shelfSelection.browse,"primary"));

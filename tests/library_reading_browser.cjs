@@ -8,12 +8,15 @@ async page=>{
   const home=el("lastReading");
   const filter=kind=>page.locator('#libraryKinds [data-kind="'+kind+'"]');
   const library=()=>click(page.locator('#navigation [data-view="library"]'));
-  const mode=name=>home.getByRole("button",{name,exact:true});
+  const mode=async name=>{
+    await click(home.locator(".homePick"));
+    await click(el("issueBrowser").getByRole("button",{name,exact:true}));
+  };
   const card=title=>page.locator("#books .volume").filter({has:page.getByRole("heading",{name:title,exact:true})});
   await page.setViewportSize({width:390,height:844});
   await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);
   await click(el("enter"));
-  await mode("切到单页").waitFor({timeout:5000});
+  await home.locator(".homePick").waitFor({timeout:5000});
   check(await home.locator(".primary").count()===1,"duplicate resume");
   const paths=await page.evaluate(async()=>{
     const group=(await api("/comic-series")).find(g=>g.folder==="云海行舟");
@@ -26,14 +29,14 @@ async page=>{
     return api(path+"/progress","PUT",{revision,page:1,offset:0,...(y==null?{}:{imageY:y})});
   },[path,y]);
   await update(paths.fifth,5800);
-  await click(mode("切到单页"));
+  await mode("切到单页");
   check((await read(paths.fifth)).imageY===5800 && (await el("status").innerText()).includes("另一客户端"),"overwrote a newer position");
-  await click(mode("切到单页"));
+  await mode("切到单页");
   await el("readStrip").waitFor({timeout:5000});
   const paged=await read(paths.fifth);
   check(paged.page===1 && paged.imageY==null,"failed to switch to single page");
   await click(el("back"));
-  await click(mode("切到连读"));
+  await mode("切到连读");
   await page.locator('#stripPages [data-page="2"][data-issue="5"]').waitFor({timeout:5000});
   await click(el("stripBack"));
   await library();await click(filter("reading"));

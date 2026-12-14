@@ -30,7 +30,7 @@ def exercise(root, args):
         enter_room(adb, origin)
         sign_in(adb, account)
         wait_for(lambda: visible("我的书架"), "online login")
-        tap("全部 3 话")
+        tap("选话，共 3 话")
         wait_for(lambda: visible("全部章节"), "online comic details")
         tap_control(adb, "content-desc", "下载漫画分话")
         wait_for(lambda: visible("选第 1–3 话"), "download current block")
@@ -72,21 +72,28 @@ def exercise(root, args):
     wait_for(lambda: visible("2 / 2 页"), "saved page after process restart")
     print("PASS stopped host, Android cold launch, volume keys, cross-format navigation and restored page")
     tap("连读")
-    wait_for(lambda: visible("2 / 2"), "continuous PDF")
+    # The thumb row exposes the jump action and page together to TalkBack.
+    # Match both in one hierarchy so a stale page from the old issue cannot pass.
+    def strip_page(issue, pages):
+        labels = {n.get("text") for n in controls(adb)}
+        if f"第{issue:03}话 ▾" not in labels:
+            return None
+        return next((i for i in range(1, pages+1) if f"跳到指定页，当前第 {i} 页" in labels), None)
+
+    wait_for(lambda: strip_page(2, 2) == 2, "continuous PDF")
     for _ in range(2):
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
-        if visible("1 / 3") or visible("2 / 3"):
+        if strip_page(3, 3):
             break
-    wait_for(lambda: visible("第003话 ▾"), "volume key crossed from PDF to image directory")
-    page = next(n.get("text") for n in controls(adb) if n.get("text") in ("1 / 3", "2 / 3", "3 / 3"))
+    page = wait_for(lambda: strip_page(3, 3), "volume key crossed from PDF to image directory")
     enter_room(adb, origin, offline=True)
     tap("阅读 · 第003话")
-    wait_for(lambda: visible(page), "cold offline strip position")
+    wait_for(lambda: strip_page(3, 3) == page, "cold offline strip position")
     tap("第003话 ▾")
     wait_for(lambda: visible("在读 3 话"), "three visited issues in offline directory")
     tap("在读 3 话")
     tap_control(adb, "text", "第002话 第 2 页", button=True)
-    wait_for(lambda: visible("2 / 2"), "back to previous PDF inside strip")
+    wait_for(lambda: strip_page(2, 2) == 2, "back to previous PDF inside strip")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait_for(lambda: visible("离线选话"), "back to offline library")
     print("PASS offline continuous reading, volume across issues, cold resume, issue picker and Back")

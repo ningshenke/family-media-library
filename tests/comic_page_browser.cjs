@@ -30,7 +30,7 @@ async page=>{
   await id("name").fill("馆员");
   await id("password").fill(FIXTURE_PASSWORD);
   await id("enter").click();
-  await id("homeIssues").waitFor();
+  await id("lastReading").locator(".homePick").waitFor();
   await click(id("lastReading").getByRole("button",{name:"继续阅读",exact:true}));
   await id("comicSurface").locator("img").waitFor();
   check(await id("comicSurface").evaluate(el=>{

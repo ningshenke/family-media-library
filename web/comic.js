@@ -323,9 +323,10 @@ const comicPage = (() => {
     const picker=offline ? id("seriesChapters") : id("comicIssueBar");
     reader.append(dock);
     dock.append(slider,preview);
-    move(id("prev"),dock);
+    // Both readers put issue navigation first, including in keyboard order.
     move(picker,dock);
     const steps=comicTravel.surround(picker,"comic");
+    move(id("prev"),dock);
     dock.append(seek);
     move(id("next"),dock);
     let point=null;

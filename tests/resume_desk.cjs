@@ -17,8 +17,8 @@ async page => {
     await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     if(width<=390) {
-      const ok=await page.evaluate(()=>["#lastReading .primary","#homeIssues .issuePicker","#watchShelfCards button:last-child"]
-        .every(s=>document.querySelector(s).getBoundingClientRect().bottom<=document.querySelector("#rail").getBoundingClientRect().top));
+      const ok=await page.evaluate(()=>["#lastReading .primary","#lastReading .homePick","#watchShelfCards button:last-child"]
+        .every(s=>document.querySelector(s).getBoundingClientRect().height>=36 && document.querySelector(s).getBoundingClientRect().bottom<=document.querySelector("#rail").getBoundingClientRect().top));
       check(ok,"obscured resume action at "+width);
     }else if(width>=1280){
       const a=await hero.boundingBox(),b=await resume.boundingBox();

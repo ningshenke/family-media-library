@@ -3,11 +3,11 @@ async page=>{
   const check=(ok,msg)=>{if(!ok)throw Error(msg);};
   const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   const click=async b=>{await idle();await b.click({timeout:4500});await idle();};
-  const menu=id("readingMenu"),jump=id("homeIssues").getByRole("button",{name:"跳话"});
+  const menu=id("issueBrowser"),jump=id("lastReading").locator(".homePick");
   const answers=menu.locator(".issueMatches button");
   const find=async number=>{
-    await menu.locator("input").fill(number);
-    await menu.locator("input").press("Enter");
+    await menu.getByPlaceholder("输入话号").fill(number);
+    await menu.getByPlaceholder("输入话号").press("Enter");
     await idle();
   };
   await page.setViewportSize({width:320,height:568});
@@ -18,13 +18,18 @@ async page=>{
     const ok=await page.evaluate(()=>{
       const bar=document.querySelector("#rail").getBoundingClientRect();
       return document.documentElement.scrollWidth<=innerWidth &&
-        [...document.querySelectorAll(".seriesSave button,.jumpToIssue,#lastReading .primary")].every(b=>{
+        [...document.querySelectorAll(".seriesSave button,.jumpToIssue,.homePick,#lastReading .primary")].filter(b=>b.getClientRects().length).every(b=>{
           const r=b.getBoundingClientRect();
           return (bar.width<innerWidth/2 || r.bottom<=bar.top) &&
             document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b;
         });
     });
     check(ok,"obstructed action "+width);
+    check(await jump.isVisible()===(width<=720) && await id("homeIssues").isVisible()===(width>720),"responsive directory");
+    await click(width<=720?jump:id("homeIssues").locator(".jumpToIssue"));
+    check(await menu.getByPlaceholder("输入话号").isVisible() && await menu.locator(".issueTiles [data-number]").count()===24,"full directory");
+    if(width>720)check(await menu.getByPlaceholder("输入话号").evaluate(n=>n===document.activeElement),"number focus");
+    await page.keyboard.press("Escape");
   }
   await page.setViewportSize({width:390,height:844});
   await click(jump);await find("abc");
@@ -38,12 +43,14 @@ async page=>{
   await click(answers.nth(1));
   await page.waitForFunction(()=>document.querySelector("#pdfScroll canvas")?.width>0,null,{timeout:9000});
   await click(id("back"));await jump.waitFor();
-  check((await id("homeIssues").locator("[aria-current]").innerText()).includes("72 话 · 2"),"wrong second file");
+  await click(jump);
+  check(await menu.locator(".issueTiles [aria-current]").getAttribute("data-index")==="72","wrong second file");
+  await page.keyboard.press("Escape");
   await click(id("books").getByRole("button",{name:"只收本话"}));
   const add=id("lastReading").getByRole("button",{name:"选择入架范围"});
   await click(add);
-  check(await menu.getByRole("button",{name:"本话已在架"}).isDisabled(),"current issued twice");
-  await click(menu.getByRole("button",{name:"挑选分话"}));
+  check(await id("readingMenu").getByRole("button",{name:"本话已在架"}).isDisabled(),"current issued twice");
+  await click(id("readingMenu").getByRole("button",{name:"挑选分话"}));
   await id("pickIssues").locator("input").fill("72");
   check(await id("pickIssues").locator(".pickNumbers button").count()===1,"already owned cut selectable");
   // Escape first clears a populated native search field in Chromium.
@@ -53,11 +60,11 @@ async page=>{
     await page.keyboard.press("Escape");
   }
   await id("pickIssues").waitFor({state:"hidden"});
-  await click(add);await click(menu.getByRole("button",{name:"补齐整套"}));
+  await click(add);await click(id("readingMenu").getByRole("button",{name:"补齐整套"}));
   check(await add.count()===0,"shelf incomplete");
   await click(jump);await find("第１３６话");
   await page.waitForFunction(()=>document.querySelector("#comicSurface img")?.naturalWidth>0,null,{timeout:9000});
   await click(id("back"));await jump.waitFor();
-  check((await id("homeIssues").locator("[aria-current]").innerText()).includes("136 话"),"direct jump");
+  check((await id("lastReading").innerText()).includes("第136话"),"direct jump");
   return "jumpMenuOK";
 }

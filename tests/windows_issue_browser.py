@@ -50,10 +50,14 @@ def exercise(root, host):
         account = dict(name="家人", password=secrets.token_hex(16))
         admin.call("/users", "POST", account)
         member = Client(guest.base, guest.call("/auth/login", "POST", account)["token"])
+        for i in (2, 4):
+            member.call(path(i)+"/progress", "PUT", dict(page=1, revision=0))
         with browser_session(guest.base, root, account["password"]) as run:
             result = run(Path(__file__).with_name("home_issue_jump.cjs"))
             assert "secondCopyOK" in result.split("### Ran Playwright code")[0]
         assert member.call(path(71))["revision"] == 0
+        assert member.call(path(2))["page"] == 1 and member.call(path(4))["page"] == 1
+        assert admin.call(path(2))["revision"] == admin.call(path(4))["revision"] == 0
         assert member.call(path(72))["revision"] > 0
         assert admin.call(path(72))["revision"] == 0
         print("PASS second duplicate rendered, saved to the correct book and isolated by member")
