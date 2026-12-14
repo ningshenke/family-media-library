@@ -89,6 +89,7 @@ function lockShelf() {
   comicReader.close();
   resetOfflinePdf();
   if (editionView) discardEdition();
+  readingPresets.disconnect();
   owner = null;
   for (const task of transfers.values()) task.abort();
   current = null;
@@ -747,6 +748,7 @@ async function start() {
   }
   const id = await identify(true);
   owner = id.owner;
+  readingPresets.connect(owner,sessionToken,call);
   if(!id.online)reconnect.request();
   $("seriesCatalog").disabled=false;
   $("mediaOpen").disabled=false;

@@ -74,6 +74,7 @@ async function resetSession() {
   statistics.close();
   familySearch.reset();
   passwords.close();
+  readingPresets.disconnect();
   await readerDeviceSession.signOut(token);
   resetPdfControls();
   discardEdition();
@@ -634,6 +635,7 @@ async function connectActivity() {
   try {
     const identity=await api("/offline/identity", "GET", undefined, AbortSignal.timeout(10000));
     if (key!==token) return;
+    readingPresets.connect(identity.instance+"/"+identity.account,key,api);
     bindSpeechAccount(identity);
     if (identity.activityVersion>=1) activityMeter.connect(identity.instance+"/"+identity.account,key,identity.nasActivityVersion);
   } catch (error) {

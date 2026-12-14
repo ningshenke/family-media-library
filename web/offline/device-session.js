@@ -51,6 +51,7 @@ const readerDeviceSession = (() => {
 
   return {
     readPreference(key) { return change("readonly", value=>value, "preference:"+key); },
+    updatePreference(key,edit) { return change("readwrite",edit,"preference:"+key); },
     writePreference(key,value) { return change("readwrite", ()=>value, "preference:"+key); },
     async consumePreference(key,field,expected) {
       let consumed=false;

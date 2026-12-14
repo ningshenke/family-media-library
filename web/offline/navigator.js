@@ -15,6 +15,19 @@ async function restoreReadingTheme(key,apply) {
   }
 }
 
+// Legacy unscoped settings remain the upgrade defaults. New text choices
+// (including a preset the member applied) belong only to this account.
+const temporaryTextChoices=new Map();
+function textChoice(key){
+  const scoped=readingPresets.key(key);
+  return (scoped?localStorage.getItem(scoped):temporaryTextChoices.get(key)) ?? localStorage.getItem(key);
+}
+function saveTextChoice(key,value){
+  const scoped=readingPresets.key(key);
+  if(scoped)rememberReadingTheme(scoped,value);
+  else temporaryTextChoices.set(key,value);
+}
+
 function bookNavigation(detail) {
   const toc=readingToc(detail);
   return {count:detail.pages,chapters:toc.map(c=>[c.page,c.offset||0]),units:detail.pageUnits || []};
@@ -28,11 +41,11 @@ function mountBookNavigator(host, run, go, saveScroll) {
     <input class="journeyRange" aria-label="全书进度" type="range" min="0" max="100" step="0.1"></label></div>
     <form class="journeyForm"><label>跳转到<select class="journeyMode"><option value="page">页码</option><option value="chapter">章节序号</option><option value="percent">全书百分比</option></select></label>
     <label><span class="journeyUnit">页码</span><input class="journeyNumber" type="number" min="1" step="1" required></label>
-    <button>跳转</button><label>阅读主题<select class="journeyTheme"><option value="paper">纸白</option><option value="warm">暖纸</option><option value="green">豆绿</option><option value="night">夜读</option></select></label></form>`;
+    <button>跳转</button><label>阅读主题<select class="journeyTheme"><option value="paper">纸白</option><option value="warm">暖纸</option><option value="green">豆绿</option><option value="night">深色</option></select></label></form>`;
   const find = name => host.querySelector(".journey"+name);
   const mode=find("Mode"), number=find("Number"), range=find("Range"), value=find("Value"), theme=find("Theme");
   let map=null, prefix=[], position=null, scrollTimer, gestureUntil=0;
-  const menu=readingMenu(host,run,go,theme);
+  const menu=readingMenu(host,run,go,theme,applyTheme);
   let paperPort=null;
   const strip=document.getElementById("strip");
   function syncPaper(){
@@ -82,15 +95,14 @@ function mountBookNavigator(host, run, go, saveScroll) {
     }
   }
   function applyTheme() {
-    const saved=localStorage.getItem("reader.text.theme") || "paper";
+    const saved=textChoice("reader.text.theme") || "paper";
     theme.value=Array.from(theme.options).some(o=>o.value===saved) ? saved : "paper";
     document.documentElement.dataset.readingTheme=theme.value;
     menu.swatches();
     syncPaper();
   }
-  theme.onchange=()=>{rememberReadingTheme("reader.text.theme",theme.value);applyTheme();};
-  restoreReadingTheme("reader.text.theme",()=>{if(map)applyTheme();});
-  window.addEventListener("storage",e=>{if(e.key==="reader.text.theme" && map) applyTheme();});
+  theme.onchange=()=>{saveTextChoice("reader.text.theme",theme.value);applyTheme();};
+  window.addEventListener("storage",e=>{if(e.key===readingPresets.key("reader.text.theme") && map) applyTheme();});
   function configure() {
     const percent=mode.value==="percent", chapter=mode.value==="chapter";
     find("Unit").textContent=percent ? "百分比 (%)" : chapter ? "章节序号" : "页码";
@@ -430,7 +442,7 @@ function shiftReadingSurface(surface,delta) {
   window.scrollBy(0,delta);
 }
 
-function readingMenu(host,run,go,theme){
+function readingMenu(host,run,go,theme,applyTheme){
   const el=id=>document.getElementById(id);
   const article=el("text"),root=document.documentElement;
   const dock=document.createElement("nav"),sheet=document.createElement("dialog");
@@ -499,6 +511,8 @@ function readingMenu(host,run,go,theme){
       </div>
     </div>
     <div id="typesetPane">
+      <div id="presetBar"></div>
+      <div id="presetEditor" hidden></div>
       <div id="basicType">
         <div class="paperRow">${Array.from(theme.options,o=>`<button data-paper="${o.value}">${o.text}</button>`).join("")}</div>
         <div class="styleRow">字号<div>
@@ -534,7 +548,7 @@ function readingMenu(host,run,go,theme){
   const defaults=()=>({size:matchMedia("(max-width:600px)").matches?19:21,face:"serif",leading:1.85,inset:0,gap:0.4,indent:0,tracking:0.05});
   function layout(){
     let saved;
-    try{saved=JSON.parse(localStorage.getItem(key));}catch{}
+    try{saved=JSON.parse(textChoice(key));}catch{}
     const data=defaults();
     if(!saved && localStorage.getItem("reader.size")==="large")data.size=25;
     if(Number.isInteger(saved?.size) && saved.size>=15 && saved.size<=34)data.size=saved.size;
@@ -559,6 +573,7 @@ function readingMenu(host,run,go,theme){
     article.dataset.face=data.face;
     alignLine();
     trackLine();
+    presets.draw();
     el("fontValue").textContent=String(data.size);
     el("fontLess").disabled=data.size<=15;
     el("fontMore").disabled=data.size>=34;
@@ -569,11 +584,24 @@ function readingMenu(host,run,go,theme){
     }
   }
   function setType(data){
-    rememberReadingTheme(key,JSON.stringify(data));
+    saveTextChoice(key,JSON.stringify(data));
     renderType();
   }
-  restoreReadingTheme(key,renderType);
-  window.addEventListener("storage",e=>{if(e.key===key)renderType();});
+  const presets=mountReadingPresets(sheet,defaults,
+    ()=>({...layout(),paper:theme.value}),
+    ({paper,...data})=>{setType(data);choosePaper(paper);},
+    ()=>{
+      temporaryTextChoices.clear();
+      const refresh=()=>{
+        if(root.dataset.readingTheme){applyTheme();renderType();}
+      };
+      refresh();
+      for(const pref of [key,"reader.text.theme"]){
+        const scoped=readingPresets.key(pref);
+        if(scoped)restoreReadingTheme(scoped,()=>{if(scoped===readingPresets.key(pref))refresh();});
+      }
+    });
+  window.addEventListener("storage",e=>{if(e.key===readingPresets.key(key))renderType();});
   el("fontLess").onclick=()=>setType({...layout(),size:layout().size-1});
   el("fontMore").onclick=()=>setType({...layout(),size:layout().size+1});
   el("resetType").onclick=()=>{setType(defaults());choosePaper("paper");};
@@ -583,6 +611,7 @@ function readingMenu(host,run,go,theme){
   };
   function choosePaper(value){theme.value=value;theme.onchange();}
   function swatches(){
+    presets.draw();
     for(const button of sheet.querySelectorAll("[data-paper]"))
       button.setAttribute("aria-pressed",String(button.dataset.paper===theme.value));
   }
@@ -704,6 +733,8 @@ function readingMenu(host,run,go,theme){
       button.autofocus=selected;
     }
     el("switchFocus").textContent=root.dataset.readingFocus?"退出专注":"专注阅读";
+    presets.close();
+    if(name==="typeset")readingPresets.sync();
     if(name==="turns")renderTaps();
     if(!sheet.open)showSpacing(false);
     sheet.classList.toggle("previewType",name==="typeset");
@@ -840,6 +871,7 @@ function readingMenu(host,run,go,theme){
     renderType();
   }
   function reset(){
+    presets.close();
     line=null;cancelAnimationFrame(frame);
     el("reader").style.removeProperty("--focus-tail");
     dismiss();

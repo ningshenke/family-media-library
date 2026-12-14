@@ -57,6 +57,7 @@ mod progress;
 mod publication_nav;
 mod queue_player;
 mod reading_ai;
+mod reading_presets;
 mod reading_status;
 mod search;
 mod speech;
@@ -150,6 +151,8 @@ pub fn router(store: db::Store) -> Router {
         .route("/home.js", get(|| async { javascript(include_str!("../../web/home.js")) }))
         .route("/text-tools.js",get(|| async {javascript(include_str!("../../web/offline/text-tools.js"))}))
         .route("/text-tools.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/text-tools.css")) }))
+        .route("/device-session.js",get(|| async {javascript(include_str!("../../web/offline/device-session.js"))}))
+        .route("/reading-presets.js",get(|| async {javascript(include_str!("../../web/offline/reading-presets.js"))}))
         .route("/navigator.js",get(|| async {javascript(include_str!("../../web/offline/navigator.js"))}))
         .route("/reading-gestures.js",get(|| async {javascript(include_str!("../../web/offline/reading-gestures.js"))}))
         .route("/navigator.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/navigator.css")) }))
@@ -283,6 +286,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/narration/passage", post(narration::passage))
         .route("/api/v1/narration/position", put(narration::checkpoint))
         .route("/api/v1/narration/activity", put(narration::time).layer(axum::extract::DefaultBodyLimit::max(8192)))
+        .route("/api/v1/me/reading-presets",get(reading_presets::list).put(reading_presets::save).layer(axum::extract::DefaultBodyLimit::max(2048)))
         .route("/api/v1/me/notebook", get(notebook::list))
         .route("/api/v1/me/notebook/books", get(notebook::books))
         .route("/api/v1/me/notebook/export", get(notebook::export))

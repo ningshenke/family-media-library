@@ -60,6 +60,19 @@ def exercise(directory, args):
         tap("黑体")
         tap("间距与缩进")
         tap("缩进两字")
+        tap("保存为常用排版")
+        tap("夜读 深色 · 黑体 · 20 号 · 行距 1.85")
+        tap("保存为「夜读」")
+        wait_for(lambda: client.call("/me/reading-presets")["items"], "personal layout saved")
+        item, = client.call("/me/reading-presets")["items"]
+        assert item["slot"] == "night" and item["layout"]["indent"] == 2
+        tap("日间")
+        time.sleep(.5)
+        bars(dark=False)
+        tap("夜读")
+        time.sleep(.5)
+        bars(dark=True)
+        print("PASS Android personal night layout saved and reapplied", flush=True)
         key("VOLUME_DOWN")
         time.sleep(.7)
         assert client.call(path)["revision"] == saved["revision"]
