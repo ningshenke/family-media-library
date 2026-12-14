@@ -204,7 +204,17 @@ async page=>{
     await page.keyboard.press("Escape");await click("#back");
     check(!await $("#readingDock").isVisible(),"reading toolbar leaked onto the shelf");
   }finally{await page.context().setOffline(false);}
-  await page.waitForFunction(async()=>(await list("positions",owner)).some(p=>p.page>0 && !p.dirty && !p.conflict));
+  // Await the IndexedDB transaction itself. An async predicate can return
+  // a Promise before the stored position is acknowledged.
+  await page.evaluate(async()=>{
+    const end=performance.now()+20000;
+    while(performance.now()<end){
+      const points=await list("positions",owner);
+      if(points.some(p=>p.page>0 && !p.dirty && !p.conflict))return;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    throw Error("Offline position not acknowledged");
+  });
   check(await $("#readingDock").isHidden(),"scroll state leaked into the shelf");
   return {layoutRestored:true};
 }

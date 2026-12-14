@@ -21,7 +21,7 @@ from rollback_to_0_112 import rollback
 
 
 @contextmanager
-def windows_host(root, host, *, setup=False):
+def windows_host(root, host, *, setup=False, port=0):
     # Launch only the packaged server. Never start the desktop application,
     # read its profile or let the child bind the household LAN interface.
     host = host.resolve(strict=True)
@@ -37,7 +37,7 @@ def windows_host(root, host, *, setup=False):
             (folder / ".family-inbox").mkdir(exist_ok=True)
         env[key.upper() + "_DIR"] = str(folder)
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+        sock.bind(("127.0.0.1", port))
         port = sock.getsockname()[1]
     assert port != 5890
     with tempfile.TemporaryDirectory(dir=root) as pdf:

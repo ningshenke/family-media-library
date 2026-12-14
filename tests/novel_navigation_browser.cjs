@@ -76,6 +76,16 @@ async page=>{
     await page.reload();await offline.click();await idle();await click("#openProgress");
     check(await page.evaluate(()=>offlineOffset)===point.offset && Math.abs(Number(await range.inputValue())-75)<.2,"offline restore");
   }finally{await page.context().setOffline(false);}
-  await page.waitForFunction(async()=>(await list("positions",owner)).some(p=>p.page===162 && !p.dirty && !p.conflict));
+  // Await the IndexedDB transaction itself. An async predicate can return
+  // a Promise before the stored position is acknowledged.
+  await page.evaluate(async()=>{
+    const end=performance.now()+20000;
+    while(performance.now()<end){
+      const points=await list("positions",owner);
+      if(points.some(p=>p.page===162 && p.offset>0 && !p.dirty && !p.conflict))return;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    throw Error("Offline position not acknowledged");
+  });
   return "novelOK";
 }

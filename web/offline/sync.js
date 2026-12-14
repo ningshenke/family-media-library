@@ -51,12 +51,16 @@ async function call(path, method = "GET", body, signal, binary = false, extraHea
     }
     return res.status === 204 ? null : await res.json();
   } catch (error) {
-    if (timerControl.signal.aborted && !signal?.aborted) throw Error("等待书房超时，请检查连接后继续。");
+    if (timerControl.signal.aborted && !signal?.aborted) throw Object.assign(Error("等待书房超时，请检查连接后继续。"),{temporary:true});
     throw error;
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener("abort", abort);
   }
+}
+function temporaryConnectionError(e) {
+  return e.temporary===true || e.name==="TypeError" || e.name==="AbortError" ||
+    [408,429,500,502,503,504].includes(e.status);
 }
 async function identify(offlineAllowed = false) {
   if (!sameLogin()) throw Error("请先登录在线书房，再下载到这台设备。");
@@ -97,11 +101,7 @@ async function identify(offlineAllowed = false) {
     await readerDeviceSession.rememberProfile(sessionToken, value);
     return { ...value, online: true };
   } catch (e) {
-    const temporary =
-      e.name === "TypeError" ||
-      e.name === "AbortError" ||
-      [408, 429, 500, 502, 503, 504].includes(e.status);
-    if (!offlineAllowed || !temporary || cached?.tag !== tag || !sameLogin()) {
+    if (!offlineAllowed || !temporaryConnectionError(e) || cached?.tag !== tag || !sameLogin()) {
       if (e.status === 404)
         throw Error("下载和同步需要 Reader RS 0.12.0 或更新的服务端。");
       throw e;
@@ -441,6 +441,7 @@ function syncAll() {
     const identity = await identify();
     if (identity.owner !== owner) throw Error("请重新打开当前账号的离线书房。");
     const errors = [];
+    let temporary=false;
     const downloaded = await list("books", owner);
     // Replay pending visits in reading order, not content-hash order.
     downloaded.sort((a,b)=>(a.pendingOpen||0)-(b.pendingOpen||0));
@@ -454,10 +455,11 @@ function syncAll() {
         await syncBook(book);
       } catch (e) {
         if (e.status === 401 || !sameLogin()) throw e;
+        if(temporaryConnectionError(e))temporary=true;
         errors.push(book.title + " · " + e.message);
       }
     }
-    if (errors.length) throw Error(errors.join("；"));
+    if (errors.length) throw Object.assign(Error(errors.join("；")),{temporary});
   })().finally(() => {
     syncing = null;
   });

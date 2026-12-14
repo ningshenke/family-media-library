@@ -75,6 +75,7 @@ function panel(name) {
     name === "reader" ? "阅读 · Reader RS" : "离线书房 · Reader RS";
 }
 function lockShelf() {
+  reconnect.reset();
   ++shelfRequest;
   downloadShelf.reset();
   comicStrip.reset();
@@ -748,16 +749,21 @@ async function showConflicts(book) {
   }
   if (!box.childElementCount) box.textContent = "这本书的冲突已处理。";
 }
-async function synchronize(background=false) {
+async function synchronize(report="always") {
   const account=owner;
   await comicStrip.checkpoint();
   activityMeter.sample(true);await activityMeter.flush(true);
-  await syncAll();
+  try {
+    await syncAll();
+  } catch(e) {
+    if(owner===account && temporaryConnectionError(e))reconnect.request();
+    throw e;
+  }
   if (!sameLogin() || owner!==account) return;
   await offlineMedia.sync();
   if (!sameLogin() || owner!==account) return;
   await renderShelf();
-  if (background) return;
+  if (report==="silent" || (report==="shelf" && viewName!=="shelf")) return;
   const [positions, notes] = await Promise.all([
     list("positions", owner),
     list("notes", owner),
@@ -766,6 +772,7 @@ async function synchronize(background=false) {
   const media=await downloadShelf.mediaSnapshot(account);
   if(!sameLogin() || account!==owner)return;
   const points=Array.from(media.points.values());
+  if(account!==owner || !sameLogin() || (report==="shelf" && viewName!=="shelf"))return;
   const count = positions.concat(notes,points).filter((n) => n.conflict).length +
     books.filter(b=>b.shelfDraft?.conflict).length;
   const pending = media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
@@ -781,6 +788,7 @@ async function start() {
   }
   const id = await identify(true);
   owner = id.owner;
+  if(!id.online)reconnect.request();
   $("seriesCatalog").disabled=false;
   $("mediaOpen").disabled=false;
   if (id.activityVersion>=1) activityMeter.connect(owner,sessionToken,id.nasActivityVersion);
@@ -848,13 +856,13 @@ async function start() {
     // A large series needs hundreds of metadata requests. Let readers use
     // verified local files while the normal optimistic sync runs.
     if (!$("seriesTask").hidden) tell("有未完成的漫画下载，点「继续下载」可接着传输。");
-    synchronize(true).catch(e=>{ if (sameLogin() && viewName==="shelf") tell(e.message,true); });
+    synchronize("silent").catch(e=>{ if (sameLogin() && viewName==="shelf") tell(e.message,true); });
   }
   else if (id.online) await synchronize();
   $("entryHint").hidden = !boot;
   $("entryHint").textContent = boot;
   if (boot) tell(boot);
-  else if (!id.online) tell("已离线，可阅读已下载的内容。");
+  else if (!id.online) tell(offlineNotice);
 }
 downloadShelf.init();
 offlineMedia.init();
@@ -936,9 +944,54 @@ $("noteForm").onsubmit = (e) => {
   run(storeNote);
 };
 $("cancelNote").onclick = () => $("editor").close();
-window.addEventListener("online", () => {
-  if (owner) run(synchronize);
-});
+// A cached reload can be unreachable even if the system reports "online".
+// Wait only after an observed outage. Never block local turns while reconnecting.
+const reconnect = (() => {
+  let pending=false, running=false, timer=null, delay=3000;
+  function reset(){
+    clearTimeout(timer);
+    timer=null;
+    pending=false;
+    delay=3000;
+  }
+  function schedule(ms){
+    clearTimeout(timer);
+    timer=null;
+    if(pending && !running && !document.hidden && owner && sameLogin())
+      timer=setTimeout(retry,ms);
+  }
+  function request(now=false){
+    if(!owner || !sameLogin())return;
+    pending=true;
+    if(now || !timer)schedule(now?0:delay);
+  }
+  async function retry(){
+    timer=null;
+    if(!pending || running || document.hidden || !owner || !sameLogin())return;
+    if(busy || syncing){schedule(500);return;}
+    const account=owner;
+    pending=false;
+    running=true;
+    try {
+      await synchronize("shelf");
+      delay=3000;
+    } catch(e) {
+      if(account!==owner || !sameLogin())return;
+      if(temporaryConnectionError(e)){
+        pending=true;
+        delay=e.status===429?60000:Math.min(60000,delay*2);
+      } else if(viewName==="shelf")tell(e.message,true);
+    } finally {
+      running=false;
+      schedule(delay);
+    }
+  }
+  window.addEventListener("offline",()=>request());
+  window.addEventListener("online",()=>request(true));
+  document.addEventListener("visibilitychange",()=>schedule(0));
+  return {request,reset};
+})();
+const offlineNotice="已离线，可阅读已下载的内容。重新连接后会自动同步。";
 window.addEventListener("storage", (event) => {
   if (
     event.key === "reader.session" ||

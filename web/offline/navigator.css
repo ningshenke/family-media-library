@@ -85,7 +85,11 @@ html[data-reading-theme] #reader > label #toc { flex:1; }
 html[data-reading-theme] #reader > #findText { color:var(--ink); font-size:14px; }
 html[data-reading-theme] #reader > #findText summary { padding:8px 0; cursor:pointer; }
 html[data-reading-theme] #message:empty { display:none; }
-html[data-reading-theme][data-reading-focus=page] #reader { padding-bottom:0; }
+html[data-reading-theme][data-reading-focus=page] #reader { padding-bottom:var(--focus-tail,0); }
+html[data-reading-theme][data-reading-focus=page] #reader #text::after {
+  content:""; position:fixed; z-index:2; inset:auto 0 0; height:var(--partial-line,0);
+  background:var(--paper); pointer-events:none;
+}
 html[data-reading-theme][data-reading-focus=page] #reader article#text { margin-block:8px; }
 html[data-reading-theme]:not([data-reading-focus]) #readingDock,
 html[data-reading-theme][data-reading-focus=page].showFocusExit #readingDock {
@@ -134,9 +138,53 @@ html:has(#readingSheet[open]) { overflow:hidden; }
   #readingSheet #typesetPane .readingShortcuts button { font-size:14px; padding-inline:4px; }
 }
 #readingSheet .readingTabs {
-  display:grid; grid-template-columns:repeat(3,1fr) 44px; align-items:center;
+  display:grid; grid-template-columns:repeat(4,1fr) 44px; align-items:center;
   position:sticky; top:0; z-index:2; background:var(--paper); border-bottom:1px solid var(--rule);
   padding:8px 0 5px; margin-bottom:15px;
+}
+#readingSheet #turnsPane:not([hidden]) {
+  display:grid; gap:14px; padding:0 0 4px;
+}
+#readingSheet .tapDiagram {
+  display:grid; grid-template-columns:28fr 44fr 28fr; gap:3px;
+  border:1px solid var(--line); border-radius:16px; overflow:hidden;
+}
+#readingSheet .tapDiagram span {
+  padding-block:16px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:8px; background:var(--tint); font-size:14px; font-weight:600; color:var(--accent);
+}
+#readingSheet .tapDiagram span:nth-child(2) { background:var(--surface); color:var(--muted); }
+#readingSheet .tapOptions > div {
+  display:grid; grid-template-columns:1fr 1fr 1.45fr 1fr; gap:2px;
+  background:var(--tint); border-radius:13px; padding:3px;
+}
+#readingSheet .tapOptions [data-tap] { padding:0; font-size:14px; }
+#readingSheet .tapOptions [aria-pressed=true] {
+  font-weight:600; background:var(--surface); color:var(--accent); box-shadow:0 1px 4px #15221f18;
+}
+#readingSheet .tapOptions label {
+  display:flex; gap:9px; min-height:44px; align-items:center; margin:8px 0 0;
+  font-size:15px; color:var(--ink); cursor:pointer;
+}
+#readingSheet #tapOutsideFocus {
+  appearance:none; padding:2px; box-sizing:border-box; flex:none;
+  margin:0 0 0 auto; width:42px; height:25px; min-height:0;
+  border:1px solid var(--muted); border-radius:20px; cursor:pointer; background:var(--tint);
+}
+#readingSheet #tapOutsideFocus::before {
+  content:""; display:block; height:19px; width:19px; border-radius:50%; background:var(--muted);
+}
+#readingSheet #tapOutsideFocus:checked { background:var(--accent); border-color:var(--accent); }
+#readingSheet #tapOutsideFocus:checked::before { background:var(--paper); transform:translateX(17px); }
+#readingSheet #tapOutsideFocus:disabled { opacity:.45; cursor:default; }
+#readingSheet #tapOutsideFocus:focus:not(:focus-visible) { outline:none; }
+#readingSheet .tapOptions label:has(:disabled) { color:var(--muted); cursor:default; }
+#readingSheet .tapOptions p { color:var(--muted); font-size:14px; line-height:1.6; margin:0 0 12px; }
+#readingSheet #tapFocus { width:100%; background:var(--accent); color:var(--paper); font-weight:600; }
+@media(min-width:610px) and (max-height:500px) {
+  #readingSheet #turnsPane:not([hidden]) { grid-template-columns:2fr 3fr; }
+  #readingSheet .tapOptions label { margin:0; }
+  #readingSheet .tapOptions p { margin-bottom:6px; }
 }
 #readingSheet .readingTabs button { color:var(--muted); font-size:16px; position:relative; }
 #readingSheet .readingTabs [aria-pressed=true] { font-weight:700; color:var(--accent); }

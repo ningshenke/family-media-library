@@ -15,6 +15,19 @@ const readingGestures = (() => {
     clearTimeout(revealTimer);
     revealTimer=setTimeout(()=>root.classList.remove("showFocusExit"),3500);
   }
+  function hideTools(){
+    clearTimeout(revealTimer);
+    root.classList.remove("showFocusExit");
+    if(mode() && document.activeElement===exitButton())exitButton()?.blur();
+  }
+  function toggleTools(){
+    if(root.classList.contains("showFocusExit"))hideTools();
+    else {
+      // A deliberate tap keeps controls available until the next tap or turn.
+      clearTimeout(revealTimer);
+      root.classList.add("showFocusExit");
+    }
+  }
   function setFocus(next, align=true) {
     const previous=mode();
     if (next===previous) return;
@@ -30,7 +43,11 @@ const readingGestures = (() => {
     else delete root.dataset.readingFocus;
     if(bookmark!=null)scrollToCompact(edition,bookmark);
     if (align && surface) {
-      if (visible) window.scrollBy(0,surface.getBoundingClientRect().top-rect.top);
+      if (visible) {
+        const delta=surface.getBoundingClientRect().top-rect.top;
+        if(surface.id==="text" && root.dataset.readingTheme)shiftReadingSurface(surface,delta);
+        else window.scrollBy(0,delta);
+      }
       else if (next) surface.scrollIntoView({block:"start"});
     }
     if (next) {
@@ -60,18 +77,26 @@ const readingGestures = (() => {
     const win=doc.defaultView;
     const targetBlocked=t=>t?.closest?.(blockedTarget);
     const selected=()=>doc.getSelection()?.isCollapsed===false;
-    let start=null, timer=0, lastTap=-1000;
-    function clear(){start=null;win.clearTimeout(timer);}
+    let start=null, timer=0, pending=null, lastTouch=-1000;
+    function clear(){start=null;pending=null;win.clearTimeout(timer);}
     surface.addEventListener("touchstart",e=>{
-      win.clearTimeout(timer);
       const t=e.touches[0];
-      start=e.touches.length===1 && active() && !targetBlocked(e.target) && !selected() ?
-        {x:t.clientX,y:t.clientY,id:t.identifier,at:performance.now(),moved:false} : null;
+      const double=pending && t && Math.hypot(t.clientX-pending.x,t.clientY-pending.y)<36;
+      clear();
+      if(t && e.touches.length===1 && active() && !targetBlocked(e.target) && !selected())
+        start={x:t.clientX,y:t.clientY,id:t.identifier,at:performance.now(),moved:false,double};
     },{passive:true});
     surface.addEventListener("touchmove",e=>{
       if(e.touches.length!==1){clear();return;}
-      if(!start || !active() || selected())return;
+      if(!start)return;
+      if(!active() || selected()){clear();return;}
       const dx=(e.touches[0].clientX-start.x)*scale(),dy=(e.touches[0].clientY-start.y)*scale();
+      // Cancel once a vertical scroll or a long press has started.
+      if((Math.abs(dy)>14 && Math.abs(dy)>Math.abs(dx)) ||
+          (!start.moved && surface.id==="text" && performance.now()-start.at>420)){
+        clear();
+        return;
+      }
       if(Math.hypot(dx,dy)>14)start.moved=true;
       if(e.cancelable && Math.abs(dx)>10 && Math.abs(dx)>1.7*Math.abs(dy) &&
           (win.visualViewport?.scale || 1)<=1.02)e.preventDefault();
@@ -79,31 +104,49 @@ const readingGestures = (() => {
     surface.addEventListener("touchcancel",clear,{passive:true});
     surface.addEventListener("contextmenu",clear);
     surface.addEventListener("touchend",e=>{
+      lastTouch=performance.now();
       const from=start,t=e.changedTouches[0];start=null;
       if(!from || !t || t.identifier!==from.id || e.touches.length || !active() || selected() ||
           targetBlocked(e.target) || (win.visualViewport?.scale || 1)>1.02) return;
       const dx=(t.clientX-from.x)*scale(),dy=(t.clientY-from.y)*scale(),now=performance.now();
       if(Math.abs(dx)>=48 && Math.abs(dx)>1.7*Math.abs(dy)){
+        if(!from.moved && surface.id==="text" && now-from.at>420)return;
         if(e.cancelable)e.preventDefault();
         step(dx<0?1:-1);return;
       }
-      const menu=surface.id==="text" && root.dataset.readingTheme && !mode();
-      if((!mode() && !menu) || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
+      const text=surface.id==="text" && root.dataset.readingTheme;
+      if((!mode() && !text) || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
       const bounds=surface.nodeType===9 ? {left:0,width:win.innerWidth} : surface.getBoundingClientRect();
       const x=(t.clientX-bounds.left)/bounds.width;
-      const dir=x<.28?-1:x>.72?1:0;
-      const double=now-lastTap<320;lastTap=now;
-      if(double)return;
-      // Leave native double-tap selection and long press to the browser.
+      const side=x<.28?-1:x>.72?1:0;
+      if(from.double)return;
+      const focused=mode(), first=surface.firstChild;
+      let dir=side;
+      if(text && side){
+        const prefs=textTapSettings();
+        if(!focused && !prefs.normal)return;
+        dir=side<0?prefs.left:prefs.right;
+        if(!dir)return;
+      }
+      // Do not navigate on a double tap, a selection, or a delayed tap
+      // belonging to an article that has since been replaced.
+      pending={x:t.clientX,y:t.clientY};
       timer=win.setTimeout(()=>{
-        if(!active() || selected())return;
-        if(mode()){if(dir)step(dir);else reveal();}
-        else if(menu && !dir)byId("openTypeset").click();
+        pending=null;
+        if(!active() || selected() || focused!==mode() || first!==surface.firstChild ||
+            (win.visualViewport?.scale || 1)>1.02)return;
+        if(dir)step(dir);
+        else if(text && focused)toggleTools();
+        else if(focused)reveal();
+        else byId("openTypeset").click();
       },320);
     },{passive:false});
     if(clickCenter)surface.addEventListener("click",e=>{
       if(mode() && active() && !targetBlocked(e.target) && !selected() &&
-          !e.sourceCapabilities?.firesTouchEvents)reveal();
+          !e.sourceCapabilities?.firesTouchEvents && e.pointerType!=="touch" && performance.now()-lastTouch>500) {
+        if(surface.id==="text" && root.dataset.readingTheme)toggleTools();
+        else reveal();
+      }
     });
   }
 
@@ -122,7 +165,7 @@ const readingGestures = (() => {
     }
     const text=surface.id==="text" && root.dataset.readingTheme;
     if(text){
-      if(mode())root.classList.remove("showFocusExit");
+      if(mode())hideTools();
       if(stepReadingScreen(surface,dir))return controls.checkpoint();
     }else{
       const rect=surface.getBoundingClientRect();

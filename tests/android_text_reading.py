@@ -2,6 +2,7 @@
 import argparse
 from io import BytesIO
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import tempfile
@@ -76,15 +77,32 @@ def exercise(directory, args):
         tap("第2章　渡月")
         wait_for(lambda: client.call(path)["page"] > 0, "chapter selection")
         page = client.call(path)["page"]
+        tap("排版")
+        tap("翻页")
+        tap("左手")
+        tap("普通阅读也能点按两侧翻页")
+        tap("专注阅读")
+        wait_for(lambda: visible("退出专注"), "focus mode")
+        sizes = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
+        width, height = map(int, sizes[-1])
+        adb("shell", "input", "tap", str(width // 7), str(height // 2))
+        wait_for(lambda: client.call(path)["offset"] > 0, "left side advances in focus")
+        advanced = client.call(path)
+        assert advanced["page"] == page
         enter_room(adb, origin)
         tap("继续阅读")
         wait_for(lambda: visible("排版"), "process restart")
         assert client.call(path)["page"] == page
+        adb("shell", "input", "tap", str(width * 6 // 7), str(height // 2))
+        wait_for(lambda: client.call(path)["offset"] < advanced["offset"], "restored right edge reverses")
+        print("PASS Android left-hand mode, focus tap and normal tap after restart", flush=True)
         tap("排版")
         wait_for(lambda: visible("夜读"), "reopened menu")
         bars(dark=True)
         key("BACK")
-        tap("← 返回书房")
+        # The page header is above the viewport after a turn. Use the dock shortcut.
+        tap("目录")
+        tap("返回书房")
         wait_for(lambda: visible("我的书架"), "return to shelf")
         bars(dark=False)
         print("PASS named chapter, continued reading and night mode across process restart, light shelf")

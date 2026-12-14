@@ -363,7 +363,7 @@ function stepReadingScreen(article,dir,entering=false){
   if(!entering && dir*delta<=1){
     // A very short viewport may not even fit one whole line.
     window.scrollBy(0,dir*Math.max(1,Math.floor(height*.8)));
-  }else window.scrollBy(0,Math.round(delta));
+  }else shiftReadingSurface(article,Math.round(delta));
   return true;
 }
 
@@ -406,6 +406,32 @@ function markBookParagraphs(article, firstParagraph) {
   }
 }
 
+// Text only. Image pages and publisher sheets keep their own direction.
+const textTapKey="reader.text.taps";
+function textTapSettings() {
+  let saved;
+  try { saved=JSON.parse(localStorage.getItem(textTapKey)); } catch {}
+  const action=["left","both","off"].includes(saved?.action) ? saved.action : "right";
+  const left=action==="off"?0:action==="right"?-1:1;
+  const right=action==="off"?0:action==="left"?-1:1;
+  return {action,left,right,normal:saved?.normal===true};
+}
+
+// At a page end the browser may clamp scrollBy to a point mid-line.
+// Add only the missing space, without changing any text or its offsets.
+function shiftReadingSurface(surface,delta) {
+  if(surface.id==="text" && document.documentElement.dataset.readingTheme &&
+      document.documentElement.dataset.readingFocus==="page" && delta>0) {
+    const reader=document.getElementById("reader");
+    const extra=Math.ceil(scrollY+delta+innerHeight-document.scrollingElement.scrollHeight);
+    if(extra>0){
+      const current=parseFloat(reader.style.getPropertyValue("--focus-tail")) || 0;
+      reader.style.setProperty("--focus-tail",current+extra+"px");
+    }
+  }
+  window.scrollBy(0,delta);
+}
+
 function readingMenu(host,run,go,theme){
   const el=id=>document.getElementById(id);
   const article=el("text"),root=document.documentElement;
@@ -430,6 +456,7 @@ function readingMenu(host,run,go,theme){
       <button data-pane="chapters">目录</button>
       <button data-pane="progress">进度</button>
       <button data-pane="typeset">排版</button>
+      <button data-pane="turns">翻页</button>
       <button id="closeTypeset" aria-label="收起阅读设置">${icon("M6 6l12 12M6 18 18 6")}</button>
     </div>
     <div id="chaptersPane">
@@ -453,6 +480,24 @@ function readingMenu(host,run,go,theme){
         <button id="previousChapter">上一章</button>
         <span id="chapterPreview"></span>
         <button id="nextChapter">下一章</button>
+      </div>
+    </div>
+    <div id="turnsPane" hidden>
+      <div class="tapDiagram" aria-label="专注阅读点按区域" role="group">
+        <span id="leftTap"></span>
+        <span>${icon("M4 6h16M4 12h16M4 18h16")}工具栏</span>
+        <span id="rightTap"></span>
+      </div>
+      <div class="tapOptions">
+        <div role="group" aria-label="点按翻页方式">
+          <button data-tap="right">右手</button>
+          <button data-tap="left">左手</button>
+          <button data-tap="both">两侧前进</button>
+          <button data-tap="off">关闭</button>
+        </div>
+        <label>普通阅读也能点按两侧翻页<input type="checkbox" role="switch" id="tapOutsideFocus"></label>
+        <p>点中央可显示或收起专注工具栏，普通阅读时打开排版。左右滑动翻屏，长按选字。</p>
+        <button id="tapFocus"></button>
       </div>
     </div>
     <div id="typesetPane">
@@ -626,6 +671,28 @@ function readingMenu(host,run,go,theme){
     el("queryText").focus();
     el("queryText").scrollIntoView({block:"center"});
   };
+  function renderTaps(){
+    const {action,left,right,normal}=textTapSettings();
+    function region(id,dir){
+      const arrow=dir>0?"M5 12h14m-6-6 6 6-6 6":"M19 12H5m6-6-6 6 6 6";
+      el(id).innerHTML=dir ? icon(arrow)+(dir>0?"下一屏":"上一屏") : icon("M5 12h14")+"不翻页";
+    }
+    region("leftTap",left);
+    region("rightTap",right);
+    for(const button of sheet.querySelectorAll("[data-tap]"))
+      button.setAttribute("aria-pressed",String(button.dataset.tap===action));
+    el("tapOutsideFocus").disabled=action==="off";
+    el("tapOutsideFocus").checked=action!=="off" && normal;
+    el("tapFocus").textContent=root.dataset.readingFocus?"退出专注":"专注阅读";
+  }
+  function saveTaps(action,normal){
+    rememberReadingTheme(textTapKey,JSON.stringify({action,normal}));
+    renderTaps();
+  }
+  restoreReadingTheme(textTapKey,renderTaps);
+  window.addEventListener("storage",e=>{if(e.key===textTapKey)renderTaps();});
+  el("tapOutsideFocus").onchange=e=>saveTaps(textTapSettings().action,e.target.checked);
+  el("tapFocus").onclick=el("switchFocus").onclick;
   function showSpacing(spacing){
     el("basicType").hidden=spacing;
     el("spacingType").hidden=!spacing;
@@ -642,6 +709,7 @@ function readingMenu(host,run,go,theme){
       button.autofocus=selected;
     }
     el("switchFocus").textContent=root.dataset.readingFocus?"退出专注":"专注阅读";
+    if(name==="turns")renderTaps();
     if(!sheet.open)showSpacing(false);
     sheet.classList.toggle("previewType",name==="typeset");
     if(!sheet.open)sheet.showModal();
@@ -662,6 +730,7 @@ function readingMenu(host,run,go,theme){
     if(!b)return;
     const d=b.dataset;
     if(d.pane)display(d.pane);
+    if(d.tap)saveTaps(d.tap,textTapSettings().normal);
     if(d.paper)choosePaper(d.paper);
     if(d.face)setType({...layout(),face:d.face});
     for(const key of ["leading","inset","gap","indent","tracking"]){
@@ -743,7 +812,9 @@ function readingMenu(host,run,go,theme){
     const edge=readingHeight();
     const cut=rect.bottom>edge && firstReadingLine(article,edge);
     const y=cut && cut.getBoundingClientRect().top;
-    dock.style.setProperty("--partial-line",y>0 && y<edge?Math.ceil(edge-y+1)+"px":"0px");
+    const mask=y>0 && y<edge?Math.ceil(edge-y+1)+"px":"0px";
+    dock.style.setProperty("--partial-line",mask);
+    article.style.setProperty("--partial-line",mask);
   }
   function trackLine(){
     cancelAnimationFrame(frame);
@@ -757,6 +828,7 @@ function readingMenu(host,run,go,theme){
   }).observe(article);
   function decorate(page) {
     if(!root.dataset.readingTheme)return;
+    el("reader").style.removeProperty("--focus-tail");
     const title=el("chapter");
     const first=article.textContent.split("\n",1)[0].trim();
     const same=first && first===(title?.textContent || toc[current]?.title || "").trim();
@@ -773,6 +845,7 @@ function readingMenu(host,run,go,theme){
   }
   function reset(){
     line=null;cancelAnimationFrame(frame);
+    el("reader").style.removeProperty("--focus-tail");
     dismiss();
     if(turns.parentElement===pane)home.after(turns);
     rows.replaceChildren();group.replaceChildren();matches=[];filter.value="";toc=[];
