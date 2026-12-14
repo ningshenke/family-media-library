@@ -101,9 +101,11 @@ fn history_page(
 
 const HISTORY: &str = "SELECT h.video,h.sequence,p.position_ms,p.duration_ms,v.title,v.mime,
                     EXISTS(SELECT 1 FROM video_files f WHERE f.video=h.video),
-                    v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition,p.updated_at,v.group_id,v.group_title,v.label
+                    v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition,p.updated_at,v.group_id,v.group_title,v.label,
+                    coalesce(t.saved_ms,p.updated_at*1000)
              FROM watch_history h JOIN video_progress p ON p.user_id=h.user_id AND p.video=h.video
-             JOIN video_editions v ON v.id=h.video";
+             JOIN video_editions v ON v.id=h.video
+             LEFT JOIN video_resume_time t ON t.user_id=p.user_id AND t.video=p.video AND t.saved_ms/1000=p.updated_at";
 
 fn history_item(row: &rusqlite::Row<'_>, work_details: bool) -> Result<Value> {
     let video: String = row.get(0)?;
@@ -122,6 +124,7 @@ fn history_item(row: &rusqlite::Row<'_>, work_details: bool) -> Result<Value> {
         }
         if work_details {
             data["updatedAt"] = json!(row.get::<_, i64>(15)?);
+            data["updatedAtMs"] = json!(row.get::<_, i64>(19)?);
         }
         data["title"] = json!(title);
         if let Some(edition) = row.get::<_, Option<String>>(14)? {

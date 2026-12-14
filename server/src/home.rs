@@ -150,7 +150,7 @@ fn chapter_labels(db: &Connection, uid: i64) -> Result<Value> {
 fn listening(db: &Connection, uid: i64, music: bool, limit: i64) -> Result<Vec<Value>> {
     let mut query = db.prepare(
         "WITH recent AS (
-            SELECT p.book,p.position_ms,p.duration_ms,p.updated_at,
+            SELECT p.book,p.position_ms,p.duration_ms,p.updated_at,coalesce(t.saved_ms,p.updated_at*1000) AS saved_ms,
                 CASE WHEN p.position_ms<p.duration_ms THEN p.chapter
                     WHEN NOT ?2 THEN (
                         SELECT n.id FROM audio_chapters n
@@ -163,15 +163,16 @@ fn listening(db: &Connection, uid: i64, music: bool, limit: i64) -> Result<Vec<V
                         WHERE l.owner=p.user_id AND l.id='queue' AND j.value=q.chapter
                     ) ELSE 0 END AS queued
             FROM audio_progress p JOIN audio_chapters c ON c.id=p.chapter AND c.book=p.book
+            LEFT JOIN audio_resume_time t ON t.user_id=p.user_id AND t.book=p.book AND t.saved_ms/1000=p.updated_at
             LEFT JOIN queue_positions q ON q.owner=p.user_id
             WHERE p.user_id=?1 AND c.is_music=?2 AND c.available AND p.position_ms>0
         )
-        SELECT r.book,d.title,d.artist,d.album,r.position_ms,r.duration_ms,r.queued,r.updated_at
+        SELECT r.book,d.title,d.artist,d.album,r.position_ms,r.duration_ms,r.queued,r.updated_at,r.saved_ms
         FROM recent r JOIN audio_display d ON d.id=r.target AND d.book=r.book
         WHERE d.available AND NOT EXISTS(
             SELECT 1 FROM archived_media a
             WHERE a.item=d.id AND a.kind=CASE WHEN ?2 THEN 'music' ELSE 'audiobooks' END)
-        ORDER BY r.updated_at DESC,r.queued DESC,r.book LIMIT ?3",
+        ORDER BY r.saved_ms DESC,r.queued DESC,r.book LIMIT ?3",
     )?;
     let rows = query.query_map(params![uid, music, limit], |row| {
         let position: i64 = row.get(4)?;
@@ -186,6 +187,7 @@ fn listening(db: &Connection, uid: i64, music: bool, limit: i64) -> Result<Vec<V
             "durationMs":if next { 0 } else { duration },
             "queue":row.get::<_,bool>(6)?,
             "updatedAt":row.get::<_,i64>(7)?,
+            "updatedAtMs":row.get::<_,i64>(8)?,
             "music":music
         }))
     })?;

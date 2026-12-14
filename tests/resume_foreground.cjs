@@ -5,6 +5,11 @@ async page => {
   await page.waitForFunction(()=>document.getElementById("lastReading").innerText.includes("第004话"),null,{timeout:8000});
   await idle();
   if(!await id("homeResume").evaluate(n=>n.firstElementChild.id==="homeReading"))throw Error("reading not promoted");
+  await page.setViewportSize({width:1280,height:820});
+  const book=await id("lastReading").boundingBox(), videos=await id("watchShelf").boundingBox();
+  if(book.x+book.width>=videos.x || await id("watchShelf").locator(".spotlight").count())
+    throw Error("newer book did not regain the first desktop column");
+  await page.setViewportSize({width:360,height:740});
   const open=()=>id("home").getByRole("button",{name:"最近使用"}).click();
   const dialog=id("recentActivity");
   await open();

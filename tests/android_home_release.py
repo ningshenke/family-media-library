@@ -67,6 +67,11 @@ def exercise(root, args):
                     if title in (node.get("text"), node.get("content-desc")):
                         return node.get("bounds")
 
+            music_box = wait_for(card, "home queue shortcut")
+            reading_box = wait_for(lambda: label("继续阅读"), "book shortcut")
+            # Compare rendered control bounds, not only DOM order.
+            assert int(re.findall(r"\d+", music_box)[3]) <= int(re.findall(r"\d+", reading_box)[1])
+            print("PASS newer music above the book on Android", flush=True)
             tap(wait_for(lambda: label("最近使用"), "recent activity button"))
             wait_for(lambda: label("关闭最近使用"), "recent activity panel")
             adb("shell", "input", "keyevent", "KEYCODE_BACK")

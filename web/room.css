@@ -1255,3 +1255,124 @@ body:has(#recentActivity[open]) { overflow:hidden; }
   .screening .resumeFilm:last-child:nth-child(2) .mediaArt { height:64px; }
   .screening>.mediaResume .mediaArt { max-height:68px; }
 }
+
+/* Mixed homes follow the most recent playable work. Keep the other two
+   playback types next to each other so a book remains within easy reach. */
+#watchShelfCards.mixed {
+  display:grid; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr));
+}
+#watchShelfCards.mixed .spotlight {
+  grid-column:1/-1; grid-row:auto; --inset:clamp(16px,2cqw,26px);
+}
+#watchShelfCards.mixed.screening .spotlight .mediaResume {
+  min-height:clamp(195px,28cqw,265px); gap:16px;
+}
+#watchShelfCards.mixed .spotlight .mediaInfo { gap:6px; }
+#watchShelfCards.mixed .spotlight .mediaInfo strong { font-size:clamp(25px,3.1cqw,36px); }
+#watchShelfCards.mixed .spotlight .mediaInfo .mediaTime { margin:0; }
+#watchShelfCards.mixed .spotlight .mediaInfo progress { width:100%; margin:0; }
+#watchShelfCards.mixed > .mediaResume {
+  position:relative; padding:10px; gap:10px; grid-template-columns:52px minmax(0,1fr); border-radius:12px;
+}
+#watchShelfCards.mixed > .mediaResume:nth-child(2):last-child { grid-column:1/-1; }
+#watchShelfCards.mixed > .mediaResume > svg {
+  position:absolute; z-index:1; top:50%; left:36px; transform:translate(-50%,-50%);
+  width:23px; height:23px; color:white; background:#0e29299e; padding:5px;
+}
+#watchShelfCards.mixed > .mediaResume .mediaArt { height:52px; border-radius:8px; }
+#watchShelfCards.mixed > .mediaResume .mediaInfo { gap:2px; }
+#watchShelfCards.mixed > .mediaResume .mediaContext { font-size:12px; }
+#watchShelfCards.mixed > .mediaResume .mediaTime { font-size:12px; }
+#watchShelfCards.mixed > .mediaResume progress { margin:0; }
+#watchShelfCards.mixed > .mediaResume:hover { background:var(--soft); }
+#watchShelfCards.mixed > .mediaResume:has(.mediaArt:not(:has(img))) > svg { display:none; }
+#homeResume.mediaFirst .resumeHeading { margin-top:0; }
+@container libraryHome (min-width:850px) {
+  #homeResume.mediaFirst:has(>#homeReading:not([hidden])):has(>#watchShelf:not([hidden])) {
+    grid-template-columns:minmax(0,1.15fr) minmax(410px,1fr);
+  }
+  #homeResume.mediaFirst #watchShelf { display:flex; flex-direction:column; }
+  #homeResume.mediaFirst #watchShelfCards {
+    flex:1; grid-template-rows:1fr; margin-top:6px; grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  #homeResume.mediaFirst #homeReading #lastReading {
+    grid-template-columns:clamp(96px,10cqw,145px) minmax(0,1fr);
+    gap:4px clamp(12px,1.5cqw,22px); padding:clamp(14px,1.5cqw,22px);
+  }
+  #homeResume.mediaFirst #homeReading .recentHead { justify-content:space-between; gap:6px; }
+  #homeResume.mediaFirst #lastReading .bookFoot .homeAdd { padding:0; flex:0 0 44px; }
+  #homeResume.mediaFirst #lastReading .homeAdd span { display:none; }
+  #homeResume.mediaFirst #lastReading .bookFoot .readingAlternate { padding-inline:6px; }
+  #homeResume.mediaFirst #homeIssues .fullIssue { display:none; }
+  #homeResume.mediaFirst #homeIssues .shortIssue { display:inline; }
+  #homeResume.mediaFirst #homeIssues .issueShortcuts { flex:1; overflow:auto; }
+  #homeResume.mediaFirst #homeIssues .issueShortcuts button { padding-inline:4px; flex:1 0 auto; }
+  #homeResume.mediaFirst #homeIssues:has(.jumpToIssue) h2 { display:none; }
+}
+@container libraryHome (max-width:479px) {
+  #watchShelfCards.mixed { gap:8px; }
+  #watchShelfCards.mixed.screening .spotlight .mediaResume { min-height:178px; gap:12px; }
+  #watchShelfCards.mixed .spotlight .mediaInfo { gap:4px; }
+  #watchShelfCards.mixed > .mediaResume {
+    padding:9px; gap:7px; grid-template-columns:36px minmax(0,1fr);
+  }
+  #watchShelfCards.mixed > .mediaResume .mediaArt { height:42px; }
+  #watchShelfCards.mixed > .mediaResume > svg { left:27px; width:20px; height:20px; padding:4px; }
+  #watchShelfCards.mixed > .mediaResume .mediaTime { display:none; }
+  #watchShelfCards.mixed > .mediaResume .mediaInfo strong { font-size:14px; }
+}
+@media(max-width:720px) and (max-height:700px) {
+  #watchShelfCards.mixed { gap:6px; margin-top:0; }
+  #watchShelfCards.mixed .spotlight { --inset:12px; --action:128px; }
+  #watchShelfCards.mixed.screening .spotlight .mediaResume { min-height:145px; gap:9px; }
+  #watchShelfCards.mixed .spotlight .mediaInfo {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; width:100%; align-items:center;
+  }
+  #watchShelfCards.mixed .spotlight .mediaInfo .mediaContext { font-size:12px; }
+  #watchShelfCards.mixed .spotlight .mediaInfo .mediaTime { grid-row:1; grid-column:2; font-size:12px; }
+  #watchShelfCards.mixed .spotlight .mediaInfo strong {
+    display:block; grid-column:1/-1; white-space:nowrap; font-size:22px;
+  }
+  #watchShelfCards.mixed .spotlight .mediaInfo progress { grid-column:1/-1; }
+  #watchShelfCards.mixed > .mediaResume { padding:6px; grid-template-columns:32px minmax(0,1fr); }
+  #watchShelfCards.mixed > .mediaResume .mediaArt { height:37px; }
+  #watchShelfCards.mixed > .mediaResume > svg { left:22px; }
+}
+
+/* The player uses square album art. Do not crop it into the film backdrop. */
+#watchShelfCards.screening .audioLead .mediaResume {
+  --art:min(35%,162px); --gutter:clamp(12px,2cqw,24px);
+  justify-content:center; overflow:hidden;
+  background:radial-gradient(ellipse at 100% -15%,#578378,transparent 73%),linear-gradient(110deg,#102f34,#204f46);
+}
+#watchShelfCards.screening .audioLead [data-kind=music] {
+  background:radial-gradient(ellipse at 102% 128%,#a46d51,transparent 70%),linear-gradient(112deg,#222940,#4f3c48);
+}
+#watchShelfCards.screening .audioLead .mediaInfo {
+  width:calc(100% - var(--art) - var(--gutter) - 12px); min-width:0;
+}
+#watchShelfCards.screening .audioLead .mediaArt {
+  inset:50% var(--inset) auto auto; transform:translateY(-50%);
+  width:var(--art); height:auto; aspect-ratio:1;
+  border-radius:10px; box-shadow:0 8px 22px #060f2047;
+  background:linear-gradient(145deg,#476762,#0e3436);
+}
+#watchShelfCards.screening .audioLead [data-kind=music] .mediaArt {
+  filter:none; background:linear-gradient(140deg,#bb8363,#50374c);
+}
+#watchShelfCards .audioLead .mediaArt::after {
+  background:none; box-shadow:inset 0 0 0 1px #ffffff30; border-radius:inherit;
+}
+#watchShelfCards .audioLead .mediaArt svg { display:block; width:42%; height:42%; opacity:.65; }
+#watchShelfCards .audioLead .mediaArt img { object-fit:contain; background:#102027; }
+#watchShelfCards.screening .audioLead [data-kind=music] .mediaInfo progress { --tone:#ffd2a0; }
+@media (max-height:700px) and (max-width:720px), (orientation:landscape) and (max-height:500px) {
+  #watchShelfCards.screening .audioLead .mediaResume { --art:min(31%,100px); }
+  #watchShelfCards.mixed .spotlight .mediaInfo .mediaContext { grid-column:1; grid-row:1; }
+  #watchShelfCards.mixed .spotlight .mediaInfo strong { grid-row:2; }
+}
+@media (orientation:landscape) and (max-height:500px) {
+  #watchShelfCards.mixed.screening .spotlight .mediaResume {
+    min-height:clamp(122px,100dvh - 218px,212px); gap:9px;
+  }
+}

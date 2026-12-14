@@ -9,6 +9,9 @@ async page => {
   const hero=id("lastReading"),resume=id("watchShelf"),open=resume.getByRole("button",{name:"最近使用"});
   check((await hero.innerText()).includes("第002话"),"unexpected initial issue");
   check((await resume.innerText()).includes("第 2 集"),"latest episode missing");
+  const lead=resume.locator(".spotlight");
+  check((await lead.innerText()).includes("第 2 季 第 2 集"),"last watched work not featured");
+  check(await lead.getByRole("button",{name:/选集/}).isVisible(),"no episode shortcut");
   for(const kind of ["music","headset","videos"]){
     check(await resume.locator('[data-kind="'+kind+'"]').count()===1,"missing category "+kind);
   }
@@ -17,12 +20,12 @@ async page => {
     await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     if(width<=390) {
-      const ok=await page.evaluate(()=>["#lastReading .primary","#lastReading .homePick","#watchShelfCards button:last-child"]
+      const ok=await page.evaluate(()=>["#lastReading .primary","#lastReading .homePick","#watchShelfCards .spotlight .resumeAction","#watchShelfCards .resumeChoice","#watchShelfCards > button:last-child"]
         .every(s=>document.querySelector(s).getBoundingClientRect().height>=36 && document.querySelector(s).getBoundingClientRect().bottom<=document.querySelector("#rail").getBoundingClientRect().top));
       check(ok,"obscured resume action at "+width);
     }else if(width>=1280){
       const a=await hero.boundingBox(),b=await resume.boundingBox();
-      check(a.x+a.width<b.x && Math.abs(a.y-b.y)<2,"desktop sections not side by side "+JSON.stringify({width,a,b}));
+      check(b.x+b.width<a.x && Math.abs(a.y-b.y)<2,"newer episode should lead on desktop "+JSON.stringify({width,a,b}));
     }
   }
   await page.setViewportSize({width:360,height:740});

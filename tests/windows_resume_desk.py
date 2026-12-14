@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 import secrets
 import tempfile
+import time
 
 from browser_session import browser_session
 from notebook import Client
@@ -26,6 +27,7 @@ def exercise(root, args):
         items = sorted([v for v in admin.call("/videos") if v.get("series")],
                        key=lambda v: (v["series"]["season"], v["series"]["episode"]))
         assert len(items) == 4
+        time.sleep(.025)  # A distinct clock tick from the previous queue save.
         for i, video in enumerate(items):
             admin.call("/videos/"+video["id"]+"/progress", "PUT",
                        dict(positionMs=5000+i*1000, durationMs=48000, revision=0))

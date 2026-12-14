@@ -111,7 +111,7 @@ async function loadWatchHistory(shelf,before,refresh = false) {
   if (!before && !refresh) {
     if (!shelf) filmLibrary.clearHistory();
     else homeShelf.detach(cards);
-    if(shelf)cards.classList.remove("screening");
+    if(shelf)cards.classList.remove("screening","mixed");
     section.hidden = true;
     cards.replaceChildren();
   }

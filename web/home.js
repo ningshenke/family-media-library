@@ -197,7 +197,7 @@ const resumeDesk = (() => {
   const dialog=document.getElementById("recentActivity");
   const kinds={all:"全部",books:"阅读",videos:"影视",music:"音乐",headset:"有声书"};
   let books=[],media=[],releases=[],newest=0,earlier=false;
-  const phone=matchMedia("(max-width: 720px)");
+  const playedAt=item=>item.updatedAtMs ?? (item.updatedAt || 0)*1000;
   const byTime=(a,b)=>b.at-a.at;
 
   let chapters={};
@@ -224,11 +224,11 @@ const resumeDesk = (() => {
     // not reorder two episodes when interleaving the audio timestamps.
     let ceiling=Infinity;
     const films=videos.map(item=>{
-      ceiling=Math.min(ceiling,(item.updatedAt||0)*1000);
+      ceiling=Math.min(ceiling,playedAt(item));
       return {kind:"videos",at:ceiling,item};
     });
     return films.concat(audio.map(item=>({
-      kind:item.music?"music":"headset",at:(item.updatedAt||0)*1000,item
+      kind:item.music?"music":"headset",at:playedAt(item),item
     }))).sort(byTime);
   }
 
@@ -238,7 +238,7 @@ const resumeDesk = (() => {
     const next=followingEpisode(episodes,item);
     if(!next)return null;
     const fresh=!next.positionMs || next.positionMs===next.durationMs;
-    return {...next,updatedAt:item.updatedAt,next:fresh,
+    return {...next,updatedAt:item.updatedAt,updatedAtMs:item.updatedAtMs,next:fresh,
       positionMs:fresh?0:next.positionMs,durationMs:fresh?0:next.durationMs};
   }
 
@@ -249,6 +249,7 @@ const resumeDesk = (() => {
     const box=element("div","",lead?"spotlight":"resumeFilm");
     box.append(play);
     if(lead){
+      if(kind!=="videos")box.classList.add("audioLead");
       const action=element("span",item.next?"播放下一集":kind==="videos"?"继续观看":"继续收听","resumeAction");
       action.prepend(room.icon("play"));
       play.append(action);
@@ -288,9 +289,19 @@ const resumeDesk = (() => {
       picks.push(entry);
     }
     earlier=media.some(e=>!picks.some(p=>p.kind===e.kind && p.item.id===e.item.id));
-    const featured=$("lastReading").hidden;
+    const readingVisible=!$("lastReading").hidden;
+    // An unopened comic is a suggestion, never more recent than actual playback.
+    // Use the most recent saved book, not a temporary carousel selection.
+    const featured=!readingVisible || !books.length || newest>books[0].at;
+    const shared=featured && readingVisible;
+    $("watchShelfCards").classList.toggle("mixed",shared && !!picks.length);
     $("watchShelfCards").classList.toggle("screening",featured && !!picks.length);
-    return picks.sort(byTime).map((e,i)=>featured?feature(e,i===0):mediaCard(e.item,e.kind));
+    return picks.sort(byTime).map((e,i)=>{
+      if(featured && (!shared || i===0))return feature(e,i===0);
+      const card=mediaCard(e.item,e.kind);
+      if(e.item.next)card.querySelector(".mediaTime").textContent="下一集";
+      return card;
+    });
   }
   function hasHistory(){
     return media.length>0;
@@ -299,7 +310,8 @@ const resumeDesk = (() => {
     const reading=$("homeReading"),play=$("watchShelf"),parent=$("homeResume");
     reading.hidden=$("lastReading").hidden;
     if(dialog.open)return;
-    const first=phone.matches && !play.hidden && newest>(books[0]?.at||0);
+    const first=!play.hidden && $("watchShelfCards").classList.contains("mixed");
+    parent.classList.toggle("mediaFirst",first);
     const target=first ? play : reading;
     if(parent.firstElementChild!==target)parent.prepend(target);
     const head=play.querySelector(".resumeHeading");
@@ -307,7 +319,7 @@ const resumeDesk = (() => {
     const trigger=parent.querySelector(".recentListLink");
     const historyOnly=!play.hidden && !$("watchShelfCards").childElementCount;
     play.classList.toggle("historyOnly",historyOnly);
-    head.querySelector("h2").textContent=historyOnly?"观看记录":"继续播放";
+    head.querySelector("h2").textContent=historyOnly?"观看记录":first?"上次播放":"继续播放";
     if(!slot || (!earlier && books.length+media.length<2))trigger?.remove();
     else if(trigger?.parentElement!==slot) {
       const open=trigger || button("最近使用",show,"recentListLink");
@@ -320,7 +332,6 @@ const resumeDesk = (() => {
     }
     play.dataset.rows=$("watchShelfCards").childElementCount;
   }
-  phone.addEventListener("change",layout);
 
   function close() {
     if(dialog.open)dialog.close();
@@ -338,6 +349,8 @@ const resumeDesk = (() => {
     close();
     release();
     $("watchShelf").hidden=true;
+    $("homeResume").classList.remove("mediaFirst");
+    $("watchShelfCards").classList.remove("mixed","screening");
     $("watchShelfCards").replaceChildren();
     $("watchShelf").querySelector(".recentListLink")?.remove();
     $("homeReading").querySelector(".recentListLink")?.remove();
