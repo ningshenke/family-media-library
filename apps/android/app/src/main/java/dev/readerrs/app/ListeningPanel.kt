@@ -75,6 +75,8 @@ internal class ListeningPanel(private val host:Activity) {
     private val heading=label(14f,muted)
     val collapse=icon("收起播放器","down",24,ink)
     val more=icon("更多播放操作","more",24,ink)
+    val playlist=icon("加入歌单","addSong",25,teal).apply{visibility=View.GONE}
+    val star=icon("收藏当前歌曲","heart",26,teal)
     val title=label(if(compact)21f else 25f,ink)
     val byline=label(15f,muted)
     val message=label(14f,teal)
@@ -143,8 +145,14 @@ internal class ListeningPanel(private val host:Activity) {
         title.setTypeface(Typeface.DEFAULT,Typeface.BOLD)
         title.maxLines=2
         title.setPadding(0,0,0,dp(5))
-        panel.addView(title,-1,-2)
-        panel.addView(byline,-1,-2)
+        val identity=row()
+        val names=column()
+        names.addView(title,-1,-2)
+        names.addView(byline,-1,-2)
+        identity.addView(names,LinearLayout.LayoutParams(0,-2,1f))
+        identity.addView(star,dp(48),dp(48))
+        identity.addView(playlist,dp(48),dp(48))
+        panel.addView(identity,-1,-2)
         message.maxLines=3
         for(control in listOf(message,section,lyric)){
             control.visibility=View.GONE
@@ -190,6 +198,8 @@ internal class ListeningPanel(private val host:Activity) {
     }
 
     fun artwork(bitmap:Bitmap?,album:String,music:Boolean,offline:Boolean,index:Int,count:Int){
+        val alignment=if(music)Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+        if(title.gravity!=alignment){title.gravity=alignment;byline.gravity=alignment}
         val text=if(count>0) (if(offline)"离线" else "")+(if(music)"音乐" else "有声书")+"    "+(index+1)+" / "+count else "播放器"
         if(heading.text!=text)heading.text=text
         cover.show(album,music,bitmap)

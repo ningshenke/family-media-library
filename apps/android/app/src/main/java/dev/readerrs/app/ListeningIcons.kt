@@ -78,6 +78,23 @@ internal class ListeningIcon @JvmOverloads constructor(
             line(a-3,b+3,a,b)
         }
         when(symbol){
+            "addSong" -> {
+                line(3f,6f,19f,6f);line(3f,11f,13f,11f);line(3f,16f,9f,16f)
+                line(13f,17f,21f,17f);line(17f,13f,17f,21f)
+            }
+            "heart" -> {
+                path.moveTo(12f,21f)
+                path.cubicTo(10f,19f,2f,13.3f,2f,8.7f)
+                path.cubicTo(2f,3.2f,8f,1f,12f,6.1f)
+                path.cubicTo(16f,1f,22f,3.2f,22f,8.7f)
+                path.cubicTo(22f,13.3f,14f,19f,12f,21f)
+                path.close()
+                if(active) {
+                    pen.style=Paint.Style.FILL_AND_STROKE
+                    pen.color=0xffdb554a.toInt()
+                }
+                c.drawPath(path,pen)
+            }
             "down" -> { line(5f,9f,12f,16f);line(12f,16f,19f,9f) }
             "more" -> for (i in 0..2) dot(5f+7*i,12f,1.65f)
             "play","prev","next" -> {
@@ -133,7 +150,7 @@ internal class ListeningIcon @JvmOverloads constructor(
             }
             else -> {line(3f,6f,20f,6f);line(3f,12f,14f,12f);line(3f,18f,20f,18f);arrow(20f,18f)}
         }
-        if(active)dot(22f,1f,1.9f)
+        if(active && symbol!="heart")dot(22f,1f,1.9f)
         c.restore()
         c.restore()
     }

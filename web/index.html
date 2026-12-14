@@ -206,12 +206,17 @@
         <ol id="soundTracks"></ol>
       </dialog>
       <dialog id="audioPlayer" aria-labelledby="audioTrack">
+        <div id="musicTop" hidden><span id="musicOrder"></span></div>
         <div class="soundHeading">
           <div class="soundBadge" aria-hidden="true"></div>
           <div class="soundInfo">
             <p id="audioTitle"></p>
             <h2 id="audioTrack"></h2>
             <p id="audioArtist"></p>
+          </div>
+          <div id="musicQuick" hidden>
+            <button id="songStar" data-icon="heart" aria-label="收藏当前歌曲" aria-pressed="false"></button>
+            <button id="songAdd" data-icon="addSong" aria-label="加入歌单" title="加入歌单" aria-haspopup="dialog"></button>
           </div>
           <button id="audioClose" data-icon="collapse">收起</button>
         </div>
@@ -223,7 +228,14 @@
             <button data-pane="tracks">队列</button>
           </div>
           <div id="musicWords"></div>
-          <div id="musicTracks" role="group" aria-label="当前播放列表"></div>
+          <div id="queuePane">
+            <div class="queueSearch">
+              <label data-icon="search"><input type="search" id="queueQuery" maxlength="150" placeholder="曲名、艺人、专辑或序号" aria-label="搜索播放队列"></label>
+              <button id="queueLocate" title="回到当前歌曲" aria-label="回到当前歌曲" data-icon="locate"></button>
+            </div>
+            <div id="queueEmpty" role="status" hidden>队列里没有匹配的歌曲</div>
+            <div id="musicTracks" role="group" aria-label="当前播放列表"></div>
+          </div>
         </div>
         <p id="queueFeedback" role="status"></p>
         <div class="soundTimeline">
@@ -232,9 +244,11 @@
           <span id="audioDuration"></span>
         </div>
         <div class="soundTransport">
+          <button id="musicBack" aria-label="后退 15 秒" data-icon="rewind15"><span>15</span></button>
           <button id="audioPrev" data-icon="previous" aria-label="上一章"></button>
           <button id="audioToggle" data-icon="play" aria-label="播放"></button>
           <button id="audioNext" data-icon="next" aria-label="下一章"></button>
+          <button id="musicForward" aria-label="前进 15 秒" data-icon="rewind15"><span>15</span></button>
         </div>
         <div class="soundChoices">
           <label><span id="audioSelectLabel">选择章节</span><select id="audioChapter"></select></label>

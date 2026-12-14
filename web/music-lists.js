@@ -19,6 +19,7 @@ const musicLists=(()=>{
     const res=await api("/music/lists");
     if(login!==token || serial!==request)return;
     catalog=res.lists;favorites=new Set(res.favorites);
+    musicStage.updateStar();
     const picker=$("musicListChoice");
     const custom=pane==="playlists";
     const options=catalog.filter(l=>custom ? l.id!=="queue" && l.id!=="favorites" : l.id===pane);
@@ -46,21 +47,23 @@ const musicLists=(()=>{
       (op.op==="next"?"已安排下一首播放":"已加入队尾") :
       id==="favorites" ? (op.op==="add"?"已收藏":"已取消收藏") : "已加入歌单";
   }
+  function addSong(track,done){
+    const lists=catalog.filter(l=>l.id!=="queue" && l.id!=="favorites");
+    const select=$("addSongList");select.replaceChildren(...lists.map(l=>new Option(l.name,l.id)));
+    $("addSongName").textContent=track.title;$("newSongList").value=$("songError").textContent="";
+    $("saveSongList").onclick=()=>action(async()=>{
+      const label=$("newSongList").value.trim();let id=select.value;
+      if(label){const created=await api("/music/lists","POST",{name:label});id=created.id;catalog.push(created);}
+      if(!id){$("newSongList").focus();throw Error("请填写新歌单名或选择已有歌单");}
+      await change(id,{op:"add",track:track.id});$("songDialog").close();
+      done?.();
+    });
+    $("songDialog").showModal();
+  }
   function controls(row,track){
     const fav=button(favorites.has(track.id)?"取消收藏":"收藏",()=>change("favorites",{op:favorites.has(track.id)?"remove":"add",track:track.id}));
     fav.dataset.favorite=track.id;
-    row.append(fav,button("加入歌单",async()=>{
-      const lists=catalog.filter(l=>l.id!=="queue" && l.id!=="favorites");
-      const select=$("addSongList");select.replaceChildren(...lists.map(l=>new Option(l.name,l.id)));
-      $("addSongName").textContent=track.title;$("newSongList").value=$("songError").textContent="";
-      $("saveSongList").onclick=()=>action(async()=>{
-        const label=$("newSongList").value.trim();let id=select.value;
-        if(label){const created=await api("/music/lists","POST",{name:label});id=created.id;catalog.push(created);}
-        if(!id){$("newSongList").focus();throw Error("请填写新歌单名或选择已有歌单");}
-        await change(id,{op:"add",track:track.id});$("songDialog").close();
-      });
-      $("songDialog").showModal();
-    }),button("加入队尾",()=>change("queue",{op:"add",track:track.id})),button("下一首播放",()=>change("queue",{op:"next",track:track.id})));
+    row.append(fav,button("加入歌单",()=>addSong(track)),button("加入队尾",()=>change("queue",{op:"add",track:track.id})),button("下一首播放",()=>change("queue",{op:"next",track:track.id})));
   }
   async function display(serial=++request){
     const id=$("musicListChoice").value;
@@ -108,5 +111,5 @@ const musicLists=(()=>{
     $("listDelete").onclick=()=>action(async()=>{if(confirm("删除歌单「"+detail.name+"」？歌曲原件将保留。"))await change(detail.id,{op:"delete"});});
     $("cancelSongList").onclick=()=>$("songDialog").close();
   }
-  return {refresh,init,controls,reset,choose};
+  return {refresh,init,controls,reset,choose,addSong,isFavorite:id=>favorites.has(id)};
 })();

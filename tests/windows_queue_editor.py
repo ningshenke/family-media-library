@@ -40,11 +40,36 @@ def exercise(root, host):
         editor = Client(guest.base, grant["queueEditor"])
         editor.call("/music/lists", status=401)
         plan = controller.call("/music/player")
+        picker = Client(guest.base,grant["playlistPicker"])
+        target = "/music/player/playlists"
+        choose = dict(revision=plan["listRevision"],track=b,op="choices")
+        for forbidden in [guest, user, member, editor, controller, Client(guest.base,grant["stream"])]:
+            forbidden.call(target,"PUT",choose,status=401)
+        picker.call("/music/lists",status=401)
+        private = member.call("/music/lists","POST",dict(name="个人"))
+        assert picker.call(target,"PUT",choose)["lists"] == []
+        picker.call(target,"PUT",dict(choose,op="add",list=private["id"],version=private["revision"]),status=404)
+        picker.call(target,"PUT",dict(choose,op="add",list="favorites",version=1),status=400)
+        picker.call(target,"PUT",dict(choose,op="create",name=" "),status=400)
+        picker.call(target,"PUT",dict(choose,op="create",name="失败",track=songs["山雀"]),status=409)
+        assert picker.call(target,"PUT",choose)["lists"] == []
+        picker.call(target,"PUT",dict(choose,op="create",name="清晨"))
+        stored, = picker.call(target,"PUT",choose)["lists"]
+        assert stored["included"] and stored["count"] == 1 and stored["name"] == "清晨"
+        put = dict(choose,op="add",list=stored["id"],version=stored["version"])
+        picker.call(target,"PUT",put)
+        assert names(user,stored["id"]) == ["林间"]
+        picker.call(target,"PUT",dict(put,track=a))
+        picker.call(target,"PUT",dict(put,track=c),status=409)
+        assert names(user,stored["id"]) == ["林间","潮声"] and names(member,private["id"]) == []
+        assert names(user) == ["潮声","林间","纸船"]
+        print("PASS scoped playlist picker, isolation, invalid selection, duplicate and stale playlist")
         request = dict(revision=plan["listRevision"], current=b, track=b, op="remove")
         for client in [guest, member, user, controller, Client(guest.base, grant["stream"])]:
             client.call(route, "PUT", request, status=401)
         editor.call(route, "PUT", dict(request, track=songs["山雀"]), status=409)
         edit(user, "queue", "mode", mode="all")
+        picker.call(target,"PUT",choose,status=409)
         editor.call(route, "PUT", request, status=409)
         assert names(user) == ["潮声", "林间", "纸船"]
         request["revision"] = detail(user)["revision"]
@@ -80,9 +105,11 @@ def exercise(root, host):
         at_end = second.call("/music/queue/play", "POST", dict(track=last))
         recovered = second.call("/listen/recover", "POST", dict(id=at_end["recovery"]))
         renewed = Client(guest.base, recovered["queueEditor"])
+        recovered_picker = Client(guest.base,recovered["playlistPicker"])
         request = dict(revision=detail(user)["revision"], current=last, track=last, op="remove")
         assert renewed.call(route, "PUT", request)["replacement"]["chapter"] == previous
         second.call("/auth/logout", "POST", status=204)
+        recovered_picker.call(target,"PUT",choose,status=401)
         renewed.call(route, "PUT", dict(request, revision=detail(user)["revision"],
                                        track=previous, current=previous), status=401)
         assert detail(user)["tracks"][-1]["id"] == previous

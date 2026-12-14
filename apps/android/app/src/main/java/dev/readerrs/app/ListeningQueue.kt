@@ -188,7 +188,7 @@ internal class ListeningQueue(
     override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int) { render() }
     fun dismiss()=dialog.dismiss()
 
-    fun show(){
+    fun show(onDismiss:()->Unit){
         dialog.setView(LinearLayout(host).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(15),0,dp(15),0)
@@ -203,7 +203,7 @@ internal class ListeningQueue(
         })
         list.adapter=rows
         player.addListener(this)
-        dialog.setOnDismissListener { menu?.dismiss();player.removeListener(this) }
+        dialog.setOnDismissListener { menu?.dismiss();player.removeListener(this);onDismiss() }
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { anchor=null;filter.setText("");render() }

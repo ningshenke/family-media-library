@@ -31,7 +31,8 @@ fn write(db: &Connection, uid: i64, chapter: &str, ms: i64, duration: i64) -> Re
     position(db, uid)
 }
 fn grant(db: &Connection, key: &str, revision: i64) -> Result<Value> {
-    let editor = token();
+    let picker = token();
+    let editor = editor_for(&digest(picker.as_bytes()));
     let control = playback_control(&digest(editor.as_bytes()));
     let stream = token();
     let recovery = token();
@@ -39,7 +40,7 @@ fn grant(db: &Connection, key: &str, revision: i64) -> Result<Value> {
     db.execute("INSERT INTO queue_grants(control,stream,recovery,session,expires,recover_until,last_revision) VALUES(?,?,?,?,unixepoch()+28800,unixepoch()+604800,?)",
         params![digest(control.as_bytes()),digest(stream.as_bytes()),recovery,key,revision])?;
     Ok(
-        json!({"control":control,"stream":stream,"recovery":recovery,"queue":true,"queueEditor":editor}),
+        json!({"control":control,"stream":stream,"recovery":recovery,"queue":true,"queueEditor":editor,"playlistPicker":picker}),
     )
 }
 #[derive(Deserialize, Default)]
@@ -200,6 +201,92 @@ fn playback_control(editor_hash: &str) -> String {
     digest(format!("queue-playback-v1:{editor_hash}").as_bytes())
 }
 
+// A player may choose a personal playlist for a track in this live queue.
+// Older queue editors and stream-only grants cannot recover this credential.
+fn editor_for(picker_hash: &str) -> String {
+    digest(format!("playlist-picker-v1:{picker_hash}").as_bytes())
+}
+
+#[derive(Deserialize)]
+pub struct Destination {
+    revision: i64,
+    track: String,
+    #[serde(flatten)]
+    action: SaveTo,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum SaveTo {
+    Choices,
+    Create { name: String },
+    Add { list: String, version: i64 },
+}
+
+fn editor_session(
+    db: &Connection,
+    key: &str,
+    revision: i64,
+) -> Result<(i64, music_lists::List, Value)> {
+    let uid = actor(db, key)?;
+    let list = music_lists::get(db, uid, "queue")?;
+    if list.revision != revision {
+        return Err(Error::conflict("队列已经变化，请重新选择曲目"));
+    }
+    let pos = position(db, uid)?;
+    let last: Option<i64> = db.query_row(
+        "SELECT last_revision FROM queue_grants WHERE control=?",
+        [key],
+        |r| r.get(0),
+    )?;
+    if last != pos["revision"].as_i64() {
+        return Err(changed());
+    }
+    Ok((uid, list, pos))
+}
+
+pub async fn playlists(
+    State(store): State<Store>,
+    h: HeaderMap,
+    Json(v): Json<Destination>,
+) -> Result<Json<Value>> {
+    let editor = editor_for(&session(&h)?);
+    let key = digest(playback_control(&digest(editor.as_bytes())).as_bytes());
+    store.work(move|db|{
+        let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (uid,queue,_)=editor_session(&tx,&key,v.revision)?;
+        if !queue.playable_ids(&tx)?.contains(&v.track){
+            return Err(Error::conflict("歌曲不在当前队列中"));
+        }
+        let mut list=match v.action {
+            SaveTo::Choices=>{
+                let mut q=tx.prepare("SELECT id,name,revision,json_array_length(tracks),
+                    EXISTS(SELECT 1 FROM json_each(tracks) WHERE value=?2)
+                    FROM music_lists WHERE owner=?1 AND id NOT IN ('queue','favorites')
+                    ORDER BY name COLLATE NOCASE,id")?;
+                let lists=q.query_map(params![uid,v.track],|r| Ok(json!({
+                    "id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"version":r.get::<_,i64>(2)?,
+                    "count":r.get::<_,u32>(3)?,"included":r.get::<_,bool>(4)?
+                })))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                return Ok(Json(json!({"lists":lists})))
+            }
+            SaveTo::Create{name}=>music_lists::create_list(&tx,uid,&name)?,
+            SaveTo::Add{list,version}=>{
+                if matches!(list.as_str(),"queue"|"favorites"){return Err(Error::bad("请选择个人歌单"))}
+                let target=music_lists::get(&tx,uid,&list)?;
+                if target.revision!=version{return Err(Error::conflict("歌单内容已更新，请重新选择"))}
+                target
+            }
+        };
+        if !list.tracks.contains(&v.track) {
+            list.tracks.push(v.track);
+            list.store(&tx,uid)?;
+        }
+        tx.commit()?;
+        Ok(Json(json!({"saved":true})))
+    }).await
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum QueueAction {
@@ -228,14 +315,8 @@ pub async fn edit(
     let key = digest(playback_control(&session(&h)?).as_bytes());
     store.work(move |db| {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let uid = actor(&tx, &key)?;
-        let mut list = music_lists::get(&tx, uid, "queue")?;
+        let (uid,mut list,pos)=editor_session(&tx,&key,v.revision)?;
         let stale = || Error::conflict("队列已经变化，请重新选择曲目");
-        if list.revision != v.revision { return Err(stale()); }
-        let pos = position(&tx, uid)?;
-        let last: Option<i64> = tx.query_row(
-            "SELECT last_revision FROM queue_grants WHERE control=?", [&key], |r| r.get(0))?;
-        if last != pos["revision"].as_i64() { return Err(changed()); }
 
         // The player sees only playable entries. Use this order for neighbors,
         // while keeping unavailable originals in the collection.

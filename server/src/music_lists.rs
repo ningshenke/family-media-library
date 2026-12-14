@@ -154,6 +154,14 @@ fn name(text: &str) -> Result<&str> {
 pub struct New {
     name: String,
 }
+pub(crate) fn create_list(db: &Connection, uid: i64, label: &str) -> Result<List> {
+    let id = token();
+    db.execute(
+        "INSERT INTO music_lists(owner,id,name) VALUES(?,?,?)",
+        params![uid, id, name(label)?],
+    )?;
+    get(db, uid, &id)
+}
 pub async fn create(
     State(store): State<Store>,
     h: HeaderMap,
@@ -164,13 +172,7 @@ pub async fn create(
         .work(move |db| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let uid = user(&tx, &key)?.id;
-            let id = token();
-            let label = name(&v.name)?;
-            tx.execute(
-                "INSERT INTO music_lists(owner,id,name) VALUES(?,?,?)",
-                params![uid, id, label],
-            )?;
-            let detail = get(&tx, uid, &id)?.detail(&tx)?;
+            let detail = create_list(&tx, uid, &v.name)?.detail(&tx)?;
             tx.commit()?;
             Ok(Json(detail))
         })

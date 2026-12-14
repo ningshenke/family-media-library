@@ -217,6 +217,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/music/queue/play",post(queue_player::open))
         .route("/api/v1/music/player",get(queue_player::plan).put(queue_player::save))
         .route("/api/v1/music/player/queue",put(queue_player::edit))
+        .route("/api/v1/music/player/playlists",put(queue_player::playlists).layer(axum::extract::DefaultBodyLimit::max(4096)))
         .route("/api/v1/music/player/mode",put(queue_player::mode))
         .route("/api/v1/music/player/rate",put(queue_player::rate))
         .route("/api/v1/music/player/activity",put(queue_player::activity))

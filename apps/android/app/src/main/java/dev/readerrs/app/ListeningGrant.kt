@@ -12,7 +12,8 @@ internal data class ListeningPoint(val chapter: String, val position: Long, val 
 
 internal class ListeningGrant private constructor(override val server: String, val control: String, private val stream: String,
     val recovery: String?, val expectedRevision: Long?, val queue:Boolean, val nas:Boolean,
-    private val editor:String?):ListeningSource {
+    private val editor:String?,private val picker:String?):ListeningSource {
+    val canSaveToList get() = queue && picker!=null
     val editable get() = queue && editor!=null
     // Accessed only on the serial network executor, including the last unacknowledged write.
     private var revision = 0L
@@ -77,6 +78,9 @@ internal class ListeningGrant private constructor(override val server: String, v
         if (!progress.isNull("chapter")) acknowledged = ListeningPoint(progress.getString("chapter"),
             progress.getLong("positionMs"), progress.getLong("durationMs"))
     }
+
+    fun playlists(body:JSONObject):JSONObject =
+        request(body,"/music/player/playlists",credential=requireNotNull(picker))
 
     fun editTrack(edit:TrackEdit):Boolean {
         check(editable)
@@ -150,7 +154,8 @@ internal class ListeningGrant private constructor(override val server: String, v
             val queue = command.optBoolean("queue")
             if (nas && queue) return null
             val editor=command.optString("queueEditor").takeIf(token::matches)
-            return ListeningGrant(base, control, stream, recovery, revision, queue, nas, editor)
+            val picker=command.optString("playlistPicker").takeIf(token::matches)
+            return ListeningGrant(base, control, stream, recovery, revision, queue, nas, editor, picker)
         }
     }
 }

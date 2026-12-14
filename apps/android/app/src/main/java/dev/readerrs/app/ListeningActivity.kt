@@ -20,6 +20,7 @@ class ListeningActivity : Activity() {
     private lateinit var future: ListenableFuture<MediaController>
     private var controller: MediaController? = null
     private lateinit var ui: ListeningPanel
+    private lateinit var favorite: ListeningFavorite
     private var dragItem: String? = null
     private var dragSource: ListeningSource? = null
     private val modes=linkedMapOf("order" to "顺序播放","shuffle" to "随机播放","one" to "单曲循环","all" to "列表循环")
@@ -44,6 +45,7 @@ class ListeningActivity : Activity() {
         super.onCreate(state)
         preferLyrics=state?.getBoolean("lyrics")==true
         ui = ListeningPanel(this)
+        favorite = ListeningFavorite(ui.star)
         setContentView(ui.root)
         ui.collapse.setOnClickListener { finish() }
         ui.more.setOnClickListener {
@@ -88,6 +90,17 @@ class ListeningActivity : Activity() {
                     p.play()
                 }
                 refresh()
+            }
+        }
+        ui.playlist.setOnClickListener {
+            val p=controller ?: return@setOnClickListener
+            val item=p.currentMediaItem ?: return@setOnClickListener
+            val grant=ListeningService.sourceFor(item.mediaId) as? ListeningGrant ?: return@setOnClickListener
+            val revision=ListeningService.queueVersion(grant) ?: return@setOnClickListener
+            if(grant.canSaveToList) {
+                playlistDialog?.dismiss()
+                playlistDialog=ListeningPlaylist(this,grant,revision,item.mediaId,
+                    item.mediaMetadata.title?.toString().orEmpty()).also { it.show() }
             }
         }
         ui.jump.setOnClickListener { chooseTime() }
@@ -169,6 +182,8 @@ class ListeningActivity : Activity() {
         val album=info.albumTitle?.toString().orEmpty()
         val id=p.currentMediaItem?.mediaId
         val active=ListeningService.sourceFor(id)
+        favorite.bind(active,id)
+        ui.playlist.visibility=if(active is ListeningGrant && active.canSaveToList) View.VISIBLE else View.GONE
         ui.artwork(ListeningService.cover(id),album,music,active is DownloadedAudio,p.currentMediaItemIndex,p.mediaItemCount)
         ui.previous.display(if(music)"上一首" else "上一章")
         ui.next.display(if(music)"下一首" else "下一章")
@@ -213,13 +228,14 @@ class ListeningActivity : Activity() {
         }
     }
 
+    private var playlistDialog:ListeningPlaylist?=null
     private var queueDialog:ListeningQueue?=null
     private fun chooseItem() {
         val player=controller ?: return
         val current=player.currentMediaItem?.mediaId ?: return
         val grant=ListeningService.sourceFor(current) ?: return
         if(grant is ListeningGrant && grant.editable) {
-            queueDialog=ListeningQueue(this,player,grant).also { it.show() }
+            queueDialog=ListeningQueue(this,player,grant).also { it.show { favorite.reset() } }
             return
         }
         val music=player.mediaMetadata.mediaType==MediaMetadata.MEDIA_TYPE_MUSIC
@@ -444,9 +460,10 @@ class ListeningActivity : Activity() {
         outState.putBoolean("lyrics",preferLyrics)
     }
     override fun onStart() { super.onStart(); main.post(render) }
-    override fun onStop() { main.removeCallbacks(render); super.onStop() }
+    override fun onStop() { main.removeCallbacks(render); favorite.reset(); super.onStop() }
     override fun onDestroy() {
         queueDialog?.dismiss()
+        playlistDialog?.dismiss()
         guideWorker.shutdownNow()
         MediaController.releaseFuture(future)
         super.onDestroy()
