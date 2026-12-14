@@ -502,6 +502,8 @@ const comicStrip = (() => {
     item.node.remove();
     if (item.preview) releaseCanvas(item.node.firstElementChild);
     else if (item.node.tagName==="CANVAS") releaseCanvas(item.node);
+    else item.node.removeAttribute("src");
+    item.raster=null;
   }
   function cancelRender(s) {
     s.run++;
@@ -539,8 +541,8 @@ const comicStrip = (() => {
   }
 
   // A page can span dozens of screens. Keep the same layout and a complete
-  // preview in place while PDF.js paints a sharper crop over the visible part.
-  const pdfPixels = 3200000;
+  // preview in place while painting a sharper crop over the visible part.
+  const maxSurfacePixels = 3200000;
   const pdfWidth = ()=>Math.min(Math.round(pages().clientWidth * Math.max(1,devicePixelRatio)),1600);
   async function paintPdf(doc,leaf,viewport,width,height,y=0) {
     const canvas=document.createElement("canvas");
@@ -584,21 +586,67 @@ const comicStrip = (() => {
     const natural = leaf.getViewport({scale:1});
     const width = item.renderWidth = pdfWidth();
     const scale = Math.min(width/natural.width, 8192/natural.height,
-      Math.sqrt(pdfPixels / (natural.width * natural.height)));
+      Math.sqrt(maxSurfacePixels / (natural.width * natural.height)));
     const viewport = leaf.getViewport({scale});
     const canvas=await paintPdf(doc,leaf,viewport,Math.max(1,Math.round(viewport.width)),
       Math.max(1,Math.round(viewport.height)));
-    let node=canvas;
-    if (canvas.width < width) {
-      node=document.createElement("div");
-      node.className="stripSheet";
-      node.setAttribute("role","img");
-      node.append(canvas);
-      item.preview=canvas.width;
-      item.natural=natural;
-    }
-    node.style.aspectRatio = natural.width + " / " + natural.height;
+    if(canvas.width<width)return sheet(item,canvas,natural);
+    canvas.style.aspectRatio=natural.width+" / "+natural.height;
+    return canvas;
+  }
+  function sheet(item,canvas,natural) {
+    const node=document.createElement("div");
+    node.className="stripSheet";
+    node.setAttribute("role","img");
+    node.style.aspectRatio=natural.width+" / "+natural.height;
+    node.append(canvas);
+    item.preview=canvas.width;
+    item.natural=natural;
     return node;
+  }
+  // Keep animated (and uncertain) formats on the native image path. APNG
+  // announces animation before its first image data chunk. Bound the probe
+  // even when a file has unusually large metadata.
+  async function stillImage(blob) {
+    if(blob.type==="image/jpeg" || blob.type==="image/bmp")return true;
+    if(blob.type==="image/webp"){
+      const header=new Uint8Array(await blob.slice(0,21).arrayBuffer());
+      if(header.length<21 || header[12]!==86 || header[13]!==80 || header[14]!==56)return false;
+      // VP8 and VP8L are still frames. VP8X uses the ANIMATION flag.
+      return header[15]===32 || header[15]===76 || (header[15]===88 && !(header[20]&2));
+    }
+    if(blob.type!=="image/png")return false;
+    const header=new DataView(await blob.slice(0,65536).arrayBuffer());
+    for(let i=8;i+12<=header.byteLength;i+=12+header.getUint32(i)){
+      const type=header.getUint32(i+4);
+      if(type===0x6163544c)return false; // acTL
+      if(type===0x49444154)return true;  // IDAT
+    }
+    return false;
+  }
+  async function rasterPage(item,blob) {
+    const {image}=await comicPicture(blob);
+    const width=image.naturalWidth,height=image.naturalHeight;
+    if((width*height<=maxSurfacePixels && Math.max(width,height)<=8192) ||
+       typeof createImageBitmap!=="function" || !await stillImage(blob))return image;
+    // Preserve the exact page aspect ratio and compressed original. Only
+    // keep a modest preview attached when a scan is outside the viewport.
+    const target=Math.max(640,Math.min(pdfWidth(),1080));
+    const scale=Math.min(1,target/width,8192/height,Math.sqrt(maxSurfacePixels/(2*width*height)));
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.floor(width*scale));
+    canvas.height=Math.max(1,Math.floor(height*scale));
+    try{
+      const ctx=canvas.getContext("2d");
+      ctx.imageSmoothingQuality="high";
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    }catch{
+      releaseCanvas(canvas);
+      return image;
+    }
+    image.removeAttribute("src");
+    item.raster=blob;
+    return sheet(item,canvas,{width,height});
   }
   async function render(s,item,run) {
     const {book,page} = item;
@@ -612,7 +660,9 @@ const comicStrip = (() => {
     if (book.format === "pdf") {
       node = await renderPdf(s,item);
     } else {
-      node = (await comicPicture(await stripSource.picture(book,page,signal,s.account))).image;
+      const blob=await stripSource.picture(book,page,signal,s.account);
+      if (!active(s) || s.run!==run) return;
+      node=await rasterPage(item,blob);
     }
     if (!node) return;
     if (!active(s) || s.run !== run) return drop({...item,node});
@@ -745,17 +795,48 @@ const comicStrip = (() => {
     locate(s);
   }
 
+  // Count attached backing pixels, not CSS size or encoded bytes. Three
+  // maximum-size PDF surfaces are about 37 MiB at four bytes per pixel.
+  // This is a prefetch target, never a reason to remove a visible page.
+  const bufferPixels=3*maxSurfacePixels;
+  function pixels(item) {
+    const node=item.preview ? item.node.firstElementChild : item.node;
+    const base=node.tagName==="IMG" ? node.naturalWidth*node.naturalHeight : node.width*node.height;
+    return base+(item.detail ? item.detail.width*item.detail.height : 0);
+  }
+  function buffered(s) {
+    return s.items.reduce((sum,item)=>sum+pixels(item),0);
+  }
   // Only one decode at a time. Remove offscreen surfaces and release PDF
   // workers once their chapter leaves the window.
   function prune(s) {
     if (!s.items.length || !s.at) return;
     const index = s.items.findIndex(it => it.index === s.at.index && it.page === s.at.page);
     if (index < 0) return;
-    const stable = s.items[index].node;
-    const before = stable.getBoundingClientRect().top;
-    while (s.items.length > index+8) drop(s.items.pop());
-    for (let i=0; i<index-3; i++) drop(s.items.shift());
-    view().scrollTop += stable.getBoundingClientRect().top-before;
+    let start=Math.max(0,index-3),end=Math.min(s.items.length,index+8);
+    let area=0;
+    for(let i=start;i<end;i++)area+=pixels(s.items[i]);
+    // Compute both edges before mutating the DOM. Removing an earlier
+    // panel shifts every following rect until scrollTop is restored.
+    // Keep a margin beyond the ordinary prefetch thresholds on both sides.
+    if(area>bufferPixels){
+      const box=view().getBoundingClientRect();
+      while(area>bufferPixels){
+        const first=s.items[start],last=s.items[end-1];
+        const above=start<index ? box.top-first.node.getBoundingClientRect().bottom-box.height*1.12 : 0;
+        const below=end>index+1 ? last.node.getBoundingClientRect().top-box.bottom-box.height*1.52 : 0;
+        if(Math.max(above,below)<=0)break;
+        if(above>below)area-=pixels(s.items[start++]);
+        else area-=pixels(s.items[--end]);
+      }
+    }
+    while(s.items.length>end)drop(s.items.pop());
+    if(start){
+      const stable=s.items[index].node;
+      const before=stable.getBoundingClientRect().top;
+      for(let i=0;i<start;i++)drop(s.items.shift());
+      view().scrollTop += stable.getBoundingClientRect().top-before;
+    }
     for (const [id,doc] of s.docs) {
       if (!s.items.some(it=>it.book.id === id)) {
         disposePdf(doc);
@@ -769,18 +850,19 @@ const comicStrip = (() => {
     const forward = neighbor(s,last,1), backward = neighbor(s,first,-1);
     const index = s.items.findIndex(it => it.index === s.at.index && it.page === s.at.page);
     const room = last.node.getBoundingClientRect().bottom-box.bottom;
-    if (forward && room < box.height*1.4 && s.items.length-index < 8) return [forward,1];
-    if (backward && box.top-first.node.getBoundingClientRect().top < box.height && index<3) return [backward,-1];
+    const tight=buffered(s)>=bufferPixels*.8;
+    if (forward && room < box.height*(tight ? 0.7 : 1.4) && s.items.length-index < 8) return [forward,1];
+    if (backward && box.top-first.node.getBoundingClientRect().top < box.height*(tight ? 0.6 : 1) && index<3) return [backward,-1];
     return [];
   }
   // Leave a margin in both directions so smooth scrolling reuses the same
   // pixels. Use integer offsets in the full-size viewport, even on the last row.
   function detailWindow(item,rect,box,target) {
-    const width=Math.min(target,Math.floor(Math.sqrt(pdfPixels*rect.width/(1.5*box.height))));
+    const width=Math.min(target,Math.floor(Math.sqrt(maxSurfacePixels*rect.width/(1.5*box.height))));
     if (!(width>item.preview*1.08)) return;
     const scale=width/item.natural.width, full=scale*item.natural.height;
     const screen=box.height*full/rect.height;
-    const height=Math.min(Math.ceil(full),Math.ceil(screen*2),Math.floor(pdfPixels/width),8192);
+    const height=Math.min(Math.ceil(full),Math.ceil(screen*2),Math.floor(maxSurfacePixels/width),8192);
     if (height<screen*1.4 && height<full) return;
     const top=(box.top-rect.top)*full/rect.height;
     const y=Math.max(0,Math.min(Math.ceil(full)-height,Math.round(top+(screen-height)/2)));
@@ -793,13 +875,41 @@ const comicStrip = (() => {
     return band.y<=Math.max(0,area.top-margin) &&
       band.y+band.height>=Math.min(area.full,area.top+area.screen+margin);
   }
-  async function detailPdf(s,item,area,run) {
-    const doc=s.docs.get(item.book.id);
+  async function rasterBand(item,{width,scale,height,y}) {
+    // Decode from the retained blob without another HTTP or IndexedDB read.
+    // Round the source outwards, then align its pixels with the preview.
+    const first=Math.floor(y/scale);
+    const end=Math.min(item.natural.height,Math.ceil((y+height)/scale));
+    const bitmap=await createImageBitmap(item.raster,0,first,item.natural.width,end-first,{
+      resizeWidth:width,resizeHeight:Math.max(1,Math.ceil((end-first)*scale)),resizeQuality:"high"
+    });
+    const canvas=document.createElement("canvas");
+    try{
+      canvas.width=width;
+      canvas.height=height;
+      const ctx=canvas.getContext("2d");
+      ctx.imageSmoothingQuality="high";
+      ctx.drawImage(bitmap,0,first*scale-y,width,(end-first)*scale);
+      return canvas;
+    }catch(error){
+      releaseCanvas(canvas);
+      throw error;
+    }finally{
+      bitmap.close();
+    }
+  }
+  async function paintDetail(s,item,area,run) {
     const {width,scale,full,height,y}=area;
     try {
-      const leaf=await doc.pdf.getPage(item.page+1);
-      if (!active(s) || s.run!==run) return;
-      const canvas=await paintPdf(doc,leaf,leaf.getViewport({scale}),width,height,y);
+      let canvas;
+      if(item.raster){
+        canvas=await rasterBand(item,area);
+      }else{
+        const doc=s.docs.get(item.book.id);
+        const leaf=await doc.pdf.getPage(item.page+1);
+        if (!active(s) || s.run!==run) return;
+        canvas=await paintPdf(doc,leaf,leaf.getViewport({scale}),width,height,y);
+      }
       if (!active(s) || s.run!==run) return releaseCanvas(canvas);
       canvas.className="stripDetail";
       canvas.style.top=100*y/full+"%";
@@ -815,17 +925,18 @@ const comicStrip = (() => {
   async function sharpen(s,run) {
     const box = view().getBoundingClientRect(), width = pdfWidth();
     for (const item of s.items) {
-      if (!item.renderWidth) continue;
+      if (!item.renderWidth && !item.raster) continue;
       const r=item.node.getBoundingClientRect();
       if (r.top>=box.bottom || r.bottom<=box.top) {
         clearDetail(item);
         continue;
       }
       if (item.preview) {
-        const area=detailWindow(item,r,box,width);
+        const target=item.raster ? Math.min(item.natural.width,Math.round(r.width*Math.max(1,devicePixelRatio))) : width;
+        const area=detailWindow(item,r,box,target);
         if (!area) clearDetail(item);
         else if (!covers(item.detail,area) && !covers(item.failedArea,area)) {
-          await detailPdf(s,item,area,run);
+          await paintDetail(s,item,area,run);
           return true;
         }
       } else if (width>item.renderWidth*1.08) {

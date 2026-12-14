@@ -18,7 +18,11 @@ from windows_strip_detail import long_pages, seed
 
 def exercise(root, args):
     adb = install_emulator_apk(args)
-    long_pages(root)
+    if args.images:
+        from windows_strip_pixels import art
+        art(root)
+    else:
+        long_pages(root)
 
     def shown(label):
         return any(n.get("text") == label for n in controls(adb))
@@ -63,21 +67,21 @@ def exercise(root, args):
         enter_room(adb, origin)
         resume()
         assert abs(client.call(paths[2])["imageY"]-saved["imageY"]) < 3
-        assert all(client.call(paths[i])["revision"] == 0 for i in (0, 1, 3))
+        assert all(client.call(paths[i])["revision"] == 0 for i in range(len(paths)) if i != 2)
         print("PASS Android detail on screen, zoom, scroll and restart", flush=True)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: shown("继续阅读"), "return to library")
         tap_control(adb, "content-desc", "下载漫画")
         tap_control(adb, "text", "整套全选")
         tap_control(adb, "text", "下载所选")
-        wait_for(lambda: shown("漫画已下载 4 项。"), "complete all issues", 55)
+        wait_for(lambda: shown(f"漫画已下载 {len(paths)} 项。"), "complete all issues", 55)
 
     # Force-stop the app and reopen from APK assets with the fixture server gone.
     enter_room(adb, origin, offline=True)
     tap_control(adb, "text", "阅读 · 第002话")
     wait_for(lambda: shown("单页"), "offline continuous mode")
     wait_for(lambda: contrast() > 32, "offline line contrast")
-    print("PASS offline PDF from cold start, mean neighbouring pixel difference", contrast())
+    print("PASS offline", "CBZ" if args.images else "PDF", "from cold start, mean pixel difference", contrast())
 
 
 if __name__ == "__main__":
@@ -85,6 +89,7 @@ if __name__ == "__main__":
     parser.add_argument("--host", type=Path, required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--serial", required=True)
+    parser.add_argument("--images", action="store_true", help="Exercise long PNG scans in a CBZ instead of PDF")
     parser.add_argument("--adb", default="adb")
     with tempfile.TemporaryDirectory() as temp:
         exercise(Path(temp), parser.parse_args())
