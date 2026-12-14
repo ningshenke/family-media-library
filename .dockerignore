@@ -52,6 +52,7 @@
 !components/common/reader_limits.h
 !components/media/
 !components/media/remux.c
+!components/media/poster_frame.c
 
 !components/media/matroska_input.h
 !components/media/captions.c

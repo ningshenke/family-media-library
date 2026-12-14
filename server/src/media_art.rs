@@ -17,7 +17,7 @@ use serde_json::json;
 use std::{collections::VecDeque, fs, io::Read, path::Path as FsPath, sync::Mutex};
 
 const LIMIT: u64 = 8 * 1024 * 1024;
-type Still = (&'static str, Vec<u8>);
+pub(crate) type Still = (&'static str, Vec<u8>);
 
 fn sidecar(file: &FsPath) -> Option<Still> {
     let info = file.symlink_metadata().ok()?;
@@ -81,7 +81,7 @@ impl Cache {
     }
 }
 
-fn checked_path(
+pub(crate) fn checked_path(
     root: &FsPath,
     relative: &str,
     size: u64,
@@ -100,7 +100,7 @@ fn checked_path(
     Some(file)
 }
 
-fn poster(root: &FsPath, file: &FsPath, audio: bool) -> Option<Still> {
+pub(crate) fn poster(root: &FsPath, file: &FsPath, audio: bool) -> Option<Still> {
     let parent = file.parent()?;
     let stem = file.file_stem()?.to_str()?;
     let mut names = if audio {
@@ -174,14 +174,6 @@ pub(crate) async fn playing(store: Store, source: crate::audio_guide::Source) ->
         .into_response())
 }
 
-pub async fn video(
-    State(store): State<Store>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Result<Response> {
-    get(store, id, headers, Target::Video).await
-}
-
 pub async fn audio(
     State(store): State<Store>,
     Path(id): Path<String>,
@@ -200,27 +192,19 @@ pub async fn track(
 
 #[derive(Clone, Copy)]
 enum Target {
-    Video,
     Album,
     Track,
 }
 
 async fn get(store: Store, id: String, headers: HeaderMap, target: Target) -> Result<Response> {
     let key = session(&headers)?;
-    let audio = !matches!(target, Target::Video);
     let locations = store.work(move |db| {
         user(db, &key)?;
-        let sql = if audio {
-            let field=if matches!(target,Target::Track) {"c.id"} else {"c.book"};
-            format!("SELECT c.path,c.size,c.mtime_ns,c.is_music,c.digest FROM audio_chapters c
+        let field=if matches!(target,Target::Track) {"c.id"} else {"c.book"};
+        let sql=format!("SELECT c.path,c.size,c.mtime_ns,c.is_music,c.digest FROM audio_chapters c
                 WHERE {field}=? AND c.available AND NOT EXISTS(SELECT 1 FROM archived_media a
                 WHERE a.kind=CASE WHEN c.is_music THEN 'music' ELSE 'audiobooks' END AND a.item=c.id)
-                ORDER BY c.ordinal,c.id LIMIT 4")
-        } else {
-            "SELECT f.path,v.size,f.mtime_ns,0,'' FROM video_files f JOIN videos v ON v.id=f.video
-                WHERE f.video=? AND NOT EXISTS(SELECT 1 FROM archived_media a
-                WHERE a.kind='videos' AND a.item=f.video) ORDER BY f.path LIMIT 4".to_owned()
-        };
+                ORDER BY c.ordinal,c.id LIMIT 4");
         let mut query = db.prepare(&sql)?;
         let rows = query.query_map([id], |r| {
             Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,
@@ -243,9 +227,7 @@ async fn get(store: Store, id: String, headers: HeaderMap, target: Target) -> Re
             let Ok(size) = u64::try_from(size) else {
                 continue;
             };
-            let root = if !audio {
-                Some(&store.videos)
-            } else if music {
+            let root = if music {
                 store.music.as_ref()
             } else {
                 store.audiobooks.as_ref()
@@ -254,12 +236,10 @@ async fn get(store: Store, id: String, headers: HeaderMap, target: Target) -> Re
             let Some(real) = checked_path(root, &path, size, stamp) else {
                 continue;
             };
-            if let Some(still) = poster(root, &real, audio) {
+            if let Some(still) = poster(root, &real, true) {
                 return Ok::<_, Error>(Some(still));
             }
-            if audio {
-                candidates.push((root, path, digest, size, stamp));
-            }
+            candidates.push((root, path, digest, size, stamp));
         }
         Ok(candidates
             .into_iter()

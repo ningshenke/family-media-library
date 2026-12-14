@@ -5,6 +5,9 @@ import re
 import secrets
 import tempfile
 from urllib.parse import urlsplit
+from urllib.request import Request
+
+from notebook import HTTP
 
 from android_comic_release import controls, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk
@@ -52,6 +55,17 @@ def exercise(root, args):
         print("PASS Android watch history, Back and direct work resume", flush=True)
         tap("剧集")
         tap("选集《群山来信》")
+        tap("设置封面")
+        wait_for(lambda: bounds("自动取图"), "auto frame")
+        tap("从影片取图")
+        wait_for(lambda: bounds("取图预览"), "frame preview")
+        tap("保存封面")
+        wait_for(lambda: bounds("关闭影片详情") and not bounds("关闭封面设置"), "poster saved")
+        req = Request(guest.base + "/api/v1" + paths[-1] + "/poster",
+                      headers={"Authorization": "Bearer "+admin.token})
+        with HTTP.open(req, timeout=10) as response:
+            assert response.headers["x-poster-source"] == "custom" and response.read().startswith(b"\xff\xd8")
+        print("PASS Android auto frame, preview and shared series poster", flush=True)
         tap("收藏剧集")
         wait_for(lambda: any(v.get("series", {}).get("favorite") for v in admin.call("/videos")),
                  "series favorite")

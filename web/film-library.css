@@ -358,3 +358,43 @@
   #familyGroups .videoPoster { width:45px; height:68px; }
   #familyGroups .videoHit :is(.hitResume,.meta) { font-size:12px; }
 }
+
+/* The crop in the gallery and the wide player are derived from one image. */
+#filmWork #editPoster {
+  position:absolute; left:14px; top:12px; z-index:2; min-height:40px; border-radius:20px;
+  background:#071a1fc9; color:white; border:1px solid #ffffff45; padding:0 14px; font-size:14px;
+}
+#filmWork:has(#editPoster:not([hidden])) #filmHero { padding-top:58px; }
+#posterEditor {
+  width:min(460px,100%); max-width:100%; max-height:94dvh; padding:14px 20px 20px;
+  overscroll-behavior:contain; border-radius:20px;
+}
+#posterClose { width:44px; }
+#posterClose svg,#posterMethods svg { width:20px; height:20px; }
+#posterFor { color:var(--muted); font-size:14px; margin-bottom:14px; overflow-wrap:anywhere; }
+#posterCanvas {
+  position:relative; display:grid; place-items:center; background:#122827; overflow:hidden;
+  border-radius:14px; height:clamp(126px,30dvh,272px); color:white;
+}
+#posterPreview { width:100%; height:100%; object-fit:contain; position:absolute; }
+#posterHint { padding:6px 12px; text-align:center; }
+#posterPreview:not([hidden]) + #posterHint {
+  position:absolute; bottom:10px; left:10px; border-radius:9px; background:#0a191cce; font-size:13px;
+}
+#posterMethods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:14px 0; }
+#posterMethods button { display:flex; justify-content:center; align-items:center; gap:6px; padding:5px; min-height:44px; }
+#posterMethods [aria-pressed=true] { background:var(--soft); color:var(--accent); border-color:var(--accent); }
+#posterScrub select { margin:0 0 12px; width:100%; max-width:100%; }
+#posterScrub label { display:flex; align-items:center; justify-content:space-between; font-size:14px; }
+#posterAt { color:var(--accent); font-variant-numeric:tabular-nums; }
+#posterScrub input { width:100%; height:38px; accent-color:var(--accent); margin:0; padding:0; }
+#posterMessage { color:var(--muted); font-size:14px; line-height:1.6; margin:4px 0 16px; }
+#posterMessage.error { color:#ae3327; }
+#posterReset { border:0; background:none; color:var(--accent); }
+#posterSave { margin-left:auto; min-width:42%; }
+@media(max-width:520px) {
+  #posterEditor { margin:auto 0 0; border-radius:20px 20px 0 0; padding:10px 16px calc(18px + env(safe-area-inset-bottom)); }
+}
+@media(max-width:355px) {
+  #posterMethods button { font-size:14px; }
+}

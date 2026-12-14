@@ -67,7 +67,14 @@ def exercise(root, args):
                     assert thumb.width <= 480 and thumb.height <= 720
                     assert thumb.getpixel((0, 0))[1] > 100
         for title in ["白夜", "海边", "秋日"]:
-            admin.call("/videos/" + films[title] + "/poster", status=204)
+            # Bad/missing local artwork falls back to a frame, never the
+            # unrelated green poster at library root.
+            request = Request(guest.base + "/api/v1/videos/" + films[title] + "/poster",
+                              headers={"Authorization": "Bearer " + admin.token})
+            with HTTP.open(request) as response:
+                assert response.headers["x-poster-source"] == "frame"
+                with Image.open(io.BytesIO(response.read())) as thumb:
+                    assert thumb.size == (480, 270)
         print("PASS authenticated and resized posters, invalid, oversized and root fallback", flush=True)
         with browser_session(guest.base, root, login["password"]) as run:
             assert "galleryOK" in run(Path(__file__).with_name("gallery_browser.cjs")).split("### Ran Playwright code")[0]

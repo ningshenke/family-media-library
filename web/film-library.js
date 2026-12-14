@@ -281,6 +281,9 @@ const filmLibrary = (() => {
     const scroll=updating ? dialog.scrollTop : 0;
     dialog.classList.toggle("searchWork",!!searchDetail);
     selected=work.key;
+    const edit=$("editPoster");
+    edit.hidden=!!searchDetail || !user.admin || !work.best;
+    edit.onclick=edit.hidden ? null : ()=>posterEditor.open(work);
     detailsRequest?.abort();
     content.replaceChildren();
     workHeader(work,content);
@@ -314,6 +317,8 @@ const filmLibrary = (() => {
   }
 
   function closeWork() {
+    posterEditor.close();
+    $("editPoster").onclick=null;
     if ($("filmWork").open) $("filmWork").close();
     detailsRequest?.abort();
     detailsRequest=episodeState=selected=searchDetail=null;

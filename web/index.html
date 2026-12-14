@@ -757,9 +757,38 @@
         </div>
       </section>
       <dialog id="filmWork" aria-labelledby="filmWorkTitle">
+        <button id="editPoster" aria-haspopup="dialog" hidden>设置封面</button>
         <button id="closeFilmWork" aria-label="关闭影片详情" data-icon="close"></button>
         <div id="filmHero"><h2 id="filmWorkTitle"></h2><div id="filmWorkMeta"></div></div>
         <div id="filmWorkContent"></div>
+      </dialog>
+      <dialog id="posterEditor" aria-labelledby="posterHeading">
+        <div class="recentFilms">
+          <h2 id="posterHeading">设置封面</h2>
+          <button id="posterClose" aria-label="关闭封面设置" data-icon="close"></button>
+        </div>
+        <div id="posterFor"></div>
+        <div id="posterCanvas">
+          <img id="posterPreview" alt="封面预览" hidden>
+          <span id="posterHint" role="status"></span>
+        </div>
+        <div id="posterTools">
+          <div id="posterMethods">
+            <button id="posterFrame" data-icon="videos">从影片取图</button>
+            <button id="posterUpload" data-icon="upload">选择图片</button>
+            <input type="file" id="posterFile" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp" hidden>
+          </div>
+          <div id="posterScrub" hidden>
+            <select id="posterSource" aria-label="取图的分集或版本"></select>
+            <label for="posterPercent">取图位置 <output id="posterAt" for="posterPercent"></output></label>
+            <input type="range" min="0" max="99" id="posterPercent">
+          </div>
+          <p id="posterMessage" role="status"></p>
+          <div class="actions">
+            <button id="posterReset" hidden>恢复自动</button>
+            <button id="posterSave" class="primary" disabled>保存封面</button>
+          </div>
+        </div>
       </dialog>
       <section id="videos" hidden>
         <div class="filmHead">

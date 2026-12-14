@@ -38,8 +38,8 @@ ARG ASS_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends libass-dev=${ASS_VERSION}
 # Use the same Debian build for the image scaler and the headers used by the worker.
 RUN apt-get download libswscale6=${AV_VERSION} && mv libswscale6_*.deb /build/libswscale.deb
-COPY components/common/reader_limits.h components/media/matroska_input.h components/media/remux.c components/media/captions.c components/media/audio_convert.h components/media/audio_convert.c components/media/video_convert.h components/media/video_convert.c components/media/picture_subtitle.h components/media/picture_subtitle.c components/media/subtitle_color.h components/media/styled_subtitle.h components/media/styled_subtitle.c ./
-RUN cc -std=c11 -O2 -Wall -Wextra -Werror remux.c audio_convert.c video_convert.c picture_subtitle.c styled_subtitle.c -lass -lswscale -lswresample -lavformat -lavcodec -lavutil -lseccomp -o reader-video-remux
+COPY components/common/reader_limits.h components/media/matroska_input.h components/media/remux.c components/media/poster_frame.c components/media/captions.c components/media/audio_convert.h components/media/audio_convert.c components/media/video_convert.h components/media/video_convert.c components/media/picture_subtitle.h components/media/picture_subtitle.c components/media/subtitle_color.h components/media/styled_subtitle.h components/media/styled_subtitle.c ./
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror remux.c poster_frame.c audio_convert.c video_convert.c picture_subtitle.c styled_subtitle.c -lass -lswscale -lswresample -lavformat -lavcodec -lavutil -lseccomp -o reader-video-remux
 RUN cc -std=c11 -O2 -Wall -Wextra -Werror captions.c -lavformat -lavcodec -lavutil -lseccomp -o reader-video-captions
 
 COPY components/media/audio_guide.c ./

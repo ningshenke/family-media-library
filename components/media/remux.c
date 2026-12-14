@@ -118,7 +118,10 @@ static int configure_tracks(AVFormatContext *input, AVFormatContext *output, int
     return videos == 1 ? 0 : CODEC;
 }
 
+int poster_frame(const char *value, const char *format);
+
 int main(int argc, char **argv) {
+    if (argc==4 && !strcmp(argv[1],"poster")) return poster_frame(argv[2],argv[3]);
     char *end;
     if (argc != 4 && argc != 5) return UNAVAILABLE;
     bool encode = !strcmp(argv[2], "h264"), modern = !strcmp(argv[2], "copy");

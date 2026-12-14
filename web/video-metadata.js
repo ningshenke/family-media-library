@@ -125,6 +125,7 @@ const videoMetadata = (() => {
     $("videoMetadata").showModal();
   }
   function init() {
+    posterEditor.init();
     $("filmClose").onclick = close;
     $("videoMetadata").onclose = () => {
       if (!$("videoMetadata").open) { current = null; clearLookup(); }
@@ -168,4 +169,172 @@ const videoMetadata = (() => {
     };
   }
   return {open, close, init};
+})();
+
+const posterEditor=(()=>{
+  let current;
+  const dialog=()=>$("posterEditor");
+  const alive=s=>s===current && token===s.account && dialog().open;
+
+  function message(text,error=false){
+    $("posterMessage").textContent=text;
+    $("posterMessage").classList.toggle("error",error);
+  }
+  function release(s){
+    clearTimeout(s.timer);
+    s.request?.abort();
+    if(s.url)URL.revokeObjectURL(s.url);
+    s.url=s.blob=null;
+    $("posterPreview").removeAttribute("src");
+    $("posterPreview").hidden=true;
+    $("posterSave").disabled=true;
+    $("posterFile").value="";
+  }
+  function close(){
+    if(current)release(current);
+    current=null;
+    $("posterFor").textContent="";
+    $("posterSource").replaceChildren();
+    dialog().close();
+  }
+
+  function prepare(s,mode){
+    release(s);
+    s.request=new AbortController();
+    $("posterScrub").hidden=mode!=="frame";
+    $("posterFrame").setAttribute("aria-pressed",String(mode==="frame"));
+    $("posterUpload").setAttribute("aria-pressed",String(mode==="file"));
+    $("posterHint").textContent="正在读取…";
+    message(s.hint);
+    return s.request.signal;
+  }
+
+  async function request(s,signal,path,options={}){
+    const response=await fetch(root+"/videos/"+path,{
+      ...options,headers:{Authorization:"Bearer "+s.account},cache:"no-store",signal
+    });
+    if(!response.ok){
+      const data=await response.json().catch(()=>null);
+      if(response.status===401 && alive(s) && !signal.aborted){
+        await resetSession();await showAccount();
+      }
+      throw Error(data?.error?.message || "请求失败 · HTTP "+response.status);
+    }
+    return response;
+  }
+
+  function failed(s,signal,error){
+    if(!alive(s) || signal.aborted)return;
+    $("posterHint").textContent="暂无预览";
+    message(error.message,true);
+  }
+  async function display(s,signal,blob,label,edited){
+    if(!alive(s) || signal.aborted)return;
+    const img=$("posterPreview");
+    img.src=s.url=URL.createObjectURL(blob);
+    try {await img.decode();}
+    catch {throw Error("无法显示这张图片，请换一张。");}
+    if(!alive(s) || signal.aborted)return;
+    img.hidden=false;
+    $("posterHint").textContent=label;
+    s.blob=edited ? blob : null;
+    $("posterSave").disabled=!edited;
+  }
+
+  async function load(s,signal,sample){
+    try{
+      const path=sample ? $("posterSource").value+"/poster?percent="+$("posterPercent").value :
+        s.id+"/poster";
+      const response=await request(s,signal,path);
+      if(!alive(s) || signal.aborted)return;
+      const revision=response.headers.get("x-poster-revision");
+      if(response.headers.get("x-poster-work")!==s.key || revision===null ||
+         (sample && revision!==s.revision))throw Error("影片或封面已变化，请刷新片库。");
+      const kind=response.headers.get("x-poster-source");
+      if(!sample){
+        s.revision=revision;
+        $("posterReset").hidden=kind!=="custom";
+        $("posterTools").inert=false;
+      }
+      if(response.status===204){
+        if(sample)throw Error("无法读取这个位置，请换个位置或选择图片。");
+        $("posterHint").textContent="暂无封面";
+        return;
+      }
+      const label=sample?"取图预览":({custom:"自定义封面",frame:"自动取图",sidecar:"本地海报"})[kind];
+      await display(s,signal,await response.blob(),label,sample);
+    }catch(e){failed(s,signal,e);}
+  }
+  function scrub(delay=0){
+    const s=current;
+    if(!s)return;
+    const signal=prepare(s,"frame");
+    $("posterAt").textContent=$("posterPercent").value+"%";
+    s.timer=setTimeout(()=>load(s,signal,true),delay);
+  }
+  async function choose(file){
+    const s=current;
+    if(!s || !file)return;
+    const signal=prepare(s,"file");
+    try{
+      if(file.size>8*1024*1024)throw Error("请选择 8 MiB 以内的图片。");
+      if(!["image/jpeg","image/png","image/gif","image/webp","image/bmp"].includes(file.type))
+        throw Error("请选择 JPEG、PNG、WebP、GIF 或 BMP 图片。");
+      await display(s,signal,file,"图片预览",true);
+    }catch(e){failed(s,signal,e);}
+  }
+  async function save(reset){
+    const s=current;
+    if(!s || !alive(s) || s.revision===undefined || (!reset && !s.blob))return;
+    if(reset && !confirm("移除自定义封面，恢复本地海报或自动取图？"))return;
+    const query=new URLSearchParams({work:s.key,revision:s.revision});
+    const signal=s.request.signal;
+    $("posterTools").inert=true;
+    message("正在保存…");
+    try{
+      await request(s,signal,s.id+"/poster?"+query,{method:reset?"DELETE":"PUT",body:reset?undefined:s.blob});
+    }catch(e){
+      if(alive(s)){$("posterTools").inert=false;message(e.message,true);}
+      return;
+    }
+    if(!alive(s))return;
+    close();
+    filmPosters.clear();
+    await listVideos({refreshHistory:true});
+    notice(reset?"已恢复自动封面。":"封面已保存。");
+  }
+
+  function open(work){
+    close();
+    const target=work.cover;
+    const scope=work.series ? "整部剧" : work.versions ? "这部电影的所有版本" : "这部影片";
+    const s=current={id:target.id,key:work.key,account:token,
+      hint:"保存后，所有成员都会看到"+scope+"的新封面。"};
+    $("posterFor").textContent=work.title;
+    const source=$("posterSource");
+    for(const v of work.rows.filter(v=>v.available)){
+      const label=v.series ? seasonLabel(seasonOf(v))+" 第 "+v.series.episode+" 集" : videoVersions.label(v);
+      source.add(new Option(label,v.id));
+    }
+    source.hidden=source.length<2;
+    source.value=target.id;
+    $("posterTools").inert=true;
+    $("posterReset").hidden=true;
+    $("posterPercent").value="20";
+    dialog().showModal();
+    dialog().scrollTop=0;
+    load(s,prepare(s,"current"),false);
+  }
+  function init(){
+    dialog().onclose=()=>{if(!dialog().open && current)close();};
+    $("posterClose").onclick=close;
+    $("posterFrame").onclick=()=>scrub();
+    $("posterSource").onchange=()=>scrub();
+    $("posterPercent").oninput=()=>scrub(260);
+    $("posterUpload").onclick=()=>$("posterFile").click();
+    $("posterFile").onchange=()=>choose($("posterFile").files[0]);
+    $("posterSave").onclick=()=>action(()=>save(false));
+    $("posterReset").onclick=()=>action(()=>save(true));
+  }
+  return {init,open,close};
 })();

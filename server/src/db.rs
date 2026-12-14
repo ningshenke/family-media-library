@@ -78,6 +78,7 @@ pub struct Store {
     pub(crate) narration: Arc<crate::narration::Grants>,
     pub speech: Option<Arc<crate::speech::Speech>>,
     pub cover_work: Arc<Semaphore>,
+    pub(crate) video_frames: Arc<tokio::sync::Mutex<crate::video_poster::Frames>>,
     pub(crate) embedded_art: Arc<crate::media_art::Cache>,
     pub(crate) ai_chapters: Arc<crate::reading_ai::chapter::Plans>,
     pub(crate) ai_requests: Arc<Semaphore>,
@@ -200,6 +201,7 @@ impl Store {
             editions: Default::default(),
             pdf: Default::default(),
             cover_work: Arc::new(Semaphore::new(2)),
+            video_frames: Arc::default(),
             embedded_art: Arc::default(),
             opds_transfers: Arc::new(Semaphore::new(2)),
             ai_chapters: Arc::new(Default::default()),
@@ -281,6 +283,7 @@ impl Store {
             include_str!("media_classification.sql"),
             include_str!("audio_pair_decisions.sql"),
             include_str!("comic_positions.sql"),
+            include_str!("video_posters.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));

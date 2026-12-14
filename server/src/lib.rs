@@ -69,6 +69,7 @@ mod video;
 mod video_audio;
 mod video_filename;
 mod video_metadata;
+mod video_poster;
 mod video_preview;
 mod video_recognition;
 mod video_remux;
@@ -253,7 +254,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/videos/scan",get(video_scan::status).post(video_scan::start))
         .route("/api/v1/videos/scan/{id}",delete(video_scan::cancel))
         .route("/api/v1/videos/{id}/play",post(video::play))
-        .route("/api/v1/videos/{id}/poster",get(media_art::video))
+        .route("/api/v1/videos/{id}/poster",get(video_poster::get).put(video_poster::edit).delete(video_poster::edit))
         .route("/api/v1/videos/{id}/subtitles",get(video_subtitle::catalog).post(video_subtitle::upload).layer(axum::extract::DefaultBodyLimit::max(subtitle_text::MAX_BYTES)))
         .route("/api/v1/videos/{id}/subtitles/{track}",delete(video_subtitle::remove))
         .route("/api/v1/videos/{id}/subtitle-choice",put(video_subtitle::choose))
