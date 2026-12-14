@@ -175,6 +175,28 @@ function pdfView(state) {
   }
   return pdfReader;
 }
+// Render the inspection copy from the same PDF page. The regular canvas
+// and selectable text layer remain in place behind the dialog.
+function comicDetail(page,viewport,canvas,signal){
+  const {width,height}=viewport;
+  const ratio=Math.min(Math.max(3,devicePixelRatio*2),4096/Math.max(width,height),
+    Math.sqrt(8_000_000/(width*height)));
+  if(width*ratio<=canvas.width+1)return;
+  const detail=document.createElement("canvas");
+  detail.width=Math.max(1,Math.round(width*ratio));
+  detail.height=Math.max(1,Math.round(height*ratio));
+  const task=page.render({canvas:detail,viewport,transform:[ratio,0,0,ratio,0,0],
+    annotationMode:pdfModule.AnnotationMode.DISABLE});
+  const cancel=()=>task.cancel();
+  signal.addEventListener("abort",cancel,{once:true});
+  task.promise.then(()=>{
+    if(signal.aborted || !canvas.isConnected)return;
+    canvas.width=detail.width;
+    canvas.height=detail.height;
+    canvas.getContext("2d").drawImage(detail,0,0);
+  }).catch(()=>{/* Keep the already decoded preview on cancellation or failure. */})
+    .finally(()=>{signal.removeEventListener("abort",cancel);detail.width=detail.height=0;});
+}
 async function paintPdf(state, target) {
   if (pdfMode(state) !== "original") return;
   const view = pdfView(state);
@@ -216,6 +238,7 @@ async function paintPdf(state, target) {
       layer = document.createElement("div");
     layer.className = "pdfTextLayer";
     canvas.setAttribute("aria-label", "PDF 原页 " + (number + 1));
+    canvas.dataset.loading="1";
     const ratio = Math.min(
       devicePixelRatio || 1,
       2,
@@ -245,6 +268,9 @@ async function paintPdf(state, target) {
     $("pdfStatus").textContent = $("reader").classList.contains("comicPage") || layer.textContent.trim()
       ? ""
       : "此页没有文字层，可在原页查看扫描图像。";
+    delete canvas.dataset.loading;
+    if ($("reader").classList.contains("comicPage"))
+      canvas.sharpenComic=(copy,signal)=>comicDetail(page,viewport,copy,signal);
     if (target?.pdfQuery)
       highlightPdf(layer, target.pdfQuery, target.occurrence);
   } catch (e) {

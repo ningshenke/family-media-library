@@ -106,6 +106,22 @@ async page=>{
     await click(tile(1));
     await id("comicSurface").locator("img").waitFor({timeout:5000});
     await page.setViewportSize({width:320,height:568});
+    const inspect=async type=>{
+      await idle();
+      const before=await id("position").textContent();
+      await page.mouse.dblclick(185,230);
+      const copy=id("comicZoomArea").locator(type);
+      await copy.waitFor({timeout:3000});
+      await page.waitForFunction(type=>{
+        const frame=document.querySelector("#comicZoomArea "+type);
+        if(type==="img")return frame?.naturalWidth>0;
+        return frame?.width>document.querySelector("#pdfScroll canvas").width &&
+          frame.getContext("2d").getImageData(frame.width/2,frame.height/2,1,1).data[3]===255;
+      },type,{timeout:4500});
+      await click(id("comicClose"));
+      check(await id("position").textContent()===before,"offline zoom turned the page");
+    };
+    await inspect("img");
     await click(id("comicSeek"));
     await id("comicNumber").fill("3");
     await page.keyboard.press("Enter");
@@ -124,6 +140,7 @@ async page=>{
       return el.scrollHeight===el.clientHeight && paper.top>=document.getElementById("back").getBoundingClientRect().bottom &&
         paper.bottom<=document.getElementById("next").getBoundingClientRect().top;
     }),"Offline page is clipped");
+    await inspect("canvas");
     await click(id("seriesTools"));
     check(await id("pdfZoom").isVisible(),"Missing original zoom");
     await click(id("seriesTools"));

@@ -36,36 +36,38 @@
   margin: auto;
 }
 #comicZoomDialog {
-  box-sizing: border-box;
-  width: 100vw;
-  height: 100dvh;
-  max-width: 100vw;
-  max-height: 100dvh;
-  border: 0;
-  padding: 0.5rem;
-  margin: auto;
-  color: white;
-  background: #222;
+  position:fixed; inset:0; padding:0; margin:0; border:0; border-radius:0;
+  width:100%; height:100%; max-width:none; max-height:none; overflow:hidden;
+  color:#f6f8f6; background:#0e1110; grid-template-rows:minmax(0,1fr) auto;
 }
-#comicZoomDialog[open] {
-  display: flex;
-  flex-direction: column;
-}
-#comicZoomDialog::backdrop {
-  background: #222;
-}
+#comicZoomDialog[open] { display:grid; grid-template-columns:minmax(0,1fr); }
+#comicZoomDialog::backdrop { background:#0e1110; }
+body:has(#comicZoomDialog[open]) { overflow:hidden; }
 #comicZoomArea {
-  overflow: auto;
-  flex: 1;
-  min-height: 0;
-  overscroll-behavior: contain;
+  display:flex; overflow:auto; overscroll-behavior:contain; overflow-anchor:none;
+  touch-action:none; user-select:none; cursor:grab; scrollbar-width:none;
 }
-#comicZoomArea img {
-  display: block;
-  max-width: none;
-  height: auto;
-  margin: auto;
+#comicZoomArea:active { cursor:grabbing; }
+#comicZoomArea:focus-visible { outline:2px solid #8dddc1; outline-offset:-2px; }
+#comicZoomArea :is(img,canvas) {
+  display:block; flex:none; margin:auto; max-width:none; max-height:none; pointer-events:none;
 }
+#comicZoomDialog .zoomBar {
+  display:flex; justify-content:space-between; align-items:center; gap:4px; font-size:14px;
+  padding:8px max(8px,env(safe-area-inset-right),calc((100% - 42rem)/2))
+    max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left),calc((100% - 42rem)/2));
+  background:#191e1d;
+}
+#comicZoomDialog .zoomSteps { display:flex; background:#263631; border-radius:14px; }
+#comicZoomDialog button {
+  display:block; border:0; min-width:44px; min-height:44px; margin:0; border-radius:12px;
+  padding:0 6px; color:#98e6cb; font-size:20px; background:transparent;
+}
+#comicZoomDialog #comicScale { width:56px; color:white; font-size:14px; font-variant-numeric:tabular-nums; }
+#comicZoomDialog #comicClose { font-size:14px; font-weight:600; }
+#comicZoomDialog button:disabled { opacity:.42; }
+#comicZoomDialog button:enabled:is(:hover,:active) { background:#345246; }
+#comicZoomPage { padding-left:4px; color:#d1dbd7; white-space:nowrap; }
 
 body:has(#strip[open]) { overflow:hidden; }
 #stripIssue { display:inline-flex; justify-content:center; align-items:center; gap:6px; }

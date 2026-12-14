@@ -90,6 +90,159 @@ async function comicPicture(blob) {
     URL.revokeObjectURL(url);
   }
 }
+// Single-page inspection is transient. Keep the original reader mounted so
+// closing the overlay cannot change the page, zoom preset or reading record.
+const comicMagnifier = (() => {
+  const id=name=>document.getElementById(name);
+  const clamp=v=>Math.min(1,Math.max(0,v));
+  let release;
+  function close(){
+    release?.();
+    if(id("comicZoomDialog")?.open)id("comicZoomDialog").close();
+  }
+  function init(){
+    const dialog=document.createElement("dialog");
+    dialog.id="comicZoomDialog";
+    dialog.setAttribute("aria-label","查看漫画大图");
+    dialog.innerHTML=`<div id="comicZoomArea" tabindex="0" aria-label="拖动画面，双击返回原页"></div>
+      <div class="zoomBar">
+        <span id="comicZoomPage"></span>
+        <div class="zoomSteps">
+          <button id="comicSmaller" aria-label="缩小">−</button>
+          <button id="comicScale" title="适合宽度">100%</button>
+          <button id="comicLarger" aria-label="放大">＋</button>
+        </div>
+        <button id="comicClose">关闭大图</button>
+      </div>`;
+    document.body.append(dialog);
+    id("comicClose").onclick=close;
+    dialog.onclose=()=>{if(!dialog.open)release?.();};
+  }
+
+  function open(source,blob,point){
+    const dialog=id("comicZoomDialog"),box=id("comicZoomArea");
+    if(dialog.open || !source?.isConnected || !source.getClientRects().length)return;
+    const image=!!blob, w=image?source.naturalWidth:source.width, h=image?source.naturalHeight:source.height;
+    if(!w || !h || (!image && source.dataset.loading))return;
+    close();
+    const listener=new AbortController(),{signal}=listener;
+    const label=source.alt || source.getAttribute("aria-label");
+    id("comicZoomPage").textContent="第 "+(image?id("comicNumber"):id("pdfPage")).value+" 页";
+    const frame=image?new Image():document.createElement("canvas");
+    const url=image?URL.createObjectURL(blob):null;
+    if(image){
+      frame.alt=label;frame.src=url;frame.draggable=false;
+    }else{
+      frame.setAttribute("aria-label",label);
+      frame.width=w;frame.height=h;
+      frame.getContext("2d").drawImage(source,0,0);
+    }
+    box.replaceChildren(frame);
+    dialog.showModal();
+    box.focus({preventScroll:true});
+    let zoom=1,center,span=0;
+    const middle=()=>{
+      const r=box.getBoundingClientRect();
+      return {x:r.left+box.clientWidth/2,y:r.top+box.clientHeight/2};
+    };
+    const anchor=({x,y})=>{
+      const r=frame.getBoundingClientRect();
+      return {u:clamp((x-r.left)/r.width),v:clamp((y-r.top)/r.height)};
+    };
+    function remember(){center=anchor(middle());}
+    function scale(next,at=anchor(middle()),target=middle()){
+      zoom=Math.min(5,Math.max(.5,next));
+      span=box.clientWidth;
+      const width=Math.round(span*zoom);
+      frame.style.width=width+"px";
+      frame.style.height=Math.round(width*h/w)+"px";
+      const r=frame.getBoundingClientRect();
+      box.scrollBy(r.left+r.width*at.u-target.x,r.top+r.height*at.v-target.y);
+      id("comicScale").textContent=Math.round(zoom*100)+"%";
+      id("comicSmaller").disabled=zoom<=.5;
+      id("comicLarger").disabled=zoom>=5;
+      remember();
+    }
+    const listen=(name,fn)=>box.addEventListener(name,fn,{signal});
+    const step=(name,by)=>id(name).addEventListener("click",()=>scale(by?zoom*by:1),{signal});
+    step("comicSmaller",1/1.5);step("comicLarger",1.5);step("comicScale",0);
+    listen("scroll",()=>{if(span===box.clientWidth)remember();});
+    listen("keydown",e=>{
+      if(e.ctrlKey || e.altKey || e.metaKey)return;
+      const by={"+":1.5,"=":1.5,"-":1/1.5,"0":0}[e.key];
+      if(by===undefined)return;
+      e.preventDefault();
+      scale(by?zoom*by:1);
+    });
+    // Pointer capture keeps a drag or pinch within this inspection session.
+    const fingers=new Map();
+    let gesture,tap;
+    const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+    listen("pointerdown",e=>{
+      if(e.button!==0)return;
+      box.setPointerCapture(e.pointerId);
+      fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      const [a,b]=fingers.values();
+      if(b)tap=null;
+      gesture=b ? {scale:zoom,gap:Math.max(1,distance(a,b)),at:anchor(midpoint(a,b))} :
+        {from:a,x:box.scrollLeft,y:box.scrollTop,time:performance.now()};
+    });
+    listen("pointermove",e=>{
+      if(!gesture || !fingers.has(e.pointerId))return;
+      fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      const [a,b]=fingers.values();
+      if(b){
+        scale(gesture.scale*distance(a,b)/gesture.gap,gesture.at,midpoint(a,b));
+      }else if(gesture.from){
+        if(distance(a,gesture.from)>9){gesture.drag=true;tap=null;}
+        box.scrollTo(gesture.x+gesture.from.x-a.x,gesture.y+gesture.from.y-a.y);
+      }
+    });
+    function end(e){
+      if(!fingers.delete(e.pointerId))return;
+      const p={x:e.clientX,y:e.clientY,time:performance.now()};
+      if(e.type==="pointerup" && gesture?.from && !gesture.drag &&
+         p.time-gesture.time<330 && distance(p,gesture.from)<10){
+        if(tap && p.time-tap.time<320 && distance(p,tap)<36)close();
+        else tap=p;
+      }else tap=null;
+      gesture=null;
+    }
+    for(const name of ["pointerup","pointercancel","lostpointercapture"])listen(name,end);
+    const observer=new ResizeObserver(()=>{
+      if(dialog.open && span!==box.clientWidth)scale(zoom,center);
+    });
+    release=()=>{
+      release=null;
+      listener.abort();
+      observer.disconnect();
+      if(url)URL.revokeObjectURL(url);
+      box.replaceChildren();
+    };
+    if(point)scale(Math.max(2,point.width*2/box.clientWidth),point,point);
+    else scale(1,{u:.5,v:0},{x:middle().x,y:box.getBoundingClientRect().top});
+    observer.observe(box);
+    source.sharpenComic?.(frame,signal);
+  }
+
+  // The CBZ image can have letterboxing inside the button. Measure the
+  // visible pixels, not the full hit target, for the point under the finger.
+  function inspect(source,blob,p){
+    if(!source)return;
+    const r=source.getBoundingClientRect();
+    let width=r.width,height=r.height;
+    if(blob && getComputedStyle(source).objectFit==="contain"){
+      const fit=Math.min(width/source.naturalWidth,height/source.naturalHeight);
+      width=source.naturalWidth*fit;height=source.naturalHeight*fit;
+    }
+    const u=clamp(.5+(p.x-r.left-r.width/2)/width);
+    const v=clamp(.5+(p.y-r.top-r.height/2)/height);
+    open(source,blob,{...p,u,v,width});
+  }
+  return {init,open,inspect,close};
+})();
+
 const comicReader = (() => {
   let current = null,
     host;
@@ -98,71 +251,83 @@ const comicReader = (() => {
   const direction = () => (el("comicDirection").value === "rtl" ? -1 : 1);
   function close() {
     if (!host) return;
-    if (el("comicZoomDialog").open) el("comicZoomDialog").close();
+    reset();
+    comicMagnifier.close();
     el("comicSurface").replaceChildren();
     current = null;
     area().hidden = true;
   }
-  function zoom() {
-    if (!current) return;
-    const dialog = el("comicZoomDialog"),
-      box = el("comicZoomArea");
-    if (dialog.open) return;
-    const img = new Image();
-    img.alt = current.image.alt;
-    img.src = URL.createObjectURL(current.blob);
-    box.replaceChildren(img);
-    dialog.showModal();
-    let scale = 1,
-      start = 0,
-      base = 1,
-      lastTap = 0;
-    function size(value) {
-      scale = Math.max(0.5, Math.min(5, value));
-      img.style.width = Math.round(box.clientWidth * scale) + "px";
-      el("comicScale").textContent = Math.round(scale * 100) + "%";
-    }
-    const distance = (t) =>
-      Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    box.ontouchstart = (e) => {
-      if (e.touches.length === 2) {
-        start = distance(e.touches);
-        base = scale;
+  // Delay only taps. A second tap on this same frame inspects the panel
+  // instead of racing the page loader. Swipes and keyboard turns stay direct.
+  let pending,press,hold;
+  function cancelPress(){
+    clearTimeout(hold);
+    press=null;
+  }
+  function reset(){
+    cancelPress();
+    clearTimeout(pending?.timer);
+    pending=null;
+  }
+  const available=()=>!document.body.hasAttribute("aria-busy") && !document.querySelector("dialog[open]") && !document.hidden;
+  function bind(surface,pdf){
+    const frame=()=>pdf?surface.querySelector("canvas"):current?.image;
+    const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    surface.addEventListener("pointerdown",e=>{
+      if(!e.isPrimary || e.button!==0 || !available()){reset();return;}
+      if(pdf && (!el("reader").classList.contains("comicPage") || e.target.closest(".pdfTextLayer span")))return;
+      const source=frame();
+      if(!source)return;
+      const p={x:e.clientX,y:e.clientY,id:e.pointerId,source,time:performance.now()};
+      const twice=pending && pending.source===source && distance(p,pending)<36;
+      reset();
+      press={...p,twice};
+      if(!pdf){
+        surface.setPointerCapture(e.pointerId);
+        hold=setTimeout(()=>{
+          reset();
+          if(available() && source===frame())comicMagnifier.inspect(source,current.blob,p);
+        },550);
       }
-    };
-    box.ontouchmove = (e) => {
-      if (start && e.touches.length === 2) {
-        e.preventDefault();
-        size((base * distance(e.touches)) / start);
+    });
+    surface.addEventListener("pointermove",e=>{
+      if(press?.id!==e.pointerId)return;
+      if(distance(press,{x:e.clientX,y:e.clientY})>12){
+        clearTimeout(hold);press.moved=true;
       }
-    };
-    box.ontouchend = (e) => {
-      if (start) {
-        start = 0;
-        lastTap = 0;
+    });
+    surface.addEventListener("pointercancel",reset);
+    surface.addEventListener("pointerup",e=>{
+      const from=press;
+      cancelPress();
+      if(!from || from.id!==e.pointerId || from.source!==frame() || !available())return;
+      const dx=e.clientX-from.x,dy=e.clientY-from.y;
+      if(!pdf && Math.abs(dx)>30 && Math.abs(dx)>Math.abs(dy)){
+        host.step(-Math.sign(dx)*direction());
         return;
       }
-      if (!e.touches.length) {
-        const now = Date.now();
-        if (now - lastTap < 300) size(scale > 1 ? 1 : 2);
-        lastTap = now;
+      if(from.moved || Math.hypot(dx,dy)>12 || performance.now()-from.time>360 ||
+         (window.visualViewport?.scale || 1)>1.02)return;
+      if(from.twice){
+        comicMagnifier.inspect(from.source,pdf?null:current.blob,from);
+        return;
       }
-    };
-    img.ondblclick = () => size(scale > 1 ? 1 : 2);
-    el("comicLarger").onclick = () => size(scale * 1.5);
-    el("comicSmaller").onclick = () => size(scale / 1.5);
-    dialog.onclose = () => {
-      URL.revokeObjectURL(img.src);
-      box.replaceChildren();
-    };
-    size(1);
+      const focus=readingGestures.focused();
+      pending={...from,timer:setTimeout(()=>{
+        pending=null;
+        if(pdf || !available() || focus!==readingGestures.focused() || frame()!==from.source)return;
+        const r=surface.getBoundingClientRect(), x=(from.x-r.left)/r.width;
+        if(focus && x>.28 && x<.72)readingGestures.reveal();
+        else host.step((x<.5?-1:1)*direction());
+      },310)};
+    });
   }
   function init(config) {
     host = config;
     area().innerHTML = `<div class="comicTools"><label>翻页方向<select id="comicDirection"><option value="ltr">从左向右</option><option value="rtl">从右向左</option></select></label>
     <label>图页<input id="comicNumber" type="number" min="1"></label><button id="comicGo">跳页</button><button id="comicZoom">放大图页</button></div>
-    <button type="button" id="comicSurface" aria-label="点图页两侧翻页，长按放大"></button>
-    <dialog id="comicZoomDialog" aria-label="查看漫画大图"><div class="comicTools"><button id="comicSmaller">缩小</button><span id="comicScale"></span><button id="comicLarger">放大</button><button id="comicClose">关闭大图</button></div><div id="comicZoomArea"></div></dialog>`;
+    <button type="button" id="comicSurface" aria-label="点图页两侧翻页，双击或长按放大"></button>`;
+    comicMagnifier.init();
     const pref = localStorage.getItem("reader.comic.direction");
     if (pref === "rtl") el("comicDirection").value = pref;
     el("comicDirection").onchange = () =>
@@ -181,53 +346,13 @@ const comicReader = (() => {
         host.go(n - 1);
       else host.error("请输入已收录范围内的页码。");
     };
-    el("comicZoom").onclick = zoom;
-    el("comicClose").onclick = () => el("comicZoomDialog").close();
-    const surface = el("comicSurface");
-    let pointer = null,
-      timer;
-    function reset() {
-      clearTimeout(timer);
-      pointer = null;
-    }
-    surface.onpointerdown = (e) => {
-      reset();
-      if (!e.isPrimary || e.button !== 0) return;
-      pointer = { x: e.clientX, y: e.clientY };
-      surface.setPointerCapture(e.pointerId);
-      timer = setTimeout(() => {
-        reset();
-        zoom();
-      }, 550);
-    };
-    surface.onpointermove = (e) => {
-      if (
-        pointer &&
-        Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > 12
-      )
-        clearTimeout(timer);
-    };
-    surface.onpointercancel = reset;
-    surface.oncontextmenu = (e) => e.preventDefault();
-    surface.onpointerup = (e) => {
-      if (!pointer) return;
-      const dx = e.clientX - pointer.x,
-        dy = e.clientY - pointer.y;
-      reset();
-      if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) return;
-      const bounds = surface.getBoundingClientRect();
-      if(readingGestures.focused() && Math.abs(dx)<12 && Math.abs(dy)<12 &&
-          e.clientX>bounds.left+bounds.width*.28 && e.clientX<bounds.right-bounds.width*.28){
-        readingGestures.reveal();return;
-      }
-      const side =
-        Math.abs(dx) > 30
-          ? -Math.sign(dx)
-          : e.clientX < bounds.left + bounds.width / 2
-            ? -1
-            : 1;
-      host.step(side * direction());
-    };
+    const surface=el("comicSurface");
+    const zoom=()=>{if(current)comicMagnifier.open(current.image,current.blob);};
+    el("comicZoom").onclick=zoom;
+    bind(surface,false);
+    bind(el("pdfScroll"),true);
+    surface.oncontextmenu=e=>e.preventDefault();
+    document.addEventListener("visibilitychange",reset);
     surface.onclick = (e) => {
       if (e.detail === 0) zoom();
     };
@@ -430,6 +555,16 @@ const comicPage = (() => {
         move(id("pdfOriginalTools"),sheet,true);
         move(id("pdfJump"),sheet,true);
       }
+    }
+    if(mode==="pdf"){
+      const zoom=document.createElement("button");
+      zoom.type="button";
+      zoom.id="comicPdfZoom";
+      zoom.textContent="放大图页";
+      zoom.title="也可在图页上双击放大";
+      zoom.onclick=()=>comicMagnifier.open(id("pdfScroll").querySelector("canvas"));
+      id("pdfOriginalTools").append(zoom);
+      undo.push(()=>zoom.remove());
     }
     if(mode==="image")move(id("comicReader").querySelector(":scope > .comicTools"),sheet,true);
     const dismiss=document.createElement("button");

@@ -125,6 +125,18 @@ def exercise(root, args):
         wait_for(lambda: visible("第002话") and visible("连读"), "return to second PDF")
         assert position(1)[:2] == (second, None)
         print("PASS Android same-page restoration and adjacent PDF buttons", flush=True)
+        width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+        point = [str(width//2), str(height//2)]
+        before = position(1)
+        adb("shell", "input", "tap", *point)
+        adb("shell", "input", "tap", *point)
+        wait_for(lambda: visible("关闭大图"), "single PDF double tap")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        time.sleep(.4)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: visible("连读") and not visible("关闭大图"), "dismiss single page zoom")
+        assert position(1) == before
+        print("PASS Android PDF inspection, volume key guard, Back and unchanged progress", flush=True)
         key = "KEYCODE_VOLUME_UP" if second else "KEYCODE_VOLUME_DOWN"
         adb("shell", "input", "keyevent", key)
         wait_for(lambda: position(1)[:2] == (1-second, None), "paged volume turn")
