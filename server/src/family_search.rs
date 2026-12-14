@@ -95,24 +95,35 @@ FROM audio_chapters c JOIN audio_books b ON b.id=c.book LEFT JOIN media_class_la
 // A series-name search opens the most recently watched available episode (otherwise the first).
 // More specific queries list individual matching episodes with their season and episode number.
 const VIDEO_CTE: &str = "WITH live AS (
- SELECT v.*,p.updated_at,
+ SELECT v.*,p.position_ms,p.duration_ms,coalesce(h.sequence,0) AS watched,
+        CASE WHEN v.group_id IS NOT NULL THEN coalesce(nullif(v.label,''),nullif(v.edition,''),v.title)
+             WHEN v.series_key IS NOT NULL THEN coalesce(v.season_name,CASE WHEN v.season=0 THEN '特别篇' ELSE '第 '||v.season||' 季' END)||' 第 '||v.episode||' 集'
+             ELSE v.edition END AS caption,
         CASE WHEN v.group_id IS NOT NULL THEN 'film/'||v.group_id ELSE 'series/'||v.series_key END AS family,
         coalesce(v.group_title,v.series) AS family_title
  FROM video_editions v LEFT JOIN video_progress p ON p.video=v.id AND p.user_id=?1
+ LEFT JOIN watch_history h ON h.video=v.id AND h.user_id=?1
  WHERE EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id)
+ AND NOT EXISTS(SELECT 1 FROM archived_media a WHERE a.kind='videos' AND a.item=v.id)
 ), matches AS (
  SELECT live.*, family IS NOT NULL AND NOT EXISTS(
      SELECT 1 FROM json_each(?2) term WHERE instr(lower(family_title),lower(term.value))=0
  ) AS family_match FROM live
+), totals AS (
+ SELECT family,count(*) AS copies,count(DISTINCT coalesce(season_name,season)) AS seasons,
+        count(DISTINCT json_array(coalesce(season_name,season),episode)) AS episodes
+ FROM matches WHERE family_match GROUP BY family
 ), grouped AS (
- SELECT matches.*, row_number() OVER(PARTITION BY family ORDER BY updated_at DESC,position,season,season_name,episode,sort_order,id) AS pick,
-        count(*) OVER(PARTITION BY family) AS copies FROM matches WHERE family_match
+ SELECT matches.*, row_number() OVER(PARTITION BY family ORDER BY watched DESC,position,
+        season_name IS NOT NULL,season,season_name,episode,sort_order,id) AS pick
+ FROM matches WHERE family_match
 )";
 const VIDEOS: &str = "
 SELECT v.id,v.family_title AS title,CASE WHEN v.group_id IS NULL THEN 'series' ELSE 'film' END AS type,
-       CASE WHEN v.group_id IS NULL THEN printf('%d 部影片',v.copies) ELSE printf('%d 个可播放版本',v.copies) END AS detail,
-       '' AS format,NULL AS parent,v.family_title AS keywords,0 AS secondary
-FROM grouped v WHERE v.pick=1
+       CASE WHEN v.group_id IS NULL THEN printf('%d 季 · %d 集',t.seasons,t.episodes) ELSE printf('%d 个版本',t.copies) END AS detail,
+       '' AS format,NULL AS parent,v.family_title AS keywords,0 AS secondary,
+       v.family,1 AS whole,v.caption,v.position_ms,v.duration_ms
+FROM grouped v JOIN totals t ON t.family=v.family WHERE v.pick=1
 UNION ALL
 SELECT v.id,v.title,CASE WHEN v.series_key IS NULL OR v.group_id IS NOT NULL THEN 'film' ELSE 'episode' END,
        CASE WHEN v.group_id IS NOT NULL THEN v.group_title||' · '||coalesce(nullif(v.label,''),v.edition,v.title)
@@ -121,7 +132,7 @@ SELECT v.id,v.title,CASE WHEN v.series_key IS NULL OR v.group_id IS NOT NULL THE
        '',NULL,v.title||' '||v.file_title||' '||v.genre||' '||coalesce(v.year,'')||' '||coalesce(v.edition,'')||
        ' '||coalesce(k.label,'')||' '||coalesce(v.group_title,'')||' '||coalesce(v.label,'')||
        ' '||coalesce(v.series||' '||coalesce(v.season_name,'第'||v.season||'季')||' 第'||v.episode||'集 '||printf('S%02dE%02d',v.season,v.episode),''),
-       0
+       0,v.family,0,v.caption,v.position_ms,v.duration_ms
 FROM matches v LEFT JOIN media_class_labels k ON k.kind='videos' AND k.item=v.id AND k.digest=v.id WHERE NOT v.family_match";
 
 impl Kind {
@@ -157,16 +168,29 @@ impl Kind {
             Self::Nasworks => ("", NAS_WORKS),
         };
         let join = if prefix.is_empty() { "WITH" } else { "," };
+        // Keep the original hit identity and add only this account's playback
+        // information. The family key stays stable when another episode wins.
+        let playback = if matches!(self, Self::Videos) {
+            ",family,whole,caption,position_ms,duration_ms"
+        } else {
+            ""
+        };
         let sql=format!("{prefix} {join} items AS ({body})
-            SELECT id,title,type,detail,format,parent FROM items
+            SELECT id,title,type,detail,format,parent{playback} FROM items
             WHERE NOT EXISTS(SELECT 1 FROM json_each(?2) term WHERE instr(lower(keywords),lower(term.value))=0)
             ORDER BY CASE WHEN lower(title)=lower(?3) THEN 0 WHEN instr(lower(title),lower(?3))=1 THEN 1
                           WHEN instr(lower(title),lower(?3))>0 THEN 2 ELSE 3 END,
                      secondary,title COLLATE NOCASE,title,type,id LIMIT ?4 OFFSET ?5");
         let mut statement = db.prepare_cached(&sql)?;
         let rows=statement.query_map(params![uid,terms,phrase,PAGE+1,offset],|r|{
-            Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,
-                      "detail":r.get::<_,String>(3)?,"format":r.get::<_,String>(4)?,"parent":r.get::<_,Option<String>>(5)?}))
+            let mut hit=json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,
+                      "detail":r.get::<_,String>(3)?,"format":r.get::<_,String>(4)?,"parent":r.get::<_,Option<String>>(5)?});
+            if matches!(self,Self::Videos) {
+                hit["watch"]=json!({"family":r.get::<_,Option<String>>(6)?,"whole":r.get::<_,bool>(7)?,
+                    "caption":r.get::<_,Option<String>>(8)?,"positionMs":r.get::<_,Option<i64>>(9)?,
+                    "durationMs":r.get::<_,Option<i64>>(10)?});
+            }
+            Ok(hit)
         })?;
         let mut items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         let next = (items.len() > PAGE as usize)

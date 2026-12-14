@@ -16,6 +16,7 @@ function clockTime(ms) {
 }
 
 async function listVideos() {
+  if(!$("familyResults").hidden)return filmLibrary.refreshHit();
   const account = token;
   const result = await api("/videos");
   if (token !== account || $("videos").hidden) return;
@@ -402,7 +403,8 @@ async function compatibleVideo(s) {
     }
   }
 }
-async function openVideo(video, autoplay = false, replay = false, fromSearch = watching?.fromSearch || false) {
+async function openVideo(video, autoplay = false, replay = false,
+  fromSearch = watching?.fromSearch || !$("familyResults").hidden, knownRows = null) {
   if (video.favorite === undefined) {
     const [current] = await api("/videos?"+new URLSearchParams({id:video.id}));
     if (!current?.available) throw Error("影片已移出当前库，请刷新。");
@@ -410,12 +412,12 @@ async function openVideo(video, autoplay = false, replay = false, fromSearch = w
   }
   const fromShelf = watching?.fromShelf || !$("collection").hidden;
   const catalog = video.series && (fromSearch || fromShelf || !videoCatalog.some(v => v.id === video.id))
-    ? await api("/videos?"+new URLSearchParams({series:video.series.id})) : videoCatalog;
+    ? knownRows || await api("/videos?"+new URLSearchParams({series:video.series.id})) : videoCatalog;
   filmLibrary.closeWork();
   const previous=watching;
   const account=token;
   const player = document.createElement("video");
-  const editions = video.versionGroup ? await api("/videos?"+new URLSearchParams({group:video.versionGroup.id})) : [];
+  const editions = video.versionGroup ? knownRows || await api("/videos?"+new URLSearchParams({group:video.versionGroup.id})) : [];
   const preparing = ["video/x-matroska","video/quicktime"].includes(video.mime);
   const cancel = $("cancelVideoPrepare");
   const placeholder=document.createComment("prepare control");

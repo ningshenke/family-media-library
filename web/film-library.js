@@ -74,13 +74,13 @@ function mediaThumbnails(urlFor,selector) {
 
 const filmPosters = (()=>{
   const covers=mediaThumbnails(id=>"/videos/"+id+"/poster",".filmArt");
-  function art(item, title, wide=false) {
+  function art(item, title, wide=false, manager=covers) {
     const box = element("span","","filmArt" + (wide ? " wideArt" : ""));
     box.setAttribute("aria-hidden","true");
     const style = parseInt(item.id.slice(0,7),16) % 6;
     box.dataset.style = String(style);
     if (!wide) box.append(element("span",title,"posterName"));
-    if (item.available) { covers.observe(box,item.id); }
+    if (item.available) { manager.observe(box,item.id); }
     return box;
   }
   return {art, clear:covers.clear, detach:covers.detach};
@@ -129,6 +129,45 @@ const filmLibrary = (() => {
     return openVideo(next || work.best,true,true);
   }
 
+  // Resolve group membership from the current catalog. A series or grouped
+  // film follows the member's history, a specific episode or cut keeps its ID.
+  let searchDetail=null;
+  async function searchWork(hit){
+    const family=hit.watch?.family;
+    const filter=family?.startsWith("series/") ? {series:family.slice(7)} :
+      family?.startsWith("film/") ? {group:family.slice(5)} : {id:hit.id};
+    const rows=await api("/videos?"+new URLSearchParams(filter));
+    const first=rows[0];
+    if(!first || (family || "file/"+hit.id)!==keyOf(first))
+      throw Error("影片分组已变化，请重新搜索。");
+    const work=describe(keyOf(first),rows,"");
+    if(!work.best)throw Error("影片已移出当前库，请重新搜索。");
+    if(!hit.watch?.whole){
+      work.target=rows.find(v=>v.id===hit.id && v.available);
+      if(!work.target)throw Error("这一集或版本已移出当前库，请重新搜索。");
+      work.match=[work.target];
+    }
+    return work;
+  }
+  function playbackTarget(work){
+    if(work.target)return work.target;
+    const next=work.series && finishedVideo(work.best) && followingEpisode(work.rows,work.best);
+    return next || work.best;
+  }
+  async function playHit(hit){
+    const work=await searchWork(hit);
+    return openVideo(playbackTarget(work),true,true,true,work.rows);
+  }
+  async function showHit(hit,updating=false){
+    const work=await searchWork(hit);
+    if($("familyResults").hidden || (updating && (hit!==searchDetail || !$("filmWork").open)))return;
+    searchDetail=hit;
+    openWork(work,updating);
+  }
+  function refreshHit(){
+    return searchDetail ? showHit(searchDetail,true) : null;
+  }
+
   function episodeRow(v,variant,match,expanded) {
     const row=element("div","","filmEpisode");
     const number="第 "+v.series.episode+" 集";
@@ -158,8 +197,10 @@ const filmLibrary = (() => {
     toggle.append(room.icon("dots"));
     const controls=element("div","","actions");
     controls.append(videoVersions.favoriteControl("本集",v.favorite,"video",v.id));
-    if (user.admin) controls.append(button("整理版本",()=>videoVersions.edit(v)));
-    controls.append(button(user.admin ? "编辑影片资料" : "影片资料",()=>videoMetadata.open(v)));
+    if(!searchDetail){
+      if (user.admin) controls.append(button("整理版本",()=>videoVersions.edit(v)));
+      controls.append(button(user.admin ? "编辑影片资料" : "影片资料",()=>videoMetadata.open(v)));
+    }
     menu.append(toggle,controls);
     row.append(line,menu);
     if(match) row.classList.add("filmMatch");
@@ -203,8 +244,8 @@ const filmLibrary = (() => {
       .filter(Boolean).join(" · ");
     const controls=element("div","","workButtons");
     if(work.best){
-      const next=work.series && finishedVideo(v) && followingEpisode(work.rows,v);
-      const target=next || v;
+      const target=playbackTarget(work);
+      const next=!work.target && target!==v;
       const label=target.series?seasonLabel(seasonOf(target))+" 第 "+target.series.episode+" 集":
         target.versionGroup?videoVersions.label(target):"";
       const verb=finishedVideo(target)?"重新观看":target.progress.positionMs?"继续观看":next?"播放下一集":"播放";
@@ -230,13 +271,14 @@ const filmLibrary = (() => {
       videoVersions.favoriteControl("影片",v.favorite,"video",v.id);
     favorite.className="workFavorite";
     controls.append(favorite);content.append(controls);
-    if(!work.series)describeFilm(v,content);
+    if(!work.series)describeFilm(work.target || v,content);
   }
 
   function openWork(work, updating=false) {
     const dialog=$("filmWork"), content=$("filmWorkContent");
     const expanded=new Set([...content.querySelectorAll("details[open]")].map(node=>node.dataset.key));
     const scroll=updating ? dialog.scrollTop : 0;
+    dialog.classList.toggle("searchWork",!!searchDetail);
     selected=work.key;
     detailsRequest?.abort();
     content.replaceChildren();
@@ -254,14 +296,16 @@ const filmLibrary = (() => {
         play:v=>action(()=>openVideo(v,true,true))
       });
     } else if (work.versions) {
-      if (work.match.length<work.rows.length) expanded.add("versions/"+work.versions.id);
-      content.append(videoVersions.card(work.rows,expanded));
+      if (work.match.length<work.rows.length || searchDetail) expanded.add("versions/"+work.versions.id);
+      content.append(videoVersions.card(work.rows,expanded,!!searchDetail));
     } else {
       const v=work.rows[0], file=element("div","","workFile");
       const format={"video/x-matroska":"MKV","video/quicktime":"MOV"}[v.mime] || v.mime.slice(6).toUpperCase();
       file.append(element("span",format+" · "+(v.size/1048576).toFixed(1)+" MiB","meta"));
-      if(user.admin)file.append(button("整理版本",()=>videoVersions.edit(v)));
-      file.append(button(user.admin?"编辑影片资料":"影片资料",()=>videoMetadata.open(v)));
+      if(!searchDetail){
+        if(user.admin)file.append(button("整理版本",()=>videoVersions.edit(v)));
+        file.append(button(user.admin?"编辑影片资料":"影片资料",()=>videoMetadata.open(v)));
+      }
       content.append(file);
     }
     if (!dialog.open) dialog.showModal();
@@ -271,7 +315,7 @@ const filmLibrary = (() => {
   function closeWork() {
     if ($("filmWork").open) $("filmWork").close();
     detailsRequest?.abort();
-    detailsRequest=episodeState=selected=null;
+    detailsRequest=episodeState=selected=searchDetail=null;
     filmPosters.detach($("filmHero"));
     $("filmHero").querySelector(".filmArt")?.remove();
     for(const id of ["filmWorkContent","filmWorkTitle","filmWorkMeta"])$(id).replaceChildren();
@@ -484,5 +528,5 @@ const filmLibrary = (() => {
     };
     new MutationObserver(task).observe($("videoTasks"),{childList:true});
   }
-  return {init,reset,leave,enter,remember,restore,scan,draw,history,historyControls,closeWork,playFromHome};
+  return {init,reset,leave,enter,remember,restore,scan,draw,history,historyControls,closeWork,playFromHome,playHit,showHit,refreshHit};
 })();

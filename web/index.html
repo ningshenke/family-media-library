@@ -661,6 +661,11 @@
         <div id="audioList"></div>
         </div>
       </section>
+      <dialog id="filmWork" aria-labelledby="filmWorkTitle">
+        <button id="closeFilmWork" aria-label="关闭影片详情" data-icon="close"></button>
+        <div id="filmHero"><h2 id="filmWorkTitle"></h2><div id="filmWorkMeta"></div></div>
+        <div id="filmWorkContent"></div>
+      </dialog>
       <section id="videos" hidden>
         <div class="filmHead">
           <h1>影视</h1>
@@ -760,11 +765,6 @@
           </select>
         </div>
         <div id="videoList"></div>
-        <dialog id="filmWork" aria-labelledby="filmWorkTitle">
-          <button id="closeFilmWork" aria-label="关闭影片详情" data-icon="close"></button>
-          <div id="filmHero"><h2 id="filmWorkTitle"></h2><div id="filmWorkMeta"></div></div>
-          <div id="filmWorkContent"></div>
-        </dialog>
         <dialog id="versionEditor" aria-labelledby="versionHeading">
           <h2 id="versionHeading">整理影片版本</h2>
           <label>合并后的片名<input id="versionTitle" maxlength="160"></label>

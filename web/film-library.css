@@ -51,14 +51,14 @@
 .filmPlay { position:absolute; right:18px; bottom:30px; width:48px; height:48px; border-radius:50%; background:white; display:grid; place-items:center; }
 .filmResume:enabled:hover .filmPlay { background:#cbfbe5; }
 .filmPlay svg { width:25px; fill:#105347; }
-#videos progress {
+:is(#videos,#filmWork) progress {
   appearance:none; border:0; position:absolute; height:4px; background:#ffffff5e; width:100%; left:0; bottom:0;
   border-radius:4px; color:#82edc7; overflow:hidden;
 }
 #videos .filmResume progress { width:calc(100% - 40px); bottom:15px; left:20px; }
-#videos progress::-webkit-progress-bar { background:transparent; }
-#videos progress::-webkit-progress-value { background:currentColor; }
-#videos progress::-moz-progress-bar { background:currentColor; }
+:is(#videos,#filmWork) progress::-webkit-progress-bar { background:transparent; }
+:is(#videos,#filmWork) progress::-webkit-progress-value { background:currentColor; }
+:is(#videos,#filmWork) progress::-moz-progress-bar { background:currentColor; }
 #filmHistoryNav { justify-content:flex-end; font-size:13px; color:var(--muted); margin-top:5px; }
 #filmHistoryNav button { background:none; padding:0; border:0; min-width:40px; font-size:22px; }
 #filmHistoryNav #watchMore { margin-right:auto; color:var(--accent); font-size:14px; }
@@ -260,4 +260,70 @@
 @media(max-width:356px) {
   #videoList { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #filmFilters { gap:10px; }
+}
+
+/* Shared search results. Keep a separate target for choosing a season or
+   edition so that the title still opens the viewer in one tap. */
+#familyGroups li.videoHit {
+  grid-template-columns:56px minmax(0,1fr) auto; grid-template-rows:auto auto auto;
+  gap:3px 13px; padding:14px;
+}
+#familyGroups .videoPoster {
+  grid-area:1/1/4/2; align-self:center; width:56px; height:79px; position:relative;
+  overflow:hidden; border-radius:8px; background:#182e31;
+}
+#familyGroups .videoPoster .posterName { display:none; }
+#familyGroups .videoPoster progress {
+  position:absolute; bottom:0; left:0; width:100%; height:4px; background:#ffffff50;
+  color:#85f0cc; margin:0; border:0; display:block;
+}
+#familyGroups .videoPoster progress::-webkit-progress-bar { background:#ffffff50; }
+#familyGroups .videoPoster progress::-webkit-progress-value { background:#85f0cc; }
+#familyGroups .videoHit button:first-of-type { display:block; }
+#familyGroups .videoHit button:first-of-type::after { z-index:1; }
+#familyGroups .videoHit .hitResume {
+  grid-area:3/2; align-self:start; min-width:0; color:var(--accent); line-height:1.5;
+  display:flex; gap:4px; font-size:13px; font-weight:550; overflow-wrap:anywhere;
+}
+#familyGroups .hitResume svg { height:14px; width:14px; margin-top:3px; fill:currentColor; }
+#familyGroups .videoHit .chooseVideo {
+  grid-area:1/3/4/4; display:flex; flex-direction:column; align-items:center; align-self:center;
+  justify-content:center; font-size:13px; min-width:50px; min-height:56px; gap:4px;
+  background:#eef4f0; color:var(--accent); font-weight:550; border-radius:12px;
+  position:relative; z-index:2;
+}
+#familyGroups .chooseVideo svg { width:19px; height:19px; }
+#familyGroups .videoHit .chooseVideo:hover { background:#dfebe5; }
+#familyGroups .chooseVideo::after { display:none; }
+#familyGroups .chooseVideo svg[data-dots] { stroke-width:3.5; }
+#filmWork .workSeasons:has(.episodeFind input[hidden]) {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px;
+}
+#filmWork .episodeFind:has(input[hidden]) { margin:0; }
+#filmWork .workSeasons:has(.episodeFind input[hidden]) .seasonTabs button { padding-inline:10px; }
+#filmWork.searchWork .versionRow {
+  display:flex; align-items:center; gap:8px; padding:7px 0; border-top:1px solid var(--line);
+}
+#filmWork.searchWork .versionRow button {
+  display:flex; align-items:center; justify-content:center; margin:0; min-height:46px;
+  border:none; background:transparent; color:var(--accent); padding:4px;
+}
+#filmWork.searchWork .versionRow button:hover { background:var(--soft); }
+#filmWork.searchWork .versionRow svg {
+  flex:none; width:21px; height:21px; stroke:currentColor; fill:none; stroke-width:1.6;
+}
+#filmWork.searchWork .versionRow .playCut { flex:1; gap:9px; text-align:left; justify-content:start; }
+#filmWork.searchWork .playCut span { display:grid; gap:3px; overflow-wrap:anywhere; }
+#filmWork.searchWork .playCut strong { color:var(--ink); font-size:16px; }
+#filmWork.searchWork .playCut small { color:var(--muted); font-size:13px; }
+#filmWork.searchWork .versionRow [aria-pressed] { flex:none; width:44px; }
+#filmWork.searchWork .versionRow :is(.playCut,[aria-pressed=true]) svg { fill:currentColor; }
+@media(max-width:480px){
+  #familyGroups li.videoHit { gap:3px 10px; padding:12px; }
+}
+@media(max-width:360px){
+  #familyGroups li.videoHit { grid-template-columns:45px minmax(0,1fr) auto; gap:2px 8px; padding:10px; }
+  #familyGroups .videoHit .chooseVideo { min-width:44px; }
+  #familyGroups .videoPoster { width:45px; height:68px; }
+  #familyGroups .videoHit :is(.hitResume,.meta) { font-size:12px; }
 }

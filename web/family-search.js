@@ -75,7 +75,71 @@ const familySearch = (() => {
       await listening.openSearch(hit);
     }
   }
+  let posters;
+  function videoResult(hit,index,offset){
+    const li=element("li","","videoHit");
+    const art=element("span","","videoPoster");
+    const info=element("span","","meta");
+    const pos=element("span","","hitResume");
+    const link=button(hit.title,()=>start(false));
+    const choose=button("",()=>start(true),"chooseVideo");
+    const family=hit.watch.family;
+    const caption=family?.startsWith("series/") ? "选集" : family ? "版本" : "详情";
+    choose.append(room.icon(caption==="选集"?"grid":caption==="版本"?"list":"dots"),caption);
+    if(!family)choose.querySelector("svg").dataset.dots="";
+    choose.setAttribute("aria-haspopup","dialog");
+    choose.setAttribute("aria-label",caption+" · "+hit.title);
+    info.id="hit-videos-"+index;
+    pos.id=info.id+"-resume";
+    link.setAttribute("aria-describedby",info.id+" "+pos.id);
+    li.append(art,link,info,pos,choose);
+    function paint(){
+      const w=hit.watch;
+      const type=types[hit.type];
+      info.textContent=[type,hit.detail].filter(Boolean).join(" · ");
+      const done=w.durationMs>0 && w.positionMs===w.durationMs;
+      const position=done?"已看完":w.positionMs ? "看至 "+clockTime(w.positionMs) : "";
+      // Exact episode/cut names are already included in their details.
+      const line=[w.whole && w.caption,position].filter(Boolean).join(" · ");
+      pos.replaceChildren(room.icon("play"),element("span",line || "播放"));
+      posters.detach(art);
+      const poster=filmPosters.art({id:hit.id,available:true},hit.title,false,posters);
+      art.replaceChildren(poster);
+      if(w.durationMs && w.positionMs){
+        const meter=element("progress","");
+        meter.max=w.durationMs;meter.value=w.positionMs;
+        meter.setAttribute("aria-hidden","true");
+        art.append(meter);
+      }
+    }
+    async function refresh(signal){
+      try{
+        const params=new URLSearchParams({q:query,kind:"videos",offset});
+        const data=await api("/library-search?"+params,"GET",undefined,signal);
+        if(signal.aborted || !link.isConnected)return;
+        const next=data.groups[0].items.find(v=>hit.watch.whole ?
+          v.watch?.whole && v.watch.family===family : !v.watch?.whole && v.id===hit.id);
+        if(!next){
+          link.disabled=choose.disabled=true;
+          pos.textContent="片库已变化，请重新搜索";
+          return;
+        }
+        hit=next;paint();
+      }catch(e){
+        if(!signal.aborted)pos.textContent="进度未刷新 · "+e.message;
+      }
+    }
+    function start(details){
+      lastButton=details?choose:link;
+      refreshLast=refresh;
+      returnY=window.scrollY;
+      return details?filmLibrary.showHit(hit):filmLibrary.playHit(hit);
+    }
+    paint();
+    return li;
+  }
   function row(hit,kind,index,offset=0) {
+    if(kind==="videos" && hit.watch)return videoResult(hit,index,offset);
     const li=element("li","");
     const link=button(hit.title,async()=>{
       lastButton=link;
@@ -116,6 +180,7 @@ const familySearch = (() => {
   }
 
   function clearGroups(){
+    posters?.clear();
     $("familyGroups").replaceChildren();
     $("familyKinds").replaceChildren();
     $("familyKinds").hidden=true;
@@ -246,6 +311,7 @@ const familySearch = (() => {
     else $("familyQuery").focus();
   }
   function init(){
+    posters=mediaThumbnails(id=>"/videos/"+id+"/poster",".filmArt");
     const originButton=()=>Array.from($("navigation").querySelectorAll("[data-view]")).find(b=>b.dataset.view===origin);
     $("backFamilySearch").onclick=()=>{
       if(busy)return;
