@@ -47,7 +47,7 @@ async page=>{
     check(await tiles.count()===7 && await id("watchRecent").isHidden(),"movie filter");
     await click(button(id("filmFilters"),"剧集"));
     check(await tiles.count()===2,"series filter");
-    await click(id("findFilm"));await id("filmQuery").fill("S02E02");
+    await id("familyQuery").fill("S02E02");
     check(await tiles.count()===1,"episode search");
     await click(tiles.locator(".filmPoster"));
     check(await work.locator(".filmMatch").count()===1 && await work.locator(".filmMatch").isVisible(),"match hidden");
@@ -57,7 +57,7 @@ async page=>{
     await click(button(work,"收藏本集"));
     check(await work.locator(".filmMatch").innerText().then(t=>t.includes("已收藏")),"lost episode favorite");
     await click(button(work,"收藏剧集"));await click(id("closeFilmWork"));
-    await click(id("clearFilmSearch"));await click(id("favoriteVideosOnly"));
+    await id("familyQuery").fill("");await click(id("favoriteVideosOnly"));
     check(await tiles.count()===1,"favorites only");
     await click(tiles.locator(".filmPoster"));
     check(await work.locator(".seasonTabs button").count()===2,"missing seasons after filtering");

@@ -545,7 +545,7 @@ async function openVideo(video, autoplay = false, replay = false,
   watching = s;
   listening.pauseForMedia();
   activityMeter.attach(player,"video",video.id);
-  $("backVideo").textContent = fromSearch ? "← 返回搜索结果" : fromShelf ? "← 返回首页" : "← 返回视频库";
+  $("backVideo").textContent = fromSearch ? "← 返回搜索结果" : fromShelf ? "← 返回首页" : "← 返回影视";
   $("watchTitle").textContent = [video.versionGroup?.title || video.title,video.versionGroup ? videoVersions.label(video) : video.edition].filter(Boolean).join(" · ");
   if(video.series && /[. _-]S\d+E\d+$/i.test(video.title))$("watchTitle").textContent=video.series.title;
   videoVersions.player(video,editions);

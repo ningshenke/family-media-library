@@ -1,5 +1,5 @@
 /* Browsing, playback history and grouped local films. */
-.filmHead, .filmTitles, #filmSearch, #filmFilters {
+.filmHead, .filmTitles, #filmFilters {
   display:flex; align-items:center; gap:8px;
 }
 .filmHead h1,.filmTitles h2 { margin:0 auto 0 0; font-family:inherit; font-weight:700; }
@@ -11,8 +11,6 @@
 .filmHead > [aria-expanded=true] { background:var(--soft); color:var(--accent); }
 .filmHead > [data-icon] svg,#filmOptions summary svg { width:22px; height:22px; }
 #filmOptions summary svg { stroke-width:3.4; }
-#filmSearch { margin-top:8px; }
-#filmQuery { flex:1; max-width:none; height:44px; }
 #filmFilters { gap:clamp(8px,4.2vw,32px); margin:6px 0 10px; border-bottom:1px solid var(--line); }
 #filmFilters :is(button,label) {
   position:relative; font:inherit; color:var(--muted); background:none; border:none; padding:0 2px;
@@ -408,7 +406,7 @@
 }
 
 /* First visit and the upload panel share a single upload entry. */
-#videos:has(#videoIntro:not([hidden])) :is(#findFilm,#filmFilters,.filmTitles),
+#videos:has(#videoIntro:not([hidden])) :is(#filmFilters,.filmTitles),
 #videos:has(#videoAdmin:not([hidden])) #videoIntro,
 #videos:has(#uploadFilms:not([hidden])) .filmHead #addFilm[aria-expanded=true] { display:none; }
 #videoIntro { text-align:center; padding:clamp(46px,10vh,104px) 6px; }

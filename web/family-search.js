@@ -10,6 +10,8 @@ const familySearch = (() => {
   const art={books:"library",comics:"shelf",videos:"videos",music:"music",audiobooks:"headset",nas:"folder",nasworks:"grid"};
   function reset() {
     activeTrack=null;
+    media=mediaOrigin=null;
+    wide=false;
     expanded=searchingShelf=false;
     priorPick=null;
     request?.abort();
@@ -48,9 +50,83 @@ const familySearch = (() => {
     $("findBooks").hidden=true;
     $("roomBar").classList.toggle("bookLookup",local);
   }
+  // Use one field across the media tabs. The draft in the input is separate
+  // from the filter that produced the current list, especially on audio tabs.
+  let media=null, mediaOrigin=null, wide=false;
+  const localMedia=()=>media?.local && !wide;
+  function scopeLabel(){
+    const input=$("familyQuery"), toggle=$("mediaScope");
+    const target=media || (document.body.dataset.panel==="familyResults" && mediaOrigin);
+    const local=localMedia();
+    const label=local ? "搜索"+media.name : "搜索家庭库";
+    $("queryLabel").textContent=label;
+    $("familySearchForm").setAttribute("aria-label",label);
+    input.required=!local;
+    toggle.hidden=!target?.local;
+    if(target?.local){
+      input.placeholder=local ? media.hint : "搜索家庭库";
+      toggle.textContent=local ? "搜全库" : "搜"+target.name;
+    }
+  }
+  function mediaChanged(){
+    const panel=document.body.dataset.panel;
+    const previous=media;
+    media=panel==="videos" ?
+      {name:"片库",hint:"片名、剧名或集数",term:filmLibrary.term(),local:true,film:true} :
+      panel==="audioBooks" ? soundLibrary.lookup() : null;
+    wide=false;
+    if(media || previous)$("familyQuery").value=media?.local ? media.term : "";
+    if(media && !media.local)$("familyQuery").placeholder="搜索家庭库";
+    scopeLabel();
+  }
+  function searchLocal(term){
+    delete media.shortcutY;
+    if(media.film){
+      if(term===media.term)return;
+      filmLibrary.search(term);
+      media.term=term;
+    }else{
+      action(async()=>{
+        media.term=term;
+        await soundLibrary.search(term);
+      });
+    }
+  }
+  // The back button restores the original filter. A scope switch deliberately
+  // applies the edited family query to that same tab instead.
+  function returnToMedia(term){
+    const saved=mediaOrigin;
+    if(!saved)return;
+    action(async()=>{
+      if(saved.film){
+        filmLibrary.search(term ?? saved.term);
+        await showVideos();
+      }else{
+        const restore=term===undefined ? saved : {...saved,term,offset:0};
+        await listening.show(origin==="music",restore);
+      }
+      window.scrollTo(0,term===undefined ? saved.top : 0);
+    });
+  }
+  function switchMedia(){
+    if(busy)return;
+    const input=$("familyQuery"), term=input.value.trim();
+    if(!media)return returnToMedia(term);
+    wide=!wide;
+    scopeLabel();
+    if(wide){
+      if(term)$("familySearchForm").requestSubmit();
+      else input.focus();
+    }else{
+      input.value=term || media.term;
+      if(term && term!==media.term)searchLocal(term);
+      input.focus();
+    }
+  }
   function panelChanged(name) {
     expanded=false;
     bookScope();
+    mediaChanged();
     $("familySearchForm").hidden = !user || !["collection","videos","audioBooks","familyResults","sources"].includes(name);
     if (name !== "familyResults") request?.abort();
   }
@@ -425,7 +501,17 @@ const familySearch = (() => {
     else $("familyQuery").focus();
   }
   function init(){
-    const input=$("familyQuery"), submit=$("familySearchForm").querySelector("button");
+    const input=$("familyQuery"), submit=$("familySearchForm").querySelector("button[type=submit]");
+    $("mediaScope").onclick=switchMedia;
+    input.addEventListener("input",e=>{
+      if(localMedia() && media.film && !e.isComposing)searchLocal(input.value);
+    });
+    input.addEventListener("search",()=>{
+      if(localMedia() && !input.value && media.term)searchLocal("");
+    });
+    input.addEventListener("compositionend",()=>{
+      if(localMedia() && media.film)searchLocal(input.value);
+    });
     input.addEventListener("focus",()=>{
       if($("homeMark").hidden)return;
       expanded=true;
@@ -433,7 +519,7 @@ const familySearch = (() => {
     });
     // An empty magnifier opens search without a native "required" prompt.
     submit.addEventListener("click",event=>{
-      if(!input.value.trim()){
+      if(!input.value.trim() && !(localMedia() && media.term)){
         event.preventDefault();
         input.focus();
       }
@@ -460,6 +546,7 @@ const familySearch = (() => {
           if(!$("bookFind").hidden)$("search").focus({preventScroll:true});
         });
       }
+      if(mediaOrigin)return returnToMedia();
       originButton()?.click();
     };
     $("findOnShelf").onclick=()=>{
@@ -499,15 +586,28 @@ const familySearch = (() => {
     document.addEventListener("keydown",event=>{
       if((event.ctrlKey || event.metaKey) && event.key?.toLowerCase()==="k" &&
          !event.target.closest?.("textarea,[contenteditable=true],input:not(#familyQuery)") &&
-         (!$("homeMark").hidden || expanded) && !event.isComposing && !event.defaultPrevented &&
+         (!$("homeMark").hidden || expanded || media || !$("mediaScope").hidden) && !event.isComposing && !event.defaultPrevented &&
          !document.querySelector("dialog[open],.flyout[open],#moreViews[aria-expanded=true]")){
         event.preventDefault();
+        if(media && window.scrollY)media.shortcutY=window.scrollY;
         input.focus();
         input.select();
         return;
       }
       if(event.key!=="Escape" || event.isComposing || event.defaultPrevented ||
          document.querySelector("dialog[open],.flyout[open],#moreViews[aria-expanded=true]"))return;
+      if(media?.local && (wide || (event.target===input && input.value))){
+        event.preventDefault();
+        if(wide){
+          wide=false;
+          input.value=media.term;
+          scopeLabel();
+        }else{
+          input.value="";
+          searchLocal("");
+        }
+        return;
+      }
       const back=!$("closeFamilySearch").hidden ? $("closeFamilySearch") :
         !$("familyResults").hidden ? $("backFamilySearch") :
         !$("findBooks").hidden ? $("findBooks") : null;
@@ -516,9 +616,17 @@ const familySearch = (() => {
     $("familySearchForm").onsubmit=event=>{
       event.preventDefault();
       const term=$("familyQuery").value.trim();
+      if(localMedia()){
+        input.blur();
+        searchLocal(term);
+        return;
+      }
       if(!term){$("familyQuery").focus();return;}
       action(async()=>{
         if($("familyResults").hidden){
+          mediaOrigin=media && {
+            ...media,top:media.shortcutY ?? window.scrollY,offset:media.film ? 0 : soundLibrary.offset()
+          };
           origin=$("navigation").querySelector('[aria-current="page"]')?.dataset.view || "shelf";
           const label=origin==="shelf" && searchingShelf ? "书架" : originButton()?.textContent || "首页";
           $("backFamilySearch").replaceChildren(room.icon("left"),document.createTextNode("返回"+label));
@@ -528,10 +636,11 @@ const familySearch = (() => {
         clearTimeout(scanTimer);
         reading=null;
         panel("familyResults");
+        input.value=term;
         window.scrollTo(0,0);
         find(term);
       });
     };
   }
-  return {init,reset,panelChanged,back,bookScope,widen,playback,scoped:()=>searchingShelf,leaveShelf(){searchingShelf=false;priorPick=null;}};
+  return {init,reset,panelChanged,mediaChanged,back,bookScope,widen,playback,scoped:()=>searchingShelf,leaveShelf(){searchingShelf=false;priorPick=null;}};
 })();

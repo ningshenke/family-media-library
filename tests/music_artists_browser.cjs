@@ -6,7 +6,7 @@ async page=>{
   const screen=name=>page.screenshot({path:FIXTURE_DIRECTORY+"/artist"+name+".png"});
   const view=key=>click(page.locator('#soundTabs [data-pane="'+key+'"]'));
   const browse=name=>click(page.locator(".artistBrowse").filter({hasText:name}));
-  const find=async word=>{await el("musicQuery").fill(word);await click(el("musicSearch").locator("button"));};
+  const find=async word=>{await el("familyQuery").fill(word);await click(el("familySearchForm").locator("button[type=submit]"));};
   const titles=page.locator("#soundTracks .soundJump strong");
   const order=async (text)=>{
     await page.waitForFunction(t=>Array.from(document.querySelectorAll("#soundTracks .soundJump strong")).map(x=>x.textContent).join(",")===t,text);
@@ -49,14 +49,14 @@ async page=>{
     await click(el("closeSound"));
     await view("artists");
     stage="artists";
-    check(await el("musicQuery").inputValue()==="" && await page.locator(".artistTile").count()===5,"independent search");
+    check(await el("familyQuery").inputValue()==="" && await page.locator(".artistTile").count()===5,"independent search");
     await fit();
     await page.locator(".artistTile img").first().waitFor();
     await screen("List");
     await page.setViewportSize({width:1320,height:810});await screen("Desktop");
     await page.setViewportSize({width:390,height:844});
     await find("未标注");await browse("未标注艺人");await order("无名");await click(el("closeSound"));
-    await view("albums");check(await el("musicQuery").inputValue()==="四季","album query");
+    await view("albums");check(await el("familyQuery").inputValue()==="四季","album query");
     await view("artists");await find("林");await browse("林川");
     stage="album grouping";
     check(await titles.count()===5,"credits");

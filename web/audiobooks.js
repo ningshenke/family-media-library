@@ -463,9 +463,9 @@ const listening = (() => {
     await chapter(s, Math.max(0, at), at < 0 ? 0 : from.positionMs);
     if (active===s) nowPlaying.expand(origin);
   }
-  async function show(music=musicMode) {
+  async function show(music=musicMode,restore) {
     musicMode=music;
-    return soundLibrary.show(music);
+    return soundLibrary.show(music,restore);
   }
   function reset() {
     trackMetadata.close();
@@ -477,7 +477,7 @@ const listening = (() => {
     port?.postMessage(JSON.stringify({ type: "stop" }));
     detach();
     $("audioList").replaceChildren();
-    $("musicQuery").value = $("audioScanInfo").textContent = "";
+    $("audioScanInfo").textContent = "";
     musicMode=false;
   }
   function init() {

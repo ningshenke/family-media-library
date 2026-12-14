@@ -1,5 +1,5 @@
 /* Audio library and track browser */
-.soundHead, .soundTop, #soundTabs, #musicSearch, .soundButtons, .soundFind,
+.soundHead, .soundTop, #soundTabs, .soundButtons, .soundFind,
 .playlistTools, #playlistEdit, .rowButtons, .soundRow, .soundJump {
   display:flex; align-items:center; gap:9px; min-width:0;
 }
@@ -7,9 +7,9 @@
 #audioLibraryTitle, .soundTop h2 { margin:0 auto 0 0; }
 #soundOptions summary { width:42px; height:42px; justify-content:center; }
 #soundOptions :is(#scanAudio,#offlineAudioLink,.nasOpen) { float:none; margin:0; }
-#audioBrowsing { display:grid; grid-template-columns:minmax(0,1fr) minmax(270px,34%); align-items:center; gap:16px 14px; }
-#audioBrowsing > * { grid-column:1/-1; min-width:0; }
-#audioBrowsing #soundTabs { grid-column:1; gap:clamp(16px,3vw,36px); }
+#audioBrowsing { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+#audioBrowsing > * { min-width:0; }
+#audioBrowsing #soundTabs { gap:clamp(16px,3vw,36px); }
 #soundTabs button {
   border:0; min-width:44px; padding:0 2px; min-height:44px; background:none;
   position:relative; color:var(--muted); font-size:16px;
@@ -19,13 +19,12 @@
   content:""; width:24px; height:3px; border-radius:6px; background:currentColor;
   position:absolute; left:calc(50% - 12px); bottom:0;
 }
-#audioBrowsing #musicSearch { grid-column:2; margin:0; }
-#musicSearch .search,.soundFind .search {
+.soundFind .search {
   flex:1; min-width:0; margin:0; display:flex; align-items:center; gap:6px; background:var(--surface);
   border:1px solid var(--line); padding:0 12px; border-radius:12px;
 }
-:is(#musicSearch,.soundFind) .search input { flex:1; width:0; background:none; padding:0; border:none; min-height:42px; font-size:14px; }
-:is(#musicSearch,.soundFind) .search svg { color:var(--muted); width:18px; }
+.soundFind .search input { flex:1; width:0; background:none; padding:0; border:none; min-height:42px; font-size:14px; }
+.soundFind .search svg { color:var(--muted); width:18px; }
 #audioScanInfo:empty,#audioUpload:not([open]),#trackNotice:empty { display:none; }
 #soundTabs:has([data-pane="albums"]) { flex-wrap:wrap; }
 #audioScanInfo { color:var(--accent); margin:0; overflow-wrap:anywhere; }
@@ -143,7 +142,6 @@ button.soundJump { text-align:left; flex:1; border:none; min-height:48px; paddin
   #audioBrowsing { display:flex; flex-direction:column; gap:12px; align-items:stretch; }
   .soundHead { margin-bottom:5px; }
   #audioBrowsing #soundTabs { justify-content:space-between; gap:6px; }
-  #audioBrowsing #musicSearch { align-items:stretch; }
   #soundRecent .soundResume { padding:13px; gap:13px; }
   .soundResume .soundArt { width:76px; }
   .resumeCopy { gap:3px; }

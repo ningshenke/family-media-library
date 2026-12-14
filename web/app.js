@@ -88,7 +88,6 @@ async function resetSession() {
   videoVersions.reset();
   clearVideoUploads();
   videoCatalog = [];
-  $("filmQuery").value = "";
   clearBookTransfers();
   bookReplacements.reset();
   missingMedia.reset();
@@ -476,6 +475,9 @@ $("navigation").onclick = (event) => {
       await bookNavigator.finish();
       await leaveVideo();
       clearTimeout(scanTimer);
+      // A new navigation starts a fresh global lookup. Media tabs restore
+      // their own filters when they open.
+      $("familyQuery").value="";
       if (view === "audioBooks" || view === "music") {
         $("audioScanInfo").textContent = "";
         return listening.show(view === "music");

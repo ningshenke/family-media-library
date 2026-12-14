@@ -46,7 +46,7 @@ def exercise(root, args):
         assert cut_position(0) == 0
         print("PASS home edition panel, Back, playback and independent position", flush=True)
         saved = cut_position(1)
-        tap("视频")
+        tap("影视")
         wait_for(lambda: find("继续观看《群山来信》 第 2 季 第 1 集"), "latest episode")
         tap("继续观看《群山回响》 导演版")
         wait_for(lambda: cut_position(1) > saved+400, "same version from gallery")
@@ -57,6 +57,14 @@ def exercise(root, args):
         tap("")
         adb("shell", "input", "text", "S01E02")
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+        # The visual count is omitted by WebView accessibility. Inspect the
+        # matching work and both excluded movies in the same view instead.
+        def filtered():
+            labels = {n.get("text") or n.get("content-desc") for n in controls(adb)}
+            return {"S01E02", "选集《群山来信》"} <= labels and not {"群山回响", "群山余晖"} & labels
+
+        wait_for(filtered, "live episode filter")
+        tap("搜全库")
         tap("选集 ·")
         wait_for(lambda: find("播放 · 第 1 季 第 2 集"), "specific episode")
         tap_control(adb, "text", "第 2 季")
@@ -77,7 +85,10 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: find("搜索结果"), "Back to results")
         assert find("S01E02") and progress(1) == 0 and progress(2) == 17000
-        print("PASS Android search, precise episode, season switch, playback, Back and independent positions")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: find("我的片库"), "Back to filtered gallery")
+        wait_for(filtered, "restored episode filter")
+        print("PASS Android scoped search, two Back actions, precise episode, season switch, playback, Back and independent positions")
 
 
 if __name__ == "__main__":

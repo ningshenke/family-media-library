@@ -7,14 +7,19 @@ const soundLibrary=(()=>{
   const books=[["all","全部"],["listening","在听"],["finished","已听完"]];
   const queries=["","",""];
   let music=false, pane="all", recent=null, current=null, selection=null, epoch=0;
-  let refreshTimer,cancelArtist;
+  let refreshTimer,cancelArtist,loadedOffset=0;
   const artists=()=>music && pane==="artists";
   const library=()=>!music || pane==="albums" || artists();
   const querySlot=()=>artists()?2:Number(music);
   const submitted=()=>queries[querySlot()];
-  function searchBox(){
-    $("musicQuery").placeholder=artists()?"查找艺人":music?"歌曲、艺人或专辑":"书名或章节名";
-    $("musicQuery").value=submitted();
+  function lookup(){
+    const name=artists()?"艺人":music?"音乐":"有声书";
+    const hint=artists()?"查找艺人":music?"歌曲、艺人或专辑":"书名或章节名";
+    return {name,hint,pane,term:submitted(),local:library()};
+  }
+  async function search(term){
+    queries[querySlot()]=term;
+    await load();
   }
   const actionLabel=(item,isMusic=music)=>isMusic ?
     item.finished?"重播专辑":item.playNext?"播放下一首":item.lastTrack?"继续收听":"播放专辑" :
@@ -98,7 +103,7 @@ const soundLibrary=(()=>{
     $("soundRecent").hidden=!recent || artists() || !library() || !!submitted() || pane==="finished" ||
       (current?.music===music && !current.failed);
     $("musicLists").hidden=library();
-    $("musicSearch").hidden=$("audioList").hidden=!library();
+    $("audioList").hidden=!library();
     for(const b of $("soundTabs").children)b.setAttribute("aria-pressed",String(b.dataset.pane===pane));
   }
   function resume(item){
@@ -465,6 +470,7 @@ const soundLibrary=(()=>{
     await audioUploads.show(music,user.admin && catalog.configured);
     if(key!==epoch || login!==token)return;
     const list=$("audioList");
+    loadedOffset=offset;
     if(!offset) {
       list.classList.toggle("artistList",artists());
       songCovers.detach(list);
@@ -487,23 +493,24 @@ const soundLibrary=(()=>{
       list.append(element("p",message+(user.admin && catalog.configured && !q && (music || pane==="all")?" 可上传音频，或在「…」里扫描目录。":""),"empty"));
     }
     visibility();
+    return catalog.next;
   }
 
   async function change(key){
     pane=key;
-    searchBox();
+    familySearch.mediaChanged();
     close();
     if(music)await musicLists.choose(pane);
     if(library())await load();
     visibility();
   }
-  async function show(mode){
+  async function show(mode,restore){
     const opening=$("audioBooks").hidden || mode!==music;
     if(opening){
       leave();
       music=mode;
-      pane=music?"albums":"all";
-      searchBox();
+      pane=restore?.pane ?? (music?"albums":"all");
+      if(restore?.local)queries[querySlot()]=restore.term;
       $("audioScanInfo").textContent="";
       const name=music?"音乐":"有声书";
       $("audioBooks").dataset.view=music?"music":"audioBooks";
@@ -517,7 +524,9 @@ const soundLibrary=(()=>{
       }));
     }
     if(music)await musicLists.choose(pane);
-    await load();
+    let next=await load();
+    // Rebuild only the pages the member already opened, before restoring scroll.
+    while(music && token && next>loadedOffset && next<=restore?.offset)next=await load(next);
     if(!token)return;
     panel("audioBooks");
     if(opening)window.scrollTo(0,0);
@@ -527,11 +536,6 @@ const soundLibrary=(()=>{
     document.addEventListener("visibilitychange",()=>{
       if(!document.hidden && !$("audioBooks").hidden)refreshRecent();
     });
-    $("musicSearch").onsubmit=e=>{
-      e.preventDefault();
-      action(()=>{ queries[querySlot()]=$("musicQuery").value.trim();return load(); });
-    };
-    $("musicQuery").onsearch=()=>{if(!$("musicQuery").value && submitted())$("musicSearch").requestSubmit();};
     $("closeSound").onclick=()=>close();
     $("soundWork").onclose=()=>{if(!$("soundWork").open)close();};
     $("addSound").onclick=()=>{
@@ -543,5 +547,5 @@ const soundLibrary=(()=>{
     $("audioUpload").addEventListener("toggle",()=>$("addSound").setAttribute("aria-expanded",String($("audioUpload").open)));
     $("scanAudio").addEventListener("click",()=>{$("soundOptions").open=false;});
   }
-  return {init,reset,leave,show,playback,artwork,details};
+  return {init,reset,leave,show,lookup,offset:()=>loadedOffset,search,playback,artwork,details};
 })();

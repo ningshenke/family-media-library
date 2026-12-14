@@ -84,6 +84,16 @@ main { max-width:1500px; margin:0 auto; padding:0 var(--page-gap) 80px; }
 #familySearchForm:focus-within { border-color:var(--accent); }
 #familyQuery { flex:1; max-width:none; padding:8px 3px; height:40px; border:none; outline:none; font-size:14px; }
 #familySearchForm button { color:var(--muted); padding:0; width:40px; order:-1; background:none; border:0; }
+#familySearchForm:has(#mediaScope:not([hidden])) { padding-right:0; }
+#familySearchForm #mediaScope {
+  order:1; position:relative; width:auto; min-height:42px; padding-inline:14px;
+  font-size:14px; font-weight:600; color:var(--accent); border-radius:22px;
+}
+#mediaScope::before {
+  content:""; position:absolute; left:0; top:11px; bottom:11px; border-left:1px solid var(--line);
+}
+#familySearchForm #mediaScope:hover { background:var(--soft); }
+#familySearchForm:has(#mediaScope:not([hidden])) #familyQuery { min-width:0; width:0; }
 #profileMenu { margin-left:auto; }
 #profileMenu > summary { border:0; background:none; width:auto; padding:0 4px; gap:10px; font-weight:550; }
 #profileMenu > summary::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
@@ -243,9 +253,7 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
 #videos > .titleRow { justify-content:flex-start; gap:18px; margin-bottom:22px; }
 #videos .titleRow a,#offlineAudioLink,.nasOpen { font-size:14px; }
 #videos #videoAdmin, #audioBrowsing { clear:both; }
-#videoAdmin, #scanAudio, #musicSearch { margin-bottom:20px; }
-#musicSearch { justify-content:start; align-items:flex-end; gap:10px; }
-#musicSearch label { margin:0; flex:1; min-width:130px; }
+#videoAdmin, #scanAudio { margin-bottom:20px; }
 #audioLibraryTitle { margin-bottom:8px; }
 #offlineAudioLink { display:inline-block; margin-bottom:20px; }
 :is(#videoList,#audioList) .empty { text-align:center; padding:56px 20px; background:var(--tint,#eef2ed); border-radius:15px; }
@@ -1175,6 +1183,8 @@ body:has(#recentActivity[open]) { overflow:hidden; }
 }
 @media(max-width:380px){
   #roomBar:has(#homeMark:not([hidden])) { gap:6px; }
+  #familySearchForm:has(#mediaScope:not([hidden])) button[type=submit] { width:33px; }
+  #familySearchForm #mediaScope { padding-inline:10px; }
   #homeMark { font-size:18px; letter-spacing:0; gap:5px; }
   #homeMark svg { width:26px; height:26px; }
   #roomBar:has(#homeMark:not([hidden])) #familySearchForm button { width:33px; }

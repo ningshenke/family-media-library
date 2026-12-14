@@ -99,7 +99,7 @@ const filmPosters = (()=>{
 })();
 
 const filmLibrary = (() => {
-  let filter = "all", selected = null, scanMessage = "", returnY=0;
+  let searchTerm = "", filter = "all", selected = null, scanMessage = "", returnY=0;
   const collator = new Intl.Collator("zh-CN",{numeric:true,sensitivity:"base"});
   const watchOrder = item => item.watchOrder ?? item.progress.updatedAt ?? 0;
   const keyOf = v => v.series ? "series/"+v.series.id : v.versionGroup ? "film/"+v.versionGroup.id : "file/"+v.id;
@@ -413,7 +413,7 @@ const filmLibrary = (() => {
 
   function draw(catalog) {
     const list=$("videoList");
-    const query=$("filmQuery").value.normalize("NFKC").toLocaleLowerCase().replace(/\s/g,"");
+    const query=searchTerm.normalize("NFKC").toLocaleLowerCase().replace(/\s/g,"");
     const favorites=$("favoriteVideosOnly").checked;
     for (const tab of $("filmFilters").querySelectorAll("button"))
       tab.setAttribute("aria-pressed",String(!favorites && filter===tab.dataset.filter));
@@ -441,13 +441,17 @@ const filmLibrary = (() => {
     filmPosters.detach(list);
     list.replaceChildren(...works.map(w=>tile(w,counts.get(w.title)>1)));
     $("filmCount").textContent=works.length+" 部";
-    const newLibrary=!catalog.length && !query && !favorites && filter==="all" && $("filmSearch").hidden;
+    const newLibrary=!catalog.length && !query && !favorites && filter==="all";
     firstVisit(newLibrary);
     if (!works.length && !newLibrary) {
       const empty=element("div","","empty");
       empty.append(element("p",query ? "没有找到匹配的影片" : favorites ? "还没有收藏影片或剧集" :
         filter!=="all" ? "此分类暂无影片" : "片库里还没有影片"));
-      empty.append(button("查看全部",()=>{choose("all");search(false);}));
+      empty.append(button("查看全部",()=>{
+        searchTerm="";
+        choose("all");
+        familySearch.mediaChanged();
+      }));
       list.append(empty);
     }
     if (selected) {
@@ -541,15 +545,9 @@ const filmLibrary = (() => {
     $("favoriteVideosOnly").checked=false;
     drawVideos();
   }
-  function search(show) {
-    $("filmSearch").hidden=!show;
-    $("findFilm").setAttribute("aria-expanded",String(show));
-    if (show) $("filmQuery").focus();
-    else {
-      $("filmQuery").value="";
-      $("findFilm").focus();
-      drawVideos();
-    }
+  function search(term) {
+    searchTerm=term;
+    if(!$("videos").hidden)drawVideos();
   }
   function task() {
     const uploads=$("videoTasks").childElementCount;
@@ -596,8 +594,7 @@ const filmLibrary = (() => {
   function reset() {
     leave();
     filter="all";scanMessage="";returnY=0;
-    $("filmSearch").hidden=true;
-    $("findFilm").setAttribute("aria-expanded","false");
+    searchTerm="";
     $("filmSort").value="library";
     $("videoScanStatus").textContent="";
     $("filmCount").textContent="";
@@ -615,10 +612,6 @@ const filmLibrary = (() => {
         $("filmOptions").querySelector("summary") : $("firstFilmScan");
       trigger.focus({preventScroll:true});
     };
-    $("findFilm").onclick=()=>search($("filmSearch").hidden);
-    $("clearFilmSearch").onclick=()=>search(false);
-    $("filmQuery").oninput=drawVideos;
-    $("filmQuery").onkeydown=e=>{if(e.key==="Escape")search(false);};
     $("filmSort").onchange=drawVideos;
     for (const tab of $("filmFilters").querySelectorAll("button")) tab.onclick=()=>choose(tab.dataset.filter);
     $("favoriteVideosOnly").onchange=()=>{filter="all";drawVideos();};
@@ -639,5 +632,5 @@ const filmLibrary = (() => {
     const changes=new MutationObserver(task);
     for (const id of ["videoTasks","videoTransferInfo"]) changes.observe($(id),{childList:true});
   }
-  return {init,reset,leave,enter,remember,restore,scan,draw,history,clearHistory,closeWork,playFromHome,playHit,showHit,refreshHit};
+  return {init,reset,leave,enter,remember,restore,search,term:()=>searchTerm,scan,draw,history,clearHistory,closeWork,playFromHome,playHit,showHit,refreshHit};
 })();

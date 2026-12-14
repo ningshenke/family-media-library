@@ -16,8 +16,8 @@ async page=>{
     return a && !a.paused && a.currentTime>0 && a.getAttribute("aria-label")===t;
   },title);
   const search=async value=>{
-    await el("musicQuery").fill(value);
-    await click(el("musicSearch").locator("button"));
+    await el("familyQuery").fill(value);
+    await click(el("familySearchForm").locator("button[type=submit]"));
   };
   const fit=async()=>{
     for(const width of [320,390,760,820,1280]){

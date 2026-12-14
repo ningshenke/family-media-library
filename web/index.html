@@ -160,7 +160,7 @@
         <nav id="navigation" hidden aria-label="书房导航">
           <button data-view="shelf" data-icon="home">首页</button>
           <button data-view="library" data-icon="library">书库</button>
-          <button data-view="videos" data-icon="videos">视频</button>
+          <button data-view="videos" data-icon="videos">影视</button>
           <button data-view="music" data-icon="music">音乐</button>
           <button id="moreViews" aria-haspopup="dialog" aria-expanded="false" aria-controls="memberHub" data-icon="person">我的</button>
           <div id="extraViews">
@@ -217,9 +217,10 @@
         <button type="button" id="findFamily">搜全库</button>
       </div>
       <form id="familySearchForm" class="familySearchForm" role="search" aria-label="家庭库搜索" hidden>
-        <label for="familyQuery" class="visuallyHidden">搜索家庭库</label>
+        <label id="queryLabel" for="familyQuery" class="visuallyHidden">搜索家庭库</label>
         <input id="familyQuery" type="search" enterkeyhint="search" maxlength="150" placeholder="搜索书籍、影视、音乐或有声书" required>
         <button type="submit" data-icon="search" aria-label="搜索"></button>
+        <button type="button" id="mediaScope" hidden>搜全库</button>
       </form>
       <div id="searchScope" role="group" aria-label="搜索范围" hidden>
         <button id="scopeFamily" type="button" aria-pressed="true" aria-controls="familySearchForm">全库</button>
@@ -766,10 +767,6 @@
           </div>
           <ol id="musicListTracks"></ol>
         </section>
-        <form id="musicSearch">
-          <label class="search" data-icon="search"><input id="musicQuery" type="search" maxlength="150" aria-label="搜索音频"></label>
-          <button>搜索</button>
-        </form>
         <details id="audioUpload" class="readerDetail" hidden><summary id="audioUploadTitle">上传音频</summary>
           <label><span id="audioFolderLabel"></span><input id="audioFolder" maxlength="120"></label>
           <label>选择音频文件<input id="audioFiles" type="file" accept="audio/*,.m4b,.opus,.flac,.oga" multiple></label>
@@ -819,7 +816,6 @@
       <section id="videos" hidden>
         <div class="filmHead">
           <h1>影视</h1>
-          <button id="findFilm" data-icon="search" aria-expanded="false" aria-controls="filmSearch" aria-label="搜索片库" title="搜索片库"></button>
           <a href="/offline/?media=video" data-icon="download" aria-label="下载到离线影音" title="下载到离线影音"></a>
           <button id="addFilm" data-icon="plus" aria-expanded="false" aria-controls="videoAdmin" aria-label="上传视频" title="上传视频" hidden>上传<span>视频</span></button>
           <details class="flyout" id="filmOptions">
@@ -831,10 +827,6 @@
               <button id="openFilmRules" data-icon="sliders" hidden>目录识别规则与预览</button>
             </div>
           </details>
-        </div>
-        <div id="filmSearch" hidden>
-          <input id="filmQuery" type="search" aria-label="搜索片库" placeholder="片名、剧名、版本、年份或类型">
-          <button id="clearFilmSearch">取消</button>
         </div>
         <div id="filmFilters" role="group" aria-label="影片类型">
           <button data-filter="all" aria-pressed="true">全部</button>
@@ -983,7 +975,7 @@
       </section>
       <section id="watch" hidden>
         <div class="watchBar">
-          <button id="backVideo" class="quiet">← 返回视频库</button>
+          <button id="backVideo" class="quiet">← 返回影视</button>
           <h1 id="watchTitle"></h1>
           <button type="button" id="watchFavorite"></button>
         </div>

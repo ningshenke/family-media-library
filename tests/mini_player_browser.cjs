@@ -50,11 +50,11 @@ async page => {
         document.getElementById("rail").getBoundingClientRect().top)) throw Error("Overlapping navigation");
   }
   await navigate("music");
-  await id("musicQuery").fill("林间");
-  await id("musicQuery").press("Enter");
+  await id("familyQuery").fill("林间");
+  await id("familyQuery").press("Enter");
   await idle();
   await id("familyQuery").fill("云海");
-  await id("familyQuery").press("Enter");
+  await id("mediaScope").click();
   await id("familyResults").waitFor();
   await check("林间");
   await navigate("library");
