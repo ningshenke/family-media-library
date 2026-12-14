@@ -61,9 +61,13 @@ async page => {
   await click(id("lastReading").getByRole("button",{name:"最近使用"}));
   const recent=id("recentActivity");
   await recent.waitFor();
-  check(await recent.locator(".mediaResume").count()===2 &&
-    (await recent.innerText()).includes("第038话") && (await recent.innerText()).includes("第039话"),
-    "Reading-only home lost the last two issues");
+  check(await recent.locator(".mediaResume").count()===1 &&
+    (await recent.locator(".mediaResume").innerText()).includes("第038话"),
+    "Reading-only home should lead with the current issue");
+  await click(recent.locator(".issueLog summary"));
+  await recent.locator(".logEntry").filter({hasText:"第039话"}).waitFor();
+  check(await recent.locator(".logEntry").count()===1 &&
+    (await recent.innerText()).includes("第 3 / 3 页"),"Earlier issue lost its saved position");
   await click(recent.getByRole("button",{name:"关闭最近使用"}));
   const facet=key=>dialog.locator('.issueFilters [data-kind="'+key+'"]');
   const shown=()=>dialog.locator(".issueTiles button[data-number]").evaluateAll(rows=>rows.map(b=>Number(b.dataset.number)));

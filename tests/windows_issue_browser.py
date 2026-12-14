@@ -100,6 +100,26 @@ def exercise(root, host):
         assert admin.call(path(38))["imageY"] == 3250
         print("PASS explicit modes, stale-client conflict, neighbors, missing number and duplicate safety")
 
+        # The old 24-file limit should no longer displace the earlier novel.
+        (root/"books"/"归航.txt").write_text("第一章 归航\n" + "山林间的风。\n"*120, encoding="utf8")
+        assert not admin.call("/books/scan", "POST", timeout=60)["failed"]
+        book = next(b for b in admin.call("/books") if b["title"] == "归航")
+        login = dict(name="追漫", password=secrets.token_hex(16))
+        admin.call("/users", "POST", login)
+        reader = Client(guest.base, guest.call("/auth/login", "POST", login)["token"])
+        novel = "/books/" + book["id"]
+        reader.call(novel+"/progress", "PUT", dict(page=0, offset=18, revision=0))
+        for i in [*range(1, 28), 71, 72, 90]:
+            reader.call(path(i)+"/progress", "PUT", dict(page=1, revision=0))
+        with browser_session(guest.base, root, login["password"]) as run:
+            result = run(Path(__file__).with_name("comic_history.cjs"))
+            assert "longHistoryOK" in result.split("### Ran Playwright code")[0]
+        assert reader.call(novel)["offset"] == 18
+        for i in (27, 71, 72, 90):
+            assert reader.call(path(i))["revision"] == 1
+        assert reader.call(path(1))["page"] == 1 and admin.call(path(1))["revision"] == 0
+        print("PASS 30 issues in one work, older novel, duplicate copies, paging and saved position")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -1120,3 +1120,43 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   .firstMedia button { padding:9px 3px; flex-direction:column; justify-content:center; font-size:14px; gap:6px; }
   .firstMedia svg:last-child { display:none; }
 }
+
+/* Chapter history shares one disclosure on the shelf and in recent activity. */
+#home .issueLog {
+  margin:6px 0 0; padding:0; min-width:0; border:0; border-top:1px solid var(--line);
+  color:var(--ink); background:none; font-variant-numeric:tabular-nums;
+}
+#home .issueLog summary {
+  cursor:pointer; display:flex; align-items:center; gap:9px; min-height:48px;
+  list-style:none; font-size:15px; padding:0 3px;
+}
+#home .issueLog summary::-webkit-details-marker { display:none; }
+#home .issueLog svg { width:18px; height:18px; stroke:currentColor; stroke-width:1.8; fill:none; color:var(--accent); }
+#home .issueLog[open] summary svg { transform:rotate(180deg); }
+#home .issueLog .logCount { color:var(--accent); font-size:13px; }
+#home .issueLog .logLast {
+  margin-left:auto; min-width:0; font-size:13px; color:var(--muted);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#home .issueLog summary :is(svg,strong,.logCount) { flex:none; }
+#home .issueLog[open] .logLast { visibility:hidden; }
+#home .issueLog .logRows {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:6px 12px;
+}
+#home .issueLog .logEntry {
+  display:grid; grid-template-columns:minmax(0,1fr) auto 18px; align-items:center;
+  column-gap:9px; row-gap:6px; background:var(--surface); color:var(--ink); font-size:15px;
+  text-align:left; min-height:58px; margin:0; padding:10px 12px; border:1px solid var(--line); border-radius:12px;
+}
+#home .issueLog .logEntry strong { line-height:1.45; overflow-wrap:anywhere; white-space:normal; }
+#home .issueLog .logEntry span { font-size:13px; color:var(--muted); }
+#home .issueLog progress { grid-column:1/3; margin:0; width:100%; height:3px; }
+#home .issueLog .logEntry svg { grid-area:1/3/3/4; }
+#home .issueLog .logMore { min-height:44px; width:100%; margin:4px 0; color:var(--accent); border:0; background:none; }
+#home .issueLog :is(summary,button):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+#home .issueLog summary:hover strong { color:var(--accent); }
+#home .issueLog button:enabled:hover { background:var(--soft); }
+#home .recentSeries { border-bottom:1px solid var(--line); }
+#home .recentSeries .issueLog { border:0; margin:-4px 12px 5px; }
+#home .recentSeries .issueLog summary { font-size:14px; min-height:44px; color:var(--accent); }
+#home .recentSeries .issueLog .logRows { padding-bottom:6px; }

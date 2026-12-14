@@ -24,7 +24,10 @@ async page=>{
   if(!(await panel.locator("[aria-current]").innerText()).includes("72 话 · 2"))
     throw Error("Wrong duplicate selected after returning to the shelf");
   await page.setViewportSize({width:320,height:568});
-  const history=page.locator(".previousIssues button");
+  const log=panel.locator(".issueLog"),history=log.locator(".logEntry");
+  if(await history.count() || await log.evaluate(el=>el.open))throw Error("History should start folded");
+  await click(log.locator("summary"));
+  await history.first().waitFor();
   if(await history.count()!==2 || !(await history.allInnerTexts()).every(t=>/第00[24]话/.test(t) && t.includes("第 2 / 3 页")))
     throw Error("Earlier issues lost their saved positions or included another member");
   await click(history.filter({hasText:"第002话"}));
@@ -32,6 +35,7 @@ async page=>{
     document.querySelector("#comicIssue").innerText.includes("第002话") &&
     document.querySelector("#position").innerText.startsWith("2 / "),null,{timeout:5000});
   await click(id("back"));
+  await click(log.locator("summary"));
   await history.filter({hasText:"下篇"}).waitFor({timeout:4500});
   if(await history.count()!==1 || await history.filter({hasText:/第00[24]话/}).count())
     throw Error("Current or nearby issue repeated in previous reads");
@@ -40,5 +44,11 @@ async page=>{
   await click(panel.getByRole("button",{name:"回到本话"}));
   if(await history.count()!==1 || !(await panel.locator("[aria-current]").innerText()).includes("2 话"))
     throw Error("Return did not restore the group and deduplicate previous reads");
+  const toggle=panel.locator(".issueToggle");
+  await click(toggle);
+  if(await history.count()!==2 || !await history.filter({hasText:"第004话"}).isVisible())
+    throw Error("Folding shortcuts hid access to older chapters");
+  await click(toggle);
+  if(await history.count()!==1)throw Error("Unfolding left a duplicate chapter");
   return "secondCopyOK";
 }

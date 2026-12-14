@@ -323,7 +323,7 @@ const room = (() => {
     let page=start;
     const bar=element("div","","issuePageBar");
     const heading=element("h2","");
-    const toggle=button("选话",()=>setExpanded(section.hidden,true),"issueToggle");
+    const toggle=button("选话",()=>{setExpanded(section.hidden,true);render();},"issueToggle");
     toggle.append(icon("right"));
     heading.append(toggle);
     const section=element("div","","issueGrid");
@@ -343,7 +343,7 @@ const room = (() => {
     const locate=button("回到本话",()=>{page=start;render();row.querySelector("[aria-current]")?.focus();});
     locate.className="returnIssue";
     const row=element("div","","issuePageList");
-    const history=element("div","","issueHistory");
+    const log=issueLog(group,group.chapters[index].book);
     const lastPage=Math.floor((numbered.length-1)/size);
     const navigation=element("div","","issueRanges");
     const seek=document.createElement("input");
@@ -372,7 +372,6 @@ const room = (() => {
     };
     const prev=change(-1,"上一组选话","left"), next=change(1,"下一组选话","right");
     navigation.append(label,prev,seek,next);
-    const art=[];
     function render(){
       prev.disabled=page===0;
       next.disabled=page===lastPage;
@@ -385,10 +384,7 @@ const room = (() => {
       seek.value=String(page);
       seek.setAttribute("aria-valuetext",range+"，第 "+(page+1)+" 组，共 "+(lastPage+1)+" 组");
       seek.style.setProperty("--pos",(100*page/Math.max(1,lastPage))+"%");
-      for(const release of art)release?.();
-      art.length=0;
-      history.replaceChildren();
-      previousIssues(history,group,group.chapters[index],shown,art);
+      log?.omit(section.hidden?[]:shown);
       for(const c of shown){
         const rank=ranks.get(c);
         const b=c.book;
@@ -437,7 +433,8 @@ const room = (() => {
     bar.append(locate,jumpControl(group,index),all,pick);
     section.append(row);
     if(lastPage)section.append(navigation);
-    host.append(bar,section,history);
+    host.append(bar,section);
+    if(log)host.append(log.panel);
     render();
   }
   function issues({group,index},quickPick) {
@@ -686,19 +683,19 @@ const room = (() => {
     return book.imageY==null ? (book.shelf?.progress ?? page/book.pages)
       : (page+book.imageY/10000)/book.pages;
   }
-  function readingShortcut(book,issue,title,detail,whole){
+  function readingShortcut(book,issue,title,detail){
     const item=button("",()=>openBook(book,{issue}));
-    const cover=whole && issue?.group.chapters.find(c=>c.number===null);
-    const release=bookCovers.mount(item,cover?.book||book,title,null,!!cover);
+    const cover=issue?.group.chapters.find(c=>c.number===null);
+    bookCovers.mount(item,cover?.book||book,title,null,!!cover);
     const copy=element("span","","previousCopy");
     const meter=element("progress","");
-    const location=whole && issue ? comicSeries.location(issue.group,issue.index) : null;
+    const location=issue ? comicSeries.location(issue.group,issue.index) : null;
     meter.value=location?.at!=null ? location.fraction : positionOf(book);
     meter.setAttribute("aria-label",location?.at!=null?"全套位置":issue?"本话位置":"全书进度");
     copy.append(element("strong",title),element("span",detail),meter);
     item.append(copy,icon("right"));
     item.title=title+" · "+detail;
-    return {item,release};
+    return item;
   }
   function otherBooks(recent,last){
     const list=$("otherReading");
@@ -711,7 +708,7 @@ const room = (() => {
       const title=issue?issue.group.folder.split("/").at(-1):book.title;
       const page="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
       const detail=issue?issue.group.chapters[issue.index].label+" · "+page:page;
-      const {item}=readingShortcut(book,issue,title,detail,true);
+      const item=readingShortcut(book,issue,title,detail);
       item.dataset.book=book.id;
       if(!list.childElementCount)list.append(element("h2","最近读过"));
       list.append(item);
@@ -719,25 +716,68 @@ const room = (() => {
     }
     list.hidden=!list.childElementCount;
   }
-  function previousIssues(box,group,current,shown,art){
-    const time=c=>c.book.shelf?.lastReadAt || 0;
-    const previous=group.chapters.filter(c=>c.number!==null && c.book.page!=null &&
-      c.book.id!==current.book.id && comicSeries.context(c.book)?.group===group)
-      .sort((a,b)=>time(b)-time(a)).slice(0,3).filter(c=>!shown.includes(c));
-    if(!previous.length)return;
-    const list=element("section","","previousIssues");
-    list.append(element("h2","最近读过"));
-    for(const c of previous){
-      const b=c.book;
-      const copies=group.chapters.filter(other=>other.number===c.number);
-      const label=copies.length>1 ? c.label+" · "+(copies.indexOf(c)+1)+" · "+b.title : c.label;
-      const page=(b.displayPage??b.page)+1;
-      const position="第 "+page+" / "+b.pages+" 页";
-      const {item,release}=readingShortcut(b,{group,index:c.index},label,position,false);
-      art.push(release);
-      list.append(item);
+  // Build one record per unambiguous file. A duplicated issue number still
+  // needs a separate target, including when only one of the copies was read.
+  function issueLog(group,current,dialog=null){
+    const counts=new Map(),prior=[];
+    for(const c of group.chapters){
+      const rank=(counts.get(c.number)||0)+1;
+      counts.set(c.number,rank);
+      if(c.book.page==null || c.book.id===current.id || comicSeries.context(c.book)?.group!==group)continue;
+      if(c.number===null && !dialog)continue;
+      prior.push({chapter:c,rank,at:c.book.shelf?.lastReadAt||0});
     }
-    box.append(list);
+    if(!prior.length)return null;
+    prior.sort((a,b)=>b.at-a.at);
+    const panel=element("details","","issueLog"),summary=element("summary","");
+    const count=element("span","","logCount"),hint=element("span","","logLast");
+    summary.append(element("strong","分话记录"),count,hint,icon("collapse"));
+    const rows=element("div","","logRows");
+    const more=button("",()=>append(true),"logMore");
+    panel.append(summary,rows,more);
+    const title=group.folder.split("/").at(-1);
+    let visible=[],end=0;
+    function append(focus=false){
+      const stop=Math.min(end+12,visible.length);
+      let first;
+      for(;end<stop;end++){
+        const {chapter:c,rank}=visible[end],book=c.book;
+        const label=counts.get(c.number)>1 ? c.label+" · "+rank+" · "+book.title : c.label;
+        const detail="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
+        const row=button("",()=>{
+          dialog?.close();
+          return openBook(book,{issue:{group,index:c.index}});
+        },"logEntry");
+        row.dataset.book=book.id;
+        row.title=label+" · "+detail;
+        row.setAttribute("aria-label","继续阅读《"+title+"》 "+row.title);
+        const progress=element("progress","");
+        progress.value=positionOf(book);
+        progress.setAttribute("aria-label","本话位置");
+        row.append(element("strong",label),element("span",detail),progress,icon("right"));
+        rows.append(row);
+        first??=row;
+      }
+      more.hidden=end===visible.length;
+      more.textContent=more.hidden?"":"再显示 "+Math.min(12,visible.length-end)+" 条";
+      if(focus)first?.focus();
+    }
+    function omit(shown){
+      // The open grid already has direct shortcuts to nearby chapters.
+      const excluded=new Set(shown);
+      visible=prior.filter(item=>!excluded.has(item.chapter));
+      panel.hidden=!visible.length;
+      count.textContent=visible.length+" 条";
+      const last=visible[0]?.chapter;
+      hint.textContent=last ? last.label+" · 第 "+((last.book.displayPage??last.book.page)+1)+" 页" : "";
+      rows.replaceChildren();
+      more.hidden=true;
+      end=0;
+      if(panel.open && visible.length)append();
+    }
+    panel.ontoggle=()=>{if(panel.open && !end)append();};
+    omit([]);
+    return {panel,omit};
   }
   function empty(grid, query, onShelf, recent) {
     const box=element("div","","empty");
@@ -830,5 +870,5 @@ const room = (() => {
     ($("folderParent").hidden ? $("folderToggle") : $("folderParent")).click();
     return true;
   }
-  return { init, panel, empty, recent, icon, libraryBack };
+  return { init, panel, empty, recent, icon, issueLog, libraryBack };
 })();

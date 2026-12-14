@@ -51,6 +51,7 @@ const homeLayout=(()=>{
       if(seen.has(group))return false;
       seen.add(group);return true;
     });
+    return reading;
   }
   function arrange(list){
     playback=list;

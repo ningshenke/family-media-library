@@ -196,7 +196,7 @@ const homeShelf = (() => {
 const resumeDesk = (() => {
   const dialog=document.getElementById("recentActivity");
   const kinds={all:"全部",books:"阅读",videos:"影视",music:"音乐",headset:"有声书"};
-  let books=[],media=[],releases=[],earlier=false,placed=false;
+  let books=[],media=[],releases=[],earlier=false,placed=false,readCount=0;
   const playedAt=item=>item.updatedAtMs ?? (item.updatedAt || 0)*1000;
   const byTime=(a,b)=>b.at-a.at;
 
@@ -217,8 +217,10 @@ const resumeDesk = (() => {
     books=list.filter(b=>b.page!=null && b.shelf?.mark!=="finished")
       .map(book=>({kind:"books",at:book.shelf?.lastReadAt||0,book}))
       .sort(byTime);
-    homeLayout.rememberBooks(books);
-    books=books.slice(0,24);
+    readCount=books.length;
+    // Count works before applying the limit. One long series shouldn't push
+    // an older novel out of the reading history.
+    books=homeLayout.rememberBooks(books).slice(0,24);
     layout();
   }
   function timeline(videos,audio) {
@@ -326,7 +328,7 @@ const resumeDesk = (() => {
     const historyOnly=!play.hidden && !$("watchShelfCards").childElementCount;
     play.classList.toggle("historyOnly",historyOnly);
     head.querySelector("h2").textContent=historyOnly?"观看记录":first?"上次播放":"继续播放";
-    if(!slot || (!earlier && books.length+media.length<2))trigger?.remove();
+    if(!slot || (!earlier && readCount+media.length<2))trigger?.remove();
     else if(trigger?.parentElement!==slot) {
       const open=trigger || button("最近使用",show,"recentListLink");
       if(!trigger) {
@@ -351,7 +353,7 @@ const resumeDesk = (() => {
   function reset() {
     $("readingMenu").close();
     $("readingMenu").replaceChildren();
-    books=[];media=[];chapters={};earlier=false;placed=false;
+    books=[];media=[];chapters={};earlier=false;placed=false;readCount=0;
     close();
     release();
     $("watchShelf").hidden=true;
@@ -404,7 +406,13 @@ const resumeDesk = (() => {
         if(kind!=="all" && entry.kind!==kind)continue;
         const card=entry.book?bookRow(entry.book):mediaCard(entry.item,entry.kind);
         card.addEventListener("click",()=>dialog.close(),{capture:true});
-        rows.append(card);
+        const issue=entry.book && comicSeries.context(entry.book);
+        const log=issue && room.issueLog(issue.group,entry.book,dialog);
+        if(log){
+          const work=element("div","","recentSeries");
+          work.append(card,log.panel);
+          rows.append(work);
+        }else rows.append(card);
       }
       rows.scrollTop=0;
       nowPlaying.updateHome();
