@@ -1621,3 +1621,78 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   }
   #collection.browsingShelf .volume :is(button,a) { scroll-margin-block:90px; }
 }
+
+/* Compare actual issue states without requesting more artwork. */
+#home .issueOverview {
+  --done:var(--accent); --reading:#ce8732; --unread:var(--line);
+  margin:16px 0 2px; padding-top:6px; border-top:1px solid var(--line);
+  font-variant-numeric:tabular-nums; color:var(--ink);
+}
+#home .issueOverview button {
+  color:var(--ink); font:500 14px/1.3 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  display:flex; align-items:center; justify-content:center; min-height:44px; min-width:0;
+  background:none; border:0; padding:0; border-radius:10px;
+}
+#home .issueOverview button:enabled:hover { background:var(--soft); color:var(--accent); }
+#home .issueOverview button:focus-visible { outline-offset:1px; }
+#home .issueOverview svg {
+  width:15px; height:15px; stroke:currentColor; stroke-width:1.9;
+  stroke-linecap:round; stroke-linejoin:round; fill:none;
+}
+#home .issueCounts { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px; }
+#home .issueCounts .issueMapToggle { color:var(--accent); margin-left:auto; min-width:50px; }
+#home .issueMapToggle svg { transform:rotate(90deg); }
+#home .issueMapToggle[aria-expanded=true] svg { transform:rotate(-90deg); }
+#home #homeIssueMap:not([hidden]) { padding-top:6px; }
+#home .issueCounts button { gap:6px; padding:0 6px; color:var(--muted); white-space:nowrap; }
+#home .issueCounts button:disabled { opacity:1; cursor:default; }
+#home .issueCounts strong { color:var(--ink); font-size:16px; font-weight:650; }
+#home .issueOverview [data-kind=finished] { --state:var(--done); }
+#home .issueOverview [data-kind=reading] { --state:var(--reading); }
+#home .issueOverview [data-kind=new] { --state:var(--unread); }
+#home .issueCounts i { width:9px; height:9px; background:var(--state); border-radius:50%; }
+#home .issueCounts [data-kind=new] i { border:1px solid var(--muted); }
+#home .issueBlocks {
+  display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px;
+  touch-action:pan-y pinch-zoom;
+}
+#home .issueBlocks button {
+  background:var(--surface); border:1px solid var(--line); min-height:52px;
+  flex-direction:column; padding:8px 10px; gap:6px; overflow-wrap:anywhere;
+}
+#home .issueBlocks button.currentBlock {
+  color:var(--accent); border-color:var(--accent); background:var(--soft); font-weight:700;
+}
+#home .issueMarks { width:100%; height:6px; display:flex; align-items:stretch; border-radius:6px; }
+#home .issueMarks i { background:var(--state); min-width:0; flex-basis:0; }
+#home .issueMarks i:first-child { border-radius:4px 0 0 4px; }
+#home .issueMarks i:last-child { border-top-right-radius:4px; border-bottom-right-radius:4px; }
+#home .issueMarks i.here { position:relative; }
+#home .issueMarks i.here::after {
+  content:""; position:absolute; top:100%; left:calc(50% - 3px);
+  border:3px solid transparent; border-top:0; border-bottom:4px solid var(--ink);
+}
+#home .issueBlockNav { display:flex; justify-content:center; align-items:center; gap:14px; margin-top:4px; }
+#home .issueBlockNav span { font-size:13px; color:var(--muted); }
+#home .issueBlockNav button { width:44px; color:var(--accent); }
+#home .issueBlockNav button[aria-disabled=true] { opacity:.45; cursor:default; }
+#home .issueBlockNav svg { width:20px; height:20px; }
+#issueBrowser .issueTiles button:focus:not([aria-current]) {
+  outline:2px solid var(--accent); outline-offset:-2px;
+}
+@container libraryHome (max-width:700px) {
+  #home .issueOverview { margin-top:12px; padding:2px 0 4px; }
+  #home .issueCounts { gap:0 4px; justify-content:space-between; }
+  #home .issueCounts .issueMapToggle { margin-left:0; }
+  #home .issueCounts button { padding:0; gap:4px; }
+  #home .issueBlocks { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+}
+@container libraryHome (max-width:440px) {
+  #home .issueCounts [data-kind] svg { display:none; }
+}
+@container libraryHome (max-width:335px) {
+  #home .issueOverview button { font-size:13px; }
+  #home .issueBlocks button { padding-inline:7px; }
+  #home .issueCounts strong { font-size:14px; }
+  #home .issueCounts button { gap:3px; }
+}

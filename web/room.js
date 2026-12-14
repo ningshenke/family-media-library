@@ -347,6 +347,115 @@ const room = (() => {
     return chapter.number!=null && /^第\d+[话話]$/.test(chapter.label)
       ? "第 "+chapter.number+" 话" : chapter.label;
   }
+  // This is a map of actual directory entries, not an estimate from the
+  // furthest page. A missing number adds no entry and copies remain selectable.
+  function issueOverview(group,numbered,index) {
+    const ranges=comicIssueRanges(numbered);
+    if(ranges.length<2)return;
+    const state=c=>comicReadingState(c.book.shelf,c.book.page);
+    const kinds=[["finished","已读"],["reading","在读"],["new","未读"]];
+    const duplicates=numbered.some((c,i)=>i && c.number===numbered[i-1].number);
+    const host=element("section","","issueOverview");
+    host.setAttribute("aria-label","分话阅读进度");
+    const counts=element("div","","issueCounts");
+    function shortcut(label,focusIndex,initialFilter="all"){
+      const open=button("",()=>comicSeries.choose(group,index,{focusIndex,initialFilter}));
+      open.setAttribute("aria-label",label);
+      open.setAttribute("aria-haspopup","dialog");
+      return open;
+    }
+    for(const [key,label] of kinds){
+      const entries=numbered.filter(c=>state(c)===key);
+      const focus=entries.find(c=>c.index===index) ?? entries[0];
+      const control=shortcut("查看"+label+" "+entries.length+" 话",focus?.index,key);
+      if(duplicates)control.setAttribute("aria-description","同号分话按文件分别统计");
+      control.dataset.kind=key;
+      control.disabled=!entries.length;
+      control.append(element("i",""),element("span",label),element("strong",entries.length));
+      if(entries.length)control.append(icon("right"));
+      counts.append(control);
+    }
+    const grid=element("div","","issueBlocks");
+    const pageSize=6;
+    const current=ranges.findIndex(r=>r.entries.some(c=>c.index===index));
+    let page=Math.max(0,Math.floor(current/pageSize));
+    const pages=Math.ceil(ranges.length/pageSize);
+    const nav=element("div","","issueBlockNav");
+    const label=element("span","");
+    label.setAttribute("role","status");
+    const move=step=>{
+      if(page+step<0 || page+step>=pages)return;
+      page+=step;
+      draw();
+    };
+    function arrow(step,name,glyph){
+      const control=button("",()=>move(step));
+      control.setAttribute("aria-label",name);
+      control.append(icon(glyph));
+      return control;
+    }
+    const prev=arrow(-1,"上一页分话进度","left"),next=arrow(1,"下一页分话进度","right");
+    nav.append(prev,label,next);
+    if(pages>1)swipe(grid,move);
+    function draw(){
+      label.textContent=(page+1)+" / "+pages;
+      prev.setAttribute("aria-disabled",String(!page));
+      next.setAttribute("aria-disabled",String(page===pages-1));
+      const part=ranges.slice(page*pageSize,(page+1)*pageSize);
+      grid.replaceChildren();
+      for(const range of part){
+        const {entries}=range;
+        const here=entries.find(c=>c.index===index);
+        const focus=here ?? entries.find(c=>state(c)==="new") ?? entries[0];
+        const title=range.label+" 话";
+        const control=shortcut(title,focus.index);
+        const summary=kinds.map(([key,name])=>name+" "+entries.filter(c=>state(c)===key).length+" 话");
+        if(here)summary.unshift("当前第 "+here.number+" 话");
+        control.setAttribute("aria-description",summary.join("，"));
+        control.title=summary.join(" · ");
+        control.classList.toggle("currentBlock",!!here);
+        const marks=element("span","","issueMarks");
+        marks.setAttribute("aria-hidden","true");
+        // Coalesce long runs, so even many copies fit a small phone.
+        for(const c of entries){
+          const kind=state(c);
+          let mark=marks.lastElementChild;
+          if(!mark || mark.dataset.kind!==kind || c===here || mark.classList.contains("here")){
+            mark=element("i","");
+            mark.dataset.kind=kind;
+            if(c===here)mark.className="here";
+            marks.append(mark);
+          }
+          mark.style.flexGrow=String(Number(mark.style.flexGrow)+1);
+        }
+        control.append(element("span",range.label),marks);
+        grid.append(control);
+      }
+    }
+    const panel=element("div","");
+    panel.id="homeIssueMap";
+    panel.append(grid);
+    if(pages>1)panel.append(nav);
+    const preference="reader.home.issueMap."+user.id;
+    const toggle=button("总览",()=>{
+      expand(panel.hidden);
+      try{localStorage.setItem(preference,panel.hidden?"closed":"open");}catch{}
+    },"issueMapToggle");
+    toggle.setAttribute("aria-controls",panel.id);
+    toggle.setAttribute("aria-label","分话总览");
+    toggle.append(icon("right"));
+    function expand(open){
+      panel.hidden=!open;
+      toggle.setAttribute("aria-expanded",String(open));
+      if(open && !grid.childElementCount)draw();
+    }
+    let expanded=false;
+    try{expanded=localStorage.getItem(preference)==="open";}catch{}
+    expand(expanded);
+    counts.append(toggle);
+    host.append(counts,panel);
+    return host;
+  }
   function issuePages(host,group,numbered,index,all,{pick,header,steps}) {
     // Keep the actual chapter index. Numbers may be duplicated or missing.
     const current=numbered.findIndex(c=>c.index===index);
@@ -523,6 +632,8 @@ const room = (() => {
     bar.append(heading);
     bar.append(locate,jumpControl(group,index),all,pick);
     section.append(row,navigation);
+    const overview=issueOverview(group,numbered,index);
+    if(overview)section.append(overview);
     host.append(bar,section);
     if(log)host.append(log.panel,log.preview);
     layout();
@@ -769,7 +880,7 @@ const room = (() => {
       const percent=Math.round(meter.value*100)+"%";
       summary.append(meter);
       if(solo && total){
-        summary.append(element("span","全套 "+percent,"overallPercent"));
+        summary.append(element("span","全套位置 "+percent,"overallPercent"));
         position.append(currentIssue(detail,total));
       }else{
         position.append(element("p",detail));

@@ -83,7 +83,7 @@ const issueBrowser = (() => {
     return "";
   }
 
-  function show({group,index,subset=group.chapters,page,select,direct=false,focusNumber=false,number}) {
+  function show({group,index,subset=group.chapters,page,select,direct=false,focusNumber=false,number,focusIndex=index,initialFilter="all"}) {
     close();
     const dialog = $("issueBrowser");
     const inReader = page!==undefined;
@@ -350,7 +350,7 @@ const issueBrowser = (() => {
       message.textContent="";
       if(grid.querySelector(".issueMatches"))arrange();
     };
-    let reverse=false, ranges, filter="all", copies=null;
+    let reverse=false, ranges, filter=initialFilter, copies=null;
     const filters=element("div","","issueFilters");
     filters.setAttribute("role","group");
     filters.setAttribute("aria-label","按阅读和下载状态筛选");
@@ -446,11 +446,12 @@ const issueBrowser = (() => {
     function arrange(target) {
       const partial=subset.length!==chapters.length;
       all.hidden=!partial;
-      headingLabel.textContent=partial ? "筛选结果" : "全部章节";
       const pool=visible();
       dialog.classList.toggle("manyIssues",pool.length>comicRangeSize);
       refreshCounts(pool);
       const items=pool.filter(c=>filter==="all" || (filter==="local" ? copies?.has(c.book.id) : stateOf(c)===filter));
+      headingLabel.textContent=filter!=="all" ? options.find(([key])=>key===filter)[1]+" "+items.length :
+        partial ? "筛选结果" : "全部章节";
       ranges=comicIssueRanges(reverse ? items.reverse() : items);
       rail.hidden=ranges.length<2;
       const longest=ranges.reduce((length,r)=>Math.max(length,r.label.length),0);
@@ -592,7 +593,8 @@ const issueBrowser = (() => {
     });
     resize.observe(grid);
     resize.observe(tabs);
-    arrange(index);
+    // Focusing a range must never replace the actual resume target.
+    arrange(focusIndex);
     if(number!=null){
       input.value=String(number);
       jump(number);

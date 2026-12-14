@@ -131,9 +131,9 @@ const comicSeries = (() => {
     control.title=paged?"在当前页切换到单页阅读":"从当前页开始连续阅读";
     return control;
   }
-  function choose(group,index,{focusNumber=false,subset=group.chapters,direct=true,number}={}){
+  function choose(group,index,{focusNumber=false,subset=group.chapters,direct=true,number,focusIndex,initialFilter}={}){
     return issueBrowser.show({
-      group,index,subset,direct,focusNumber,number,
+      group,index,subset,direct,focusNumber,number,focusIndex,initialFilter,
       select:(i,mode)=>{
         const book=group.chapters[i].book,issue={group,index:i};
         if(mode==="strip")return comicStrip.open(book,issue);

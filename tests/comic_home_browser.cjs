@@ -36,7 +36,7 @@ async page=>{
             document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b;
         });
     }),"blocked comic actions at "+width);
-    check(await total.isHidden() && await $(".overallPercent").innerText()==="全套 28%","wrong scope on percentage");
+    check(await total.isHidden() && await $(".overallPercent").innerText()==="全套位置 28%","wrong scope on percentage");
     await $(".currentIssue").click();
     check(await total.isVisible() && (await total.innerText()).includes("113 / 407 页"),"overall position");
     await $(".currentIssue").click();
