@@ -134,7 +134,6 @@ const offlineMedia=(()=>{
         const track=document.createElement("track");
         track.kind="subtitles";track.label=sub.name;track.srclang="und";
         track.src=URL.createObjectURL(new Blob([sub.vtt],{type:"text/vtt"}));p.subtitleUrls.push(track.src);el.append(track);
-        if((guide.selected??0)===el.textTracks.length-1)track.default=true;
       }
       if(m.kind==="video"){
         const screen=node("div",""),jump=mediaTimeControl(el);
@@ -145,8 +144,17 @@ const offlineMedia=(()=>{
           select.add(new Option("关闭","-1"));
           for(const [i,t] of Array.from(el.textTracks).entries())select.add(new Option(t.label,i));
           select.value=String(guide.selected??0);
-          select.onchange=()=>Array.from(el.textTracks).forEach((t,i)=>t.mode=i===Number(select.value)?"showing":"disabled");
-          select.onchange();
+          // Mounting the player moves the video element. A browser may
+          // reselect a language when the source is loaded after that move.
+          // Apply the download's selection to the final track list.
+          const apply=()=>{
+            for(const [i,t] of Array.from(el.textTracks).entries()){
+              const mode=i===Number(select.value)?"showing":"disabled";
+              if(t.mode!==mode)t.mode=mode;
+            }
+          };
+          select.onchange=apply;
+          el.addEventListener("loadedmetadata",apply,{once:true});
           field.append(select);jump.after(field);panes.tracks=field;
         }
         p.view=cinema.mount(screen,el,{title:m.title,panes});

@@ -153,7 +153,7 @@ body[data-panel=watch] #status:not(:empty) { background:#273b35; color:#fff; }
 #watch { color-scheme:dark; color:var(--filmInk); }
 #watch .watchBar { min-height:80px; justify-content:space-between; }
 #watch #watchTitle {
-  margin:0; min-width:0; font:600 19px/1.4 var(--filmFont); white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+  margin:0; min-width:0; font:600 22px/1.4 var(--filmFont); overflow-wrap:anywhere;
 }
 #watch .watchBar button { flex:none; }
 #watch #backVideo { background:none; border:none; padding-inline:0; color:var(--filmMuted); }
@@ -174,19 +174,14 @@ body[data-panel=watch] #status:not(:empty) { background:#273b35; color:#fff; }
 #watch #episodeTiles button { font-size:15px; padding:6px; }
 #watch #episodeTiles .filmVariant { overflow-wrap:anywhere; }
 #watch #watchSeasons input::placeholder { color:var(--filmMuted); }
-#watch #episodeTiles progress {
+#watch :is(#episodeTiles,#watchRail) progress {
   appearance:none; position:absolute; bottom:0; left:0; width:100%; height:3px; border:none; background:#ffffff1f;
 }
-#watch #episodeTiles progress::-webkit-progress-bar { background:transparent; }
-#watch #episodeTiles progress::-webkit-progress-value { background:var(--filmMint); }
-#watch #episodeTiles [aria-current] progress::-webkit-progress-value { background:#237863; }
+#watch :is(#episodeTiles,#watchRail) progress::-webkit-progress-bar { background:transparent; }
+#watch :is(#episodeTiles,#watchRail) progress::-webkit-progress-value { background:var(--filmMint); }
+#watch :is(#episodeTiles,#watchRail) [aria-current] progress::-webkit-progress-value { background:#237863; }
 #watch #watchVersionField:not([hidden]) { display:block; margin:14px 0 0; }
 #watch #watchVersionField select { display:block; width:100%; margin-top:5px; }
-#watch .watchDetails { margin:16px 0; flex-wrap:wrap; font-size:13px; color:var(--filmMuted); }
-#watch .watchDetails strong { font-size:16px; color:var(--filmInk); }
-#watch :is(#watchProgress,#videoMode,#episodeTitle,#videoError):empty { display:none; }
-#watch #watchProgress { margin-left:auto; font-variant-numeric:tabular-nums; }
-#watch #jumpToTime { font-size:13px; background:none; color:var(--filmMint); border:0; padding-inline:4px; }
 #watch #watchJump .mediaSeek label { display:grid; }
 #watch #watchJump .mediaSeek input { width:100%; }
 #watch #videoError { color:#ffbcae; }
@@ -225,19 +220,87 @@ body[data-panel=watch] #status:not(:empty) { background:#273b35; color:#fff; }
 #watch .mediaSeek output { color:var(--filmMuted); font-size:13px; }
 #watch button:disabled { opacity:.4; }
 @media(hover:hover){ #watch button:not([data-film]):enabled:hover { border-color:var(--filmMint); } }
+#watch #videoMode {
+  min-width:0; color:var(--filmMuted); font:13px/1.45 var(--filmFont); text-align:center; overflow-wrap:anywhere;
+}
+/* Older servers use the APK's stylesheet even on their online watch page.
+   Keep the legacy toolbar and side panels usable when no strip is present. */
+#watch .watchDetails { flex-wrap:wrap; margin:12px 0; font-size:13px; color:var(--filmMuted); }
+#watch .watchDetails:has(.watchIdentity) { flex-wrap:nowrap; gap:16px; margin:22px 0 14px; }
+#watch .watchIdentity { display:flex; gap:15px; align-items:center; flex:1; min-width:0; }
+#watch .watchCaption { color:var(--filmInk); min-width:0; overflow-wrap:anywhere; }
+#watchPoster { flex:none; width:62px; height:86px; border-radius:9px; overflow:hidden; position:relative; }
+#watchPoster .posterName { display:none; }
+#watch .watchFacts {
+  display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 12px; color:var(--filmMuted);
+  margin-top:5px; font-size:14px;
+}
+#watch #episodeTitle { color:var(--filmMint); font-weight:550; }
+#watch #watchProgress { display:block; margin-top:4px; color:var(--filmMuted); font-size:13px; font-variant-numeric:tabular-nums; }
+#watch :is(#watchProgress,#videoMode,#episodeTitle,#videoError):empty,
+#watch .watchFacts:has(#episodeTitle:empty + #watchFacts:empty),#watch #watchFacts:empty { display:none; }
+#watch .watchDetails button {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:6px 13px; font-size:14px;
+  font-weight:500; background:#1c2a27; border-color:#2b3a36; border-radius:12px;
+}
+#watch :is(.watchDetails,.watchBrowse,#watchRail) svg {
+  width:18px; height:18px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8;
+}
+#watch :is(#watchNearby,#watchAdvance,#watchOptions,#watchCancel) { display:none; }
+#watch #watchCancel { color:var(--filmMint); }
+#watch #watchAdvance:not([hidden]) { color:var(--filmMint); border-color:#33554a; }
+#watch .watchDetails button:focus-visible { outline:2px solid var(--filmMint); }
+#watch #watchStory,#watch #watchNearby { margin-top:18px; border-top:1px solid #293633; padding-top:14px; }
+#watch :is(#watchStory,#watchNearby) h2 { margin:0; font:600 17px/1.6 var(--filmFont); color:var(--filmInk); }
+#watch #watchSynopsis { margin:6px 0 0; font:15px/1.8 var(--filmFont); color:#c6d4ce; white-space:pre-wrap; overflow-wrap:anywhere; }
+#watchStory:has([aria-expanded=false]) #watchSynopsis { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+#watch :is(#watchExpand,#watchAll) {
+  display:flex; align-items:center; padding:0; gap:3px; border:none; background:none; color:var(--filmMint);
+}
 @media(max-width:990px) {
-  .watchLayout { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .watchLayout { grid-template-columns:minmax(0,1fr); gap:0; }
   .watchChoices { grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); align-items:start; }
+  #watch:has(.watchIdentity) .watchChoices { display:none; }
+  @media (min-height:491px), (orientation:portrait) {
+    #watch:has(.watchIdentity) #screen:not(.filmFull) :is([data-film=episodes],[data-film=tracks],[data-film=next]) { display:none; }
+  }
+  #watch #screen:not(.filmFull) .filmControls { gap:6px; }
+  #watch #screen:not(.filmFull) .filmControls button[data-film=jump] { max-width:calc(100% - 148px); }
+  #watch .watchBar { min-height:62px; }
+  #watch .watchDetails:has(.watchIdentity) { flex-wrap:wrap; margin:18px 0 0; gap:9px; }
+  #watch .watchIdentity { flex-basis:100%; margin-bottom:7px; gap:13px; }
+  #watch .watchBar #watchTitle { font-size:15px; }
+  #watch #watchTitle { font-size:20px; }
+  #watchPoster { width:54px; height:76px; }
+  #watch .watchDetails:has(.watchIdentity) button { flex:1; min-width:0; white-space:nowrap; gap:6px; padding-inline:4px; }
+  #watch :is(#watchOptions,#watchAdvance):not([hidden]) { display:inline-flex; }
+  #watch #watchCancel:not([hidden]),#watch #watchNearby:not([hidden]) { display:block; }
+  #watch #watchCancel { margin:8px auto 0; }
+  #watch .watchBrowse { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  #watch #watchNearby { padding-top:9px; }
+  #watch #watchRail {
+    display:flex; overflow-x:auto; gap:8px; padding:5px 1px 7px;
+    overscroll-behavior-x:contain; scrollbar-width:thin; scrollbar-color:var(--filmLine) transparent;
+  }
+  #watch #watchRail button {
+    position:relative; flex:none; min-width:54px; max-width:80%; padding:6px 10px; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; background:#22322e; font-size:15px; font-variant-numeric:tabular-nums;
+  }
+  #watch #watchRail [aria-current] { background:var(--filmMint); color:#0c3326; border-color:var(--filmMint); font-weight:700; }
+  #watch #watchRail svg { width:15px; height:15px; vertical-align:middle; margin-left:5px; }
+  #watch #watchRail button:focus-visible { outline-offset:-3px; }
+}
+@media(max-width:365px){
+  #watch .watchDetails { gap:7px; }
+  #watch .watchDetails button { font-size:13px; }
+  #watch .watchDetails button > svg { display:none; }
+  #watch #videoMode { font-size:12px; }
 }
 @media(max-width:640px){
   body[data-panel=watch] main { padding:0 15px 32px; }
   #watch .watchBar { min-height:60px; gap:10px; }
-  #watch #watchTitle { font-size:15px; }
   #watch .watchBar button { font-size:13px; padding:4px 10px; }
-  #watch .watchChoices>div { padding:15px; }
   #watch #screen:not(.filmFull) { margin-inline:-15px; width:calc(100% + 30px); border-radius:0; }
-  #watch .watchDetails { gap:7px; margin:5px 0; }
-  #watch .watchDetails strong { font-size:14px; }
   #watch .mediaSeek { margin-bottom:8px; align-items:center; }
   #watch .mediaSeek label { gap:7px; }
   #watch .mediaSeek input { width:7em; }

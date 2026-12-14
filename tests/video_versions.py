@@ -128,7 +128,7 @@ def run(args,base):
         print("PASS account isolation, incoming series episodes, admin-only grouping, atomic cross-group moves, stale and duplicate writes, search, rescan and dissolution",flush=True)
         if args.browser:
             with browser_session(guest.base,root,login["password"]) as check:
-                assert "split" in check(Path(__file__).with_name("video_versions_browser.cjs"))
+                assert "split" in check(Path(__file__).with_name("video_versions_browser.cjs")).split("### Ran Playwright code")[0]
             assert not one(admin,a).get("versionGroup") and not one(admin,b).get("versionGroup")
             assert 3100<=one(admin,b)["progress"]["positionMs"]<=3900
             assert one(reader,b)["progress"]["positionMs"]==2300

@@ -460,7 +460,7 @@ const cinema=(()=>{
       },295);
     };
     setBrightness(brightness);paintFull();refreshSpeed();refreshSound();redraw();showPlayback();
-    const view={panel,dismiss,expand,full,flash,cancelSeek,brightness:()=>brightness,destroy(keepFull=false){
+    const view={panel,open,dismiss,expand,full,flash,cancelSeek,brightness:()=>brightness,destroy(keepFull=false){
       cancel();dismiss();
       if(!keepFull && full())expand(false);
       abort.abort();clearTimeout(idle);clearTimeout(feedback);clearTimeout(tapTimer);

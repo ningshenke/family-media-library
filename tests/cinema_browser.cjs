@@ -27,7 +27,7 @@ async page=>{
     check(await movie().evaluate(v=>v.currentTime>=7 && v.currentTime<11 && v.videoWidth===640),"failed resume");
     stage="time and tracks";
     await jump("0:00:12");await position(12);
-    await click(cmd("tracks"));
+    await click("#watchOptions");
     await el("#videoSubtitles select").selectOption({index:1});
     await cue();await click(cmd("close"));
     await click(cmd("speed"));await click(".filmSpeeds button:nth-child(5)");
@@ -79,7 +79,7 @@ async page=>{
     check(await movie().evaluate(v=>v.readyState>=2 && !v.error),"failed switch destroyed previous player");
     check((await el("#status").innerText()).includes("模拟暂不可用"),"missing failure feedback");
     await click(cmd("full"));await page.waitForFunction(()=>!document.fullscreenElement);
-    await el("#watchAutoNext").uncheck();
+    await click("#watchAll");await el("#watchAutoNext").uncheck();await click(cmd("close"));
     await click("#backVideo");await idle();
     stage="download";
     await page.setViewportSize({width:320,height:568});

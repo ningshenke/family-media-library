@@ -62,7 +62,7 @@
     <script src="/reading-gestures.js" defer></script>
     <script src="/search-pages.js" defer></script>
     <script src="/media-time.js" defer></script>
-    <script src="/offline/cinema.js" defer></script>
+    <script src="/cinema.js" defer></script>
     <link rel="stylesheet" href="/navigator.css" />
     <script src="/video-subtitles.js" defer></script>
     <script src="/video-rules.js" defer></script>
@@ -86,7 +86,7 @@
     <link rel="stylesheet" href="/book-gallery.css" />
     <link rel="stylesheet" href="/film-library.css" />
     <link rel="stylesheet" href="/sound-library.css" />
-    <link rel="stylesheet" href="/offline/cinema.css" />
+    <link rel="stylesheet" href="/cinema.css" />
     <link rel="stylesheet" href="/offline/listening.css" />
     <link rel="stylesheet" href="/home-layout.css" />
     <script src="/home-layout.js" defer></script>
@@ -983,19 +983,39 @@
       <section id="watch" hidden>
         <div class="watchBar">
           <button id="backVideo" class="quiet">← 返回影视</button>
-          <h1 id="watchTitle"></h1>
+          <span id="videoMode" role="status"></span>
           <button type="button" id="watchFavorite"></button>
         </div>
         <div class="watchLayout">
           <div class="watchStage">
             <div id="screen"></div>
-            <div class="watchDetails">
-              <strong id="episodeTitle"></strong>
-              <span id="videoMode" role="status"></span>
-              <span id="watchProgress" role="status"></span>
-              <button id="jumpToTime" type="button">定点跳转</button>
-            </div>
             <p id="videoError" role="alert"></p>
+            <button type="button" id="watchCancel" hidden>取消转换</button>
+            <div class="watchDetails">
+              <div class="watchIdentity">
+                <div id="watchPoster"></div>
+                <div class="watchCaption">
+                  <h1 id="watchTitle"></h1>
+                  <div class="watchFacts"><strong id="episodeTitle"></strong><span id="watchFacts"></span></div>
+                  <span id="watchProgress" role="status"></span>
+                </div>
+              </div>
+              <button id="jumpToTime" data-icon="locate" type="button" aria-haspopup="dialog">定点跳转</button>
+              <button id="watchOptions" data-icon="sliders" type="button" aria-haspopup="dialog">字幕与音轨</button>
+              <button id="watchAdvance" type="button" hidden></button>
+            </div>
+            <div id="watchNearby" hidden>
+              <div class="watchBrowse">
+                <h2 id="watchSeason"></h2>
+                <button id="watchAll" type="button" aria-haspopup="dialog">全部选集</button>
+              </div>
+              <div id="watchRail" role="group" aria-labelledby="watchSeason"></div>
+            </div>
+            <div id="watchStory" hidden>
+              <h2>简介</h2>
+              <p id="watchSynopsis"></p>
+              <button id="watchExpand" type="button" aria-controls="watchSynopsis" aria-expanded="false">展开简介</button>
+            </div>
             <div hidden><div id="watchJump"></div></div>
           </div>
           <div class="watchChoices">

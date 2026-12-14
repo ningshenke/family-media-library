@@ -23,13 +23,24 @@ async page=>{
   await click(details.locator("button.primary"));
   const chooser=el("watchVersion");
   await page.waitForFunction(()=>document.getElementById("movie")?.videoWidth>0 && Math.abs(document.getElementById("movie").currentTime-1.8)<.25);
+  await click(el("watchAdvance"));
   await chooser.selectOption({label:"2 · 导演版"});
   await page.waitForFunction(()=>document.getElementById("movie")?.videoWidth>0 && Math.abs(document.getElementById("movie").duration-7)<.25);
   await el("movie").evaluate(v=>{v.pause();v.currentTime=3.5});
   await page.waitForFunction(()=>!document.getElementById("movie").seeking && document.getElementById("watchProgress").textContent.includes("0:03"));
   await click(el("backVideo"));await click(film.locator(".filmDetail"));await click(btn(details,"取消收藏影片"));
   await ready();await el("favoriteVideosOnly").uncheck();
-  await click(film.locator(".filmDetail"));await click(btn(details,"整理版本"));page.once("dialog",d=>d.accept());await click(el("splitVersions"));
+  await click(film.locator(".filmDetail"));await click(btn(details,"整理版本"));
+  // The CLI yields to the user on native dialogs. Confirm this fixture
+  // only, checking which group is going to be split before accepting.
+  await page.evaluate(()=>{
+    const original=window.confirm;
+    window.confirm=message=>{
+      window.confirm=original;
+      return message.startsWith("拆开「星港银幕」") && message.includes("观看进度会保留");
+    };
+  });
+  await click(el("splitVersions"));
   await card("甲片").waitFor();await card("乙片").waitFor();
   return {split:true};
 }

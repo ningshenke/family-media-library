@@ -19,6 +19,7 @@ async page => {
   await movie.evaluate(v => v.pause());
   check((await el("#videoMode").innerText()).includes("H.264"), "expected compatibility file");
   check(await movie.evaluate(v=> v.currentTime >= 2 && v.currentTime < 4), "lost initial position");
+  await el("#watchOptions").click();
   const chosen = el("#audioChoices [aria-pressed=true]");
   check((await chosen.innerText()).includes("英语"), "saved second audio");
   await movie.evaluate(v=>{v.currentTime=5.2;v.playbackRate=1.25;});
@@ -43,6 +44,7 @@ async page => {
   check(await movie.evaluate(v=>v.paused && v.playbackRate===1.25 && Math.abs(v.currentTime-5.2)<.25),"lost position or speed");
   check(await previous.evaluate(t=>t.mode==="disabled"),"stale cue retained on source change");
   await previous.dispose();
+  await el('[data-film="close"]').click();
   await page.setViewportSize({width:1280,height:800});
   check(await el("#audioChoices").evaluate(n=>n.scrollWidth<=n.clientWidth+1),"clipped audio");
   await el("#backVideo").click();

@@ -74,6 +74,17 @@ def exercise(root, args):
         tap("前进 10 秒")
         time.sleep(.65)
         assert abs(progress(0)-first-10000) < 400, (first, progress(0))
+        wait_for(lambda: bounds("本季 2 集"), "current season strip")
+        assert not bounds("使用兼容播放") and not bounds("自动连播")
+        tap("字幕与音轨")
+        wait_for(lambda: bounds("关闭面板"), "portrait track sheet")
+        back()
+        tap("全部选集")
+        wait_for(lambda: bounds("自动连播"), "full episode picker")
+        back()
+        wait_for(lambda: bounds("全部选集"), "return to portrait strip")
+        assert abs(progress(0)-first-10000) < 400
+        print("PASS portrait track and season sheets, Back and preserved position", flush=True)
         tap("全屏")
         # The emulator can display the immersive tutorial after fullscreen
         # has already appeared. Check both system packages on each poll.

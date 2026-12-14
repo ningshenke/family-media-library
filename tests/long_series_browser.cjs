@@ -17,7 +17,15 @@ async page=>{
   await click(card("长夏").locator(".filmPoster"));
   await page.waitForFunction(()=>document.querySelector("#movie")?.readyState>=1);
   check(await id("movie").evaluate(v=>v.paused && v.currentTime===0),"finished movie starts at end");
-  await click(id("backVideo"));
+  await id("watchExpand").waitFor({timeout:5000});
+  const synopsis=id("watchSynopsis"), short=(await synopsis.boundingBox()).height;
+  check(!await id("watchNearby").isVisible() && !await id("watchAdvance").isVisible() &&
+    await id("watchFacts").innerText()==="2024 · 剧情","movie showed unrelated tools or metadata");
+  await click(id("watchExpand"));
+  check((await synopsis.boundingBox()).height>short && (await synopsis.innerText()).includes("<b>河流尽头</b>") &&
+    !await synopsis.locator("b").count(),"player did not expand literal synopsis");
+  await click(id("watchExpand"));await click(id("backVideo"));
+  check(await synopsis.textContent()==="" && !await id("watchPoster").locator("img").count(),"stale movie information");
   await click(card("群山来信").locator(".filmPoster"));
   const current=episodes.locator("[aria-current]");
   check(await current.innerText()==="74" && !await episodes.getByText("75",{exact:true}).count(),"wrong resume group");
@@ -75,6 +83,19 @@ async page=>{
     await id("movie").evaluate(v=>v.pause());
   };
   await ready(76);
+  const strip=id("watchRail");
+  await page.waitForFunction(()=>{
+    const box=document.getElementById("watchRail"),target=box.querySelector("[aria-current]");
+    if(!target)return false;
+    const r=target.getBoundingClientRect(),b=box.getBoundingClientRect();
+    return r.left>=b.left && r.right<=b.right && box.scrollWidth>box.clientWidth;
+  },null,{timeout:5000});
+  check(await strip.locator("[aria-current]").innerText()==="76" && !await strip.getByText("75",{exact:true}).count() &&
+    await strip.locator(".filmVariant").count()===2,"nearby episodes lost number or versions");
+  check(await strip.locator(".episodeComplete").count()===2 && !await id("watchStory").isVisible(),"wrong completion or stale story");
+  await click(id("watchAll"));
+  await page.locator('[data-film="close"]').click();
+  check(await id("watchAll").evaluate(n=>document.activeElement===n),"sheet did not restore trigger focus");
   await click(page.locator('[data-film="full"]'));
   await page.waitForFunction(()=>document.fullscreenElement);
   await page.setViewportSize({width:816,height:390});

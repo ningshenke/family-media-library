@@ -26,6 +26,7 @@ async page => {
   });
   await page.reload();await page.locator('button[data-view="videos"]').click();await idle();
   await page.locator("#videoList .book").filter({hasText:"本地双语"}).locator("button.primary").click();
+  await el("watchOptions").click();
   const select=el("videoSubtitles").getByRole("combobox");
   await select.waitFor();
   if(!(await select.locator("option:checked").textContent()).includes("英语"))throw Error("English not restored");
@@ -46,6 +47,7 @@ async page => {
   await select.selectOption(await select.locator("option").filter({hasText:"中文"}).getAttribute("value"));
   await cue(.70,"第一行中文");await cue(2,"");
   if(await movie.evaluate(v=>v.currentSrc)!==src)throw Error("Changing text restarted the movie");
+  await page.locator('[data-film="close"]').click();
   await el("backVideo").click();await idle();
   await page.locator("#videos").getByRole("link",{name:"下载到离线影音",exact:true}).click();
   await el("mediaKind").selectOption("video");await el("mediaQuery").fill("本地双语");

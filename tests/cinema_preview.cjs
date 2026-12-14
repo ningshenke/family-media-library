@@ -38,7 +38,7 @@ async page=>{
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await click("#enter");
   await click("#watchShelfCards .mediaResume");await ready();
   await movie.evaluate(v=>{v.pause();v.currentTime=8;});await ready();
-  await click('[data-film="tracks"]');await $("#videoSubtitles select").selectOption({index:1});
+  await click("#watchOptions");await $("#videoSubtitles select").selectOption({index:1});
   await click('[data-film="close"]');
   await movie.evaluate(v=>{v.seeks=0;v.addEventListener("seeking",()=>v.seeks++);});
   const before=await saved();

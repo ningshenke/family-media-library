@@ -68,6 +68,44 @@ function episodeStatus(files,playing){
   return playable.some(v=>v.id===playing || v.progress.positionMs>0)?"started":"unseen";
 }
 
+function episodeTile(v,current,variants,play,row=false){
+  const number=v.series.episode;
+  const title="第 "+number+" 集 · "+v.title;
+  const active=v.id===current?.id;
+  const label=variants?"第 "+number+" 集 · "+(v.edition||v.series.fileTitle):String(number).padStart(2,"0");
+  const tile=element("button",label,variants?"filmVariant":"");
+  tile.disabled=!v.available;
+  const viewing=active && (!row || v.progress.revision) ? (row?"上次观看":"当前集") : "";
+  const progress=!v.available?"文件暂缺":finishedVideo(v)?"已看完":
+    v.progress.positionMs?"看到 "+clockTime(v.progress.positionMs):"未看";
+  const note=active && !row ? viewing : [viewing,progress].filter(Boolean).join(" · ");
+  tile.title=[title,variants && v.series.fileTitle,note].filter(Boolean).join(" · ");
+  tile.setAttribute("aria-label",tile.title);
+  tile.onclick=()=>play(v);
+  if(active && (!row || v.progress.revision))tile.setAttribute("aria-current","true");
+  if(v.available)markEpisode(tile,v.progress);
+  return tile;
+}
+
+function markEpisode(tile,{durationMs,positionMs}){
+  const done=durationMs>0 && durationMs===positionMs;
+  tile.classList.toggle("episodeComplete",done);
+  if(done){
+    tile.querySelector("progress")?.remove();
+    if(!tile.querySelector("svg"))tile.append(room.icon("check"));
+    return;
+  }
+  tile.querySelector("svg")?.remove();
+  if(!durationMs || !positionMs){
+    tile.querySelector("progress")?.remove();
+    return;
+  }
+  const bar=tile.querySelector("progress") || document.createElement("progress");
+  bar.setAttribute("aria-hidden","true");
+  bar.max=durationMs;bar.value=positionMs;
+  if(!bar.parentNode)tile.append(bar);
+}
+
 // Both the detail view and the fullscreen picker use actual episode numbers.
 // Group by distinct numbers so two editions of the same episode stay together.
 function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,play}){
@@ -121,30 +159,7 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
   }
 
   function highlight(v){
-    const number=v.series.episode;
-    const title="第 "+number+" 集 · "+v.title;
-    const variants=season.byNumber.get(number).length>1;
-    const active=v.id===current?.id;
-    const label=variants?"第 "+number+" 集 · "+(v.edition||v.series.fileTitle):String(number).padStart(2,"0");
-    const tile=element("button",label,variants?"filmVariant":"");
-    tile.disabled=!v.available;
-    const viewing=active && (!row || v.progress.revision) ? (row?"上次观看":"当前集") : "";
-    const progress=!v.available?"文件暂缺":finishedVideo(v)?"已看完":
-      v.progress.positionMs?"看到 "+clockTime(v.progress.positionMs):"未看";
-    const note=active && !row ? viewing : [viewing,progress].filter(Boolean).join(" · ");
-    tile.title=[title,variants && v.series.fileTitle,note].filter(Boolean).join(" · ");
-    tile.setAttribute("aria-label",tile.title);
-    tile.onclick=()=>play(v);
-    if(active && (!row || v.progress.revision))tile.setAttribute("aria-current","true");
-    if(v.available && finishedVideo(v)){
-      tile.classList.add("episodeComplete");
-      tile.append(room.icon("check"));
-    }else if(v.available && v.progress.positionMs && v.progress.durationMs){
-      const bar=element("progress","");
-      bar.max=v.progress.durationMs;bar.value=v.progress.positionMs;
-      bar.setAttribute("aria-hidden","true");tile.append(bar);
-    }
-    return tile;
+    return episodeTile(v,current,season.byNumber.get(v.series.episode).length>1,play,row);
   }
   function render(){
     const term=query.value.normalize("NFKC").trim().toLowerCase().replace(/\s/g,"");
@@ -241,6 +256,83 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
   else locate(initial);
 }
 
+// Keep the phone strip tied to file IDs, including distinct cuts with the
+// same episode number. The full chooser retains season, filter and search.
+function nearbyEpisodes(video,seasons,next,change){
+  const entries=seasons.get(seasonOf(video)) || [];
+  const index=entries.findIndex(v=>v.id===video.id);
+  if(index<0)return;
+  const counts=new Map();
+  for(const v of entries)counts.set(v.series.episode,(counts.get(v.series.episode)||0)+1);
+  const rail=$("watchRail");
+  const first=Math.max(0,Math.min(entries.length-25,index-12));
+  const tiles=entries.slice(first,first+25).map(v=>
+    episodeTile(v,video,counts.get(v.series.episode)>1,change));
+  rail.replaceChildren(...tiles);
+  $("watchNearby").hidden=false;
+  $("watchSeason").textContent=entries.length>25?"附近剧集":"本季 "+counts.size+" 集";
+  $("watchAll").replaceChildren("全部选集",room.icon("right"));
+  const advance=$("watchAdvance");
+  if(next){
+    advance.hidden=false;
+    advance.replaceChildren(room.icon("next"),seasonOf(next)===seasonOf(video)?"下一集":"下一季");
+    advance.onclick=()=>change(next);
+  }
+}
+
+function clearWatchInfo(){
+  filmPosters.detach($("watchPoster"));
+  for(const id of ["watchPoster","watchFacts","watchSynopsis","watchRail","watchSeason","watchAdvance"])$(id).replaceChildren();
+  for(const id of ["watchStory","watchNearby","watchAdvance","watchCancel"])$(id).hidden=true;
+  for(const id of ["watchExpand","watchAdvance","watchCancel","watchAll","watchOptions"])$(id).onclick=null;
+}
+
+function showWatchInfo(s,video){
+  const signal=s.info.signal;
+  $("watchPoster").append(filmPosters.art(video,video.series?.title || video.versionGroup?.title || video.title));
+  $("watchFacts").textContent=[video.year,video.genre].filter(Boolean).join(" · ");
+  const open=name=>{if(watching===s && !s.view.panel.open)s.view.open(name);};
+  $("watchOptions").onclick=()=>open("tracks");
+  $("watchAll").onclick=()=>open("episodes");
+  $("jumpToTime").onclick=()=>open("jump");
+  if(video.versionGroup && !$("watchVersionField").hidden){
+    $("watchAdvance").hidden=false;
+    $("watchAdvance").replaceChildren(room.icon("swap"),"切换版本");
+    $("watchAdvance").onclick=()=>{
+      open("tracks");
+      $("watchVersion").focus();
+    };
+  }
+  const rail=$("watchRail"),text=$("watchSynopsis"),toggle=$("watchExpand");
+  toggle.setAttribute("aria-expanded","false");
+  toggle.textContent="展开简介";
+  toggle.onclick=()=>{
+    const expanded=toggle.getAttribute("aria-expanded")==="true";
+    toggle.setAttribute("aria-expanded",String(!expanded));
+    toggle.textContent=expanded?"展开简介":"收起简介";
+  };
+  const layout=new ResizeObserver(entries=>{
+    const tile=rail.querySelector("[aria-current]");
+    if(tile && rail.clientWidth && entries.some(entry=>entry.target===rail)){
+      const pos=tile.getBoundingClientRect(),rect=rail.getBoundingClientRect();
+      rail.scrollLeft+=pos.left-rect.left+(pos.width-rect.width)/2;
+    }
+    if(toggle.getAttribute("aria-expanded")==="false")toggle.hidden=text.scrollHeight<=text.clientHeight+1;
+  });
+  layout.observe(rail);layout.observe(text);
+  signal.addEventListener("abort",()=>layout.disconnect(),{once:true});
+  // The list response omits the synopsis. Fetch only the current file and
+  // never delay playback or allow a response for the last episode to win.
+  api("/videos/"+video.id+"/metadata","GET",undefined,signal).then(data=>{
+    if(watching!==s || signal.aborted)return;
+    const summary=data.synopsis || data.detected?.synopsis;
+    if(!summary)return;
+    text.textContent=summary;
+    toggle.hidden=true;
+    $("watchStory").hidden=false;
+  }).catch(()=>{}); // Description is optional, including on older servers.
+}
+
 function episodePicker(video, catalog) {
   const box=$("watchSeries"), groups=$("watchSeasons"), tiles=$("episodeTiles");
   box.hidden=!video.series;
@@ -250,8 +342,13 @@ function episodePicker(video, catalog) {
   const seasons=seasonsOf(catalog.filter(v => v.series?.id === video.series.id));
   const next=followingEpisode([...seasons.values()].flat(),video);
   function change(item){
-    if(!item || item.id===video.id || watching?.id!==video.id)return;
+    if(!item || watching?.id!==video.id)return;
     watching.view?.dismiss();
+    if(item.id===video.id){
+      $("screen").focus({preventScroll:true});
+      $("screen").scrollIntoView({block:"nearest"});
+      return;
+    }
     action(()=>openVideo(item,true,true));
   }
   $("watchNext").disabled=!next;
@@ -259,6 +356,7 @@ function episodePicker(video, catalog) {
   $("watchAutoNext").checked=localStorage.getItem("film.continue")==="on";
   $("watchAutoNext").onchange=()=>localStorage.setItem("film.continue",$("watchAutoNext").checked?"on":"off");
   episodeBrowser(groups,tiles,seasons,{current:video,play:change});
+  nearbyEpisodes(video,seasons,next,change);
   return next;
 }
 
@@ -325,7 +423,9 @@ async function showVideos() {
 function discardPlayer(swapping=false) {
   const s = watching;
   watching = null;
+  clearWatchInfo();
   if (s) {
+    s.info.abort();
     s.videoRequest?.abort();
     s.audioRequest?.abort();
     s.player.pause();
@@ -335,7 +435,7 @@ function discardPlayer(swapping=false) {
     s.player.remove();
   }
   if(!swapping){
-    for(const id of ["watchTitle","watchProgress","episodeTitle","videoMode","videoError","watchJump",
+    for(const id of ["watchTitle","watchFavorite","watchProgress","episodeTitle","videoMode","videoError","watchJump",
         "watchSeasons","episodeTiles","watchVersion","videoSubtitles"])$(id).replaceChildren();
     $("audioChoices").replaceChildren();
     $("videoAudio").querySelector("output").textContent="";
@@ -373,10 +473,15 @@ function queuePosition(s) {
           revision: s.revision,
         });
         s.revision = update.revision;
-      s.catalogItem.progress=update;
+        s.catalogItem.progress=update;
         s.saved = positionMs;
-        if (watching === s)
+        if (watching === s){
           $("watchProgress").textContent = "已同步到 " + clockTime(positionMs);
+          for(const id of ["watchRail","episodeTiles"]){
+            const tile=$(id).querySelector("[aria-current]");
+            if(tile)markEpisode(tile,update);
+          }
+        }
       } catch (e) {
         if (e.status === 409) s.conflict = true;
         if (watching === s) $("watchProgress").textContent = e.message;
@@ -428,6 +533,8 @@ async function compatibleVideo(s) {
   $("videoError").textContent = "";
   $("videoMode").textContent = "服务器正在生成 H.264 播放副本，首次准备需要一些时间。";
   const control = $("videoCompatible");
+  $("watchCancel").hidden=false;
+  $("watchCancel").onclick=()=>request.abort();
   control.hidden = false;
   control.textContent = "取消转换";
   control.onclick = () => request.abort();
@@ -452,6 +559,8 @@ async function compatibleVideo(s) {
   } finally {
     s.videoRequest = null;
     if (watching === s) {
+      $("watchCancel").hidden=true;
+      $("watchCancel").onclick=null;
       control.textContent = "使用兼容播放";
       control.onclick = () => compatibleVideo(s);
     }
@@ -525,6 +634,7 @@ async function openVideo(video, autoplay = false, replay = false,
   const p = data.progress;
   const s = {
     id: video.id,
+    info:new AbortController(),
     catalogItem:catalog.find(v=>v.id===video.id) || video,
     fromShelf, fromSearch,
     player,
@@ -572,7 +682,7 @@ async function openVideo(video, autoplay = false, replay = false,
     panes:{jump:$("watchJump"),tracks:$("watchTracks"),episodes:video.series?$("watchSeries"):null}
   });
   player.onratechange=()=>{if(s.ready)s.speed=player.playbackRate;};
-  $("jumpToTime").onclick=()=>$("screen").querySelector('[data-film="jump"]').click();
+  showWatchInfo(s,video);
   player.onloadedmetadata = () => {
     if (watching !== s || !Number.isFinite(player.duration)) return;
     player.currentTime = Math.min(s.resumeAt, player.duration);

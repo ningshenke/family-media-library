@@ -167,6 +167,10 @@ pub fn router(store: db::Store) -> Router {
         .route("/navigator.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/navigator.css")) }))
         .route("/search-pages.js",get(|| async {javascript(include_str!("../../web/offline/download-search.js"))}))
         .route("/media-time.js",get(|| async {javascript(include_str!("../../web/media-time.js"))}))
+        // Android and the offline worker can supply older assets under
+        // /offline/. The online player must match the running server's UI.
+        .route("/cinema.js",get(|| async {javascript(include_str!("../../web/offline/cinema.js"))}))
+        .route("/cinema.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/cinema.css")) }))
         .route("/video-rules.js",get(||async { javascript(include_str!("../../web/video-rules.js")) }))
         .route("/video-metadata.js",get(||async { javascript(include_str!("../../web/video-metadata.js")) }))
         .route("/video-subtitles.js", get(|| async { javascript(include_str!("../../web/video-subtitles.js")) }))
