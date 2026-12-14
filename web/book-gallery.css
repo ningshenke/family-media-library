@@ -606,7 +606,7 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
 }
 #home .issuePages .issuePageBar button:disabled { opacity:.36; }
 #home .issuePages .issuePageBar button:enabled:hover { background:var(--soft); }
-#home .issuePageList { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:10px; }
+#home .issuePageList { touch-action:pan-y pinch-zoom; display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:10px; }
 #home .issuePageList button {
   min-width:0; min-height:58px; color:var(--ink); font-size:15px; padding:4px;
   background:#edf0ed; border:none; display:flex; gap:2px; flex-direction:column;
@@ -694,7 +694,7 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
     padding:clamp(20px,6.2vw,31px) 18px 18px; gap:5px 17px;
     grid-template-columns:clamp(85px,24vw,115px) minmax(0,1fr);
   }
-  #homeResume:not(.mediaFirst) #lastReading:has(.nearbyIssues) { padding-bottom:5px; }
+  #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries):has(.nearbyIssues) { padding-bottom:5px; }
   #homeResume:not(.mediaFirst) #lastReading .readingPosition { line-height:1.45; }
   #homeResume:not(.mediaFirst) #lastReading .bookFoot { margin-top:13px; }
 }
@@ -759,7 +759,7 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
 }
 .nearbyIssues { display:none; }
 @media(max-width:720px) {
-  #home #lastReading:has(.nearbyIssues) { padding-bottom:5px; }
+  #home #lastReading:not(.soloSeries):has(.nearbyIssues) { padding-bottom:5px; }
   .nearbyIssues {
     display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-column:1/-1;
     border-top:1px solid #17382f24; padding-top:4px; margin-top:7px; gap:6px; color:#184838;
@@ -837,7 +837,6 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 .issueMatches strong { font-size:15px; color:var(--accent); }
 .issueMatches small { font-size:13px; color:var(--muted); }
 .issueMatches button:focus-visible { outline-offset:-2px; }
-#home .issuePages .issuePageBar .jumpToIssue { background:var(--soft); padding-inline:12px; border-radius:24px; }
 #home .issuePages .issuePageBar .jumpToIssue:hover { background:#cfe5db; }
 #home .issuePageList button {
   position:relative; overflow:hidden; background:var(--surface); border:1px solid var(--line);
@@ -850,8 +849,6 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 #home .issuePageList button[data-state=finished]:not([aria-current]) { color:#61746d; background:#edf2ee; }
 #home .issuePageList button[data-state=finished]::after { display:none; }
 @container (max-width:400px) {
-  #home .issuePageBar:has(.returnIssue:not([hidden])) h2 { display:none; }
-  #home .issuePages .issuePageBar .returnIssue:not([hidden]) { margin-right:auto; }
   #home .issuePages .issuePageBar .jumpToIssue { padding-inline:8px; }
 }
 @container (max-width:305px) {
@@ -909,7 +906,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 @media (max-width:720px) {
   #home #homeIssues:not(.issuePages), #lastReading.readingSeries:not(.soloSeries) .bookFoot .readingAlternate { display:none; }
   #home #lastReading.soloSeries:has(+.issuePages:not([hidden])) { margin-bottom:0; }
-  #home .issuePageBar .issuePicker,#home .issuePages .issuePageBar .jumpToIssue { display:none; }
+  #home .issuePageBar .issuePicker { display:none; }
   #home .issuePages .issuePageBar .homePick {
     display:inline-flex; border-radius:24px; padding-inline:10px; background:var(--soft);
     font-weight:600; white-space:nowrap;
@@ -951,16 +948,104 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #issueBrowser.homePicker .issueHero { grid-template-columns:64px minmax(0,1fr); gap:9px; }
 }
 
-/* A single work needs fast access to the whole run, not a second full directory. */
-#home .issuePageBar output {
-  margin:0 auto 0 10px; font-size:14px; font-variant-numeric:tabular-nums;
+/* One series occupies the reading area. Group the three ways to keep
+   reading in one row, leaving the cover and title as directory links. */
+#homeResume #lastReading.soloSeries {
+  --tone:#61dfb4;
+  row-gap:0;
+}
+#lastReading.soloSeries .recentHead {
+  width:min(330px,100%); gap:4px; justify-content:space-between;
+}
+#lastReading.soloSeries .recentHead .homeAdd,
+#lastReading.soloSeries .readingPosition button {
+  background:none; border:0; color:inherit; padding:0; margin:0;
+  display:inline-flex; align-items:center; gap:6px; min-height:44px;
+  text-shadow:inherit; border-radius:8px; font-size:14px;
+}
+#homeResume #lastReading.soloSeries .recentHead .homeAdd {
+  width:44px; justify-content:center; margin-left:auto; color:inherit;
+}
+#lastReading.soloSeries .homeAdd span { display:none; }
+#lastReading.soloSeries .readingPosition .currentIssue {
+  justify-content:flex-start; padding-block:4px; min-height:38px;
+  text-align:left; line-height:1.45; font-variant-numeric:tabular-nums;
+}
+#lastReading.soloSeries .currentIssue svg {
+  width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.8; flex:none;
+  transform:rotate(90deg);
+}
+#lastReading.soloSeries .currentIssue[aria-expanded=true] svg { transform:rotate(-90deg); }
+#homeResume #lastReading.soloSeries .readingPosition small { margin:7px 0 0; }
+#lastReading.soloSeries .homeProgress { margin:0 0 3px; }
+#lastReading.soloSeries .readingPosition progress { height:5px; }
+#homeResume #lastReading.soloSeries .recentHead .homeAdd:hover,
+#homeResume #lastReading.soloSeries .readingPosition button:hover { background:#77968a38; }
+#homeResume #lastReading.soloSeries .bookFoot {
+  width:min(430px,100%); margin:5px 0 0;
+}
+#homeResume #lastReading.soloSeries .nearbyIssues {
+  display:grid; align-items:center; width:100%; padding:0; border:none; margin:0;
+  grid-template-columns:minmax(0,1fr) minmax(122px,41%) minmax(0,1fr); gap:5px;
+}
+#homeResume #lastReading.soloSeries .nearbyIssues .primary { grid-column:2; font-size:15px; padding:0 5px; gap:6px; justify-content:center; }
+#homeResume #lastReading.soloSeries .nearbyIssues [data-direction] {
+  background:none; border:none; color:inherit; text-shadow:inherit; justify-content:flex-start;
+  border-radius:10px; padding:0; gap:4px; white-space:normal; line-height:1.3; min-width:0;
+  font-size:14px; min-height:44px; display:flex; align-items:center;
+}
+#homeResume #lastReading.soloSeries .nearbyIssues [data-direction=next] { grid-column:3; justify-content:flex-end; }
+#homeResume #lastReading.soloSeries .nearbyIssues [data-direction]:hover { background:#77968a38; }
+#lastReading.soloSeries .nearbyIssues span { opacity:1; font-size:inherit; }
+#lastReading.soloSeries .nearbyIssues [aria-haspopup] span { font-size:12px; }
+#lastReading.soloSeries .nearbyIssues [aria-haspopup] svg { display:none; }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .recentHead .homeAdd { color:white; }
+@container libraryHome (min-width:701px) {
+  #homeResume:not(.mediaFirst) #lastReading.soloSeries {
+    background:linear-gradient(90deg,#061e2129,#092127b8 30%,#09202799 63%,transparent 89%),
+      url(/river-evening.webp) 65% 52% / cover,#123236;
+  }
+}
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .nearbyIssues { text-shadow:0 1px 5px #092127; }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .primary { text-shadow:none; }
+#homeResume.mediaFirst #lastReading.soloSeries { --tone:var(--accent); }
+#homeResume.mediaFirst #lastReading.soloSeries .nearbyIssues { color:var(--accent); }
+@container libraryHome (max-width:700px) {
+  #homeResume #lastReading.soloSeries {
+    padding:12px 16px 16px; grid-template-columns:clamp(90px,29cqw,117px) minmax(0,1fr);
+    column-gap:16px;
+  }
+  #homeResume #lastReading.soloSeries .bookFoot { grid-column:1/-1; justify-self:center; }
+  #lastReading.soloSeries .jacket { grid-row:1/4; align-self:center; }
+  #homeResume #lastReading.soloSeries .readingAlternate svg { display:block; }
+}
+@container libraryHome (max-width:340px) {
+  #homeResume #lastReading.soloSeries { padding:6px 11px 12px; column-gap:11px; }
+  #homeResume #lastReading.soloSeries .nearbyIssues [data-direction] { font-size:13px; gap:1px; }
+  #homeResume #lastReading.soloSeries .currentIssue { font-size:13px; gap:3px; }
+  #homeResume #lastReading.soloSeries .nearbyIssues { grid-template-columns:1fr 42% 1fr; gap:2px; }
+  #homeResume #lastReading.soloSeries .nearbyIssues .primary { font-size:14px; }
+}
+#home .issuePages .issuePageBar .issueToggle {
+  color:var(--ink); font:inherit; padding:0; gap:6px; min-height:44px;
+}
+.issueToggle svg { transform:rotate(90deg); }
+.issueToggle[aria-expanded=true] svg { transform:rotate(-90deg); }
+#home .issuePageBar:has([aria-expanded=false]) .returnIssue { display:none; }
+#home .issuePages .issuePageBar .jumpToIssue {
+  background:transparent; border:1px solid var(--line); border-radius:12px;
+  min-height:44px; padding-inline:12px;
+}
+#home .issuePages .issuePageBar .homePick { background:none; padding-right:0; }
+
+#home .issueRanges output {
+  margin:0; min-width:6em; font-size:14px; font-variant-numeric:tabular-nums;
   color:var(--muted); white-space:nowrap;
 }
-#home .issuePages .issuePageBar:has(output) h2 { margin-right:0; }
 #home .issuePages .issuePageBar .returnIssue { background:var(--soft); border-radius:24px; padding-inline:12px; }
 #home .issuePageList button { min-height:54px; font-size:16px; border-radius:10px; }
 #home .issueRanges {
-  display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center;
+  display:grid; grid-template-columns:auto 44px minmax(0,1fr) 44px; align-items:center;
   margin:4px 0 0; gap:10px;
 }
 #home .issueRanges button {
@@ -987,15 +1072,14 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 @media(forced-colors:active) { #home .issueRanges input { appearance:auto; } }
 @container libraryHome (max-width:620px) {
   #home .issuePages .issuePageBar { column-gap:6px; }
-  #home .issuePageBar output { font-size:13px; margin-left:0; }
-  #home .issuePages .issuePageBar .returnIssue:not([hidden]) { order:-1; margin:0; padding-inline:8px; }
-  #home .issuePages .issuePageBar:has(.returnIssue:not([hidden])) h2 { display:none; }
+  #home .issueRanges output { font-size:13px; margin-left:0; }
+  #home .issuePages .issuePageBar .returnIssue:not([hidden]) { margin:0; padding-inline:6px; }
   #home .issuePageList { gap:7px; }
   #home .issuePageList button { font-size:15px; min-height:49px; }
 }
 @container libraryHome (max-width:310px) {
   #home .issuePages .issuePageBar h2 { font-size:17px; }
-  #home .issuePageBar output { font-size:12px; }
+  #home .issueRanges output { font-size:12px; }
   #home .issueRanges { gap:4px; }
   #home .issuePageList button { font-size:13px; }
 }

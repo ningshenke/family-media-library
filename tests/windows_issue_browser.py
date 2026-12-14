@@ -37,6 +37,11 @@ def exercise(root, host):
         admin.call(path(37)+"/reading-status", "PUT", dict(mark="finished", revision=0))
         admin.call(path(39)+"/progress", "PUT", dict(page=2, revision=0))
         admin.call(path(38)+"/progress", "PUT", dict(page=1, revision=0, imageY=3250))
+        admin.call("/users", "POST", dict(login, name="新成员"))
+        with browser_session(guest.base, root, login["password"]) as run:
+            result = run(Path(__file__).with_name("comic_home_browser.cjs"))
+            assert "comicHomeOK" in result.split("### Ran Playwright code")[0]
+        print("PASS compact controls, position details, folded directory per account and direct jump")
         with browser_session(guest.base, root, login["password"]) as run:
             result = run(Path(__file__).with_name("issue_browser.cjs"))
             assert "longSeries" in result

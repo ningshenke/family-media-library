@@ -281,7 +281,24 @@ const room = (() => {
     const start=Math.max(0,Math.floor(current/size));
     let page=start;
     const bar=element("div","","issuePageBar");
-    const heading=element("h2","快捷选话");
+    const heading=element("h2","");
+    const toggle=button("选话",()=>setExpanded(section.hidden,true),"issueToggle");
+    toggle.append(icon("right"));
+    heading.append(toggle);
+    const section=element("div","","issueGrid");
+    section.id="homeIssueGrid";
+    toggle.setAttribute("aria-controls",section.id);
+    const preference="reader.home.issueGrid."+user.id;
+    function setExpanded(expanded,remember=false){
+      section.hidden=!expanded;
+      toggle.setAttribute("aria-expanded",String(expanded));
+      if(remember)try{
+        localStorage.setItem(preference,expanded?"open":"closed");
+      }catch{}
+    }
+    let expanded=true;
+    try{expanded=localStorage.getItem(preference)!=="closed";}catch{}
+    setExpanded(expanded);
     const locate=button("回到本话",()=>{page=start;render();row.querySelector("[aria-current]")?.focus();});
     locate.className="returnIssue";
     const row=element("div","","issuePageList");
@@ -313,7 +330,7 @@ const room = (() => {
       return control;
     };
     const prev=change(-1,"上一组选话","left"), next=change(1,"下一组选话","right");
-    navigation.append(prev,seek,next);
+    navigation.append(label,prev,seek,next);
     const art=[];
     function render(){
       prev.disabled=page===0;
@@ -355,14 +372,31 @@ const room = (() => {
         row.append(open);
       }
     }
+    // Keep vertical scrolling and pinch zoom native. A swipe at either
+    // boundary is still a swipe and must never fall through to a book.
+    if(lastPage){
+      let startTouch;
+      row.addEventListener("touchstart",event=>{
+        startTouch=event.touches.length===1 ? event.touches[0] : null;
+      },{passive:true});
+      row.addEventListener("touchcancel",()=>{startTouch=null;});
+      row.addEventListener("touchend",event=>{
+        const first=startTouch;
+        startTouch=null;
+        const last=event.changedTouches[0];
+        if(!first || event.touches.length || first.identifier!==last?.identifier)return;
+        const dx=last.clientX-first.clientX,dy=last.clientY-first.clientY;
+        if(Math.abs(dx)<42 || Math.abs(dx)<1.6*Math.abs(dy))return;
+        if(event.cancelable)event.preventDefault();
+        moveTo(page+(dx<0?1:-1));
+      },{passive:false});
+    }
     row.setAttribute("aria-live","polite");
     bar.append(heading);
-    if(lastPage)bar.append(label);
-    bar.append(locate,jumpControl(group,index));
-    bar.append(all,pick);
-    host.append(bar,row);
-    if(lastPage)host.append(navigation);
-    host.append(history);
+    bar.append(locate,jumpControl(group,index),all,pick);
+    section.append(row);
+    if(lastPage)section.append(navigation);
+    host.append(bar,section,history);
     render();
   }
   function issues({group,index},quickPick) {
@@ -402,7 +436,7 @@ const room = (() => {
     host.hidden = false;
     return all;
   }
-  function addNeighbors(host,{group,index}){
+  function addNeighbors(host,{group,index},resume=null){
     const here=group.chapters[index];
     if(here.number==null || here.book.page==null)return;
     const row=element("div","","nearbyIssues");
@@ -425,13 +459,34 @@ const room = (() => {
         ? comicSeries.choose(group,index,{number:expected})
         : openBook(dest.book,{issue:{group,index:dest.index}}));
       item.dataset.direction=step<0?"prev":"next";
+      item.title=label+" · "+number;
+      item.setAttribute("aria-label",item.title);
       if(gap || duplicate)item.setAttribute("aria-haspopup","dialog");
-      item.append(element("span",label),element("strong",number));
+      item.append(element("span",resume && !gap && duplicate ? number : label));
+      if(!resume)item.append(element("strong",number));
       if(step<0)item.prepend(icon("left"));
       else item.append(icon("right"));
       row.append(item);
     }
-    if(row.childElementCount)host.append(row);
+    if(!row.childElementCount)return;
+    if(resume){
+      row.insertBefore(resume,row.querySelector('[data-direction="next"]'));
+      row.setAttribute("aria-label","继续阅读与换话");
+    }
+    host.append(row);
+  }
+  function currentIssue(detail,total){
+    total.id="seriesPageCount";
+    total.hidden=true;
+    const reveal=button(detail,()=>{
+      total.hidden=!total.hidden;
+      reveal.setAttribute("aria-expanded",String(!total.hidden));
+    },"currentIssue");
+    reveal.append(icon("right"));
+    reveal.setAttribute("aria-expanded","false");
+    reveal.setAttribute("aria-controls",total.id);
+    reveal.title="全套进度";
+    return reveal;
   }
   function recent(books, selected, first, single) {
     const host = $("lastReading");
@@ -477,7 +532,7 @@ const room = (() => {
     const actions = element("div", "", "bookFoot");
     actions.append(resume);
     const alternate=comicSeries.alternate(last,issue);
-    if (alternate) actions.append(alternate);
+    if (alternate && !solo) actions.append(alternate);
     let pick;
     if(group){
       const count=group.chapters.filter(c=>c.number!==null).length;
@@ -490,6 +545,7 @@ const room = (() => {
         actions.append(pick);
       }
     }
+    const top=element("div","","recentHead");
     const count = group ? comicSeries.outside(group).length : (last.onShelf ? 0 : 1);
     if (count && (!emptyShelf || solo)) {
       if(group)add.setAttribute("aria-haspopup","dialog");
@@ -497,7 +553,7 @@ const room = (() => {
       add.setAttribute("aria-label",add.title);
       add.classList.add("homeAdd");
       add.replaceChildren(icon("shelfAdd"),element("span",add.textContent));
-      actions.append(add);
+      (solo?top:actions).append(add);
     }
     const position = element("div","","readingPosition");
     const meter = element("progress","");
@@ -509,21 +565,20 @@ const room = (() => {
       chapter.hidden=true;
       position.append(chapter);
     }
-    position.append(element("p",detail));
+    let total;
     if (issue) {
       const overall=comicSeries.location(group,issue.index);
       if (overall.at!=null) {
         meter.value=overall.fraction;
         meter.setAttribute("aria-label","全套位置");
-        position.append(element("small","全套第 "+(overall.at+1)+" / "+overall.total+" 页"));
+        total=element("small","全套第 "+(overall.at+1)+" / "+overall.total+" 页");
       }
     }
-    const top=element("div","","recentHead");
     const caption=first?"漫画合集":"最近阅读";
     host.setAttribute("aria-label",caption);
     const label=element("span",caption);
     label.prepend(icon("bookmark"));
-    top.append(label);
+    top.prepend(label);
     if(recent.length>1) {
       const nav=element("div","","readingSwitch");
       for(const [step,name,key] of [[-1,"上一本","left"],[1,"下一本","right"]]) {
@@ -541,17 +596,30 @@ const room = (() => {
       }
       top.append(nav);
     }
-    const summary=element("div","","homeProgress");
-    summary.append(meter,element("span",Math.round(meter.value*100)+"%"));
     if (first) {
       const count=group.chapters.filter(c=>c.number!=null).length;
       position.replaceChildren(element("p","共 "+count+" 话 · 从"+first.recent.label+"开始"));
-    } else position.insertBefore(summary,position.querySelector("small"));
+    } else {
+      const summary=element("div","","homeProgress");
+      const percent=Math.round(meter.value*100)+"%";
+      summary.append(meter);
+      if(solo && total){
+        total.textContent+=" · "+percent;
+        position.append(currentIssue(detail,total));
+      }else{
+        position.append(element("p",detail));
+        summary.append(element("span",percent));
+      }
+      position.append(summary);
+      if(total)position.append(total);
+    }
+    if(solo && alternate)position.append(alternate);
     resume.prepend(icon("library"));
     const heading=element("h2",title);
     heading.title=title;
     host.append(top,heading,position,actions);
-    if(issue && !first && (single || last.page===last.pages-1))addNeighbors(host,issue);
+    if(issue && !first && (single || last.page===last.pages-1))
+      addNeighbors(solo?actions:host,issue,solo?resume:null);
     const details=issue ? issues(issue,solo?pick:null) : null;
     const titleLink=element("button",title,"homeSeriesTitle");
     titleLink.append(icon("right"));
