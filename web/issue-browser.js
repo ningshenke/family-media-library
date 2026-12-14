@@ -337,6 +337,7 @@ const issueBrowser = (() => {
       const items=pool.filter(c=>filter==="all" || (filter==="local" ? copies?.has(c.book.id) : stateOf(c)===filter));
       ranges=comicIssueRanges(reverse ? items.reverse() : items);
       tabs.hidden=ranges.length<2;
+      comicRangeLayout(tabs,ranges);
       tabs.replaceChildren(...ranges.map(({label},n)=>button(label,()=>render(n))));
       message.textContent="";
       if(!items.length){

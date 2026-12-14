@@ -13,8 +13,10 @@ async page => {
   await id("name").fill("馆员");
   await id("password").fill(FIXTURE_PASSWORD);
   await id("enter").click();
-  await id("lastReading").locator(".homePick").waitFor();
-  check(await id("homeIssues").isHidden(),"duplicate directory on phone");
+  await id("homeIssues").locator(".homePick").waitFor();
+  check(await id("homeIssues").isVisible() && !await id("lastReading").locator(".homePick").count(),"single mobile directory");
+  check(await id("homeIssues").locator(".issuePageList button:visible").count()===8,"eight shortcuts on phone");
+  check(await id("lastReading").locator(".readingAlternate").isVisible(),"alternate mode hidden");
   await page.setViewportSize({width:1120,height:800});
   await id("homeIssues").waitFor();
   check(!await id("arrivals").isVisible() && !await id("watchShelf").isVisible(),
@@ -34,7 +36,7 @@ async page => {
   check(labels[5]==="70 话" && labels[6]==="72 话 · 1" && labels[7]==="72 话 · 2","Invented or combined chapter");
   await page.setViewportSize({width:721,height:568});
   check(await id("homeIssues").evaluate(row=>row.scrollWidth<=row.clientWidth &&
-    [...row.querySelectorAll("button")].every(b=>b.offsetHeight>=36 && b.scrollWidth<=b.clientWidth+1)),"Clipped shortcut");
+    [...row.querySelectorAll("button")].filter(b=>b.getClientRects().length).every(b=>b.offsetHeight>=36 && b.scrollWidth<=b.clientWidth+1)),"Clipped shortcut");
   await pageAction("上一组选话");
   await pageAction("回到本话");
   check(await shortcuts.nth(5).evaluate(b=>b===document.activeElement),"Lost focus returning to current chapter");

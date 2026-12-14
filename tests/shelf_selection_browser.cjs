@@ -23,13 +23,13 @@ async page=>{
     await id("password").fill(FIXTURE_PASSWORD);
     await click(id("enter"));
   }
-  await id("books").waitFor({timeout:6000});
+  await page.locator("#books:visible,#homeIssues:visible").first().waitFor({timeout:6000});
   await idle();
   if(await id("books").locator(".emptyShelf").count()) {
     check(!await id("books").locator("button").count() && !await id("pickRow").isVisible(),"unusable empty buttons "+(await id("books").innerHTML()));
     return {emptyOK:true};
   }
-  if(await id("books").locator(".startShelf").count()) {
+  if(await page.locator(".bookHeading .homeDownload").count()) {
     check(await id("arrivals").isHidden(),"repeated series");
     if (await id("lastReading").getByRole("button",{name:"开始阅读",exact:true}).count()) {
       check(!await id("lastReading").locator("progress").count(),"false reading position");
@@ -37,7 +37,7 @@ async page=>{
       return {firstOK:true};
     }
     const quick=async name=>{
-      await click(button(id("books"),"加入书架"));
+      await click(button(id("lastReading"),"加入书架"));
       await click(button(id("readingMenu"),name));
     };
     await quick("挑选分话");

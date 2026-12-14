@@ -131,7 +131,7 @@ def exercise(root, args):
         tap_control(adb, "text", "连读")
         wait_for(lambda: position(1)[1] == 0, "return to strip")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_for(lambda: visible("我的书架"), "return to shelf")
+        wait_for(lambda: visible("选话，共 3 话") and visible("继续阅读"), "return to comic home")
         print("PASS signed APK zoom, directory, reverse order, nested Back, volume scroll and page turn")
 
 

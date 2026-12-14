@@ -4,7 +4,7 @@ async page=>{
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   const click=async node=>{await idle();await node.click();await idle();};
-  const open=()=>click(id("lastReading").locator(".homePick"));
+  const open=()=>click(id("home").locator(".homePick"));
   const mode=name=>dialog.getByRole("radio",{name,exact:true});
   const start=()=>click(dialog.locator(".issueStart .primary"));
   const next=page.locator(".nearbyIssues [data-direction=next]");

@@ -1,6 +1,7 @@
 """Check the signed WebView client on a disposable Android emulator."""
 import argparse
 from pathlib import Path
+import re
 import secrets
 import tempfile
 from urllib.parse import urlsplit
@@ -19,6 +20,15 @@ def exercise(directory, args):
     def tap(text):
         tap_control(adb, "text", text)
 
+    # On a short phone the issue grid can put the shelf toolbar below the fold.
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+
+    def scroll_shelf(down):
+        y1, y2 = height * 7 // 10, height * 3 // 10
+        if not down:
+            y1, y2 = y2, y1
+        adb("shell", "input", "swipe", str(width//2), str(y1), str(width//2), str(y2), "450")
+
     with windows_host(directory, args.host, setup=True) as (guest, code):
         account = dict(name="mobile", password=secrets.token_hex(12))
         client = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
@@ -28,6 +38,9 @@ def exercise(directory, args):
         client.call("/books/"+issue[4]+"/progress", "PUT", dict(page=1, revision=0))
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, account)
+        tap("第002话")
+        wait_for(lambda: client.call("/books/"+issue[2])["revision"] > 0, "open second issue from home grid")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap("选话，共 8 话")
         wait_for(lambda: any(n.get("text") == "全部章节" for n in controls(adb)), "combined directory")
         tap("单页")
@@ -50,11 +63,14 @@ def exercise(directory, args):
         tap("第006话")
         tap("加入书架")
         wait_for(lambda: shelved(client) == {issue[3],issue[6]}, "selected issues")
+        wait_for(lambda: any(n.get("text") == "我的书架" for n in controls(adb)), "shelf summary")
+        scroll_shelf(True)
         tap("切换到列表")
         tap("切换到封面")
         wait_for(lambda: any(n.get("text") == "切换到列表" for n in controls(adb)), "restored covers")
         assert shelved(client) == {issue[3],issue[6]}
         print("PASS Android shelf display switch retained selected books", flush=True)
+        scroll_shelf(False)
         tap("书架")
         wait_for(lambda: any(n.get("text") == "取消书架搜索" for n in controls(adb)), "shelf search")
         adb("shell", "input", "text", "006")
@@ -69,6 +85,7 @@ def exercise(directory, args):
         wait_for(lambda: any(n.get("text") == "继续阅读" for n in controls(adb)), "restored home")
         assert shelved(client) == {issue[3], issue[6]}
         print("PASS Android shelf-only search and return without changing membership", flush=True)
+        scroll_shelf(True)
         tap("选书入架")
         tap("第005话")
         wait_for(lambda: any(n.get("text") == "核对已选 1 项" for n in controls(adb)), "inline issue selection")

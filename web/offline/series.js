@@ -78,6 +78,7 @@ const offlineSeries=(()=>{
     };
     groups.forEach(({label},n)=>ranges.append(button(label,()=>go(n))));
     ranges.hidden=ranges.childElementCount<2;
+    comicRangeLayout(ranges,groups);
     section.append(ranges,tiles);
     if (numbered.length && covered.length) {
       const covers=node("div",null,"seriesCovers");

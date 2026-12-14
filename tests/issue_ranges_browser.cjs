@@ -17,7 +17,25 @@ async page=>{
   };
   await page.setViewportSize({width:390,height:844});
   await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);
-  await click(id("enter"));await click(id("lastReading").locator(".homePick"));
+  await click(id("enter"));
+  const panel=id("homeIssues");
+  await panel.waitFor();
+  const fits=async row=>row.evaluate(node=>node.scrollWidth<=node.clientWidth+1 &&
+    [...node.children].every(b=>b.scrollWidth<=b.clientWidth+1 && b.getBoundingClientRect().height>=36));
+  check(!await id("books").locator(".seriesEntry").count(),"repeated empty shelf");
+  check(await panel.locator(".issuePageList [aria-current]").getAttribute("aria-label")==="第038话","mobile anchor");
+  const download=page.locator(".bookHeading .homeDownload");
+  check(await download.isVisible(),"missing download shortcut");
+  const href=await download.getAttribute("href");
+  await click(panel.locator(".homePick"));
+  check(await dialog.locator(".issueDownload").getAttribute("href")===href,"download target changed");
+  for(const width of [320,390]){
+    await page.setViewportSize({width,height:width===320?568:844});
+    check(await fits(dialog.locator(".issueTabs")),"clipped phone directory "+width);
+  }
+  await click(dialog.locator(".issueTabs button").last());
+  check(await dialog.locator('[data-number="136"]').count()===1,"cannot reach final chapter");
+  await click(dialog.getByText("定位上次"));
   await checkDirectory();
   await click(dialog.getByRole("button",{name:"关闭选话"}));
   await click(page.locator('#navigation [data-view="library"]'));
@@ -37,10 +55,14 @@ async page=>{
   await id("pickStart").waitFor({state:"hidden"});
   await click(id("books").locator(".issuePicker"));
   await checkDirectory();
-  await click(dialog.locator(".issueDownload"));
+  check(await dialog.locator(".issueDownload").getAttribute("href")===href,"gallery download target");
+  await click(dialog.getByRole("button",{name:"关闭选话"}));
+  await click(page.locator('#navigation [data-view="shelf"]'));
+  await click(download);
   const local=id("seriesDialog");
   await local.waitFor();
   await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+  check(await fits(local.locator(".seriesRanges")),"clipped download ranges");
   const range=text=>local.locator(".seriesRanges").getByRole("button",{name:text,exact:true});
   const tile=n=>local.locator(".seriesTiles button").filter({hasText:"第"+String(n).padStart(3,"0")+"话"});
   await click(range("25–48"));

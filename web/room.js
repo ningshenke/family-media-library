@@ -264,7 +264,7 @@ const room = (() => {
     jump.setAttribute("aria-haspopup","dialog");
     return jump;
   }
-  function issuePages(host,group,numbered,index,all) {
+  function issuePages(host,group,numbered,index,all,pick,showHistory) {
     // Keep the actual chapter index. Numbers may be duplicated or missing.
     const size=8;
     const current=numbered.findIndex(c=>c.index===index);
@@ -285,6 +285,7 @@ const room = (() => {
     const locate=button("回到本话",()=>{page=start;render();row.querySelector("[aria-current]")?.focus();});
     locate.className="returnIssue";
     const row=element("div","","issuePageList");
+    const history=element("div","","issueHistory");
     const change=(step,name,key)=>{
       const control=button("",()=>{page+=step;render();});
       control.setAttribute("aria-label",name);
@@ -298,7 +299,12 @@ const room = (() => {
       next.disabled=(page+1)*size>=numbered.length;
       locate.hidden=page===start || current<0;
       row.replaceChildren();
-      for(const c of numbered.slice(page*size,(page+1)*size)){
+      const shown=numbered.slice(page*size,(page+1)*size);
+      if(showHistory){
+        history.replaceChildren();
+        previousIssues(history,group,group.chapters[index],shown);
+      }
+      for(const c of shown){
         const rank=ranks.get(c);
         const b=c.book;
         const open=button("",()=>openBook(b,{issue:{group,index:c.index}}));
@@ -325,20 +331,21 @@ const room = (() => {
     row.setAttribute("aria-live","polite");
     bar.append(heading,locate,jumpControl(group,index));
     if(numbered.length>size)bar.append(prev,next);
-    bar.append(all);
+    bar.append(all,pick);
     host.append(bar,row);
+    if(showHistory)host.append(history);
     render();
   }
-  function issues({group,index},single) {
+  function issues({group,index},quickPick,showHistory) {
     const host = $("homeIssues");
     const chapters = group.chapters;
     const jump = i => openBook(chapters[i].book,{issue:{group,index:i}});
     const all = comicSeries.picker(group,index);
     const row = element("div","","issueShortcuts");
     const numbered=chapters.filter(c=>c.number!==null);
-    host.classList.toggle("issuePages",single && numbered.length>4);
-    if(host.classList.contains("issuePages")){
-      issuePages(host,group,numbered,index,all);
+    host.classList.toggle("issuePages",!!quickPick);
+    if(quickPick){
+      issuePages(host,group,numbered,index,all,quickPick,showHistory);
       host.hidden=false;
       return all;
     }
@@ -399,6 +406,7 @@ const room = (() => {
   }
   function recent(books, selected, first, single) {
     const host = $("lastReading");
+    $("collectionTitle").parentElement.querySelector(".homeDownload")?.remove();
     $("homeIssues").hidden = true;
     $("homeIssues").replaceChildren();
     delete host.dataset.book;
@@ -423,8 +431,10 @@ const room = (() => {
     const page = (last.displayPage ?? last.page) + 1;
     const detail = (issue ? group.chapters[issue.index].label + " · " : "") + "第 " + page + " / " + last.pages + " 页";
     host.classList.toggle("readingSeries",!!group);
+    const solo=single && group?.chapters.some(c=>c.number!==null);
+    host.classList.toggle("soloSeries",!!solo);
     const resume = button(first?"开始阅读":"继续阅读", () => openBook(last,{issue}), "primary");
-    const inlineShelf=group && !books.some(book=>book.onShelf);
+    const emptyShelf=group && !books.some(book=>book.onShelf);
     const add = button(group ? "入架" : "加入书架", async () => {
       if (group) saveSeries(group,group.chapters[issue.index]);
       else {
@@ -436,19 +446,22 @@ const room = (() => {
     actions.append(resume);
     const alternate=comicSeries.alternate(last,issue);
     if (alternate) actions.append(alternate);
+    let pick;
     if(group){
       const count=group.chapters.filter(c=>c.number!==null).length;
-      const pick=button("选话",()=>comicSeries.choose(group,issue.index),"homePick");
+      pick=button(solo?"全部 "+count+" 话":"选话",()=>comicSeries.choose(group,issue.index),"homePick");
       pick.setAttribute("aria-haspopup","dialog");
       pick.setAttribute("aria-label","选话，共 "+count+" 话");
       pick.prepend(icon("grid"));
-      pick.append(element("small",String(count)));
-      actions.append(pick);
+      if(!solo){
+        pick.append(element("small",String(count)));
+        actions.append(pick);
+      }
     }
     const count = group ? comicSeries.outside(group).length : (last.onShelf ? 0 : 1);
-    if (count && !inlineShelf) {
+    if (count && (!emptyShelf || solo)) {
       if(group)add.setAttribute("aria-haspopup","dialog");
-      add.title=group?"选择入架范围":"加入书架";
+      add.title=group && !emptyShelf?"选择入架范围":"加入书架";
       add.setAttribute("aria-label",add.title);
       add.classList.add("homeAdd");
       add.replaceChildren(icon("shelfAdd"),element("span",add.textContent));
@@ -508,15 +521,14 @@ const room = (() => {
     heading.title=title;
     host.append(top,heading,position,actions);
     if(issue && !first && (single || last.page===last.pages-1))addNeighbors(host,issue);
-    const details=issue ? issues(issue,single) : null;
+    const details=issue ? issues(issue,solo?pick:null,emptyShelf) : null;
     const titleLink=element("button",title,"homeSeriesTitle");
     titleLink.append(icon("right"));
     titleLink.setAttribute("aria-haspopup","dialog");
     titleLink.onclick=()=>{
       if(!details)return bookGallery.details({book:last,cover:last,title});
       // Follow the visible picker even when rotating without a redraw.
-      const compact=actions.querySelector(".homePick");
-      (compact.getClientRects().length ? compact : details).click();
+      (pick.getClientRects().length ? pick : details).click();
     };
     heading.replaceChildren(titleLink);
     bookCovers.mount(host,cover?.book || last,title,details ? titleLink : resume,Boolean(cover));
@@ -527,13 +539,13 @@ const room = (() => {
       jacket.setAttribute("aria-haspopup","dialog");
       jacket.setAttribute("aria-label","查看《"+title+"》详情与选话");
     }
-    return {id:last.id,group,issue,first};
+    return {id:last.id,group,issue,first,solo};
   }
-  function previousIssues(box,group,current){
+  function previousIssues(box,group,current,shown){
     const time=c=>c.book.shelf?.lastReadAt || 0;
     const previous=group.chapters.filter(c=>c.number!==null && c.book.page!=null &&
       c.book.id!==current.book.id && comicSeries.context(c.book)?.group===group)
-      .sort((a,b)=>time(b)-time(a)).slice(0,3);
+      .sort((a,b)=>time(b)-time(a)).slice(0,3).filter(c=>!shown.includes(c));
     if(!previous.length)return;
     const list=element("section","","previousIssues");
     list.append(element("h2","最近读过"));
@@ -572,6 +584,15 @@ const room = (() => {
       mark.append(icon("bookmark"));
       const copy=element("div","","shelfCopy");
       const actions=element("div","","firstPicks");
+      if(recent?.solo){
+        // This work already has a reading card, shelf action and chapter grid.
+        const download=element("a","下载漫画","homeDownload");
+        download.prepend(icon("download"));
+        download.href=issueDownload(recent.group,recent.id);
+        // Folder visibility refreshes the heading after drawBooks.
+        $("collectionTitle").after(download);
+        return;
+      }
       if (recent?.group) {
         const current=recent.group.chapters[recent.issue.index];
         box.classList.add("seriesShelf");
@@ -586,7 +607,6 @@ const room = (() => {
         entry.append(label,save);
         box.append(entry);
         if(homeShelf.multipleBooks())box.append(button("选书入架",shelfSelection.browse,"quiet"));
-        else previousIssues(box,recent.group,current);
       } else {
         copy.append(element("h2","挑几本喜欢的书"),element("p","在这里收好想读的书，只有你能看到。"));
         actions.append(button("选书入架",shelfSelection.browse,"primary"));

@@ -33,6 +33,12 @@ async page=>{
     document.querySelector("#position").innerText.startsWith("2 / "),null,{timeout:5000});
   await click(id("back"));
   await history.filter({hasText:"下篇"}).waitFor({timeout:4500});
-  if(await history.filter({hasText:"第002话"}).count())throw Error("Current issue repeated in previous reads");
+  if(await history.count()!==1 || await history.filter({hasText:/第00[24]话/}).count())
+    throw Error("Current or nearby issue repeated in previous reads");
+  await click(next);
+  if(!(await history.filter({hasText:"第004话"}).isVisible()))throw Error("Lost earlier issue after paging");
+  await click(panel.getByRole("button",{name:"回到本话"}));
+  if(await history.count()!==1 || !(await panel.locator("[aria-current]").innerText()).includes("2 话"))
+    throw Error("Return did not restore the group and deduplicate previous reads");
   return "secondCopyOK";
 }

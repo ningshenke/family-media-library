@@ -36,6 +36,16 @@ function comicIssueRanges(items,numberOf=item=>item.number){
   return result;
 }
 
+// Keep short phone directories within two rows. Long labels, very long
+// series and short landscape views retain the scrollable strip.
+function comicRangeLayout(tabs,groups) {
+  const n=groups.length;
+  const compact=n>1 && n<=6 && groups.every(g=>g.label.length<=7);
+  tabs.classList.toggle("compactRanges",compact);
+  if(compact)tabs.style.setProperty("--range-columns",n<=3?n:Math.ceil(n/2));
+  else tabs.style.removeProperty("--range-columns");
+}
+
 function comicIssueNumber(input) {
   const match=input.normalize("NFKC").replace(/\s+/g,"").match(/^第?(\d+)[话話回]?$/);
   return match ? Number(match[1]) : null;
