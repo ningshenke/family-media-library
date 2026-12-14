@@ -85,7 +85,9 @@ async page=>{
   await click(id("stripPrevPage"));await anchor(0,1,0);
   await click(id("stripNextIssue"));await anchor(1,1,0);
   check(await id("stripNextIssue").isDisabled(),"last strip issue");
-  await click(id("stripCount"));await id("stripNumber").fill("2");
+  await click(id("stripCount"));
+  await id("stripPageDialog").locator("[data-page='1'] canvas").waitFor({timeout:6000});
+  await id("stripNumber").fill("2");
   await click(id("stripPageDialog").getByRole("button",{name:"跳转"}));await anchor(1,2,0);
   check(await id("stripNextPage").isDisabled(),"crossed last page");
   await click(id("stripPrevIssue"));await anchor(0,1,0);

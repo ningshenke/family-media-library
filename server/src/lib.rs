@@ -307,6 +307,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/me/annotations/{id}", put(annotations::update).delete(annotations::remove).layer(axum::extract::DefaultBodyLimit::max(131072)))
         .route("/api/v1/books/{id}/annotations", post(annotations::create).layer(axum::extract::DefaultBodyLimit::max(131072)))
         .route("/api/v1/books/{id}/comic/{page}",get(comic::image))
+        .route("/api/v1/books/{id}/comic/{page}/thumbnail",get(comic::thumbnail))
         .route("/api/v1/books/{id}/content", get(pdf::content))
         .route("/api/v1/books/{id}/preview", get(pdf::preview))
         .route("/api/v1/books/{id}/pdf/mode", axum::routing::put(pdf::preference))

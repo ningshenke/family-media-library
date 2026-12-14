@@ -13,9 +13,6 @@
   align-items: center;
   gap: 0.3rem;
 }
-#comicNumber {
-  width: 5em;
-}
 #comicSurface {
   display: block;
   width: 100%;
@@ -210,8 +207,52 @@ body:has(#reader.comicPage:not([hidden])) :is(#status,#message):not(:empty) {
 #reader.comicPage #readingOptions #pdfOriginalTools label { display:flex; align-items:center; gap:8px; margin:0; }
 #reader.comicPage #readingOptions #pdfOriginalTools select { width:auto; }
 #reader.comicPage :is(#comicOptions select,#comicOptions label) { min-width:0; max-width:100%; }
-#reader.comicPage #pdfJump { margin-bottom:12px; }
-#reader.comicPage #pdfJump::before { content:"图页"; font-weight:500; }
+#reader.comicPage :is(#pdfJump,#pdfTurn,label:has(> #pdfPage),label:has(> #toc > option:only-child)) { display:none; }
+#reader.comicPage .comicQuick {
+  display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;
+}
+#reader.comicPage .comicQuick button {
+  display:flex; gap:7px; align-items:center; justify-content:center; margin:0;
+  color:inherit; font:550 15px/1.3 system-ui,sans-serif;
+  border:0; border-radius:12px; background:color-mix(in srgb,currentColor 8%,transparent);
+  min-height:48px; padding:6px 4px;
+}
+#reader.comicPage .comicQuick button:is(:hover,:focus-visible) { outline:1px solid currentColor; }
+#reader.comicPage :is(.comicTools,#pdfOriginalTools) { display:block; margin:0 0 8px; padding:0; }
+#reader.comicPage :is(.comicTools,#pdfOriginalTools) label {
+  justify-content:space-between; gap:10px; margin:0; white-space:nowrap;
+}
+#reader.comicPage :is(.comicTools,#pdfOriginalTools) select { width:auto; min-height:42px; }
+#reader.comicPage #readingOptions .readerTools:has(#toc > option:only-child):not(:has(#tocGroup:not([hidden]))) { margin:0; }
+/* Keep the native links and disclosures, with their existing keyboard,
+   download and refresh behavior. Expanded content spans the full tray. */
+.comicRecords { position:relative; padding-top:52px; border-top:1px solid var(--line); }
+#reader.comicPage .comicRecords :is(#downloadBook,summary) {
+  display:flex; align-items:center; justify-content:center; gap:5px; position:absolute;
+  top:5px; width:33.333%; height:44px; border-radius:10px; padding:0;
+  font-size:14px; line-height:1.3; text-decoration:none; cursor:pointer; color:inherit;
+}
+.comicRecords summary::-webkit-details-marker { display:none; }
+.comicRecords #downloadBook { left:0; }
+.comicRecords #bookMarks summary { left:33.333%; }
+.comicRecords #history summary { right:0; }
+.comicRecords svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.8; fill:none; }
+#reader.comicPage .comicRecords .readerDetail { position:static; border:0; margin:0; }
+#reader.comicPage .comicRecords :is(details[open] > summary,summary:hover,#downloadBook:hover) {
+  color:var(--accent); background:color-mix(in srgb,currentColor 10%,transparent);
+}
+#reader.comicPage:has(#comicReader:not([hidden])) .comicRecords #bookMarks > small { display:none; }
+#reader.comicPage .comicRecords #visits { max-height:35dvh; }
+#reader.comicPage :is(.readerTools,.pdfBar) label:has(> #pdfMode),
+#reader.comicPage :is(#readingOptions,#comicOptions) label:has(> #toc > option + option) {
+  display:flex; align-items:center; justify-content:space-between; gap:6px; white-space:nowrap;
+}
+#reader.comicPage :is(#pdfMode,#toc) { max-width:73%; width:auto; text-overflow:ellipsis; }
+#reader.comicPage .pdfBar label:has(> #pdfMode) { flex:1 0 100%; margin:0; }
+#reader.comicPage #pdfSearch summary { padding-block:12px; }
+@media(max-width:350px) {
+  #reader.comicPage .comicRecords :is(#downloadBook,summary) { font-size:13px; gap:3px; }
+}
 #reader.comicPage :is(#pdfScroll,#comicReader) {
   grid-area:2/1/3/-1; height:100%; width:100%; min-width:0; min-height:0; background:#0e1110;
   margin:0; padding:0; border:0; border-radius:0;
@@ -348,7 +389,7 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; --dock-height:
   display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin-top:6px;
 }
 #stripPageDialog .pagePickerNav[hidden]+.pagePickerGrid { margin-top:17px; }
-#stripPageDialog form .pagePickerGrid:not([hidden]):has(:nth-child(-n+4):last-child) {
+#stripPageDialog form .pagePickerGrid:not([hidden]):has(> button:nth-child(-n+4):last-child) {
   grid-template-columns:repeat(auto-fit,minmax(48px,1fr));
 }
 #stripPageDialog .pagePickerGrid [aria-current] { background:#254b40; color:#b5ffe5; box-shadow:inset 0 0 0 2px #8addbd; }
@@ -577,4 +618,49 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; --dock-height:
     content:""; flex:none; width:6px; height:6px; margin:-3px 3px 0 5px;
     border:solid #a4ddd0; border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
   }
+}
+
+/* In-reader page previews. Keep all 12 targets within a phone viewport.
+   The underlying page number remains usable while a tile loads or fails. */
+#stripPageDialog .pagePickerHead label { flex:1; }
+#stripPageDialog #pageArtToggle {
+  display:inline-flex; align-items:center; gap:6px; padding:0 12px;
+  font-size:14px; background:transparent; color:#d1e7df;
+}
+#stripPageDialog #pageArtToggle[aria-pressed=true] { background:#2b453d; color:#a6edd2; }
+#stripPageDialog.illustrated { width:min(682px,calc(100% - 22px)); }
+#stripPageDialog .pagePickerGrid { touch-action:pan-y pinch-zoom; user-select:none; }
+#stripPageDialog .pagePickerGrid button > * { pointer-events:none; }
+#stripPageDialog.illustrated form>.pagePickerGrid:not([hidden]) {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px;
+}
+#stripPageDialog.illustrated .pagePickerGrid button {
+  position:relative; display:grid; place-items:center; padding:0; overflow:hidden;
+  height:clamp(56px,(100dvh - 275px)/3,142px);
+  background:#2b3b37; border-radius:8px; box-shadow:inset 0 0 0 1px #ffffff12;
+}
+#stripPageDialog.illustrated .pagePickerGrid canvas {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 10%;
+}
+#stripPageDialog.illustrated .pagePickerGrid button:has(canvas) span {
+  position:absolute; bottom:4px; right:4px; padding:1px 6px; font-weight:650;
+  border-radius:6px; font-size:13px; color:white; background:#081312d9;
+}
+#stripPageDialog.illustrated .pagePickerGrid button[aria-current] {
+  outline:3px solid #99edce; outline-offset:1px;
+}
+#stripPageDialog.illustrated .pagePickerGrid button[aria-current] span { background:#99edce; color:#142c24; }
+#stripPageDialog.illustrated .pagePickerGrid button:is(:hover,:focus-visible) { outline:2px solid white; outline-offset:2px; }
+#stripPageDialog.illustrated .pagePickerGrid button[data-unavailable] {
+  background:transparent; border:1px dashed #899c93;
+}
+@media(min-width:510px), (max-height:480px) {
+  #stripPageDialog.illustrated form>.pagePickerGrid:not([hidden]) { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  #stripPageDialog.illustrated .pagePickerGrid button { height:clamp(44px,(100dvh - 258px)/2,155px); }
+}
+@media(max-height:480px){
+  #stripPageDialog.illustrated { padding:2px 14px 10px; max-height:calc(100dvh - 6px); }
+  #stripPageDialog.illustrated .pagePickerGrid button { height:clamp(39px,(100dvh - 194px)/2,119px); }
+  #stripPageDialog.illustrated #stripPageHint { -webkit-line-clamp:1; margin-bottom:3px; }
+  #stripPageDialog.illustrated form>.pagePickerGrid:not([hidden]) { margin-top:2px; gap:7px; }
 }

@@ -71,10 +71,10 @@ async page=>{
   assert(await saved()===before,"restoring controls wrote an image revision");
   await tap();await bars(false);
   await tap(354);
-  await page.waitForFunction(()=>document.getElementById("comicNumber").value==="3",null,{timeout:2500});
+  await page.waitForFunction(()=>document.querySelector("#comicSurface img")?.alt.endsWith("第 3 页"),null,{timeout:2500});
   await idle();await bars(false);
   await tap(32);
-  await page.waitForFunction(()=>document.getElementById("comicNumber").value==="2",null,{timeout:2500});
+  await page.waitForFunction(()=>document.querySelector("#comicSurface img")?.alt.endsWith("第 2 页"),null,{timeout:2500});
   await idle();await bars(false);
   await page.keyboard.press("Escape");await bars(true);
   await id("comicIssue").click();

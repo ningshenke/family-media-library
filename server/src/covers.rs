@@ -31,6 +31,10 @@ struct Picture {
 }
 impl Picture {
     fn decode(original: Vec<u8>) -> Result<Self> {
+        Self::scaled(original, 480, 720)
+    }
+
+    fn scaled(original: Vec<u8>, width: u32, height: u32) -> Result<Self> {
         if original.len() > MAX_BYTES {
             return Err(Error::bad("封面文件超过 8 MiB"));
         }
@@ -64,8 +68,8 @@ impl Picture {
         let orientation = decoder.orientation().map_err(|_| invalid())?;
         let mut pixels = DynamicImage::from_decoder(decoder).map_err(|_| invalid())?;
         pixels.apply_orientation(orientation);
-        if pixels.width() > 480 || pixels.height() > 720 {
-            pixels = pixels.thumbnail(480, 720);
+        if pixels.width() > width || pixels.height() > height {
+            pixels = pixels.thumbnail(width, height);
         }
         let mut thumb = Cursor::new(Vec::new());
         let encoded = if pixels.color().has_alpha() {
@@ -92,6 +96,13 @@ impl Picture {
 
 pub(crate) fn thumbnail(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
     let image = Picture::decode(bytes)?;
+    Ok((image.thumb_mime, image.thumb))
+}
+
+/// Share cover decoding limits, EXIF handling and metadata-free re-encoding.
+pub(crate) fn comic_thumbnail(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
+    let image = Picture::scaled(bytes, 240, 320)
+        .map_err(|_| Error::bad("图页无法缩略，请按页码打开原图"))?;
     Ok((image.thumb_mime, image.thumb))
 }
 

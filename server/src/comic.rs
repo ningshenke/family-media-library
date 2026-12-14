@@ -413,6 +413,37 @@ pub async fn image(
         .map_err(Error::internal)
 }
 
+/// A preview never opens a book or updates progress. Bound decoding separately
+/// so that a grid of previews cannot use the four full-page read permits.
+pub async fn thumbnail(
+    State(store): State<Store>,
+    Path((id, page)): Path<(String, u32)>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let key = session(&headers)?;
+    let root = store.books.clone();
+    let gate = store.comic_previews.clone();
+    let (mime, bytes) = store
+        .work(move |db| {
+            crate::library::available(db, user(db, &key)?.id, &id)?;
+            let _permit = gate.try_acquire().map_err(|_| {
+                Error(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "图页预览繁忙，请稍后重试".into(),
+                )
+            })?;
+            let (bytes, _, _) = page_bytes(db, &root, &id, page)?;
+            crate::covers::comic_thumbnail(bytes)
+        })
+        .await?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(bytes))
+        .map_err(Error::internal)
+}
+
 pub(crate) fn page_bytes(
     db: &rusqlite::Connection,
     root: &FsPath,

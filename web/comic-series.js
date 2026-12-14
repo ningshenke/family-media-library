@@ -8,6 +8,13 @@ const stripSource = {
   tail:()=>"已读到最后一页",
   position:(book,signal)=>api("/books/"+book.id,"GET",undefined,signal),
   pdf:doc=>openOnlinePdf(doc),
+  async thumbnail(book,page,signal,account){
+    const response=await fetch(root+"/books/"+book.id+"/comic/"+page+"/thumbnail",{
+      signal,headers:{Authorization:"Bearer "+account},cache:"no-store"
+    });
+    if(!response.ok)throw Error("图页预览不可用");
+    return response.blob();
+  },
   async picture(book,page,signal,account){
     const response=await fetch(root+"/books/"+book.id+"/comic/"+page,{
       signal,headers:{Authorization:"Bearer "+account},cache:"no-store"
@@ -229,7 +236,7 @@ const comicSeries = (() => {
     const issue=state.issue;
     comicTravel.moved(state,state.page);
     comicPage.position({
-      page:state.page,first:0,last:state.book.pages-1,
+      book:state.book,page:state.page,first:0,last:state.book.pages-1,
       go:page=>action(()=>turn(page)),
       adjacent:issue && (step=>{
         const next=neighbor(state,step);

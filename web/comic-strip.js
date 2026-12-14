@@ -843,6 +843,7 @@ const comicStrip = (() => {
       const {book,index,page}=s.at;
       tools(false);
       comicPagePicker.open({
+        book,pdf:()=>s.docs.get(book.id)?.pdf,
         first:book.firstPage ?? 0,last:book.pages-1,page,offline:!!stripSource.local,
         title:s.group?s.chapters[index].label:s.name,
         go:target=>seekPage(s,index,target)

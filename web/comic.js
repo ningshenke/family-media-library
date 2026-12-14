@@ -127,7 +127,7 @@ const comicMagnifier = (() => {
     close();
     const listener=new AbortController(),{signal}=listener;
     const label=source.alt || source.getAttribute("aria-label");
-    id("comicZoomPage").textContent="第 "+(image?id("comicNumber"):id("pdfPage")).value+" 页";
+    id("comicZoomPage").textContent="第 "+(image?comicReader.pageNumber():id("pdfPage").value)+" 页";
     const frame=image?new Image():document.createElement("canvas");
     const url=image?URL.createObjectURL(blob):null;
     if(image){
@@ -329,7 +329,7 @@ const comicReader = (() => {
   function init(config) {
     host = config;
     area().innerHTML = `<div class="comicTools"><label>翻页方向<select id="comicDirection"><option value="ltr">从左向右</option><option value="rtl">从右向左</option></select></label>
-    <label>图页<input id="comicNumber" type="number" min="1"></label><button id="comicGo">跳页</button><button id="comicZoom">放大图页</button></div>
+    </div>
     <button type="button" id="comicSurface" aria-label="点中央收起或显示工具栏，两侧翻页，双击或长按放大"></button>`;
     comicMagnifier.init();
     const pref = localStorage.getItem("reader.comic.direction");
@@ -339,43 +339,29 @@ const comicReader = (() => {
         "reader.comic.direction",
         el("comicDirection").value,
       );
-    el("comicGo").onclick = () => {
-      const n = Number(el("comicNumber").value);
-      if (
-        current &&
-        Number.isInteger(n) &&
-        n >= current.first &&
-        n <= current.last
-      )
-        host.go(n - 1);
-      else host.error("请输入已收录范围内的页码。");
-    };
     const surface=el("comicSurface");
-    const zoom=()=>{if(current)comicMagnifier.open(current.image,current.blob);};
-    el("comicZoom").onclick=zoom;
     bind(surface,false);
     bind(el("pdfScroll"),true);
     surface.oncontextmenu=e=>e.preventDefault();
     document.addEventListener("visibilitychange",reset);
     surface.onclick = (e) => {
-      if (e.detail === 0) zoom();
+      if (e.detail === 0) comicReader.magnify();
     };
   }
-  function show(picture, number, first, last, title) {
+  function show(picture, number, title) {
     close();
-    current = { ...picture, first, last };
+    current = { ...picture, number };
     picture.image.alt = title + " · 第 " + (number + 1) + " 页";
     picture.image.draggable = false;
     el("comicSurface").replaceChildren(picture.image);
-    el("comicNumber").min = first;
-    el("comicNumber").max = last;
-    el("comicNumber").value = number + 1;
     area().hidden = false;
   }
   return {
     init,
     close,
     show,
+    pageNumber:()=>current?.number+1,
+    magnify:()=>{if(current)comicMagnifier.open(current.image,current.blob);},
     keyboard: (step, key) =>
       current && key.startsWith("Arrow") ? step * direction() : step,
   };
@@ -536,13 +522,95 @@ const comicTravel = (() => {
   return {surround,remember,start,moved,bindRange,drawer};
 })();
 
+// The picker borrows the current PDF document. It never changes the reader's
+// viewport, opens a new document, writes progress or stores artwork on disk.
+const comicPageArt=(()=>{
+  function dimensions(canvas,w,h){
+    if(!(w>0 && h>0 && Number.isFinite(w+h)))throw Error("无效的页面尺寸");
+    const scale=Math.min(240/w,320/h);
+    canvas.width=Math.max(1,Math.round(w*scale));
+    canvas.height=Math.max(1,Math.round(h*scale));
+    return scale;
+  }
+  async function paint(canvas,book,number,pdf,account,signal){
+    const active=()=>!signal.aborted && stripSource.account()===account;
+    if(book.format==="pdf" || book.pdfSource){
+      const doc=await pdf?.();
+      if(!active() || !doc)return;
+      const page=await doc.getPage(number+1);
+      if(!active())return;
+      const {width,height}=page.getViewport({scale:1});
+      const viewport=page.getViewport({scale:dimensions(canvas,width,height)});
+      const task=page.render({canvasContext:canvas.getContext("2d"),viewport});
+      const cancel=()=>task.cancel();
+      signal.addEventListener("abort",cancel,{once:true});
+      try{
+        await task.promise;
+        return active();
+      }finally{
+        signal.removeEventListener("abort",cancel);
+        // PDF.js defers cleanup while the main reader is still rendering.
+        page.cleanup();
+      }
+    }
+    const blob=await stripSource.thumbnail(book,number,signal,account);
+    if(!active())return;
+    const image=await createImageBitmap(blob);
+    try{
+      if(!active())return;
+      dimensions(canvas,image.width,image.height);
+      canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+      return true;
+    }finally{image.close();}
+  }
+
+  function display(grid,book,pdf){
+    const account=stripSource.account();
+    const queue=Array.from(grid.children);
+    const current=queue.findIndex(b=>b.hasAttribute("aria-current"));
+    if(current>0)queue.unshift(...queue.splice(current,1));
+    const batch=new AbortController();
+    const valid=()=>!batch.signal.aborted && !!account && account===stripSource.account();
+    async function load(){
+      while(queue.length && valid()){
+        const slot=queue.shift();
+        const number=Number(slot.dataset.page);
+        const canvas=document.createElement("canvas");
+        canvas.setAttribute("aria-hidden","true");
+        const job=new AbortController();
+        const stop=()=>job.abort();
+        batch.signal.addEventListener("abort",stop,{once:true});
+        const timer=setTimeout(stop,8000);
+        const cancelled=new Promise(resolve=>job.signal.addEventListener("abort",()=>resolve(false),{once:true}));
+        try{
+          const ready=await Promise.race([paint(canvas,book,number,pdf,account,job.signal),cancelled]);
+          if(ready && !job.signal.aborted && valid() && grid.contains(slot))slot.prepend(canvas);
+        }catch{
+          // A corrupt or unavailable preview must not prevent a direct jump.
+        }finally{
+          batch.signal.removeEventListener("abort",stop);
+          clearTimeout(timer);
+          if(!canvas.isConnected && valid() && grid.contains(slot)){
+            slot.dataset.unavailable="";
+            slot.title="预览不可用，点此打开第 "+(number+1)+" 页";
+          }
+        }
+      }
+    }
+    load();
+    return ()=>batch.abort();
+  }
+  return {display};
+})();
+
 // The same bounded picker is used for a single image, a comic PDF and a
 // continuously scrolling strip. Browsing the page grid is a local preview.
 const comicPagePicker=(()=>{
-  let panel,source;
+  let panel,source,stopArt;
   const id=name=>document.getElementById(name);
   function close(){
     source=null;
+    stopArt?.();
     panel?.close();
   }
   function init(){
@@ -552,6 +620,11 @@ const comicPagePicker=(()=>{
     panel.innerHTML=`<form novalidate>
       <div class="pagePickerHead">
         <label id="stripPageLabel" for="stripNumber">跳到指定页</label>
+        <button id="pageArtToggle" type="button" aria-pressed="false" aria-label="图页预览">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <rect x="2" y="2" width="16" height="16" rx="3"/><circle cx="7" cy="7" r="1.5"/><path d="m3 16 5-5 3 3 3-4 4 5"/>
+          </svg>预览
+        </button>
         <button type="button" class="pagePickerClose" aria-label="取消">×</button>
       </div>
       <p id="stripPageHint"></p>
@@ -579,12 +652,18 @@ const comicPagePicker=(()=>{
     panel.onclose=()=>{
       if(panel.open)return;
       source=null;
+      stopArt?.();
+      stopArt=null;
+      id("pageArtToggle").onclick=null;
+      const grid=panel.querySelector(".pagePickerGrid");
+      grid.onpointerdown=grid.onpointerup=grid.onpointercancel=null;
+      for(const button of panel.querySelectorAll(".pagePickerNav button"))button.onclick=null;
       panel.querySelector("form").onsubmit=null;
       panel.querySelector(".pagePickerGrid").replaceChildren();
       id("stripPageHint").textContent=id("stripNumber").value=id("stripPageError").textContent="";
     };
   }
-  function open({title,page,first,last,offline,go}){
+  function open({title,page,first,last,offline,go,book,pdf}){
     if(panel?.open)return;
     if(!panel)init();
     const input=id("stripNumber"),error=id("stripPageError");
@@ -592,6 +671,13 @@ const comicPagePicker=(()=>{
     const grid=panel.querySelector(".pagePickerGrid");
     const row=panel.querySelector(".pagePickerNav");
     const [prev,locate,next]=row.children;
+    const toggle=id("pageArtToggle");
+    const key="reader.pageArt."+(offline?"offline.":"online.")+stripSource.deviceOwner();
+    let illustrated=offline || !navigator.connection?.saveData;
+    try{
+      const stored=localStorage.getItem(key);
+      if(stored!=null)illustrated=stored==="on";
+    }catch{}
     const size=12;
     const group=Math.floor((here-low)/size);
     let index=group;
@@ -603,6 +689,11 @@ const comicPagePicker=(()=>{
       if(n!==here)commit(n-1);
     };
     function draw(i){
+      stopArt?.();
+      stopArt=null;
+      toggle.setAttribute("aria-pressed",String(illustrated));
+      toggle.title=illustrated?"只显示页码":"显示图页预览";
+      panel.classList.toggle("illustrated",illustrated);
       index=i;
       const start=low+i*size,end=Math.min(high,start+size-1);
       prev.disabled=start===low;
@@ -612,13 +703,39 @@ const comicPagePicker=(()=>{
       for(let n=start;n<=end;n++){
         const cell=document.createElement("button");
         cell.type="button";
-        cell.textContent=String(n);
+        cell.dataset.page=n-1;
+        const label=document.createElement("span");
+        label.textContent=String(n);
+        cell.append(label);
         cell.setAttribute("aria-label","第 "+n+" 页");
         if(n===here)cell.setAttribute("aria-current","page");
-        cell.onclick=()=>select(n);
+        cell.onclick=e=>{if(!swiped || !e.detail)select(n);};
         grid.append(cell);
       }
+      if(illustrated)stopArt=comicPageArt.display(grid,book,pdf);
     }
+    toggle.onclick=()=>{
+      illustrated=!illustrated;
+      try{localStorage.setItem(key,illustrated?"on":"off");}catch{}
+      draw(index);
+    };
+    let press,swiped=false;
+    grid.onpointerdown=e=>{
+      swiped=false;
+      press=e.isPrimary && e.button===0 && e.pointerType!=="mouse" ? e : null;
+    };
+    grid.onpointercancel=()=>{press=null;};
+    grid.onpointerup=e=>{
+      const start=press;
+      press=null;
+      if(!start || start.pointerId!==e.pointerId)return;
+      const dx=e.clientX-start.clientX,dy=e.clientY-start.clientY;
+      if(Math.abs(dx)<44 || Math.abs(dx)<Math.abs(dy)*1.6)return;
+      // A swipe past either edge must not click the tile or fetch it again.
+      swiped=true;
+      const target=dx<0 ? next : prev;
+      if(!target.disabled)target.click();
+    };
     row.hidden=high-low<size;
     prev.onclick=()=>draw(index-1);
     next.onclick=()=>draw(index+1);
@@ -681,6 +798,24 @@ const comicPage = (() => {
     return true;
   }
   let refresh;
+  function mountRecords(){
+    const row=document.createElement("div");
+    row.className="comicRecords";
+    id("downloadBook").before(row);
+    undo.push(()=>row.remove());
+    for(const [name,icon] of [["downloadBook","download"],["bookMarks","bookmark"],["history","list"]]){
+      const control=id(name);
+      move(control,row);
+      const label=control.querySelector("summary") || control;
+      const symbol=room.icon(icon);
+      label.prepend(symbol);
+      undo.push(()=>symbol.remove());
+      if(control.tagName==="DETAILS"){
+        control.name="comicRecord";
+        undo.push(()=>control.removeAttribute("name"));
+      }
+    }
+  }
   function mountDock(reader,offline,seek) {
     const dock=document.createElement("div");
     dock.id="comicDock";
@@ -707,7 +842,8 @@ const comicPage = (() => {
       const from=point;
       fold();
       comicPagePicker.open({
-        ...from,offline:!!offline,title:id(offline?"title":"readBook").textContent,
+        ...from,pdf:()=>pdfReader?.state.book.id===from.book.id ? pdfReader.ready : null,
+        offline:!!offline,title:id(offline?"title":"readBook").textContent,
         go:page=>{if(from===point && reader.isConnected && !reader.hidden)from.go(page);}
       });
     };
@@ -747,25 +883,34 @@ const comicPage = (() => {
       move(id("toc").parentElement,sheet);
     } else {
       sheet=id("readingOptions");
+      mountRecords();
       if(mode==="pdf") {
         move(id("pdfOriginalTools"),sheet,true);
-        move(id("pdfJump"),sheet,true);
       }
     }
+    if(mode==="image")move(id("comicReader").querySelector(":scope > .comicTools"),sheet,true);
+    const quick=document.createElement("div");
+    quick.className="comicQuick";
+    quick.innerHTML=`<button type="button" id="comicPick" aria-haspopup="dialog">
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/>
+      </svg>选页</button>
+      <button type="button" aria-haspopup="dialog">
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="8" cy="8" r="6"/><path d="m12.5 12.5 5 5M5 8h6M8 5v6"/>
+      </svg>放大图页</button>`;
+    const zoom=quick.lastElementChild;
+    zoom.id=mode==="pdf"?"comicPdfZoom":"comicZoom";
+    zoom.title="也可在图页上双击放大";
+    quick.firstElementChild.onclick=()=>id("comicSeek").click();
     if(mode==="pdf"){
-      const zoom=document.createElement("button");
-      zoom.type="button";
-      zoom.id="comicPdfZoom";
-      zoom.textContent="放大图页";
-      zoom.title="也可在图页上双击放大";
       const surface=id("pdfScroll");
       surface.setAttribute("aria-label","点中央收起或显示工具栏，两侧翻阅，双击放大");
       undo.push(()=>surface.removeAttribute("aria-label"));
-      zoom.onclick=()=>comicMagnifier.open(id("pdfScroll").querySelector("canvas"));
-      id("pdfOriginalTools").append(zoom);
-      undo.push(()=>zoom.remove());
-    }
-    if(mode==="image")move(id("comicReader").querySelector(":scope > .comicTools"),sheet,true);
+      zoom.onclick=()=>comicMagnifier.open(surface.querySelector("canvas"));
+    }else zoom.onclick=comicReader.magnify;
+    sheet.prepend(quick);
+    undo.push(()=>quick.remove());
     const dismiss=document.createElement("button");
     dismiss.id="comicDismiss";
     dismiss.type="button";
@@ -784,12 +929,5 @@ const comicPage = (() => {
     mountDock(reader,offline,seek);
     fold();
   }
-  document.addEventListener("keydown",e=>{
-    if(!mode || document.querySelector("dialog[open]"))return;
-    if(!e.isComposing && e.key==="Enter" && e.target===id(mode==="pdf"?"pdfPage":"comicNumber")) {
-      e.preventDefault();
-      id(mode==="pdf"?"pdfTurn":"comicGo").click();
-    }
-  });
   return {set,fold,back,position:state=>refresh?.(state)};
 })();

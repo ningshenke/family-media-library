@@ -351,7 +351,7 @@ async function drawPage(result, offset, target) {
   if(result.picture){
     $("reader").classList.add("graphic");
     $("text").hidden=$("textCorrections").hidden=$("findText").hidden=$("speechTools").hidden=$("pageNotes").hidden=$("size").closest("label").hidden=true;
-    comicReader.show(result.picture,result.page,1,book.pages,book.title);
+    comicReader.show(result.picture,result.page,book.title);
   }else comicReader.close();
 }
 let historyRequest = 0;
@@ -572,7 +572,7 @@ $("scan").onclick = () =>
       throw e;
     }
   });
-comicReader.init({go:n=>action(()=>turn(n)),step:n=>action(()=>turnAdjacent(n)),error:m=>notice(m,true)});
+comicReader.init({step:n=>action(()=>turnAdjacent(n))});
 initPdf({
   state: () => reading, open: openOnlinePdf, run: action, turn, notice,
   controls(original) {

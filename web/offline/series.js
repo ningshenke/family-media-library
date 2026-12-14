@@ -733,7 +733,7 @@ const offlineSeries=(()=>{
   function position(book,page) {
     comicTravel.moved(book,page);
     comicPage.position({
-      page,first:book.plan.first,last:book.plan.first+book.plan.count-1,
+      book,page,first:book.plan.first,last:book.plan.first+book.plan.count-1,
       go:n=>run(()=>turnPage(n)),
       adjacent:book.series && (step=>{
         const other=neighbours?.get(step);
@@ -809,6 +809,13 @@ const stripSource = {
     return pos;
   },
   pdf:doc=>openStoredPdf(doc),
+  async thumbnail(book,page,signal,account){
+    if(book.owner!==account || !includesPage(book.plan,page))throw Error("图页未下载");
+    const blob=await stripSource.picture(book,page);
+    const fresh=await one("books",account,book.id);
+    if(signal.aborted || fresh?.gen!==book.gen || !sameLogin())throw Error("下载已变化");
+    return blob;
+  },
   async picture(book,page){
     const asset=await one("assets",book.owner,book.id,book.gen,indexOfPage(book.plan,page));
     if (!asset || sha256(await asset.blob.arrayBuffer())!==asset.checksum)

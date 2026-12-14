@@ -505,7 +505,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
   await paintPage(offset,target?.resume,note);
   if(picture){
     $("text").hidden=$("write").parentElement.hidden=$("notes").hidden=true;
-    comicReader.show(picture,number,current.plan.first+1,current.plan.first+current.plan.count,current.title);
+    comicReader.show(picture,number,current.title);
   }else comicReader.close();
   if (book.imagePublication) {
     $("text").hidden=$("findText").hidden=$("write").parentElement.hidden=$("notes").hidden=!page.text;
@@ -882,7 +882,7 @@ const offlineFinder = createTextFinder({
   }),
 });
 initEdition(openDownloadedEdition);
-comicReader.init({go:n=>run(()=>turnPage(n)),step:n=>run(()=>move(n)),error:m=>tell(m,true)});
+comicReader.init({step:n=>run(()=>move(n))});
 comicStrip.init();
 initOfflinePdf();
 $("prev").onclick = () => run(() => (editionView ? moveEdition(-1) : move(-1)));

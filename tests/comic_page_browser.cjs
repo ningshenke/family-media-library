@@ -92,7 +92,11 @@ async page=>{
     return el.scrollLeft>0 && el.scrollTop>0;
   }),"Magnified page cannot pan");
   await click(id("comicSeek"));
-  await click(id("stripPageDialog").getByRole("button",{name:"第 2 页",exact:true}));
+  const chosen=id("stripPageDialog").getByRole("button",{name:"第 2 页",exact:true});
+  await chosen.locator("canvas").waitFor({timeout:6000});
+  check(await chosen.locator("canvas").evaluate(c=>c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data[3]===255),
+    "Empty PDF preview");
+  await click(chosen);
   await position(2);
   await idle();
   check(await id("pdfScroll").evaluate(el=>!el.scrollTop && !el.scrollLeft),"New page still panned");

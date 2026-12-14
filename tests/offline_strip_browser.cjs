@@ -179,6 +179,9 @@ async page=>{
     await click(el("stripCount"));
     check(await el("stripNumber").evaluate(n=>n.min==="2" && n.max==="4"),"partial page input bounds");
     check((await numbers()).join()==="2,3,4" && await el("stripPrevPage").isDisabled(),"partial strip page bounds");
+    await page.waitForFunction(()=>document.querySelectorAll("#stripPageDialog canvas").length===3,null,{timeout:7000});
+    check(await el("stripPageDialog").evaluate(p=>[...p.querySelectorAll("[data-page]")].map(b=>b.dataset.page).join()==="1,2,3"),
+      "Preview used relative instead of absolute page numbers");
     await el("stripNumber").fill("5");await el("stripNumber").press("Enter");
     check(await el("stripPageError").isVisible(),"partial input accepted missing page");
     await page.keyboard.press("Escape");
