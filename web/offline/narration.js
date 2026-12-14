@@ -4,7 +4,7 @@ const downloadSpeech = (() => {
   let port, supported=false, available=[];
   function show(){
     $("downloadSpeech").hidden=!(supported && current && !current.imagePublication &&
-      ["txt","epub","kindle","network","pdf"].includes(current.format));
+      ["txt","epub","kindle","pdf"].includes(current.format));
   }
   function choices(){
     const select=$("downloadVoice");
@@ -45,7 +45,7 @@ const downloadSpeech = (() => {
     if(pos.conflict || pos.page!==page.number || pos.offset!==offlineOffset)throw Error("请先核对当前阅读位置");
     const projection=textProjection(page.text,book.corrections?.items,page.number);
     const selected=$("downloadTimer").value;
-    const chapter=chapterAt(book.toc,book.format==="network",page.number,pos.offset,book.imagePublication);
+    const chapter=chapterAt(book.toc,page.number,pos.offset,book.imagePublication);
     const until=selected==="chapter" && chapter ? book.toc[book.toc.indexOf(chapter)+1] : null;
     port.postMessage(JSON.stringify({type:"download",book:book.id,title:book.title,voice,
       rate:Number($("downloadRate").value),minutes:selected==="chapter"?0:Number(selected),

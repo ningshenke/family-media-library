@@ -7,7 +7,7 @@ const readingAssist=(()=>{
     const enabled=Boolean(capability?.enabled);
     $("assistSelection").hidden=!enabled || !reading || comicFormat(reading.book.format) || reading.imagePublication;
     $("assistSelection").disabled=!reading?.noteSelection;
-    const chapters=enabled && capability?.allowChapters && reading && !comicFormat(reading.book.format) && !reading.imagePublication && reading.book.format!=="network";
+    const chapters=enabled && capability?.allowChapters && reading && !comicFormat(reading.book.format) && !reading.imagePublication;
     $("summaryChapter").hidden=!chapters;
     const summary=$("editionSummary");if(summary)summary.hidden=!chapters || !editionView?.adapter.assist || !editionView.section?.starts.length;
     const edition=$("editionAi");

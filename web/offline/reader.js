@@ -1,10 +1,8 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-let library = [],
-  selectedBook,
-  selectedDetail,
-  current,
+const bookPicker=createBookPicker();
+let current,
   viewName = "shelf",
   activePage,
   selection,
@@ -59,6 +57,7 @@ function clearShelfCovers() {
 }
 function panel(name) {
   if (name !== "shelf") clearShelfCovers();
+  if(viewName==="choose" && name!=="choose")bookPicker.reset();
   viewName = name;
   activityMeter.setBook(name==="reader" ? current?.id : null);
   if (name !== "reader") {
@@ -94,7 +93,7 @@ function lockShelf() {
   current = null;
   editing = null;
   selection = null;
-  library = [];
+  bookPicker.reset();
   for (const id of [
     "text",
     "books",
@@ -232,7 +231,7 @@ async function renderShelf() {
       node(
         "p",
         book.plan.count +
-          (book.format === "network" ? " 章" : " 页") +
+          " 页" +
           " · " +
           size(book.bytes + (book.cover?.blob?.size || 0)) +
           (comicFormat(book.format) ? " · 含漫画图页" : book.pdfSource ? " · 含 PDF 原件" : book.assetCount ? " · 含出版排版" : "") +
@@ -271,7 +270,7 @@ async function renderShelf() {
         }),
       );
     controls.push(
-      button("更改下载范围", () => choose(book.id)),
+      button("更改下载范围", () => bookPicker.choose(book.id)),
       button("移除下载", async () => {
         const kept=protection==="有本机保留记录";
         if(protection && !kept)throw Error(protection+"，请先处理再移除。");
@@ -290,78 +289,6 @@ async function renderShelf() {
   downloadShelf.render({books,jobs,cards,media,estimate,batch,account});
 }
 
-async function choose(id) {
-  await identify();
-  library = await call("/books");
-  if (!library.length) throw Error("书库还没有书籍。");
-  $("catalogBook").replaceChildren(
-    ...library.map((b) => new Option(b.title, b.id)),
-  );
-  if (id && library.some((b) => b.id === id)) $("catalogBook").value = id;
-  await selectBook();
-  panel("choose");
-  tell();
-}
-async function selectBook() {
-  selectedBook = library.find((b) => b.id === $("catalogBook").value);
-  selectedDetail = await call(route(selectedBook.id));
-  if(selectedDetail.pages!=null) selectedBook.pages=selectedDetail.pages;
-  const count =
-    selectedBook.format === "network"
-      ? selectedDetail.toc.length
-      : selectedBook.pages;
-  const imageOnlyPdf = selectedBook.format === "pdf" && !selectedDetail.pdf?.reflow;
-  $("pdfOption").hidden = selectedBook.format !== "pdf";
-  $("withPdf").checked = selectedBook.format === "pdf";
-  $("withPdf").disabled = imageOnlyPdf;
-  $("download").disabled = imageOnlyPdf && !$("withPdf").checked;
-  $("layoutOption").hidden = !publicationFormat(selectedBook.format);
-  $("withLayout").disabled=$("withLayout").checked=Boolean(selectedDetail.imagePublication);
-  $("first").disabled = $("last").disabled = $("withPdf").checked || $("withLayout").checked;
-  $("first").max = $("last").max = count;
-  $("first").value = 1;
-  $("last").value =
-    selectedBook.format === "network" ? Math.min(20, count) : count;
-  $("extent").textContent =
-    selectedBook.format === "network"
-      ? "全书 " + count + " 章，按目录顺序下载。"
-      : "全书 " + count + " 个文字页。";
-  if(selectedDetail.imagePublication)$("extent").textContent="全书 "+count+" 页，整本下载后可离线翻阅。";
-  if(comicFormat(selectedBook.format))$("extent").textContent="全书 "+count+" 张图页，可整本或按范围下载。";
-  if (selectedBook.format === "pdf") {
-    $("extent").textContent = "全书 " + count + " 页。" +
-      (imageOnlyPdf ? "这本扫描件可整本下载，断网后可翻页、缩放。" : "原件包含插图和版面。取消勾选可只下载指定范围的文字。") +
-      (tabOnlyPdf() ? "普通 HTTP 断网阅读时请保留本页。" : "");
-  }
-}
-async function startDownload() {
-  const first = Number($("first").value),
-    last = Number($("last").value);
-  if (
-    !Number.isInteger(first) ||
-    !Number.isInteger(last) ||
-    first < 1 ||
-    last < first ||
-    last > Number($("last").max)
-  )
-    throw Error("请输入有效的下载范围。");
-  const publication = $("withLayout").checked
-    ? (await editionManifest(selectedBook.id)).manifest
-    : null;
-  const pdfSource = $("withPdf").checked ? await pdfDownloadInfo(selectedBook.id) : null;
-  const job = await beginJob(
-    owner,
-    selectedBook.id,
-    selectedBook,
-    selectedDetail,
-    first,
-    last,
-    publication,
-    pdfSource,
-  );
-  await shelf();
-  launchDownload(job);
-}
 function launchDownload(job) {
   if (transfers.has(job.id)) return;
   const ctrl = new AbortController();
@@ -452,13 +379,19 @@ async function download(initial, signal) {
       return;
     }
     const count = Math.min(
-      job.format === "network" ? 1 : 64,
+      64,
       job.plan.count - job.cursor,
     );
     const numbers = Array.from({ length: count }, (_, i) =>
       numberAt(job.plan, job.cursor + i),
     );
     const cached=await bookTransfer.pages(job,numbers,signal);
+    if(job.previous){
+      const prior=await transaction(["pages"],"readonly",({pages})=>
+        Promise.all(numbers.map(n=>read(pages.get([job.owner,job.id,job.previous,n])))));
+      // The server compares these hashes with its current copy before reusing any text.
+      for(const p of prior)if(p && sha256(p.text)===p.sha256)cached.set(p.number,p);
+    }
     const pages=await verifiedPages(job,numbers,cached,signal);
     if (signal.aborted) throw Error("下载已暂停。");
     await stagePages(job, pages);
@@ -495,19 +428,20 @@ async function openBook(book, edge, paged=false) {
   );
   panel("reader");
   downloadSpeech.show();
-  if(["txt","epub","kindle","network"].includes(current.format) && !current.imagePublication){
+  if(["txt","epub","kindle"].includes(current.format) && !current.imagePublication){
     bookNavigator.open(current.navigation || {partial:true,count:current.plan.count,order:Array.from({length:current.plan.count},(_,i)=>numberAt(current.plan,i)),chapters:current.toc.map(c=>[c.page,c.offset||0]),units:[]},
       current.toc.map(ch=>includesPage(current.plan,ch.page)?ch:{...ch,page:numberAt(current.plan,0),offset:0}),
       page=>includesPage(current.plan,page));
   } else bookNavigator.close();
-  // Opening a partial text download is a preview if the saved page is
-  // absent. Only an explicit move should replace that reading position.
-  const preview=!edge && !inside && (pos.revision || pos.dirty) && document.documentElement.dataset.readingTheme;
+  const saved=pos.revision || pos.dirty;
+  const entry=current.plan.anchor;
+  const anchor=!edge && (!inside || !saved) && entry && includesPage(current.plan,entry.page) ? entry : null;
+  const offset=anchor?.offset ?? (!edge && inside ? pos.offset : 0);
+  const preview=!edge && !inside && saved && document.documentElement.dataset.readingTheme;
   tell(preview?"上次位置不在下载范围内。翻屏或跳转后才会更新进度。":"");
   await turnPage(
-    edge ? numberAt(current.plan,edge>0 ? 0 : current.plan.count-1) : inside ? pos.page : numberAt(current.plan, 0),
-    !edge && inside ? pos.offset : 0,
-    preview ? {previewRange:true} : !edge && inside && pos.offset && document.documentElement.dataset.readingTheme ? {resume:true} : null,
+    anchor?.page ?? (edge ? numberAt(current.plan,edge>0 ? 0 : current.plan.count-1) : inside ? pos.page : numberAt(current.plan,0)),
+    offset,{previewRange:preview,resume:!!offset && !!document.documentElement.dataset.readingTheme},
   );
   await rememberOpen(book);
 }
@@ -541,11 +475,11 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
     1 +
     " / " +
     current.plan.count +
-    (current.format === "network" ? " 章" : " 页") +
+    " 页" +
     (current.format === "pdf" && !current.pdfSource && !page.text ? " · 此页仅有图像，请联网查看原页。" : "");
   offlineSeries.turnControls(current,i);
   comicPage.fold();
-  const chapter = chapterAt(current.toc,current.format==="network",number,offset,current.imagePublication);
+  const chapter = chapterAt(current.toc,number,offset,current.imagePublication);
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
   if (!book.imagePublication && !target?.previewRange) await saveLocalPosition(owner, current.id, number, offset);
@@ -855,7 +789,7 @@ async function start() {
     history.replaceState(null,"","/offline/");
     await offlineSeries.choose(wanted);
   }
-  else if (id.online && wanted) await choose(wanted);
+  else if (id.online && wanted) await bookPicker.choose(wanted);
   else if (id.online && (!$("seriesTask").hidden || $("books").querySelector(".seriesCard"))) {
     // A large series needs hundreds of metadata requests. Let readers use
     // verified local files while the normal optimistic sync runs.
@@ -885,25 +819,15 @@ $("signOut").onclick = () =>
     tell("已退出本机。同一账号重新登录后可继续使用已有下载和待同步记录。");
   });
 $("sync").onclick = () => run(synchronize);
-$("catalog").onclick = () => run(() => choose());
-$("catalogBook").onchange = () => run(selectBook);
-$("download").onclick = () => run(startDownload);
+$("catalog").onclick = () => run(() => bookPicker.choose());
 for (const id of ["chooseBack", "back", "resolveBack"])
   $(id).onclick = () => run(editionView ? editionBack : shelf);
-$("withPdf").onchange = $("withLayout").onchange = () => {
-  const checked = $("withLayout").checked || $("withPdf").checked;
-  $("first").disabled = $("last").disabled = checked;
-  if (checked) {
-    $("first").value = 1;
-    $("last").value = $("last").max;
-  }
-};
 const offlineFinder = createTextFinder({
   scan: searchDownload,
   position: () => current && activePage && ({locator: {page: activePage.number, offset: offlineOffset},
     scope: "仅查本机已下载正文"}),
   describe: at => {
-    const chapter = chapterAt(current.toc,current.format==="network",at.page,at.offset,current.imagePublication);
+    const chapter = chapterAt(current.toc,at.page,at.offset,current.imagePublication);
     return [chapter?.title, labelPos(at)].filter(Boolean).join(" · ");
   },
   navigate: (at, hit, done) => run(async () => { await turnPage(at.page, at.offset, hit); done(); }),

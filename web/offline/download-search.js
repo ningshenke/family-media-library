@@ -35,7 +35,7 @@ async function* matchTextPages(query, book, pageCount, live, getBatch) {
     headings.get(chapter.page).add(chapter.offset || 0);
   }
   let matched = 0, normalized = 0, raw = 0, missing = 0;
-  const batchSize = book.format === "network" ? 1 : 32;
+  const batchSize = 32;
   for (let start = 0; start < pageCount && live(); start += batchSize) {
     const count = Math.min(batchSize, pageCount - start);
     const batch=await getBatch(start,count);
@@ -46,7 +46,6 @@ async function* matchTextPages(query, book, pageCount, live, getBatch) {
         matched = normalized = raw = 0;
         continue;
       }
-      if (book.format === "network") matched = normalized = raw = 0;
       const projection = textProjection(page.text,book.corrections?.items,page.number);
       const starts = new Set(Array.from(headings.get(page.number) || [], n=>projection.view(n)));
       let offset = 0, units = 0;
@@ -88,7 +87,7 @@ async function* matchTextPages(query, book, pageCount, live, getBatch) {
       if (starts.has(offset)) matched = normalized = raw = 0;
     }
     if (live()) yield {progress: "已检查 " + (start + count) + " / " + pageCount +
-      (book.format === "network" ? " 章" : " 页") +
+      " 页" +
       (missing ? "，其中 " + missing + " 页缺失或校验失败，结果可能不完整" : "")};
   }
 }

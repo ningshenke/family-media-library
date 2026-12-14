@@ -33,7 +33,7 @@ const txtRules = (() => {
     onlineFinder.reset();
     book.txtLayout = layout;
     book.toc = layout.chapters ?? book.defaultToc;
-    bookNavigator.open(bookNavigation(book.book.format,book),book.toc);
+    bookNavigator.open(bookNavigation(book),book.toc);
     bookNavigator.update(book.page,book.offset,Array.from(book.text).length);
     book.selectChapter = chapterPicker(
       book.toc,

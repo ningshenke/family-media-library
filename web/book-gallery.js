@@ -9,7 +9,7 @@ const bookGallery=(()=>{
   const pageOf=b=>(b.displayPage ?? b.page ?? 0)+1;
   const issueOf=w=>w.group ? {group:w.group,index:w.recent.index} : null;
   const format=b=>b.format==="comic-dir" ? "图片目录" : b.format==="cbz" ? "漫画包" :
-    b.format==="network" ? "已缓存" : b.format.toUpperCase();
+    b.format.toUpperCase();
   const download=w=>"/offline/?"+(w.group ? "series=1&" : "")+"book="+encodeURIComponent(w.book.id);
 
   function close() {

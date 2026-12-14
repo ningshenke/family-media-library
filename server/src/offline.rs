@@ -49,10 +49,8 @@ pub async fn pages(
     Json(batch): Json<Batch>,
 ) -> Result<Json<Value>> {
     let key = session(&headers)?;
-    let network = book.starts_with("net-");
-    let max = if network { 1 } else { 64 };
     if batch.pages.is_empty()
-        || batch.pages.len() > max
+        || batch.pages.len() > 64
         || (!batch.known.is_empty() && batch.known.len() != batch.pages.len())
         || batch.pages.iter().collect::<HashSet<_>>().len() != batch.pages.len()
     {
@@ -82,11 +80,7 @@ pub async fn pages(
                     .query_row(params![book, page], |r| r.get(0))
                     .optional()?
                     .ok_or_else(|| {
-                        if network {
-                            Error::conflict("旧书的此章节尚未缓存")
-                        } else {
-                            Error(StatusCode::NOT_FOUND, "本页不可用，请更新下载范围".into())
-                        }
+                        Error(StatusCode::NOT_FOUND, "本页不可用，请更新下载范围".into())
                     })?;
                 let hash = digest(text.as_bytes());
                 let mut item = json!({"page":page,"sha256":hash});
@@ -236,6 +230,14 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "sha256.js" => {
             crate::javascript(include_str!("../../web/vendor/js-sha256/sha256.js")).into_response()
         }
+        "book-picker.js" => {
+            crate::javascript(include_str!("../../web/offline/book-picker.js")).into_response()
+        }
+        "book-picker.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/offline/book-picker.css"),
+        )
+            .into_response(),
         "downloads.js" => {
             crate::javascript(include_str!("../../web/offline/downloads.js")).into_response()
         }

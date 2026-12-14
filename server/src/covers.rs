@@ -211,11 +211,11 @@ pub struct Cover {
     pub revision: i64,
     pub pending: bool,
 }
-pub fn state(db: &Connection, uid: i64, id: &str) -> Result<Cover> {
+pub fn state(db: &Connection, _uid: i64, id: &str) -> Result<Cover> {
     Ok(db.query_row("SELECT coalesce(c.image,s.image),c.image IS NOT NULL,coalesce(c.revision,0),
         b.format IN ('epub','kindle','cbz','comic-dir') AND s.book IS NULL AND c.image IS NULL
         FROM books b LEFT JOIN book_source_covers s ON s.book=b.id LEFT JOIN book_cover_choices c ON c.book=b.id
-        AND c.scope=CASE WHEN b.format='network' THEN ?1 ELSE 0 END WHERE b.id=?2",params![uid,id],|r|row_state(r,0))?)
+        AND c.scope=0 WHERE b.id=?1",[id],|r|row_state(r,0))?)
 }
 pub fn row_state(row: &rusqlite::Row, index: usize) -> rusqlite::Result<Cover> {
     Ok(Cover {
@@ -351,19 +351,11 @@ where
 pub struct Version {
     revision: i64,
 }
-fn editor(db: &Connection, key: &str, id: &str) -> Result<(i64, Option<i64>)> {
+fn editor(db: &Connection, key: &str, id: &str) -> Result<i64> {
     let actor = user(db, key)?;
     available(db, actor.id, id)?;
-    let network = db.query_row("SELECT format='network' FROM books WHERE id=?", [id], |r| {
-        r.get::<_, bool>(0)
-    })?;
-    let owner = if network {
-        Some(actor.id)
-    } else {
-        actor.require_admin()?;
-        None
-    };
-    Ok((actor.id, owner))
+    actor.require_admin()?;
+    Ok(actor.id)
 }
 pub async fn replace(
     State(store): State<Store>,
@@ -419,7 +411,7 @@ fn change(
     picture: Option<Picture>,
 ) -> Result<Json<Cover>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (uid, owner) = editor(&tx, key, id)?;
+    let uid = editor(&tx, key, id)?;
     let current = state(&tx, uid, id)?;
     let hash = picture.as_ref().map(|p| digest(&p.original));
     let previous = current.image.as_ref().filter(|_| current.manual);
@@ -436,9 +428,9 @@ fn change(
         pic.insert(&tx, hash)?;
     }
     tx.execute(
-        "INSERT INTO book_cover_choices(book,owner,image,revision) VALUES(?,?,?,1)
+        "INSERT INTO book_cover_choices(book,owner,image,revision) VALUES(?,NULL,?,1)
         ON CONFLICT(book,scope) DO UPDATE SET image=excluded.image,revision=revision+1",
-        params![id, owner, hash],
+        params![id, hash],
     )?;
     if let Some(old) = previous {
         tx.execute("DELETE FROM cover_images WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM book_source_covers WHERE image=?1)

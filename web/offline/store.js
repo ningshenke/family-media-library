@@ -88,16 +88,12 @@ async function beginJob(
   publication,
   pdfSource,
   series,
+  change,
 ) {
-  const network = book.format === "network";
   const plan = { first: first - 1, count: last - first + 1 };
   if(detail.imagePublication) plan.numbers=detail.pageOrder;
-  if (network)
-    plan.numbers = detail.toc.slice(first - 1, last).map((c) => c.page);
-  // Retain the heading containing the beginning of a partial local download.
-  const toc = network
-    ? detail.toc.slice(first - 1, last)
-    : downloadedToc(detail, plan);
+  if(change?.anchor)plan.anchor=change.anchor;
+  const toc = downloadedToc(detail,plan);
   const job = {
     owner,
     id,
@@ -123,7 +119,12 @@ async function beginJob(
     job.assetCursor = 0;
     job.assetBytes = 0;
   }
-  await transaction(["jobs", "assets"], "readwrite", async (s) => {
+  await transaction(["jobs", "assets", "books"], "readwrite", async (s) => {
+    if(change){
+      const stored=await read(s.books.get([owner,id]));
+      if(stored?.gen!==change.previous)throw Error("本机副本刚刚变化，请返回并重新选择范围。");
+      if(stored)job.previous=stored.gen;
+    }
     if (await read(s.jobs.get([owner, id])))
       throw Error("这本书已有下载任务，可继续或放弃该任务。");
     await read(s.jobs.add(job));
@@ -232,7 +233,7 @@ async function publish(job, remote, notes, epoch, cover, corrections) {
       await read(
         s.books.put({
           ...live, series: live.series ?? previous?.series,
-          navigation:bookNavigation(live.format,remote), title: remote.title || live.title, notesEpoch: uid(), downloaded: Date.now(),
+          navigation:bookNavigation(remote), title: remote.title || live.title, notesEpoch: uid(), downloaded: Date.now(),
           openedAt:previous?.openedAt,
           ...(remote.txtLayout ? {toc:downloadedToc(remote,live.plan),layoutRevision:remote.txtLayout.revision} : {}),
           corrections:(previous?.corrections?.revision ?? -1) > (corrections?.revision ?? -1) ? previous.corrections : corrections,

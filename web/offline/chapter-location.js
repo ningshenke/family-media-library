@@ -14,9 +14,8 @@ function chapterPosition(value) {
   const [page, offset = 0] = value.split("@").map(Number);
   return { page, offset };
 }
-function chapterAt(toc, network, page, offset = 0, illustrated = false) {
+function chapterAt(toc, page, offset = 0, illustrated = false) {
   if(illustrated) toc = [...toc].sort((a,b)=>a.page-b.page);
-  if (network) return toc.find((ch) => ch.page === page);
   let left = 0,
     right = toc.length;
   while (left < right) {

@@ -44,6 +44,8 @@
     <script src="/offline/comic-strip.js" defer></script>
     <link rel="stylesheet" href="/offline/downloads.css" />
     <script src="/offline/downloads.js" defer></script>
+    <link rel="stylesheet" href="/offline/book-picker.css" />
+    <script src="/offline/book-picker.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
   </head>
@@ -122,22 +124,72 @@
         <ul id="mediaSaved"></ul>
       </section>
       <section id="choose" hidden>
-        <button id="chooseBack">← 我的下载</button>
-        <h1>下载书籍</h1>
-        <label>书籍<select id="catalogBook"></select></label>
-        <p id="extent"></p>
-        <label id="layoutOption" hidden
-          ><span
-            ><input type="checkbox" id="withLayout" />
-            下载整本出版排版（含字体、插图与脚注）</span
-          ></label
-        >
-        <label id="pdfOption" hidden><span><input type="checkbox" id="withPdf" /> 下载整本 PDF 原件（含扫描图与排版）</span></label>
-        <div class="range">
-          <label>从<input type="number" id="first" min="1" value="1" /></label
-          ><label>到<input type="number" id="last" min="1" /></label>
+        <div class="pickHeading">
+          <button id="chooseBack"><span aria-hidden="true">‹</span> 我的下载</button>
+          <h1>下载书籍</h1>
         </div>
-        <button id="download" class="primary">开始下载</button>
+        <button id="pickBook">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="10" cy="10" r="7.5"/><path d="m16 16 6 6"/>
+          </svg>
+          搜书名、作者、系列或标签<span id="pickCount"></span>
+        </button>
+        <fieldset id="pickFields">
+          <div class="pickRecord">
+            <div id="pickCover" aria-hidden="true"></div>
+            <div class="pickIdentity">
+              <select id="catalogBook" aria-label="书籍"></select>
+              <div id="pickMeta"></div>
+              <div id="pickPoint"></div>
+            </div>
+          </div>
+          <div id="pickRetry" hidden><span></span><button>重试</button></div>
+          <div id="pickSettings">
+            <label id="layoutOption" hidden>
+              <input type="checkbox" id="withLayout" />整本出版排版，含字体、插图与脚注
+            </label>
+            <label id="pdfOption" hidden>
+              <input type="checkbox" id="withPdf" />整本 PDF 原件，含扫描图与排版
+            </label>
+            <p id="extent"></p>
+            <div id="pickRange">
+              <div class="pickHeading"><h2>下载范围</h2>
+                <div class="pickModes" role="group" aria-label="下载范围">
+                  <button id="pickWhole">整本</button>
+                  <button id="pickByChapter">按章</button>
+                  <button id="pickByPage">按页</button>
+                </div>
+              </div>
+              <div id="pickPages" class="range">
+                <label>起始页<input type="number" id="first" inputmode="numeric" min="1" value="1" /></label>
+                <label>结束页<input type="number" id="last" inputmode="numeric" min="1" /></label>
+              </div>
+              <div id="pickChapters" hidden>
+                <button id="pickFrom"><span>起始章</span><strong></strong></button>
+                <button id="pickTo"><span>结束章</span><strong></strong></button>
+              </div>
+              <div class="pickQuick">
+                <button id="pickContinue"></button>
+                <button id="pickNext"></button>
+              </div>
+            </div>
+            <div id="pickExisting" hidden>
+              <span id="pickOld"></span>
+              <label id="pickKeepRow"><input type="checkbox" id="pickKeep" checked />保留已下载页，补齐中间页</label>
+              <span id="pickWarning"></span>
+            </div>
+            <div class="pickBottom">
+              <div role="status"><strong id="pickSummary"></strong><span id="pickHint"></span></div>
+              <button id="download" class="primary">开始下载</button>
+            </div>
+          </div>
+        </fieldset>
+        <dialog id="pickDialog" aria-labelledby="pickTitle">
+          <div class="pickHeading"><h2 id="pickTitle"></h2><button id="pickClose">取消</button></div>
+          <input type="search" id="pickQuery" autocomplete="off" aria-label="搜索" />
+          <div id="pickMatches" role="status"></div>
+          <div id="pickResults"></div>
+        </dialog>
       </section>
       <section id="reader" hidden>
         <button id="enterReadingFocus" type="button" title="隐藏阅读工具，点正文中央可退出">专注阅读</button>

@@ -154,10 +154,6 @@ pub async fn start(
 }
 
 fn next_page(db: &Connection, book: &str, page: u32) -> Result<Option<u32>> {
-    if book.starts_with("net-") {
-        return Ok(db.query_row("SELECT slot FROM network_chapters WHERE book=?1 AND ordering>(SELECT ordering FROM network_chapters WHERE book=?1 AND slot=?2) ORDER BY ordering LIMIT 1",
-            params![book,page],|r|r.get(0)).optional()?);
-    }
     if crate::epub::image_publication(db, book)? {
         return Ok(db.query_row("SELECT n.value FROM epub_layouts e,json_each(e.page_order) p,json_each(e.page_order) n WHERE e.book=? AND p.value=? AND n.key=p.key+1",
             params![book,page],|r|r.get(0)).optional()?);

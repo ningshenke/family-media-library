@@ -15,11 +15,9 @@ async function restoreReadingTheme(key,apply) {
   }
 }
 
-function bookNavigation(format, detail) {
-  const toc = readingToc(detail);
-  const network = format === "network";
-  return {count:network ? toc.length : detail.pages, order:network ? toc.map(c => c.page) : null,
-    chapters:toc.map(c => [c.page, c.offset || 0]), units:detail.pageUnits || [], network};
+function bookNavigation(detail) {
+  const toc=readingToc(detail);
+  return {count:detail.pages,chapters:toc.map(c=>[c.page,c.offset||0]),units:detail.pageUnits || []};
 }
 
 function mountBookNavigator(host, run, go, saveScroll) {
@@ -753,7 +751,7 @@ function readingMenu(host,run,go,theme){
   }
   new ResizeObserver(trackLine).observe(dock);
   function preview(page,offset) {
-    const chapter=chapterAt(toc,false,page,offset);
+    const chapter=chapterAt(toc,page,offset);
     const label=el("chapterPreview");
     label.textContent=chapter?.title || "第 "+(page+1)+" 页";
     label.title=label.textContent;
@@ -768,7 +766,7 @@ function readingMenu(host,run,go,theme){
   el("nextChapter").onclick=()=>stepChapter(1);
   function progress(page,offset,fraction,partial){
     preview(page,offset);
-    const chapter=chapterAt(toc,false,page,offset);
+    const chapter=chapterAt(toc,page,offset);
     current=chapter?toc.indexOf(chapter):-1;
     el("previousChapter").disabled=current<=0;
     el("nextChapter").disabled=current+1>=toc.length;

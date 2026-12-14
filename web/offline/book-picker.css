@@ -1,0 +1,95 @@
+/* Selection and range controls live outside the reading surface. */
+body:has(#choose:not([hidden])) { min-height:100vh; }
+body:has(#choose:not([hidden])) > header { display:none; }
+body:has(#choose:not([hidden])) main { max-width:43rem; padding-top:8px; }
+body:has(#choose:not([hidden])) #message:empty { display:none; }
+#choose { --danger:#923e1a; line-height:1.5; overflow-wrap:anywhere; color:var(--ink); }
+#choose fieldset { margin:0; border:0; padding:0; min-width:0; }
+#choose :is(button,input,select) { border:1px solid var(--line); background:var(--surface); color:var(--ink);
+  font:inherit; min-height:44px; border-radius:12px; }
+#choose :focus-visible { outline:2px solid var(--action); outline-offset:2px; }
+#choose button:not(:disabled):active { transform:translateY(1px); }
+#choose .pickHeading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#choose h1 { font:650 22px/1.3 system-ui,sans-serif; margin:0; }
+#choose > .pickHeading { position:relative; justify-content:center; min-height:52px; margin-bottom:10px; }
+#choose #chooseBack { position:absolute; left:0; padding:0; display:flex; align-items:center; gap:5px; }
+#chooseBack span { font:32px/1 system-ui; padding-bottom:4px; }
+#choose :is(#chooseBack,#pickClose) { border:0; background:none; font-size:14px; color:var(--action); }
+#choose #pickBook { color:var(--hint); font-size:15px; width:100%; display:flex; align-items:center; gap:8px;
+  padding:10px 13px; text-align:left; }
+#pickBook span { margin-left:auto; font-size:13px; }
+#pickBook svg { flex:none; }
+.pickRecord { display:flex; align-items:center; gap:16px; margin:20px 0; }
+#pickCover { position:relative; flex:none; width:74px; height:104px; display:grid; place-items:center; padding:8px;
+  background:linear-gradient(100deg,#195548,#34736a 65%,#205349); border-radius:3px 8px 8px 3px;
+  outline:1px solid #ffecb865; outline-offset:-6px; box-shadow:0 4px 8px #17363026,inset 4px 0 #18392d52;
+  writing-mode:vertical-rl; font:600 18px/1.3 "Songti SC", SimSun,serif; letter-spacing:.08em; color:#fff5db;
+  word-break:break-all; overflow:hidden; text-wrap:balance; }
+#pickCover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.pickIdentity { min-width:0; flex:1; }
+#choose #catalogBook { width:100%; border:0; border-radius:5px; font-size:21px; font-weight:680;
+  text-overflow:ellipsis; padding:0; margin-left:-3px; background:transparent; }
+#catalogBook option { background:var(--surface); }
+#pickMeta,#pickOld,#pickMatches,#pickHint,#choose #extent { color:var(--hint); font-size:14px; }
+#choose #extent { margin:4px 0 14px; }
+#choose #extent:empty,#pickHint:empty,#pickWarning:empty { display:none; }
+#pickPoint { margin-top:5px; font-size:14px; color:var(--action); }
+#pickRange,#pickExisting,#pickRetry { background:var(--surface); padding:15px; border-radius:18px; border:1px solid var(--line); }
+#choose h2 { font:650 17px/1.35 system-ui; margin:0; }
+#choose label { margin:0; color:var(--hint); font-size:14px; }
+#choose :is(#layoutOption,#pdfOption,#pickKeepRow) { display:flex; align-items:center; min-height:44px; gap:9px;
+  color:var(--ink); font-size:15px; }
+#choose input[type=checkbox] { accent-color:var(--action); width:19px; height:19px; min-height:0; flex:none; margin:0; }
+.pickModes { border-radius:11px; padding:3px; background:var(--row); display:flex; }
+#choose .pickModes button { min-height:38px; padding:0 13px; color:var(--hint); border:0; border-radius:9px; font-size:14px; background:none; }
+#choose .pickModes [aria-pressed=true] { color:var(--action); background:var(--surface); font-weight:650; box-shadow:0 1px 4px #09241a13; }
+#pickPages,#pickChapters { margin-top:15px; }
+#pickPages { gap:15px; }
+#pickPages input { font-size:17px; width:100%; padding:7px 12px; }
+#pickChapters { display:grid; gap:8px; }
+#pickChapters button { display:flex; gap:12px; padding:11px 12px; text-align:left; align-items:center; }
+#pickChapters button::after { content:"›"; font:22px/1 system-ui; margin-left:auto; color:var(--action); }
+#pickChapters span { font-size:14px; color:var(--hint); flex:none; }
+#pickChapters strong { font-weight:550; font-size:15px; }
+.pickQuick { display:flex; flex-wrap:wrap; gap:8px; }
+#choose .pickQuick button { padding:6px 12px; margin-top:13px; color:var(--action); background:var(--wash);
+  border-color:transparent; font-size:14px; }
+#pickExisting { margin-top:12px; padding-block:10px; }
+#pickWarning,#pickRetry { display:block; font-size:14px; color:var(--danger); }
+#pickRetry button { margin-left:10px; }
+.pickBottom { position:sticky; bottom:0; display:flex; align-items:center; gap:10px; margin-top:8px;
+  padding:14px 0 max(14px,env(safe-area-inset-bottom)); background:var(--paper); }
+.pickBottom>div { flex:1; min-width:0; }
+#pickHint { display:block; margin-top:2px; font-size:13px; }
+#choose #download { flex:none; border:0; font-weight:650; color:var(--base); background:var(--action);
+  min-height:50px; padding:8px 26px; border-radius:14px; }
+#pickDialog { width:min(94vw,33rem); height:min(80vh,42rem); max-height:88dvh; padding:12px 16px;
+  color:var(--ink); background:var(--surface); border:0; border-radius:20px; }
+#pickDialog[open] { display:flex; flex-direction:column; }
+#pickDialog::backdrop { background:#091e1b75; }
+#choose #pickQuery { margin-top:6px; font-size:16px; width:100%; background:var(--paper); }
+#pickMatches { padding-block:9px; }
+#pickResults { min-height:0; overflow:auto; overscroll-behavior:contain; display:grid; align-content:start; }
+#pickResults button { text-align:left; border:0; border-radius:9px; padding:10px; }
+#pickResults span { color:var(--hint); font-size:13px; margin-top:2px; display:block; }
+#pickResults strong { font-weight:560; }
+#choose #pickResults button:is(:hover,[aria-pressed=true]) { background:var(--wash); color:var(--action); }
+#pickResults button.pickMore { color:var(--action); text-align:center; }
+@media(max-width:425px) {
+  #pickRange { padding:12px; }
+  #choose .pickModes button { padding-inline:10px; }
+  #choose #download { padding-inline:19px; }
+  #pickHint { font-size:12px; }
+}
+@media(max-width:355px) {
+  #choose .pickModes button { padding-inline:8px; }
+  #choose h2 { font-size:16px; }
+  #choose #download { padding-inline:13px; }
+  #pickSummary { font-size:14px; }
+  #choose #pickBook { font-size:14px; padding-inline:10px; }
+}
+@media(max-width:480px) {
+  #pickDialog { width:100%; max-width:none; margin:auto auto 0; border-radius:20px 20px 0 0;
+    padding-bottom:max(14px,env(safe-area-inset-bottom)); }
+}
+@media(prefers-color-scheme:dark) { #choose { --danger:#ffb58f; } }

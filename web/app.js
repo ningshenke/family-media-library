@@ -279,7 +279,7 @@ async function openBook(book, target = null) {
   state.savedOffset = state.imagePublication ? state.offset : offset;
   reading = state;
   readingAssist.refresh();
-  if (["txt","epub","kindle","network"].includes(book.format) && !state.imagePublication) bookNavigator.open(bookNavigation(book.format,state),state.toc);
+  if (["txt","epub","kindle"].includes(book.format) && !state.imagePublication) bookNavigator.open(bookNavigation(state),state.toc);
   else bookNavigator.close();
   clearReadingTools();
   txtRules.openBook(state);
@@ -299,18 +299,16 @@ async function drawPage(result, offset, target) {
   $("bookMarks").open = false;
   $("history").open = false;
   $("visits").replaceChildren();
-  const { book, toc } = reading;
+  const { book } = reading;
   $("pdfJump").hidden = !reading.pdf;
   $("readStrip").hidden = !comicStrip.supports(book);
   $("downloadBook").href="/offline/?book="+encodeURIComponent(book.id);
   $("openEdition").textContent=reading.imagePublication ? "打开图册" : "出版排版";
   $("openEdition").hidden = !publicationFormat(book.format);
-  const online = book.format === "network";
   const current = currentChapter(reading,result.page,offset);
-  const index = online ? toc.indexOf(current) : reading.imagePublication ? reading.pageOrder.indexOf(result.page) : result.page;
-  const count = online ? toc.length : book.pages;
+  const index = reading.imagePublication ? reading.pageOrder.indexOf(result.page) : result.page;
+  const count = book.pages;
   $("findText").querySelector("summary").textContent = "书内搜索与跳转";
-  $("networkSearchScope").hidden = !online;
   reading.page = result.page;
   reading.offset = offset;
   reading.text = result.text;
@@ -328,7 +326,7 @@ async function drawPage(result, offset, target) {
   $("speechSelection").disabled = true;
   $("chapter").textContent = current?.title || book.title;
   reading.selectChapter(current?.page ?? result.page, current?.offset);
-  $("position").textContent = index < 0 ? "已移出来源目录的缓存章节" : (index + 1) + " / " + count;
+  $("position").textContent = index < 0 ? "未找到此页" : (index + 1) + " / " + count;
   $("prev").disabled = index <= 0 && !comicSeries.neighbor(reading, -1);
   $("next").disabled = index < 0 || (index + 1 >= count && !comicSeries.neighbor(reading, 1));
   // The previous title may have left the article hidden (PDF or comics).
@@ -409,7 +407,7 @@ function saveReadingPosition(state, page, offset) {
 async function turn(page, offset = 0, target = null, narration = null) {
   if (!narration) stopSpeech();
   const state = reading;
-  if (!state || !Number.isInteger(page) || page < 0 || (state.book.format !== "network" && page >= state.book.pages)) return;
+  if (!state || !Number.isInteger(page) || page < 0 || page >= state.book.pages) return;
   try {
     if(state.imagePublication) return await openEdition({page,offset});
     const result = await readAnnotatedPage(state, page);

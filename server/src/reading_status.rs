@@ -56,8 +56,6 @@ const BOOKS: &str = "SELECT b.id,b.title,b.format,b.pages,p.page,s.book IS NOT N
     CASE
       WHEN p.page IS NULL THEN NULL
       WHEN w.total>0 THEN (w.start_units + w.units*MIN(1.0,1.0*p.offset/MAX(1,w.units-1))) / w.total
-      WHEN b.format='network' THEN (c.ordering + MIN(1.0,1.0*p.offset/MAX(1,w.units-1)))
-           / (SELECT count(*) FROM network_chapters n WHERE n.book=b.id AND n.ordering IS NOT NULL)
       WHEN b.format='pdf' THEN (p.page + MIN(1.0,1.0*p.offset/MAX(1,w.units-1))) / b.pages
       ELSE 1.0*p.page/b.pages
     END,s.added_at,s.rowid,CASE WHEN v.opened_at IS NULL THEN p.updated_at
@@ -70,12 +68,11 @@ const BOOKS: &str = "SELECT b.id,b.title,b.format,b.pages,p.page,s.book IS NOT N
     row_number() OVER (ORDER BY (SELECT rowid FROM books WHERE id=b.id)),coalesce(p.revision,0)
     FROM catalog b
     LEFT JOIN book_source_covers base ON base.book=b.id
-    LEFT JOIN book_cover_choices choice ON choice.book=b.id AND choice.scope=CASE WHEN b.format='network' THEN ?1 ELSE 0 END LEFT JOIN shelf s ON s.book=b.id AND s.user_id=?1
+    LEFT JOIN book_cover_choices choice ON choice.book=b.id AND choice.scope=0 LEFT JOIN shelf s ON s.book=b.id AND s.user_id=?1
     LEFT JOIN shelf_marks m ON m.book=b.id AND m.user_id=?1
     LEFT JOIN progress p ON p.book=b.id AND p.user_id=?1
     LEFT JOIN book_last_opened v ON v.book=b.id AND v.user_id=?1
-    LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page
-    LEFT JOIN network_chapters c ON b.format='network' AND c.book=b.id AND c.slot=p.page";
+    LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page";
 
 fn state(r: &Row<'_>) -> rusqlite::Result<ShelfState> {
     let page: Option<i64> = r.get(4)?;
@@ -201,7 +198,7 @@ pub async fn get(
 
 // Persist scalar counts once so listing shelves never has to read chapter bodies.
 pub fn measure_book(db: &Connection, book: &str, format: &str) -> Result<()> {
-    if !matches!(format, "txt" | "epub" | "kindle" | "pdf" | "network") {
+    if !matches!(format, "txt" | "epub" | "kindle" | "pdf") {
         return Ok(());
     }
     let weighted = matches!(format, "txt" | "epub" | "kindle");
@@ -229,9 +226,8 @@ pub fn measure_book(db: &Connection, book: &str, format: &str) -> Result<()> {
 }
 
 pub fn measure_existing(db: &Connection) -> Result<()> {
-    let mut q = db.prepare(
-        "SELECT id,format FROM books WHERE format IN ('txt','epub','kindle','pdf','network')",
-    )?;
+    let mut q =
+        db.prepare("SELECT id,format FROM books WHERE format IN ('txt','epub','kindle','pdf')")?;
     let mut books = q.query([])?;
     while let Some(row) = books.next()? {
         measure_book(

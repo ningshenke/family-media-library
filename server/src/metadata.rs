@@ -14,14 +14,13 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
-// ?1 is the current reader. Local records are shared, network catalogue entries
-// keep their common source data and each reader's corrections independently.
+// Catalogue metadata is shared. Callers still check access for the current reader.
 pub const CATALOG: &str = "WITH catalog AS (
     SELECT b.id,b.format,b.pages,coalesce(json_extract(o.fields,'$.title'),b.title) AS title,
            json_patch(b.base,coalesce(o.fields,'{}')) AS fields,
            b.base,coalesce(o.fields,'{}') AS overrides, coalesce(o.revision,0) AS revision
     FROM book_base b LEFT JOIN book_overrides o ON o.book=b.id
-    AND o.scope=CASE WHEN b.format='network' THEN ?1 ELSE 0 END)";
+    AND o.scope=0)";
 
 pub(crate) fn decode<T: DeserializeOwned>(raw: String) -> rusqlite::Result<T> {
     serde_json::from_str(&raw).map_err(|e| {
@@ -177,12 +176,7 @@ pub async fn edit(
             let actor = user(&tx, &key)?;
             available(&tx, actor.id, &id)?;
             let current = record(&tx, actor.id, &id)?;
-            let owner = if current.format == "network" {
-                Some(actor.id)
-            } else {
-                actor.require_admin()?;
-                None
-            };
+            actor.require_admin()?;
 
             if edit.changes.is_empty() {
                 return Err(Error::bad("请选择要修改的字段"));
@@ -198,7 +192,7 @@ pub async fn edit(
                 return Err(Error::conflict("书籍资料已更新，请核对最新资料后保存"));
             }
 
-            write_overrides(&tx, &id, owner, actor.id, &overrides)?;
+            write_overrides(&tx, &id, None, actor.id, &overrides)?;
             let saved = record(&tx, actor.id, &id)?;
             tx.commit()?;
             Ok(Json(saved))

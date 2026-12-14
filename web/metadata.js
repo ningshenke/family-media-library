@@ -38,7 +38,7 @@ const bookMetadata = (() => {
   }
   async function open(book) {
     const data = await api("/books/" + book.id + "/metadata");
-    const editable = user.admin || book.format === "network";
+    const editable = user.admin;
     editing = { book, data, changes: {} };
     bookCovers.open(book,data.cover,editable);
     $("metadataForm").querySelector('[type="submit"]').hidden = !editable;
@@ -46,14 +46,10 @@ const bookMetadata = (() => {
     form.replaceChildren();
     $("metadataError").textContent = "";
     $("metadataReload").hidden = true;
-    $("metadataHeading").textContent =
-      book.format === "network" ? "我的书籍资料" : "书库资料";
-    $("metadataScope").textContent =
-      book.format === "network"
-        ? "修改保存在当前账号。"
-        : editable
-          ? "保存后，所有读者都会看到这里的修改。"
-          : "由管理员维护书库资料。";
+    $("metadataHeading").textContent = "书库资料";
+    $("metadataScope").textContent = editable
+      ? "保存后，所有读者都会看到这里的修改。"
+      : "由管理员维护书库资料。";
     for (const [key, title] of definitions) {
       const row = element("div", "", "metadataField");
       const label = element("label", title);

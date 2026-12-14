@@ -1,5 +1,5 @@
 /* Local collection, transfer queue and space manager. Keep reading pages independent. */
-body:has(#shelf:not([hidden]),#media:not([hidden])), #spaceDialog,#setDialog {
+body:has(#shelf:not([hidden]),#media:not([hidden]),#choose:not([hidden])), #spaceDialog,#setDialog {
   --paper:#f6f6f1; --surface:#fff; --ink:#172e2a; --hint:#546b63; --wash:#e3efe8;
   --line:#dbe4df; --action:#196151; --row:#eef2ee; --base:#fff;
   color:var(--ink); background:var(--paper);
@@ -240,7 +240,7 @@ body:has(#spaceDialog[open],#setDialog[open]) { overflow:hidden; }
   .spaceEnd { position:sticky; bottom:-16px; padding:8px 0; background:var(--paper); }
 }
 @media(prefers-color-scheme:dark) {
-  body:has(#shelf:not([hidden]),#media:not([hidden])),#spaceDialog,#setDialog {
+  body:has(#shelf:not([hidden]),#media:not([hidden]),#choose:not([hidden])),#spaceDialog,#setDialog {
     --paper:#13201d; --surface:#1e302c; --ink:#eef4ee; --hint:#b5c9bf; --action:#93d5bc;
     --base:#113b32; --wash:#27483d; --line:#365247; --row:#283832;
   }

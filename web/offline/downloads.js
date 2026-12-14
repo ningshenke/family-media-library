@@ -112,7 +112,7 @@ const downloadShelf=(()=>{
     }
     if(!inside)return {info};
     const total=map?.count || (!plan.first?plan.count:0);
-    const chapter=chapterAt(book.toc || [],false,pos.page,pos.offset,book.imagePublication);
+    const chapter=chapterAt(book.toc || [],pos.page,pos.offset,book.imagePublication);
     const sub=pos.imageY==null?"":" · 图内 "+Math.floor(pos.imageY/100)+"%";
     if(chapter?.title && !book.imagePublication && !comicFormat(book.format))info.push(chapter.title);
     info.push("第 "+number+(total?" / "+total:"")+" 页"+sub);

@@ -481,10 +481,7 @@ pub async fn detail(
                     },
                 )
                 .optional()?;
-            let online=id.starts_with("net-");
-            let mut query = db.prepare(if online {
-                "SELECT slot,title FROM network_chapters WHERE book=? AND ordering IS NOT NULL ORDER BY ordering"
-            } else if artwork {
+            let mut query = db.prepare(if artwork {
                 "SELECT p.number,p.heading FROM epub_layouts l,json_each(l.page_order) j JOIN pages p ON p.book=l.book AND p.number=j.value
                  WHERE l.book=? AND p.heading IS NOT NULL ORDER BY j.key"
             } else {
@@ -501,19 +498,13 @@ pub async fn detail(
                 let raw:String=db.query_row("SELECT page_order FROM epub_layouts WHERE book=?",[&id],|r|r.get(0))?;
                 serde_json::from_str(&raw).map_err(Error::internal)?
             }else{Vec::new()};
-            let first=if online || artwork {toc.first().and_then(|x|x["page"].as_u64()).unwrap_or(0) as u32}else{0};
+            let first=if artwork {toc.first().and_then(|x|x["page"].as_u64()).unwrap_or(0) as u32}else{0};
             let (page,offset,revision,image_y)=saved.unwrap_or((first,0,0,None));
             let mut spans = db.prepare("SELECT units FROM reading_spans WHERE book=? AND total>0 ORDER BY page")?;
             let page_units = spans.query_map([&id], |row| row.get::<_,u32>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-            let mut extensions = Vec::new();
-            if online {
-                let mut q = db.prepare("SELECT page,sha256 FROM chapter_extensions WHERE book=? ORDER BY page")?;
-                extensions = q.query_map([&id], |row| Ok(json!({"page":row.get::<_,u32>(0)?,"sha256":row.get::<_,String>(1)?})))?
-                    .collect::<rusqlite::Result<_>>()?;
-            }
             let (pages, format): (u32, String) = db.query_row("SELECT pages,format FROM books WHERE id=?",[&id],|r| Ok((r.get(0)?,r.get(1)?)))?;
             Ok(Json(
-                json!({"format":format,"networkEdition":Value::Null,"pageUnits":page_units,"chapterExtensions":extensions, "imagePublication":artwork, "pageOrder":page_order, "pages":pages, "correctionRevision":crate::corrections::revision(db,uid,&id)?, "txtLayout":crate::txt_layout::for_book(db,uid,&id)?, "cover":crate::covers::state(db,uid,&id)?, "title":crate::metadata::effective_title(db,uid,&id)?, "page":page, "offset":offset, "revision":revision, "imageY":image_y, "toc":toc,"publicationToc":publication_toc, "pdf":crate::pdf::settings(db,uid,&id)?, "shelf":crate::reading_status::snapshot(db,uid,&id)?}),
+                json!({"format":format,"pageUnits":page_units, "imagePublication":artwork, "pageOrder":page_order, "pages":pages, "correctionRevision":crate::corrections::revision(db,uid,&id)?, "txtLayout":crate::txt_layout::for_book(db,uid,&id)?, "cover":crate::covers::state(db,uid,&id)?, "title":crate::metadata::effective_title(db,uid,&id)?, "page":page, "offset":offset, "revision":revision, "imageY":image_y, "toc":toc,"publicationToc":publication_toc, "pdf":crate::pdf::settings(db,uid,&id)?, "shelf":crate::reading_status::snapshot(db,uid,&id)?}),
             ))
         })
         .await
@@ -535,13 +526,7 @@ pub async fn page(
                     |r| r.get(0),
                 )
                 .optional()?
-                .ok_or_else(|| {
-                    if id.starts_with("net-") {
-                        Error::conflict("旧书的此章节尚未缓存")
-                    } else {
-                        missing()
-                    }
-                })?;
+                .ok_or_else(missing)?;
             Ok(Json(json!({"page":num,"text":body})))
         })
         .await

@@ -129,14 +129,10 @@ function chapterPicker(chapters, picker, controls, page, preview) {
   return selectPage;
 }
 function currentChapter(state, page, offset = 0) {
-  return chapterAt(state.toc, state.book.format === "network", page, offset, state.imagePublication);
+  return chapterAt(state.toc, page, offset, state.imagePublication);
 }
 function adjacentPage(state, step) {
   if(state.imagePublication) return state.pageOrder[state.pageOrder.indexOf(state.page)+step] ?? null;
-  if (state.book.format === "network") {
-    const index = state.toc.findIndex(ch => ch.page === state.page);
-    return index < 0 ? null : state.toc[index + step]?.page ?? null;
-  }
   const page = state.page + step;
   return page >= 0 && page < state.book.pages ? page : null;
 }
@@ -186,16 +182,6 @@ function rememberSelection() {
 let onlineFinder;
 async function* searchOnline(query, signal) {
   const state=reading, book=state.book.id;
-  if(state.book.format==="network" && $("networkScope").value==="whole"){
-    const live=()=>!signal.aborted && reading===state;
-    const getBatch=async index=>{
-      const number=state.toc[index].page;
-      const result=await api("/books/"+book+"/pages/"+number,"GET",undefined,signal);
-      return [{number,text:result.text}];
-    };
-    yield* matchTextPages(query,{format:"network",toc:state.toc,corrections:state.corrections},state.toc.length,live,getBatch);
-    return;
-  }
   let cursor;
   do {
     const result = await api("/books/" + book + "/search", "POST", {query, cursor, incremental: true, layout_revision: reading.txtLayout?.revision, correction_revision: reading.corrections?.revision}, signal);
@@ -204,7 +190,7 @@ async function* searchOnline(query, signal) {
       yield {hit};
     }
     cursor = result.next;
-    if (cursor && reading.book.format !== "network") yield {progress: "已查至第 " + (displayPageIndex(cursor.page,reading.pageOrder) + 1) + " 页"};
+    if (cursor) yield {progress: "已查至第 " + (displayPageIndex(cursor.page,reading.pageOrder) + 1) + " 页"};
   } while (cursor && !signal.aborted);
 }
 
@@ -277,7 +263,7 @@ function initReadingTools() {
   onlineFinder = createTextFinder({
     scan: searchOnline,
     position: () => reading && ({locator: {page: reading.page, offset: reading.offset},
-      scope: reading.book.format === "network" ? ($("networkScope").value==="whole" ? "按目录查找全书" : "仅查服务端已缓存章节") : "本书正文"}),
+      scope: "本书正文"}),
     describe: at => [currentChapter(reading, at.page, at.offset)?.title, positionLabel(at.page, at.offset)].filter(Boolean).join(" · "),
     navigate: (at, hit, done) => action(async () => { await turn(at.page, at.offset, hit); done(); }),
   });

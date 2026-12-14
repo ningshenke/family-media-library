@@ -266,47 +266,10 @@ async function downloadCorrections(id, detail, cached, signal) {
   if (!Number.isInteger(revision) || (cached?.revision ?? -1) >= revision) return cached;
   return revision ? call(route(id)+"/corrections","GET",undefined,signal) : {revision:0,items:[]};
 }
-async function syncChapterExtensions(book, extensions) {
-  if (book.format !== "network" || !extensions?.length) return;
-  const numbers = new Set(book.plan.numbers);
-  const selected = extensions.filter(ch => numbers.has(ch.page));
-  if (!selected.length) return;
-  const manifest = sha256(JSON.stringify(selected));
-  if (book.extensionManifest === manifest) return;
-  const key = [book.owner, book.id], encoder = new TextEncoder();
-  for (const {page, sha256: expected} of selected) {
-    const pageKey = [...key, book.gen, page];
-    const cached = await one("pages", ...pageKey);
-    if (!cached) throw Error("本机缺少已下载的章节，请重新下载对应范围。");
-    if (sha256(cached.text) !== cached.sha256) throw Error("本机章节校验失败，请重新下载对应范围。");
-    if (cached.sha256 === expected) continue;
-    const response = await call(route(book.id) + "/offline/pages", "POST", {pages:[page]});
-    const part = response.pages[0];
-    if (part?.page !== page || typeof part.text !== "string" || part.sha256 !== expected ||
-        sha256(part.text) !== expected || !part.text.startsWith(cached.text))
-      throw Error("章节版本有变化，已保留本机正文，请重新同步。");
-    const added = encoder.encode(part.text.slice(cached.text.length)).length;
-    await transaction(["books","pages"], "readwrite", async ({books, pages}) => {
-      const live = await read(books.get(key));
-      if (!sameLogin() || owner !== book.owner || live?.gen !== book.gen) throw Error("下载或账号已切换。");
-      const prior = await read(pages.get(pageKey));
-      if (prior?.sha256 === expected) return;
-      if (prior?.sha256 !== cached.sha256) throw Error("章节刚在另一窗口更新，请重新同步。");
-      await read(pages.put({...prior, text:part.text, sha256:expected}));
-      await read(books.put({...live, bytes:live.bytes + added}));
-    });
-  }
-  await transaction(["books"], "readwrite", async ({books}) => {
-    const live = await read(books.get(key));
-    if (sameLogin() && owner === book.owner && live?.gen === book.gen &&
-        live.extensionManifest === book.extensionManifest)
-      await read(books.put({...live, extensionManifest:manifest}));
-  });
-}
 async function syncBook(book) {
   const beforePosition = await one("positions", book.owner, book.id);
   const detail = await call(route(book.id));
-  const navigation=bookNavigation(book.format,detail);
+  const navigation=bookNavigation(detail);
   if(JSON.stringify(navigation)!==JSON.stringify(book.navigation)){
     await transaction(["books"],"readwrite",async ({books})=>{
       const live=await read(books.get([book.owner,book.id]));
@@ -344,7 +307,6 @@ async function syncBook(book) {
       });
     }
   }
-  await syncChapterExtensions(book,detail.chapterExtensions);
   await syncPosition(book.owner, book.id, detail);
   const drafts = (await list("notes", book.owner, book.id)).filter(
     (n) => n.dirty && !n.localOnly,
