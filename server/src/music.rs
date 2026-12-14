@@ -201,7 +201,7 @@ pub async fn album(
     let key = session(&headers)?;
     store
         .work(move |db| {
-            user(db, &key)?;
+            let uid = user(db, &key)?.id;
             let exists: bool = db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM music_albums WHERE book=?)",
                 [&id],
@@ -210,7 +210,8 @@ pub async fn album(
             if !exists {
                 return Err(Error(StatusCode::NOT_FOUND, "专辑不存在".into()));
             }
-            Ok(Json(json!({"tracks":tracks(db,&id,"",-1)?})))
+            Ok(Json(json!({"tracks":tracks(db,&id,"",-1)?,
+                "listen":crate::audiobooks::listening_summary(db,uid,&id)?})))
         })
         .await
 }

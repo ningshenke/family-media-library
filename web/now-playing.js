@@ -47,6 +47,10 @@ const nowPlaying = (() => {
   function matches(item) {
     return !!current && !current.failed && current.key === (item.queue ? "queue" : item.id);
   }
+  function matchesTrack(work,chapter) {
+    return !!work && current?.work===work && !current.failed &&
+      (!chapter || chapter===current.chapter) && !(current.duration>0 && current.position>=current.duration);
+  }
   function updateHome() {
     if (!$("collection").hidden && !$("watchShelf").hidden) {
       for (const card of document.querySelectorAll("#watchShelfCards .mediaResume,#recentActivity .mediaResume")) {
@@ -58,6 +62,7 @@ const nowPlaying = (() => {
     const old = current;
     current = state;
     soundLibrary.playback(state);
+    familySearch.playback(state);
     if (!state) {
       minimize();
       updateHome();
@@ -157,7 +162,7 @@ const nowPlaying = (() => {
     $("audioClose").onclick = minimize;
     $("audioPlayer").addEventListener("close",sync);
   }
-  return {init, render, expand, minimize, inStrip, matches, updateHome};
+  return {init, render, expand, minimize, inStrip, matches, matchesTrack, updateHome};
 })();
 
 // Only the active track owns artwork and lyrics. Changing tabs never reloads it.

@@ -73,7 +73,7 @@ const listening = (() => {
     const item = s.chapters[s.index];
     if (!item) return;
     nowPlaying.render({
-      source:s.audio, key:s.queue ? "queue" : s.id,
+      source:s.audio, key:s.queue ? "queue" : s.id, work:item.book || s.id, chapter:item.id,
       title:item.title, album:item.album || s.title, artist:item.artist,
       music:s.kind==="music", playing:!s.audio.paused && !s.audio.ended, failed:s.failed,
       position:Math.round(s.audio.currentTime*1000), duration:Math.round(s.audio.duration*1000),
@@ -398,8 +398,13 @@ const listening = (() => {
     return begin(book,track,null,origin,music);
   }
   function openSearch(hit) {
-    return open({id:hit.parent || hit.id},hit.parent ? hit.id : undefined,
-      "search",hit.type === "album" || hit.type === "track");
+    const work=hit.parent || hit.id, track=hit.parent ? hit.id : undefined;
+    // Reopening the currently playing track must not replace a cross-album queue.
+    if(nowPlaying.matchesTrack(work,track)){
+      if(active)return nowPlaying.expand("search");
+      if(nativePlayer)return nativeCommand("expand");
+    }
+    return open({id:work},track,"search",hit.type==="album" || hit.type==="track");
   }
   function openHome(item,origin="home") {
     if (nowPlaying.matches(item)) {

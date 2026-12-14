@@ -9,19 +9,21 @@ const soundLibrary=(()=>{
   let refreshTimer;
   const library=()=>!music || pane==="albums";
   const submitted=()=>queries[Number(music)];
-  const actionLabel=item=>music ? item.lastTrack?"继续收听":"播放专辑" :
+  const actionLabel=(item,isMusic=music)=>isMusic ?
+    item.finished?"重播专辑":item.playNext?"播放下一首":item.lastTrack?"继续收听":"播放专辑" :
     item.finished?"重听本章":item.playNext?"播放下一章":item.lastAvailable?"继续收听":"开始收听";
   const normalize=s=>s.normalize("NFKC").trim().toLocaleLowerCase();
 
-  function artwork(item) {
+  function artwork(item,isMusic=music,cache=covers) {
     const box=element("span","","soundArt");
     box.setAttribute("aria-hidden","true");
     let hash=0;
     for (const c of item.id) hash=(hash*31+c.charCodeAt(0))>>>0;
     box.dataset.tone=String(hash%6);
-    if (music) box.append(element("span","","grooves"));
+    box.toggleAttribute("data-story",!isMusic);
+    if (isMusic) box.append(element("span","","grooves"));
     else box.append(element("span",item.title,"storyName"),room.icon("headset"));
-    covers.observe(box,item.id);
+    cache.observe(box,item.id);
     return box;
   }
   function close(){
@@ -110,13 +112,11 @@ const soundLibrary=(()=>{
     host.append(play);
   }
 
-  function position(item){
-    if (!music) {
-      if(item.finished)return "已听完";
-      if(item.playNext)return "下一章 · "+item.playNext;
-      if(item.lastChapter && !item.lastAvailable)return "上次收听的章节暂缺";
-    }
-    const last=music?item.lastTrack:item.lastChapter;
+  function position(item,isMusic=music){
+    if(item.finished)return "已听完";
+    if(item.playNext)return (isMusic?"下一首":"下一章")+" · "+item.playNext;
+    if(item.missing || (!isMusic && item.lastChapter && !item.lastAvailable))return "上次收听的"+(isMusic?"歌曲":"章节")+"暂缺";
+    const last=isMusic?item.lastTrack:item.lastChapter;
     return last ? last+" · "+clockTime(item.positionMs) : "";
   }
   function tile(item){
@@ -164,7 +164,7 @@ const soundLibrary=(()=>{
       if(!more.open || buttons.childElementCount)return;
       $("trackNotice").textContent="";
       musicLists.controls(buttons,track);
-      buttons.append(button("曲目资料",()=>trackMetadata.open(track,async()=>{
+      if(item)buttons.append(button("曲目资料",()=>trackMetadata.open(track,async()=>{
         await musicLists.refresh();
         if (submitted()) { close(); await show(true); }
         else if(selection===item)await details(item);
@@ -172,31 +172,44 @@ const soundLibrary=(()=>{
     };
     row.append(more);
   }
-  async function details(item){
+  async function details(item,search=null){
     const key=epoch, account=token;
-    const data=await api(music?"/music/albums/"+item.id:"/audiobooks/"+item.id+"/chapters");
+    const isMusic=search?.music ?? music;
+    const [data]=await Promise.all([
+      api(isMusic?"/music/albums/"+item.id:"/audiobooks/"+item.id+"/chapters"),
+      isMusic && search ? musicLists.refresh() : null
+    ]);
     if(key!==epoch || account!==token)return;
+    const tracks=isMusic?data.tracks:data.chapters;
+    if(search){
+      const sound=search.sync(data.listen || item);
+      const done=sound.durationMs>0 && sound.positionMs===sound.durationMs && sound.lastId;
+      item={...sound,lastTrack:sound.lastTitle,lastChapter:sound.lastTitle,
+        lastAvailable:!!sound.lastId,finished:!!done && !sound.nextId,playNext:done && sound.nextTitle};
+      if(!tracks.length || (search.track && !tracks.some(t=>t.id===search.track)))
+        throw Error("曲目或章节已移出当前库，请重新搜索。");
+    }
     close();
     selection=item;
-    const tracks=music?data.tracks:data.chapters;
     const last=tracks.findIndex(t=>t.id===item.lastId);
     const panel=$("soundWork"), host=$("soundInfo"), list=$("soundTracks"), input=$("soundFind");
     $("soundName").textContent=item.title;
     const start=id=>{
       close();
-      return listening.open(item,id,"library",music);
+      if(search)return search.play(id);
+      return listening.open(item,id,"library",isMusic);
     };
     const info=element("div","","soundSynopsis");
-    info.append(element("strong",[music && item.artist,tracks.length+(music?" 首歌曲":" 章")].filter(Boolean).join(" · ")));
-    if(position(item))info.append(element("p",position(item)));
-    const play=button(actionLabel(item),()=>start(),"primary");
+    info.append(element("strong",[isMusic && item.artist,tracks.length+(isMusic?" 首歌曲":" 章")].filter(Boolean).join(" · ")));
+    if(position(item,isMusic))info.append(element("p",position(item,isMusic)));
+    const play=button(actionLabel(item,isMusic),()=>start(),"primary");
     play.prepend(room.icon("play"));
     info.append(play);
-    if(!music && item.finished && last!==0)info.append(button("从头听",()=>start(tracks[0].id)));
-    host.append(artwork(item),info);
-    input.placeholder=music?"查找歌曲或艺人":"输入章节名或序号";
+    if(!isMusic && item.finished && last!==0)info.append(button("从头听",()=>start(tracks[0].id)));
+    host.append(artwork(item,isMusic),info);
+    input.placeholder=isMusic?"查找歌曲或艺人":"输入章节名或序号";
     const term=normalize(submitted());
-    if(term && !normalize(item.title).includes(term) && !music)input.value=submitted();
+    if(!search && term && !normalize(item.title).includes(term) && !isMusic)input.value=submitted();
     function draw(focus=-1){
       const word=normalize(input.value);
       const serial=/^\d+$/.test(word)?Number(word):null;
@@ -214,10 +227,11 @@ const soundLibrary=(()=>{
           const i=indices[shown], t=tracks[i];
           const row=element("li","","soundRow");
           const jump=button("",()=>start(t.id),"soundJump");
+          if(t.id===search?.track)jump.dataset.match="";
           const number=(t.disc>1?t.disc+".":"")+(t.track || i+1);
           const desc=element("span","");
           desc.append(element("strong",t.title));
-          if(music){
+          if(isMusic){
             const text=[t.artist,t.releaseTitle!==item.title && t.releaseTitle,t.releaseDate].filter(Boolean).join(" · ");
             if(text)desc.append(element("small",text));
           }
@@ -227,7 +241,7 @@ const soundLibrary=(()=>{
           }
           jump.append(element("span",String(number),"trackNo"),desc);
           row.append(jump);
-          if(music)rowControls(row,t,item);
+          if(isMusic)rowControls(row,t,search?null:item);
           list.append(row);
         }
         if(shown<indices.length){
@@ -238,7 +252,7 @@ const soundLibrary=(()=>{
       }
       append(Math.max(50,focus+1));
       if(focus>=0){
-        const active=list.querySelector("[aria-current]");
+        const active=list.children[focus]?.querySelector(".soundJump");
         active?.focus({preventScroll:true});
         active?.scrollIntoView({block:"center"});
       }
@@ -246,9 +260,9 @@ const soundLibrary=(()=>{
     $("locateSound").hidden=last<0;
     $("locateSound").onclick=()=>{input.value="";draw(last);};
     input.oninput=()=>draw();
-    draw();
     panel.showModal();
     panel.scrollTop=0;
+    draw(search?.track ? tracks.findIndex(t=>t.id===search.track) : -1);
   }
 
   async function load(offset=0){
@@ -337,5 +351,5 @@ const soundLibrary=(()=>{
     $("audioUpload").addEventListener("toggle",()=>$("addSound").setAttribute("aria-expanded",String($("audioUpload").open)));
     $("scanAudio").addEventListener("click",()=>{$("soundOptions").open=false;});
   }
-  return {init,reset,leave,show,playback};
+  return {init,reset,leave,show,playback,artwork,details};
 })();

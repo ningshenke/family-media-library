@@ -73,6 +73,32 @@ pub async fn list(
     }).await
 }
 
+// One summary per visible work. Keep the saved chapter separate from the
+// next playable one: a specific hit always plays that exact track.
+pub(crate) fn listening_summary(db: &Connection, uid: i64, book: &str) -> Result<Value> {
+    let mut query = db.prepare_cached(
+        "SELECT b.title,a.artist,
+            (SELECT count(*) FROM audio_chapters WHERE book=b.id AND available=1),
+            p.chapter IS NOT NULL AND c.id IS NULL,c.id,c.title,p.position_ms,p.duration_ms,n.id,n.title
+         FROM audio_books b LEFT JOIN music_albums a ON a.book=b.id
+         LEFT JOIN audio_progress p ON p.book=b.id AND p.user_id=?1
+         LEFT JOIN audio_display c ON c.id=p.chapter AND c.book=b.id AND c.available=1
+         LEFT JOIN audio_display n ON n.id=(
+            SELECT t.id FROM audio_chapters t WHERE t.book=b.id AND t.available=1
+                AND (t.ordinal,t.id)>(c.ordinal,c.id) ORDER BY t.ordinal,t.id LIMIT 1)
+         WHERE b.id=?2",
+    )?;
+    Ok(query.query_row(params![uid, book], |row| {
+        Ok(json!({
+            "id":book, "title":row.get::<_,String>(0)?, "artist":row.get::<_,Option<String>>(1)?,
+            "count":row.get::<_,i64>(2)?, "missing":row.get::<_,bool>(3)?,
+            "lastId":row.get::<_,Option<String>>(4)?, "lastTitle":row.get::<_,Option<String>>(5)?,
+            "positionMs":row.get::<_,Option<i64>>(6)?, "durationMs":row.get::<_,Option<i64>>(7)?,
+            "nextId":row.get::<_,Option<String>>(8)?, "nextTitle":row.get::<_,Option<String>>(9)?
+        }))
+    })?)
+}
+
 // Browsing the directory never issues a playback grant or advances progress.
 pub async fn chapters(
     State(store): State<Store>,
@@ -82,20 +108,22 @@ pub async fn chapters(
     let key = session(&headers)?;
     store
         .work(move |db| {
-            user(db, &key)?;
+            let uid = user(db, &key)?.id;
             let mut query = db.prepare(
                 "SELECT id,title FROM audio_chapters
              WHERE book=? AND available AND NOT is_music ORDER BY ordinal,id",
             )?;
             let rows = query
-                .query_map([book], |row| {
+                .query_map([&book], |row| {
                     Ok(json!({"id":row.get::<_,String>(0)?, "title":row.get::<_,String>(1)?}))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             if rows.is_empty() {
                 return Err(missing());
             }
-            Ok(Json(json!({"chapters":rows})))
+            Ok(Json(
+                json!({"chapters":rows,"listen":listening_summary(db,uid,&book)?}),
+            ))
         })
         .await
 }

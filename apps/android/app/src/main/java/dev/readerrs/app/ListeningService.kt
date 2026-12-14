@@ -214,6 +214,7 @@ class ListeningService : MediaSessionService() {
             val chapter = chapters.getJSONObject(index)
             val id = chapter.getString("id")
             MediaItem.Builder().setMediaId(id).setUri(grant.chapterUri(id))
+                .setTag(chapter.optString("book", plan.optString("id")))
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(chapter.getString("title"))
                     .setAlbumTitle(chapter.optString("album").ifBlank { plan.getString("title") })
                     .also { meta -> if (plan.optString("kind") == "music") {
@@ -498,6 +499,8 @@ class ListeningService : MediaSessionService() {
             }
             val meta = player.mediaMetadata
             return org.json.JSONObject()
+                .put("chapter", player.currentMediaItem?.mediaId)
+                .put("work", player.currentMediaItem?.localConfiguration?.tag as? String)
                 .put("music", meta.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC)
                 .put("title", meta.title?.toString().orEmpty())
                 .put("album", meta.albumTitle?.toString().orEmpty())

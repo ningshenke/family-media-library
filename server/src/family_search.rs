@@ -197,6 +197,20 @@ impl Kind {
             .then(|| offset.checked_add(PAGE))
             .flatten();
         items.truncate(PAGE as usize);
+        if matches!(self, Self::Music | Self::Audiobooks) {
+            let mut summaries = std::collections::HashMap::new();
+            for hit in &mut items {
+                let book = hit["parent"]
+                    .as_str()
+                    .or_else(|| hit["id"].as_str())
+                    .ok_or_else(|| Error::internal("Missing audio work ID"))?;
+                if !summaries.contains_key(book) {
+                    let info = crate::audiobooks::listening_summary(db, uid, book)?;
+                    summaries.insert(book.to_owned(), info);
+                }
+                hit["listen"] = summaries[book].clone();
+            }
+        }
         Ok(json!({"kind":self.key(),"items":items,"next":next}))
     }
 }

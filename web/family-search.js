@@ -8,6 +8,7 @@ const familySearch = (() => {
   let searchingShelf=false, returnY=0, refreshLast=null;
   const art={books:"library",comics:"shelf",videos:"videos",music:"music",audiobooks:"headset",nas:"folder",nasworks:"grid"};
   function reset() {
+    activeTrack=null;
     searchingShelf=false;
     request?.abort();
     request = lastButton = refreshLast = null;
@@ -138,7 +139,102 @@ const familySearch = (() => {
     paint();
     return li;
   }
+  // All hits for one album/book share a single listening position, including
+  // hits appended by “more”. Never infer membership from a title or an artist.
+  const sounds=new Map();
+  let activeTrack, soundCovers;
+  function playback(state) {
+    const old=activeTrack;
+    activeTrack=state?.work && state.chapter && !state.failed ? state : null;
+    if(!sounds.size)return;
+    if(old?.chapter===activeTrack?.chapter && old?.work===activeTrack?.work &&
+       old?.playing===activeTrack?.playing && old?.duration===activeTrack?.duration &&
+       Math.floor(old?.position/1000)===Math.floor(activeTrack?.position/1000))return;
+    if(old && old.work!==activeTrack?.work)sounds.get(old.work)?.update();
+    if(activeTrack)sounds.get(activeTrack.work)?.update();
+  }
+  function soundWork(info){
+    if(sounds.has(info.id))return sounds.get(info.id);
+    const work={info,rows:[],update(fresh){
+      if(fresh)work.info=fresh;
+      const s=activeTrack;
+      if(s?.work===info.id && s.duration>0 && Number.isFinite(s.position)){
+        const changed=s.chapter!==work.info.lastId;
+        work.info={...work.info,missing:false,lastId:s.chapter,lastTitle:s.title,
+          positionMs:s.position,durationMs:s.duration,
+          nextTitle:changed?null:work.info.nextTitle,nextId:changed?null:work.info.nextId};
+      }
+      for(const paint of work.rows)paint(work.info);
+      return work.info;
+    }};
+    sounds.set(info.id,work);
+    work.update();
+    return work;
+  }
+  function soundResult(hit,kind,index){
+    const music=kind==="music", whole=!hit.parent;
+    const work=soundWork(hit.listen);
+    const item=work.info;
+    const li=element("li","","soundHit");
+    const nested=!whole && work.header;
+    const art=element("span","","hitCover");
+    if(nested){
+      li.classList.add("insideWork");
+      art.append(room.icon(music?"music":"headset"));
+    }else art.append(soundLibrary.artwork(item,music,soundCovers));
+    if(whole)work.header=true;
+    const meter=element("progress","");
+    art.setAttribute("aria-hidden","true");
+    art.append(meter);
+    const link=button(hit.title,()=>play(whole?undefined:hit.id));
+    link.title=hit.title;
+    const info=element("span","","meta");
+    const status=element("span","","hitResume");
+    const caption=element("span","");
+    status.append(room.icon("play"),caption);
+    info.id="hit-"+kind+"-"+index;
+    status.id=info.id+"-resume";
+    link.setAttribute("aria-describedby",info.id+" "+status.id);
+    const detail=hit.detail?.replace(/^[\s·]+|[\s·]+$/g,"");
+    info.textContent=whole ? [music?"专辑":"有声书",detail,item.count+(music?" 首":" 章")].filter(Boolean).join(" · ") :
+      [types[hit.type],detail || item.title].join(" · ");
+    info.title=info.textContent;
+    li.append(art,link,info,status);
+    if(!nested){
+      const label=music?"选曲":"选章";
+      const choose=button("",()=>soundLibrary.details(work.info,{music,track:whole?null:hit.id,
+        sync:work.update,play}),"chooseSound");
+      choose.setAttribute("aria-label",label+" · "+hit.title);
+      choose.setAttribute("aria-haspopup","dialog");
+      choose.append(room.icon("list"),label);
+      li.append(choose);
+    }
+    function play(id){
+      return listening.openSearch({id:id || item.id,parent:id?item.id:null,
+        type:music?(id?"track":"album"):(id?"chapter":"audiobook")});
+    }
+    function paint(s){
+      const saved=s.lastId && (whole || hit.id===s.lastId);
+      const current=saved && nowPlaying.matchesTrack(s.id,s.lastId);
+      const done=saved && s.durationMs>0 && s.durationMs===s.positionMs;
+      const clock=saved && s.durationMs>0 ? clockTime(s.positionMs) : "";
+      let text=whole ? (music?"播放专辑":"开始收听") : "播放";
+      if(whole && s.missing)text=music?"上次歌曲暂缺 · 从头播放":"上次章节暂缺 · 从头收听";
+      else if(done && whole && s.nextId)text=(music?"下一首":"下一章")+" · "+s.nextTitle;
+      else if(done)text=whole ? music?"已听完 · 重播专辑":"已听完 · 重听末章" : "重新播放";
+      else if(saved)text=[current?(activeTrack?.playing?"正在播放":"已暂停"):"继续",clock,whole && s.lastTitle].filter(Boolean).join(" · ");
+      if(caption.textContent!==text)caption.textContent=caption.title=text;
+      li.toggleAttribute("data-current",!!current);
+      status.hidden=!!nested && !saved;
+      meter.hidden=!!nested || !saved || !s.durationMs || !s.positionMs || !!done;
+      if(!meter.hidden){meter.max=s.durationMs;meter.value=s.positionMs;}
+    }
+    work.rows.push(paint);
+    paint(item);
+    return li;
+  }
   function row(hit,kind,index,offset=0) {
+    if((kind==="music" || kind==="audiobooks") && hit.listen)return soundResult(hit,kind,index);
     if(kind==="videos" && hit.watch)return videoResult(hit,index,offset);
     const li=element("li","");
     const link=button(hit.title,async()=>{
@@ -181,6 +277,8 @@ const familySearch = (() => {
 
   function clearGroups(){
     posters?.clear();
+    soundCovers?.clear();
+    sounds.clear();
     $("familyGroups").replaceChildren();
     $("familyKinds").replaceChildren();
     $("familyKinds").hidden=true;
@@ -311,6 +409,7 @@ const familySearch = (() => {
     else $("familyQuery").focus();
   }
   function init(){
+    soundCovers=mediaThumbnails(id=>"/audio-covers/"+id,".soundArt");
     posters=mediaThumbnails(id=>"/videos/"+id+"/poster",".filmArt");
     const originButton=()=>Array.from($("navigation").querySelectorAll("[data-view]")).find(b=>b.dataset.view===origin);
     $("backFamilySearch").onclick=()=>{
@@ -384,5 +483,5 @@ const familySearch = (() => {
       });
     };
   }
-  return {init,reset,panelChanged,back,bookScope,widen,scoped:()=>searchingShelf,leaveShelf(){searchingShelf=false;}};
+  return {init,reset,panelChanged,back,bookScope,widen,playback,scoped:()=>searchingShelf,leaveShelf(){searchingShelf=false;}};
 })();

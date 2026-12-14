@@ -192,6 +192,19 @@
       </details>
       </div>
       <dialog id="queueMenu" aria-labelledby="queueHeading"></dialog>
+      <dialog id="songDialog"><h2 id="addSongName"></h2>
+        <label>已有歌单<select id="addSongList"></select></label><label>或新建歌单<input id="newSongList" maxlength="80"></label>
+        <p id="songError" role="alert"></p>
+        <button id="saveSongList">保存到歌单</button><button id="cancelSongList">取消</button></dialog>
+      <dialog id="soundWork" aria-labelledby="soundName">
+        <div class="soundTop"><h2 id="soundName"></h2><button id="closeSound" data-icon="close" aria-label="关闭收听详情"></button></div>
+        <div id="soundInfo"></div>
+        <div class="soundFind"><label class="search" data-icon="search"><input id="soundFind" type="search" aria-label="在本作品中查找"></label>
+          <button id="locateSound" hidden>上次收听</button>
+        </div>
+        <div id="trackNotice" role="status"></div>
+        <ol id="soundTracks"></ol>
+      </dialog>
       <dialog id="audioPlayer" aria-labelledby="audioTrack">
         <div class="soundHeading">
           <div class="soundBadge" aria-hidden="true"></div>
@@ -651,15 +664,6 @@
             </div>
           </details>
         </div>
-        <dialog id="soundWork" aria-labelledby="soundName">
-          <div class="soundTop"><h2 id="soundName"></h2><button id="closeSound" data-icon="close" aria-label="关闭收听详情"></button></div>
-          <div id="soundInfo"></div>
-          <div class="soundFind"><label class="search" data-icon="search"><input id="soundFind" type="search" aria-label="在本作品中查找"></label>
-            <button id="locateSound" hidden>上次收听</button>
-          </div>
-          <div id="trackNotice" role="status"></div>
-          <ol id="soundTracks"></ol>
-        </dialog>
         <dialog id="trackMetadata" aria-labelledby="trackHeading">
           <div class="titleRow"><h2 id="trackHeading"></h2><button id="trackClose" type="button">关闭</button></div>
           <details id="trackLookup"><summary>在线匹配音乐资料</summary>
@@ -695,10 +699,6 @@
           </div>
           <ol id="musicListTracks"></ol>
         </section>
-        <dialog id="songDialog"><h2 id="addSongName"></h2>
-          <label>已有歌单<select id="addSongList"></select></label><label>或新建歌单<input id="newSongList" maxlength="80"></label>
-          <p id="songError" role="alert"></p>
-          <button id="saveSongList">保存到歌单</button><button id="cancelSongList">取消</button></dialog>
         <form id="musicSearch">
           <label class="search" data-icon="search"><input id="musicQuery" type="search" maxlength="150" aria-label="搜索音频"></label>
           <button>搜索</button>
