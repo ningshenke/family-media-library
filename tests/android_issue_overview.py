@@ -43,6 +43,26 @@ def exercise(root, args):
         wait_for(lambda: shown("查看在读 2 话"), "return to overview")
         tap("查看在读 2 话")
         wait_for(lambda: shown("在读 2"), "reading filter")
+        tap("分话进度总览")
+        wait_for(lambda: shown("25–48 话") and shown("返回分话目录"), "directory map")
+        back()
+        wait_for(lambda: shown("在读 2") and shown("分话进度总览"), "back to previous filter")
+        tap("分话进度总览")
+        tap("查看未读 151 话")
+        wait_for(lambda: shown("未读 151"), "map status filter")
+        tap("分话进度总览")
+        tap("25–48 话")
+        wait_for(lambda: any("第038话" in n.get("text", "") and
+                 "上次" in n.get("text", "") for n in controls(adb)), "current range")
+        def shelf():
+            return {b["id"] for b in client.call("/books") if b["onShelf"]}
+
+        before = shelf()
+        tap("加入我的书架")
+        wait_for(lambda: shown("挑选分话"), "shelf choices")
+        back()
+        wait_for(lambda: shown("分话进度总览"), "cancel shelf")
+        assert shelf() == before
         back()
         wait_for(lambda: shown("查看已读 3 话"), "finished shortcut")
         tap("查看已读 3 话")

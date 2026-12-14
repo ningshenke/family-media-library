@@ -70,7 +70,7 @@ const issueBrowser = (() => {
     releaseCover = null;
     dismissOptions=null;
     dialog.onkeydown=dialog.oncancel=dialog.onclick=dialog.onclose=null;
-    dialog.classList.remove("readerSheet");
+    dialog.classList.remove("readerSheet","mapOpen");
     dialog.style.removeProperty("translate");
     dialog.replaceChildren();
   }
@@ -83,7 +83,7 @@ const issueBrowser = (() => {
     return "";
   }
 
-  function show({group,index,subset=group.chapters,page,select,direct=false,focusNumber=false,number,focusIndex=index,initialFilter="all"}) {
+  function show({group,index,subset=group.chapters,page,select,direct=false,focusNumber=false,number,focusIndex=index,initialFilter="all",mode="auto",reverse=false}) {
     close();
     const dialog = $("issueBrowser");
     const inReader = page!==undefined;
@@ -100,7 +100,6 @@ const issueBrowser = (() => {
       ranks.set(c,rank);
     }
     const cover = chapters.find(c=>c.number===null);
-    let mode="auto";
     const open = i => {
       close();
       return select(i,mode);
@@ -133,9 +132,17 @@ const issueBrowser = (() => {
       save.prepend(room.icon("download"));
       save.href = issueDownload(group,current.book.id);
       save.setAttribute("aria-label","下载漫画分话");
-      line.append(resume);
+      const remaining=comicSeries.outside(group);
+      const add=button("",()=>room.saveSeries(group,current,at==null),"issueShelf");
+      const label=remaining.length ? "加入我的书架" : "整套已在书架";
+      add.append(room.icon(remaining.length ? "shelfAdd" : "bookmark"),
+        element("span",remaining.length ? "入架" : "已入架"));
+      add.title=label;
+      add.setAttribute("aria-label",label);
+      add.disabled=!remaining.length;
+      if(remaining.length)add.setAttribute("aria-haspopup","dialog");
       save.title="下载漫画分话";
-      line.append(save);
+      line.append(resume,add,save);
       const total=element("p",count);
       const point=element("div","","issuePoint");
       point.append(caption);
@@ -144,13 +151,20 @@ const issueBrowser = (() => {
         const meter=element("progress","");
         meter.value=location.fraction;
         meter.setAttribute("aria-label","全套位置");
-        point.append(meter);
+        const track=element("div","","issueTrack");
+        const percent=Math.round(location.fraction*100);
+        track.append(meter,element("span","全套位置 "+percent+"%"));
+        point.append(track);
       }
       info.append(heading,total,point,line);
       top.append(info);
       const art = cover ?? chapters[0];
       const artAction = cover ? button("",()=>open(cover.index)) : resume;
       releaseCover = bookCovers.mount(top,art.book,title,artAction,Boolean(cover));
+      const picture=top.querySelector(".bookCover");
+      picture?.addEventListener("load",()=>{
+        if(picture.src.startsWith("blob:"))top.style.setProperty("--series-art",'url("'+picture.src+'")');
+      },{once:true});
       if (cover) top.querySelector(".jacket").setAttribute("aria-label","查看封面");
       const meta=art.book.metadata;
       if(meta?.author)total.textContent=meta.author+" · "+count;
@@ -176,9 +190,22 @@ const issueBrowser = (() => {
 
     const controls = element("div","","issueActions");
     const headingLabel = element("h3","全部章节");
-    const all = button("查看全套",()=>{subset=chapters;filter="all";fold();arrange(index);},"quiet");
-    const locate = button(inReader ? "定位本话" : at==null ? "定位首话" : "定位上次",()=>{filter="all";fold();arrange(index);},"quiet");
-    const order = button("正序 ↑",()=>{
+    const all = button("查看全套",()=>{
+      // A shelf subset may omit the last read issue. Rebind the title,
+      // resume action and download link together when leaving that subset.
+      if(!inReader)return show({group,index:comicSeries.latest(chapters).index,select,direct,mode,reverse});
+      subset=chapters;
+      filter="all";
+      fold();
+      arrange(index);
+    },"quiet");
+    const locate = button(inReader ? "定位本话" : at==null ? "定位首话" : "定位上次",()=>{
+      if(!overview.hidden)showMap(false);
+      filter="all";
+      fold();
+      arrange(index);
+    },"quiet");
+    const order = button(reverse ? "倒序 ↓" : "正序 ↑",()=>{
       fold();
       reverse = !reverse;
       order.textContent = reverse ? "倒序 ↓" : "正序 ↑";
@@ -210,6 +237,44 @@ const issueBrowser = (() => {
       setExpanded(false);
     }
     setExpanded(false);
+    // Swap the chapter list for its map without tearing down the selected
+    // range, scroll position, thumbnails or the reader's resume target.
+    const overview=element("div","","issueMapView");
+    overview.id="directoryMap";
+    overview.hidden=true;
+    const toggle=button("",()=>showMap(overview.hidden),"directoryMapToggle");
+    toggle.setAttribute("aria-controls",overview.id);
+    const canMap=!inReader && numbered.length>1;
+    let directoryTitle;
+    function showMap(open){
+      if(!canMap)return;
+      if(open){
+        fold();
+        const here=at==null ? -1 : current.index;
+        const map=room.issueOverview(group,numbered,here,(target,status)=>{
+          showMap(false);
+          filter=status;
+          input.value="";
+          arrange(target);
+        });
+        directoryTitle=headingLabel.textContent;
+        headingLabel.textContent="分话进度";
+        overview.replaceChildren(map);
+        overview.scrollTop=0;
+      }else{
+        if(!overview.hidden)headingLabel.textContent=directoryTitle;
+        overview.replaceChildren();
+      }
+      overview.hidden=!open;
+      dialog.classList.toggle("mapOpen",open);
+      toggle.setAttribute("aria-expanded",String(open));
+      toggle.setAttribute("aria-label",open?"返回分话目录":"分话进度总览");
+      toggle.replaceChildren(room.icon(open?"left":"chart"),open?"目录":"总览");
+    }
+    if(canMap){
+      showMap(false);
+      controls.append(toggle);
+    }
     controls.append(headingLabel,all,locate,preview,refine);
     const rail=element("div","","issueRanges");
     const tabs = element("div","","issueTabs");
@@ -286,6 +351,7 @@ const issueBrowser = (() => {
           mode=value;
           resume.replaceChildren(room.icon("library"),mode==="auto" ? resumeLabel : label+"打开");
         };
+        if(radio.checked && value!=="auto")radio.onchange();
         choice.prepend(radio);
         modes.append(choice);
       }
@@ -350,7 +416,7 @@ const issueBrowser = (() => {
       message.textContent="";
       if(grid.querySelector(".issueMatches"))arrange();
     };
-    let reverse=false, ranges, filter=initialFilter, copies=null;
+    let ranges, filter=initialFilter, copies=null;
     const filters=element("div","","issueFilters");
     filters.setAttribute("role","group");
     filters.setAttribute("aria-label","按阅读和下载状态筛选");
@@ -423,8 +489,14 @@ const issueBrowser = (() => {
     }
     panel.append(filters,order);
     dialog.append(top,controls,panel,rail,grid,bottom);
+    if(canMap)dialog.append(overview);
     if(!inReader)dialog.append(exit);
     dismissOptions=()=>{
+      if(!overview.hidden){
+        showMap(false);
+        toggle.focus({preventScroll:true});
+        return true;
+      }
       if(panel.hidden)return false;
       fold();
       refine.focus({preventScroll:true});
@@ -446,6 +518,8 @@ const issueBrowser = (() => {
     function arrange(target) {
       const partial=subset.length!==chapters.length;
       all.hidden=!partial;
+      toggle.hidden=partial;
+      headingLabel.classList.toggle("withMap",canMap && !partial);
       const pool=visible();
       dialog.classList.toggle("manyIssues",pool.length>comicRangeSize);
       refreshCounts(pool);

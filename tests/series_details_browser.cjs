@@ -16,6 +16,7 @@ async page=>{
     await click(page.locator("#books .seriesVolume .issuePicker").filter({hasText:name}));
     await panel.waitFor();
     check((await id("issueTitle").innerText())===name,"Wrong detail");
+    await click(panel.getByRole("button",{name:"筛选与排序"}));
   };
   const choose=async()=>{
     await click(panel.locator("a"));
@@ -46,7 +47,13 @@ async page=>{
   await open("云海行舟");
   await local.filter({hasText:"10"}).waitFor({timeout:5000});
   await click(local);
-  const copyIds=await panel.locator(".issueTiles button").evaluateAll(tiles=>tiles.map(t=>Number(t.dataset.number)));
+  const ranges=panel.locator(".issueTabs button");
+  check((await ranges.allTextContents()).join()==="22–24,25–31","Wrong local ranges");
+  const copyIds=[];
+  for(const range of await ranges.all()){
+    await click(range);
+    copyIds.push(...await panel.locator(".issueTiles button").evaluateAll(tiles=>tiles.map(t=>Number(t.dataset.number))));
+  }
   check(copyIds.length===10 && copyIds.every((n,i)=>n===22+i),"Wrong device indicators");
   await choose();
   check(await up.innerText()==="选第 32–34 话","Existing issues were selected again");

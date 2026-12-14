@@ -155,6 +155,11 @@ const comicSeries = (() => {
     trigger.setAttribute("aria-haspopup","dialog");
     return trigger;
   }
+  function latest(subset){
+    const start=subset.find(c=>c.number!==null) || subset[0];
+    return subset.reduce((a,b)=>b.book.page!=null &&
+      (a.book.page==null || (b.book.shelf?.lastReadAt??0)>(a.book.shelf?.lastReadAt??0)) ? b : a,start);
+  }
   // Shelf status and tag filters have already been applied. Match titles and
   // issue numbers only inside that selection, including for a folder search.
   function works(eligible,query) {
@@ -182,9 +187,7 @@ const comicSeries = (() => {
       // Keep separately shelved and in-progress preview books directly accessible.
       if (group.preview && !group.preview.onShelf && group.preview.page==null)
         grouped.add(group.preview.id);
-      const start=subset.find(c=>c.number!==null) || subset[0];
-      const recent=subset.reduce((a,b)=>b.book.page!=null &&
-        (a.book.page==null || (b.book.shelf?.lastReadAt??0)>(a.book.shelf?.lastReadAt??0)) ? b : a,start);
+      const recent=latest(subset);
       const jacket=chapters.find(c=>c.number===null)||chapters[0];
       result.push({group,subset,recent,book:recent.book,cover:jacket.book,
         order:chapters.reduce((n,c)=>Math.max(n,c.book.libraryOrder||0),0),
@@ -258,5 +261,5 @@ const comicSeries = (() => {
     const next=neighbor(state,step);
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,groupFor,locate,works,location,show,position,neighbor,cross,outside,addToShelf,choose,picker,alternate};
+  return {reset,load,context,groupFor,locate,works,latest,location,show,position,neighbor,cross,outside,addToShelf,choose,picker,alternate};
 })();

@@ -349,9 +349,9 @@ const room = (() => {
   }
   // This is a map of actual directory entries, not an estimate from the
   // furthest page. A missing number adds no entry and copies remain selectable.
-  function issueOverview(group,numbered,index) {
+  function issueOverview(group,numbered,index,onPick) {
     const ranges=comicIssueRanges(numbered);
-    if(ranges.length<2)return;
+    if(ranges.length<2 && !onPick)return;
     const state=c=>comicReadingState(c.book.shelf,c.book.page);
     const kinds=[["finished","已读"],["reading","在读"],["new","未读"]];
     const duplicates=numbered.some((c,i)=>i && c.number===numbered[i-1].number);
@@ -359,9 +359,10 @@ const room = (() => {
     host.setAttribute("aria-label","分话阅读进度");
     const counts=element("div","","issueCounts");
     function shortcut(label,focusIndex,initialFilter="all"){
-      const open=button("",()=>comicSeries.choose(group,index,{focusIndex,initialFilter}));
+      const open=button("",()=>onPick ? onPick(focusIndex,initialFilter) :
+        comicSeries.choose(group,index,{focusIndex,initialFilter}));
       open.setAttribute("aria-label",label);
-      open.setAttribute("aria-haspopup","dialog");
+      if(!onPick)open.setAttribute("aria-haspopup","dialog");
       return open;
     }
     for(const [key,label] of kinds){
@@ -429,13 +430,27 @@ const room = (() => {
           mark.style.flexGrow=String(Number(mark.style.flexGrow)+1);
         }
         control.append(element("span",range.label),marks);
+        if(onPick){
+          const unread=entries.filter(c=>state(c)==="new").length;
+          const reading=entries.filter(c=>state(c)==="reading").length;
+          const status=here ? "上次 · 第 "+here.number+" 话" : unread===entries.length ? "未读" :
+            unread ? "未读 "+unread+" 话" : reading ? "在读 "+reading+" 话" : "全部已读";
+          control.append(element("small",status));
+        }
         grid.append(control);
       }
     }
     const panel=element("div","");
-    panel.id="homeIssueMap";
     panel.append(grid);
     if(pages>1)panel.append(nav);
+    // Inside the directory use the existing modal and selection, with
+    // no persisted state or nested directory. Home owns its own toggle.
+    if(onPick){
+      draw();
+      host.append(counts,panel);
+      return host;
+    }
+    panel.id="homeIssueMap";
     const preference="reader.home.issueMap."+user.id;
     const toggle=button("总览",()=>{
       expand(panel.hidden);
@@ -901,7 +916,10 @@ const room = (() => {
     quick.setAttribute("aria-label",resume.textContent+"《"+title+"》 "+detail);
     if(shared)quick.setAttribute("aria-haspopup","dialog");
     quick.append(icon("library"),element("strong",title),element("span",at));
-    if(!first)quick.append(meter.cloneNode());
+    if(!first){
+      quick.classList.add("hasPosition");
+      quick.style.setProperty("--at",meter.value*100+"%");
+    }
     host.append(quick);
 
     const steps=issue && !first && (single || last.page===last.pages-1)
@@ -1157,5 +1175,5 @@ const room = (() => {
     ($("folderParent").hidden ? $("folderToggle") : $("folderParent")).click();
     return true;
   }
-  return { init, panel, empty, recent, icon, issueLog, resumeBook, saveSeries, libraryBack, swipe };
+  return { init, panel, empty, recent, icon, issueLog, issueOverview, resumeBook, saveSeries, libraryBack, swipe };
 })();
