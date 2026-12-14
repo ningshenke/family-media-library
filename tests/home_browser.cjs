@@ -37,6 +37,15 @@ async page => {
         if(r.height<40 || r.bottom>rail || hit?.closest("button")!==document.querySelector(sel).closest("button"))
           return sel+" covered or too small "+JSON.stringify(r);
       }
+      for(const row of document.querySelectorAll("#watchShelfCards .resumeLine")){
+        const rect=s=>row.querySelector(s).getBoundingClientRect();
+        const art=rect(".mediaArt"), play=rect(":scope > svg"), title=rect("strong");
+        const button=row.getBoundingClientRect(), picker=row.parentElement.querySelector(":scope > .resumeChoice")?.getBoundingClientRect();
+        if(button.height<44 || play.width<35 || play.left<title.right || art.right>title.left ||
+            (picker && (button.right>picker.left || picker.width<44 || picker.height<44)))return "crowded resume action";
+        if(!landscape && document.elementFromPoint(play.left+play.width/2,play.top+play.height/2)?.closest("button")!==row)
+          return "resume icon does not start playback";
+      }
       const times=[...document.querySelectorAll("#watchShelfCards .mediaTime")].filter(el=>el.getClientRects().length)
         .map(el=>el.innerText);
       if(!times.includes("0:07 / 0:24") || !times.includes("0:11 / 0:44"))return "lost times "+times;
@@ -114,7 +123,9 @@ async page => {
   await media("music").waitFor();
   await idle();
   for (const [kind,seconds] of [["music",9],["headset",11],["videos",7]]) {
-    await media(kind).click();
+    const row=media(kind);
+    if(await row.evaluate(n=>n.classList.contains("resumeLine")))await row.locator(":scope > svg").click();
+    else await row.click();
     await idle();
     const tag = kind==="videos" ? "video" : "audio";
     await page.waitForFunction(([tag,from])=>{
@@ -133,6 +144,25 @@ async page => {
     await back.click();
     await idle();
     await id("watchShelf").waitFor();
+    if(kind==="music"){
+      const card=media("music"), cover=card.locator(".mediaArt");
+      await cover.locator("img").waitFor({timeout:5000});
+      const first=await cover.evaluate(el=>el.posterId);
+      for(const [control,title,part] of [["miniNext","潮声",2],["miniPrev","林间",1]]){
+        await id(control).click();
+        await page.waitForFunction(([name,index,album])=>{
+          const el=document.querySelector('#watchShelfCards [data-kind="music"]');
+          const art=el?.querySelector(".mediaArt"), img=art?.querySelector("img");
+          return el?.getAttribute("aria-label")?.includes("打开播放器") && el.innerText.includes(index+"/2") &&
+            el.querySelector("strong").textContent===name && img?.naturalWidth>0 && img.getClientRects().length &&
+            (art.posterId===album)===(index===1) && (!el.closest(".spotlight") ||
+              getComputedStyle(art,"::before").backgroundImage.includes(img.src));
+        },[title,part,first],{timeout:6500});
+        const action=card.locator(".resumeAction");
+        if(await action.count() && !await action.evaluate(n=>n.offsetHeight<=46 && n.scrollWidth<=n.clientWidth))
+          throw Error("Wrapped player shortcut");
+      }
+    }
   }
   await id("lastReading").locator(".homePick").click();
   await page.locator('.issueTiles [data-number="4"]').click();

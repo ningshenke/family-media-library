@@ -33,7 +33,9 @@ function mediaCard(item, kind) {
   art.append(room.icon(kind));
   homeShelf.artwork(art,kind,item.id);
   const info = element("span","","mediaInfo");
-  const meta = element("span",label+(context ? "  ·  "+context : ""),"mediaContext");
+  const meta = element("span","","mediaContext");
+  if (context) meta.append(element("span",label+" · ","mediaType"),context);
+  else meta.textContent=label;
   const time = item.durationMs ? clockTime(item.positionMs)+" / "+clockTime(item.durationMs) : video ? "下一集" : "下一章";
   info.append(meta,element("strong",title),element("span",time,"mediaTime"));
   if (item.durationMs) {
@@ -48,31 +50,36 @@ function mediaCard(item, kind) {
   card.append(art,info,room.icon("play"));
   if (!video) {
     card.recording = item;
-    let live = false;
+    let live = false, lastDetail = context;
     card.updatePlayback = state=>{
-      const shortcut=card.querySelector(".resumeAction");
-      if(shortcut && live!==!!state)shortcut.lastChild.textContent=state?"打开播放器":"继续收听";
-      if (!state) {
-        if (live) {
-          card.title = info.querySelector("strong").textContent;
-          meta.textContent = label;
-          card.setAttribute("aria-label","继续收听《"+card.title+"》");
-          live = false;
+      if (live!==!!state) {
+        live=!!state;
+        card.classList.toggle("inPlayer",live);
+        const shortcut=card.querySelector(".resumeAction");
+        if (shortcut) shortcut.lastChild.textContent=live?"打开播放器":"继续收听";
+        (shortcut || card).querySelector(":scope > svg").replaceWith(room.icon(live?"expand":"play"));
+        if (!live) {
+          const name=info.querySelector("strong").textContent;
+          card.title=[name,lastDetail].filter(Boolean).join(" · ");
+          meta.textContent=[label,lastDetail].filter(Boolean).join(" · ");
+          card.setAttribute("aria-label","继续收听《"+name+"》 "+lastDetail+" "+info.querySelector(".mediaTime").textContent);
         }
-        return;
       }
-      live = true;
-      art.classList.toggle("otherAlbum",!!item.queue && state.album!==item.album);
+      if (!state) return;
+      // Queue identity is stable across albums, including different albums
+      // with the same display name. Only rebind when the underlying ID changes.
+      if (item.queue && state.work && state.work!==art.posterId) homeShelf.artwork(art,kind,state.work);
       const title = state.music ? state.title : state.album;
-      const extra = state.music ? state.artist || state.album : state.title;
+      lastDetail = (state.music ? state.artist || state.album : state.title) || "";
       const time = state.duration>0 ? clockTime(state.position)+" / "+clockTime(state.duration) : "载入中";
       const status = state.playing ? "正在播放" : "已暂停";
-      const description = status+" · "+title+" · "+(extra || label);
+      const step = state.queue && state.parts>1 ? " "+state.part+"/"+state.parts : "";
+      const description = status+step+" · "+title+" · "+(lastDetail || label);
       if (card.title!==description) {
         card.title = description;
         card.setAttribute("aria-label","打开播放器 · "+description);
         info.querySelector("strong").textContent = title;
-        meta.textContent = status+" · "+(extra || label);
+        meta.textContent = status+step+" · "+(lastDetail || label);
       }
       info.querySelector(".mediaTime").textContent = time;
       let meter = info.querySelector("progress");
@@ -81,6 +88,7 @@ function mediaCard(item, kind) {
         meter.setAttribute("aria-hidden","true");
         info.append(meter);
       }
+      if (meter) meter.hidden=!(state.duration>0);
       if (meter && state.duration>0) {
         meter.max = state.duration;
         meter.value = state.position;

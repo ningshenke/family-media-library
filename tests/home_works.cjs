@@ -33,7 +33,11 @@ async page=>{
     const valid=await lead.evaluate(box=>{
       const play=box.querySelector(".resumeAction").getBoundingClientRect();
       const pick=box.querySelector(".resumeChoice").getBoundingClientRect();
-      return play.right<pick.left && pick.right<=box.getBoundingClientRect().right &&
+      const poster=box.querySelector(".homePoster[data-framed] img");
+      if(!poster)return false;
+      const frame=poster.getBoundingClientRect(), info=box.querySelector(".mediaInfo").getBoundingClientRect();
+      return frame.left>=info.right && (frame.bottom<=play.top || frame.left>=pick.right) &&
+        play.right<pick.left && pick.right<=box.getBoundingClientRect().right &&
         pick.height>=43 && pick.bottom<=innerHeight &&
         document.elementFromPoint(pick.x+pick.width/2,pick.y+pick.height/2)?.closest(".resumeChoice")!=null &&
         document.elementFromPoint(play.x+play.width/2,play.y+play.height/2)?.closest(".mediaResume")!=null;

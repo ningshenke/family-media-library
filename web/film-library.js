@@ -1,7 +1,7 @@
 "use strict";
 
 // The gallery and history share thumbnail requests only while this panel is open.
-function mediaThumbnails(urlFor,selector) {
+function mediaThumbnails(urlFor,selector,onImage) {
   let session = new AbortController();
   const images = new Map();
   const pending = [];
@@ -28,6 +28,7 @@ function mediaThumbnails(urlFor,selector) {
     target.posterRequest=null;
     record.targets.delete(target);
     target.querySelector("img")?.remove();
+    onImage?.(target,null);
     if (record.targets.size) return;
     images.delete(record.id);
     record.image.then(url=>{if(url)URL.revokeObjectURL(url);});
@@ -50,14 +51,24 @@ function mediaThumbnails(urlFor,selector) {
         const img = new Image();
         img.alt = "";
         img.onload = () => {
-          if (!signal.aborted && target.isConnected && record.targets.has(target)) target.append(img);
+          if (!signal.aborted && target.isConnected && record.targets.has(target)) {
+            target.append(img);
+            onImage?.(target,img);
+          }
         };
         img.src = url;
       });
     }
   }, {rootMargin:"180px"});
 
-  function observe(box,id) { box.posterId=id; observer.observe(box); }
+  function observe(box,id) {
+    if (box.posterId!==id) {
+      observer.unobserve(box);
+      release(box);
+      box.posterId=id;
+    }
+    observer.observe(box);
+  }
   function detach(parent) {
     for (const node of parent.querySelectorAll(selector)) { observer.unobserve(node); release(node); }
   }

@@ -7,6 +7,8 @@ import secrets
 import sqlite3
 import tempfile
 
+from PIL import Image
+
 from browser_session import browser_session
 from notebook import Client
 from originals import scan_video
@@ -16,6 +18,11 @@ from windows_film_search import prepare_catalog, seed_catalog
 
 def exercise(root, args):
     prepare_catalog(root, args.ffmpeg)
+    # A vertical poster shares the feature with the primary and episode actions.
+    poster = root / "videos" / "群山来信" / "poster.webp"
+    with Image.open(poster) as picture:
+        portrait = picture.crop((0, 0, 350, 550))
+    portrait.save(poster)
     login = dict(name="馆员", password=secrets.token_hex(16))
     second = dict(name="家人", password=secrets.token_hex(16))
     home = "/home?extended=true&works=true"

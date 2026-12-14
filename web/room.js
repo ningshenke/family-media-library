@@ -8,6 +8,7 @@ const room = (() => {
     person: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2Z",
     home: "M3 10l9-7 9 7v10H15v-7H9v7H3Z",
     play: "M8 5v14l11-7Z",
+    expand: "M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6",
     pause: "M8 5v14M16 5v14",
     previous: "M6 5v14M19 5v14L9 12Z",
     next: "M18 5v14M5 5v14l10-7Z",

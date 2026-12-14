@@ -648,15 +648,6 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   #homeResume:not(.mediaFirst) #watchShelfCards:not(.screening) {
     display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:22px;
   }
-  #homeResume:not(.mediaFirst) #watchShelfCards:not(.screening) .mediaResume {
-    border:0; border-radius:10px; background:transparent;
-    padding:0; gap:15px; grid-template-columns:78px minmax(0,1fr) 36px;
-  }
-  #homeResume:not(.mediaFirst) #watchShelfCards:not(.screening) .mediaArt {
-    height:83px; border-radius:9px;
-  }
-  #watchShelfCards:not(.screening) .mediaResume:hover strong { color:var(--accent); }
-  #watchShelfCards:not(.screening) .mediaResume:hover > svg { background:var(--tone); color:white; }
   #watchShelfCards:not(.screening) .mediaInfo strong { grid-row:1; font-size:17px; }
   #watchShelfCards:not(.screening) .mediaInfo { gap:3px; }
 }

@@ -120,6 +120,8 @@ const nowPlaying = (() => {
     const time = duration > 0 ? clockTime(position)+" / "+clockTime(duration) : "载入中";
     label("miniTime",time);
     if (!old || old.title !== title || old.key !== state.key || old.playing !== playing ||
+        old.chapter!==state.chapter || old.work!==state.work || old.album!==album || old.artist!==artist ||
+        old.failed!==failed || !Object.is(old.duration,duration) || old.part!==state.part || old.parts!==state.parts ||
         Math.floor(old.position/1000)!==Math.floor(position/1000)) updateHome();
     const seek = $("audioPosition");
     if (old?.source!==state.source) seeking=false;

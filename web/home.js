@@ -3,8 +3,19 @@
 // The home page and the full media browsers have different lifetimes.
 // Share thumbnail requests between visible home rows, never between accounts.
 const homeShelf = (() => {
-  const posters = mediaThumbnails(id=>"/videos/"+id+"/poster",".homePoster");
-  const albums = mediaThumbnails(id=>"/audio-covers/"+id,".homeAlbum");
+  // Reuse the authenticated blob for the soft backdrop. Drop it with the
+  // foreground on scroll, track change or sign-out.
+  function backdrop(node,img) {
+    if (!img) {
+      node.style.removeProperty("--cover-image");
+      delete node.dataset.framed;
+    } else if (node.closest(".spotlight") && (node.classList.contains("homeAlbum") || img.naturalHeight>img.naturalWidth)) {
+      node.style.setProperty("--cover-image",'url("'+img.src+'")');
+      node.dataset.framed="";
+    }
+  }
+  const posters = mediaThumbnails(id=>"/videos/"+id+"/poster",".homePoster",backdrop);
+  const albums = mediaThumbnails(id=>"/audio-covers/"+id,".homeAlbum",backdrop);
   const labels = {library:"书籍",videos:"影视",music:"音乐",audioBooks:"有声书"};
   const host = document.getElementById("arrivals");
   let active="library", preferred=null, page=0, columns=0, sections={}, request, unavailable=false;
@@ -248,9 +259,10 @@ const resumeDesk = (() => {
 
   function feature({kind,item},lead,withReading){
     const play=mediaCard(item,kind);
+    if(!lead)play.classList.add("resumeLine");
     if(!lead && kind!=="videos")return play;
     if(item.next)play.querySelector(".mediaTime").textContent=!lead && withReading?"下一集":"上一集已看完";
-    const box=element("div","",lead?"spotlight":withReading?"resumeVideoRow":"resumeFilm");
+    const box=element("div","",lead?"spotlight":"resumeVideoRow");
     box.append(play);
     if(lead){
       if(kind!=="videos")box.classList.add("audioLead");
@@ -260,7 +272,6 @@ const resumeDesk = (() => {
     }
     if(kind==="videos"){
       const family=item.series?"series/"+item.series.id:item.versionGroup?"film/"+item.versionGroup.id:null;
-      if(!lead)play.querySelector(".mediaArt").append(room.icon("play"));
       const label=item.series?"选集":item.versionGroup?"版本":"详情";
       const details=button(label,()=>filmLibrary.showHit({
         id:item.id,home:true,watch:{family,whole:true}
