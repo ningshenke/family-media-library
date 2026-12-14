@@ -34,6 +34,11 @@ def exercise(root, args):
         assert "mInputShown=true" not in adb("shell", "dumpsys", "input_method")
         tap("在读")
         wait_for(lambda: shown("旅途手记 23"), "only reading title")
+        tap("家庭书库")
+        wait_for(lambda: shown("25 部") and shown("整理书库"), "full family collection")
+        assert "mInputShown=true" not in adb("shell", "dumpsys", "input_method")
+        tap("我的书架")
+        wait_for(lambda: shown("1 部") and shown("旅途手记 23"), "retained personal filter")
         tap("旅途手记 23")
         wait_for(lambda: any("河畔传来" in n.get("text", "") for n in controls(adb)), "novel")
         back()
@@ -50,6 +55,10 @@ def exercise(root, args):
         wait_for(lambda: shown("取消"), "picker")
         back()
         wait_for(lambda: shown("返回首页") and shown("24 部"), "picker back to shelf")
+        tap("家庭书库")
+        wait_for(lambda: shown("25 部"), "family collection before back")
+        back()
+        wait_for(lambda: shown("打开我的书架") and shown("继续阅读"), "family to home")
         assert client.call(books["旅途手记 23"])["offset"] == 10
         print("PASS Android shelf entry, keyboard, reader, filters, picker and system Back")
 

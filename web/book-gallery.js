@@ -291,7 +291,7 @@ const bookGallery=(()=>{
   function tile(w,same,solo) {
     const {title,book,group,recent,subset}=w;
     const card=element("article","","book volume"+(group?" seriesVolume":"")+(same?" shelfCurrent":""));
-    if(familySearch.fullShelf())card.workKey=group ? "series/"+group.folder : "book/"+book.id;
+    if(familySearch.fullShelf() || collection==="library")card.workKey=group ? "series/"+group.folder : "book/"+book.id;
     const description=element("div","","volumeText");
     const heading=element("h2",title,"bookTitle");
     heading.title=title;
@@ -396,6 +396,23 @@ const bookGallery=(()=>{
         badge.title=group && subset.some(c=>!c.book.onShelf) ? "部分已在书架" : "已在书架";
         badge.append(room.icon("bookmark"),element("span",badge.title,"visuallyHidden"));
         cover.append(badge);
+      } else if(collection==="library" && !compactView()){
+        const save=button("",async()=>{
+          if(group)return room.saveSeries(group,recent);
+          const account=token;
+          await api("/books/"+book.id+"/shelf","PUT",{on:true});
+          if(account!==token)return;
+          await loadCollection();
+          if(account!==token)return;
+          notice("已将《"+title+"》加入我的书架。");
+          const updated=Array.from($("books").children).find(c=>c.workKey===card.workKey);
+          updated?.querySelector(".volumeName")?.focus({preventScroll:true});
+        },"saveOnShelf");
+        save.title=group?"选择入架范围":"加入我的书架";
+        save.setAttribute("aria-label",save.title+"《"+title+"》");
+        if(group)save.setAttribute("aria-haspopup","dialog");
+        save.append(room.icon("plus"));
+        cover.append(save);
       }
     } else {
       cover.append(room.icon("bookmark"));
@@ -409,19 +426,19 @@ const bookGallery=(()=>{
   // chapter becomes the latest one. Do not write navigation to progress.
   let anchor=null, shelfSpot=null;
   function rememberShelf() {
-    if (!familySearch.fullShelf() || $("collection").hidden || shelfSelection.active) return;
+    if ((!familySearch.fullShelf() && collection!=="library") || $("collection").hidden || shelfSelection.active || $("books").hidden) return;
     shelfSpot=null;
     if (window.scrollY<=0) return;
     const cards=$("books").children;
     const focused=document.activeElement?.closest("#books .volume");
     const card=focused || Array.prototype.find.call(cards,node=>
       node.workKey && node.getBoundingClientRect().bottom>32);
-    if (card) shelfSpot={key:card.workKey,top:card.getBoundingClientRect().top,y:scrollY};
+    if (card) shelfSpot={view:collection,key:card.workKey,top:card.getBoundingClientRect().top,y:scrollY};
   }
   function restoreShelf() {
     const spot=shelfSpot;
     shelfSpot=null;
-    if (!spot || !familySearch.fullShelf() || shelfSelection.active) return;
+    if (!spot || spot.view!==collection || (collection==="shelf" && !familySearch.fullShelf()) || shelfSelection.active) return;
     // The grid was rebuilt while hidden. Set columns for the current viewport
     // before measuring the work, including after rotating inside the reader.
     layoutShelf(true);
@@ -841,7 +858,7 @@ const shelfSelection=(()=>{
     placeActions(shelf);
     $("pickApply").textContent=shelf?"移出书架":"加入书架";
     $("collection").classList.toggle("picking",active);
-    $("collectionTitle").textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":$("books").hidden?"书籍目录":"书库");
+    $("collectionTitle").textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":$("books").hidden?"书籍目录":"家庭书库");
   }
 
   function card(w,cover,actions) {

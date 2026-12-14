@@ -44,16 +44,26 @@ const familySearch = (() => {
     const home=switchable && panel==="collection" && !local;
     if(!home)expanded=false;
     const browsing=scoped && fullShelf();
+    const shared=local && !shelf && !shelfSelection.active;
+    const standalone=shared || browsing;
+    // The home preview and the full shelf reuse a collection. Only the latter
+    // is part of the book section, even when reached from the home shortcut.
+    if(panel==="collection")highlightView(fullShelf() ? "library" : collection);
+    $("bookSpaces").hidden=!standalone;
+    $("collectionTitle").classList.toggle("visuallyHidden",standalone);
+    $("personalBooks").setAttribute("aria-pressed",String(browsing));
+    $("sharedBooks").setAttribute("aria-pressed",String(shared));
+    $("search").setAttribute("aria-label",shelf?"在我的书架中查找":"在家庭书库中查找");
     $("homeMark").hidden=!home || expanded;
     $("jumpShelf").hidden=!home || expanded || !library.length;
-    $("roomBar").classList.toggle("browsingShelf",browsing);
+    $("roomBar").classList.toggle("browsingShelf",standalone);
     $("collection").classList.toggle("browsingShelf",fullShelf() && !shelfSelection.active);
     const exit=$("closeShelfSearch");
-    exit.setAttribute("aria-label",browsing ? "返回首页" : "取消书架搜索");
+    exit.setAttribute("aria-label",standalone ? "返回首页" : "取消书架搜索");
     exit.title=exit.getAttribute("aria-label");
-    if (browsing!==exit.classList.contains("backHome")) {
-      exit.classList.toggle("backHome",browsing);
-      if(browsing)exit.replaceChildren(room.icon("left"),element("span","首页"));
+    if (standalone!==exit.classList.contains("backHome")) {
+      exit.classList.toggle("backHome",standalone);
+      if(standalone)exit.replaceChildren(room.icon("left"),element("span","首页"));
       else exit.textContent="取消";
     }
     $("closeFamilySearch").hidden=!home || !expanded;
@@ -64,7 +74,7 @@ const familySearch = (() => {
       ? ($("jumpShelf").hidden ? "搜索家庭库" : "搜全库")
       : "搜索书籍、影视、音乐或有声书";
     $("bookFind").hidden=!local;
-    $("closeShelfSearch").hidden=!scoped;
+    $("closeShelfSearch").hidden=!scoped && !shared;
     $("findFamily").hidden=(shelf && !browsing) || shelfSelection.active;
     $("findBooks").hidden=true;
     $("roomBar").classList.toggle("bookLookup",local);
@@ -495,6 +505,20 @@ const familySearch = (() => {
       if(!active.signal.aborted)$("familyStatus").textContent=e.message;
     }
   }
+  // Reuse the search field across both book spaces. Keep independent shelf
+  // and shared filters. Only change the scope after the server has responded.
+  function enterSpace(view){
+    searchingShelf=view==="shelf"?"browse":false;
+    priorPick=null;
+  }
+  async function switchSpace(view){
+    if(view===collection || $("bookSpaces").hidden)return;
+    const account=token;
+    await loadCollection(view,{switchSpace:true});
+    if(token!==account || $("bookSpaces").hidden)return;
+    window.scrollTo(0,0);
+    $("bookSpaces").querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+  }
   function cancelShelf(){
     if(fullShelf())personalShelf.clearFilters();
     searchingShelf=false;
@@ -513,6 +537,7 @@ const familySearch = (() => {
       if(!term)cancelShelf();
     }else{
       $("bookFind").hidden=true;
+      $("closeShelfSearch").hidden=true;
       $("findBooks").hidden=false;
       $("roomBar").classList.remove("bookLookup");
     }
@@ -569,13 +594,25 @@ const familySearch = (() => {
       if(mediaOrigin)return returnToMedia();
       originButton()?.click();
     };
+    const spaces=element("div","");
+    spaces.id="bookSpaces";
+    spaces.setAttribute("role","group");
+    spaces.setAttribute("aria-label","浏览范围");
+    spaces.hidden=true;
+    for(const [id,view,label] of [["sharedBooks","library","家庭书库"],["personalBooks","shelf","我的书架"]]){
+      const tab=button(label,()=>switchSpace(view));
+      tab.id=id;
+      tab.setAttribute("aria-controls","books");
+      spaces.append(tab);
+    }
+    $("collectionTitle").after(spaces);
     const jump=element("button");
     jump.id="jumpShelf";
     jump.type="button";
     jump.title="打开我的书架";
     jump.setAttribute("aria-label",jump.title);
     jump.setAttribute("aria-controls","books");
-    jump.append(room.icon("shelf"),element("span","书架"));
+    jump.append(room.icon("shelf"),element("span","我的书架"));
     jump.hidden=true;
     $("profileMenu").before(jump);
     jump.onclick=()=>{
@@ -608,6 +645,10 @@ const familySearch = (() => {
       else widen();
     };
     $("closeShelfSearch").onclick=()=>{
+      if(collection==="library"){
+        $("navigation").querySelector('[data-view="shelf"]').click();
+        return;
+      }
       const browsing=fullShelf();
       cancelShelf();
       if(browsing && !jump.hidden)jump.focus({preventScroll:true});
@@ -671,7 +712,8 @@ const familySearch = (() => {
           mediaOrigin=media && {
             ...media,top:media.shortcutY ?? window.scrollY,offset:media.film ? 0 : soundLibrary.offset()
           };
-          origin=$("navigation").querySelector('[aria-current="page"]')?.dataset.view || "shelf";
+          origin=document.body.dataset.panel==="collection" ? collection :
+            $("navigation").querySelector('[aria-current="page"]')?.dataset.view || "shelf";
           const label=origin==="shelf" && searchingShelf ? "书架" : originButton()?.textContent || "首页";
           $("backFamilySearch").replaceChildren(room.icon("left"),document.createTextNode("返回"+label));
         }
@@ -686,5 +728,5 @@ const familySearch = (() => {
       });
     };
   }
-  return {init,reset,panelChanged,mediaChanged,back,bookScope,widen,playback,fullShelf,scoped:()=>collection==="shelf" && !!searchingShelf,leaveShelf(){searchingShelf=false;priorPick=null;}};
+  return {init,reset,enterSpace,switchSpace,panelChanged,mediaChanged,back,bookScope,widen,playback,fullShelf,scoped:()=>collection==="shelf" && !!searchingShelf,leaveShelf(){searchingShelf=false;priorPick=null;}};
 })();

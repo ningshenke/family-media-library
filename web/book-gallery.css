@@ -1583,7 +1583,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #roomBar.browsingShelf #search { font-size:16px; }
 }
 @media(max-width:460px){
-  #roomBar #jumpShelf { padding:0 11px; min-width:46px; }
+  #roomBar #jumpShelf { padding:0 9px; min-width:46px; font-size:14px; }
   #roomBar #jumpShelf svg { display:none; }
   #roomBar.browsingShelf #findFamily { padding-inline:10px; }
   #roomBar.browsingShelf #closeShelfSearch { padding-right:4px; }
@@ -1591,6 +1591,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 @media(max-width:365px){
   #roomBar:has(#jumpShelf:not([hidden])) { gap:5px; }
   #roomBar:has(#jumpShelf:not([hidden])) #homeMark svg { display:none; }
+  #roomBar #jumpShelf { padding:0 6px; font-size:13px; }
   #roomBar.browsingShelf #closeShelfSearch { min-width:40px; padding:0; margin-right:2px; }
   #roomBar.browsingShelf .backHome span { display:none; }
 }
@@ -1695,4 +1696,66 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #home .issueBlocks button { padding-inline:7px; }
   #home .issueCounts strong { font-size:14px; }
   #home .issueCounts button { gap:3px; }
+}
+
+/* The two destinations share a heading and search, never a second toolbar. */
+#collection .bookHeading:has(#bookSpaces:not([hidden])) {
+  max-width:none; align-items:center; gap:10px; flex-wrap:nowrap;
+}
+#bookSpaces {
+  display:flex; align-items:center; gap:4px; flex:none; padding:3px;
+  background:var(--soft); border-radius:14px;
+}
+#bookSpaces button {
+  color:var(--muted); background:none; font:550 16px/1.3 system-ui,sans-serif;
+  min-height:42px; padding:0 15px; border:none; border-radius:11px; white-space:nowrap;
+}
+#bookSpaces button:hover { color:var(--accent); }
+#bookSpaces button[aria-pressed=true] {
+  background:var(--surface); color:var(--accent); font-weight:700;
+  box-shadow:0 1px 3px #13272326,0 0 0 1px #2438350a;
+}
+#bookSpaces button:focus-visible { outline-offset:0; }
+#bookSpaces:not([hidden]) ~ :is(#libraryCount,#shelfCount) {
+  font:500 14px/1.3 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  white-space:nowrap; color:var(--muted);
+}
+#books .volumeArt .saveOnShelf {
+  position:absolute; top:0; right:0; width:44px; height:44px; padding:0;
+  display:grid; place-items:start end; background:none; border:0; border-radius:10px;
+  filter:drop-shadow(0 1px 2px #1726244d);
+}
+#books .volumeArt .saveOnShelf svg {
+  width:22px; height:26px; margin-right:8px; padding:1px 2px 7px;
+  background:#102925eb; color:white; fill:none; stroke:currentColor;
+  stroke-width:2.4; stroke-linecap:round;
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);
+}
+#books .galleryTile .volumeArt:has(.saveOnShelf,.onMyShelf) .spineTitle {
+  top:max(24px,12%); height:min(38%,calc(50% - 24px));
+}
+#books .volumeArt .saveOnShelf:hover svg { background:var(--solid,var(--accent)); }
+@media(max-width:960px) {
+  #bookSpaces { gap:0; padding:2px; border-radius:12px; }
+  #bookSpaces button { min-height:40px; padding:0 9px; font-size:15px; border-radius:10px; }
+  #collection .bookHeading:has(#bookSpaces:not([hidden])) { gap:6px; }
+  #collection .collectionHeading:has(#bookSpaces:not([hidden])) { gap:6px; flex-wrap:wrap; }
+  #bookSpaces:not([hidden]) ~ :is(#libraryCount,#shelfCount) { font-size:13px; }
+  #collection.browsingShelf #collectionActions #bookUploadEntry > span { display:none; }
+  #collection.browsingShelf #collectionActions #pickMore { padding:0 3px; }
+}
+@media(max-width:480px) {
+  #collection.galleryMode:has(#bookSpaces:not([hidden])) .collectionActions { gap:5px; }
+  #collection.galleryMode:has(#bookSpaces:not([hidden])) #bookUploadEntry { width:42px; padding:0; justify-content:center; }
+  #collection.galleryMode:has(#bookSpaces:not([hidden])) #bookUploadEntry span { display:none; }
+  #collection.browsingShelf #collectionActions #pickMore { font-size:14px; }
+}
+@media(max-width:415px) {
+  #collection.browsingShelf #collectionActions #pickMore svg { display:none; }
+  #bookSpaces button { padding:0 7px; }
+}
+@media(max-width:374px) {
+  #bookSpaces button { padding:0 6px; font-size:14px; }
+  #bookSpaces:not([hidden]) ~ :is(#shelfCount,#libraryCount) { display:none; }
+  #collection.browsingShelf #collectionActions :is(#bookUploadEntry,#bookActions>summary) { width:36px; min-width:36px; padding:0; }
 }

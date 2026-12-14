@@ -162,18 +162,12 @@ function panel(name) {
     $(id).hidden = id !== name;
   $("navigation").hidden = $("logout").hidden = !user;
   $("manageTab").hidden = !user?.admin;
+  if (name !== "collection")
+    highlightView(name === "audioBooks" ? $("audioBooks").dataset.view : name === "watch" ? "videos" : name);
+}
+function highlightView(view) {
   for (const btn of $("navigation").querySelectorAll("[data-view]")) {
-    btn.setAttribute(
-      "aria-current",
-      btn.dataset.view ===
-        (name === "collection"
-          ? collection
-          : name === "audioBooks" ? $("audioBooks").dataset.view : name === "watch"
-            ? "videos"
-            : name)
-        ? "page"
-        : "false",
-    );
+    btn.setAttribute("aria-current",btn.dataset.view === view ? "page" : "false");
   }
 }
 async function showAccount() {
@@ -184,9 +178,9 @@ async function showAccount() {
   registration.entry(status);
   $("enter").disabled = false;
 }
-async function loadCollection(view = collection) {
+async function loadCollection(view = collection, {switchSpace=false} = {}) {
   const section = $("collection");
-  if(view==="shelf")bookGallery.rememberShelf();
+  if(view===collection)bookGallery.rememberShelf();
   section.inert = true;
   try {
     const account=token;
@@ -201,8 +195,10 @@ async function loadCollection(view = collection) {
     stripRecovery.show();
     homeLayout.reset(home);
     collection = view;
+    if (switchSpace) familySearch.enterSpace(view);
     reading = null;
-    $("search").placeholder = view === "shelf" ? "在书架中查找" : "书名、作者、系列或标签";
+    $("search").placeholder = view === "shelf" ? "在书架中查找" : "在书库中查找";
+    $("search").title="可输入书名、作者、系列或标签";
     $("batchBooksOpen").hidden = !user.admin || view !== "library";
     drawBooks();
     await libraryFolders.display(view);
@@ -509,7 +505,7 @@ $("navigation").onclick = (event) => {
 };
 $("search").oninput = () => {
   drawBooks();
-  if(familySearch.fullShelf())window.scrollTo(0,0);
+  if(familySearch.fullShelf() || collection==="library")window.scrollTo(0,0);
 };
 $("back").onclick = () =>
   action(async () => {

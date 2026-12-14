@@ -290,7 +290,7 @@ const room = (() => {
       }
     });
   }
-  // The home dialog has the same lifetime as the signed-in collection.
+  // The series dialog is shared by home and the family book collection.
   // Opening it or choosing a range does not change progress or membership.
   function readingMenu(title,caption){
     const menu=$("readingMenu");
@@ -1067,6 +1067,9 @@ const room = (() => {
           else bookGallery.allKinds();
           drawBooks();
         }));
+      if(query && familySearch.fullShelf() && !shelfSelection.active){
+        box.append(button("在家庭书库查找",()=>familySearch.switchSpace("library"),"primary"));
+      }
       if(query && !shelfSelection.active && !familySearch.fullShelf()){
         const wider=element("button","搜全库","primary");
         wider.onclick=()=>familySearch.widen();
@@ -1143,5 +1146,5 @@ const room = (() => {
     ($("folderParent").hidden ? $("folderToggle") : $("folderParent")).click();
     return true;
   }
-  return { init, panel, empty, recent, icon, issueLog, resumeBook, libraryBack, swipe };
+  return { init, panel, empty, recent, icon, issueLog, resumeBook, saveSeries, libraryBack, swipe };
 })();
