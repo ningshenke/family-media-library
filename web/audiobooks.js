@@ -9,16 +9,17 @@ const listening = (() => {
   const miniSupported = () => !!port && navigator.userAgent.includes("FamilyMiniPlayer/1");
   function nativeCommand(command) {
     if (!miniSupported() || !nativePlayer || !user || !token) return;
-    port.postMessage(JSON.stringify({type:"mini",command,generation}));
+    port.postMessage(JSON.stringify({type:"mini",command,generation,artFor:nowPlaying.previewId()}));
   }
   function nativeState(state) {
     clearTimeout(nativeTimer);
     nativePlayer = !!state;
     if (!state) nativeKey = null;
-    if (!active && !state?.pending) nowPlaying.render(state ? {...state,key:nativeKey} : null);
+    if (!active && !state?.pending) nowPlaying.render(state ? {...state,key:nativeKey,native:true} : null);
     if (state && !document.hidden) nativeTimer = setTimeout(()=>nativeCommand("state"),900);
   }
   function launch(message,book) {
+    nowPlaying.render(null);
     nativeKey = message.queue ? "queue" : book?.id;
     nativePlayer = miniSupported();
     port.postMessage(JSON.stringify(message));
@@ -75,6 +76,7 @@ const listening = (() => {
     nowPlaying.render({
       source:s.audio, key:s.queue ? "queue" : s.id, work:item.book || s.id, chapter:item.id,
       title:item.title, album:item.album || s.title, artist:item.artist,
+      part:s.index+1,parts:s.chapters.length,queue:!!s.queue,
       music:s.kind==="music", playing:!s.audio.paused && !s.audio.ended, failed:s.failed,
       position:Math.round(s.audio.currentTime*1000), duration:Math.round(s.audio.duration*1000),
       prev:s.index>0 || s.mode==="all", next:s.index+1<s.chapters.length || s.mode==="all"

@@ -473,7 +473,7 @@ class ListeningService : MediaSessionService() {
         }
         fun refreshQueue(origin:String){instance?.takeIf { it.active?.server==origin }?.updateQueue()}
         fun hasQueue() = staged != null || instance?.active != null
-        internal fun mini(grant: ListeningGrant, action: String): org.json.JSONObject? {
+        internal fun mini(grant: ListeningGrant, action: String, artFor: String?): org.json.JSONObject? {
             if (staged?.second === grant) return org.json.JSONObject().put("pending", true)
             val service = instance?.takeIf { it.active === grant && staged == null } ?: return null
             val player = service.player
@@ -498,8 +498,15 @@ class ListeningService : MediaSessionService() {
                 "next" -> if (player.hasNextMediaItem()) player.seekToNextMediaItem()
             }
             val meta = player.mediaMetadata
+            val id = player.currentMediaItem?.mediaId
+            // Only send this grant's checked JPEG when the page needs a new cover.
+            val preview = if (artFor != null && artFor != id) service.artwork.previewFor(id) else null
             return org.json.JSONObject()
-                .put("chapter", player.currentMediaItem?.mediaId)
+                .put("chapter", id)
+                .put("art", preview)
+                .put("part", player.currentMediaItemIndex + 1)
+                .put("parts", player.mediaItemCount)
+                .put("queue", grant.queue)
                 .put("work", player.currentMediaItem?.localConfiguration?.tag as? String)
                 .put("music", meta.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC)
                 .put("title", meta.title?.toString().orEmpty())

@@ -1,16 +1,16 @@
-//! Read one inherited, seekable audio file. Output is a small JSON metadata record.
+//! Read one inherited, seekable audio file. Return metadata JSON, or one bounded image in --cover mode.
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     error::Error,
     fs::File,
-    io::{self, ErrorKind},
+    io::{self, ErrorKind, Write},
 };
 use symphonia::core::{
     codecs::CODEC_TYPE_NULL,
     errors::Error as MediaError,
     io::MediaSourceStream,
-    meta::{Limit, MetadataOptions, MetadataRevision, StandardTagKey as Key},
+    meta::{Limit, MetadataOptions, MetadataRevision, StandardTagKey as Key, StandardVisualKey},
     probe::Hint,
 };
 
@@ -52,13 +52,21 @@ fn tags(out: &mut Map<String, Value>, record: &MetadataRevision) {
     }
 }
 
+const MAX_COVER: usize = 8 * 1024 * 1024;
+
 fn main() -> Result<(), Box<dyn Error>> {
+    let cover = std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--cover");
     #[cfg(target_os = "linux")]
     for (resource, limit) in [
         (libc::RLIMIT_AS, 384 * 1024 * 1024),
-        (libc::RLIMIT_CPU, 90),
+        (libc::RLIMIT_CPU, if cover { 3 } else { 90 }),
         (libc::RLIMIT_CORE, 0),
-        (libc::RLIMIT_FSIZE, 65536),
+        (
+            libc::RLIMIT_FSIZE,
+            if cover { MAX_COVER as u64 } else { 65536 },
+        ),
     ] {
         let mut value = libc::rlimit {
             rlim_cur: 0,
@@ -87,7 +95,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let source = MediaSourceStream::new(Box::new(input), Default::default());
     let settings = MetadataOptions {
         limit_metadata_bytes: Limit::Maximum(1024 * 1024),
-        limit_visual_bytes: Limit::Maximum(0),
+        limit_visual_bytes: Limit::Maximum(if cover { MAX_COVER } else { 0 }),
     };
     let mut probed = symphonia::default::get_probe().format(
         &Hint::new(),
@@ -95,6 +103,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         &Default::default(),
         &settings,
     )?;
+    if cover {
+        // Container metadata (e.g. MP4/FLAC) and leading tags (e.g. ID3)
+        // are independent. Never hash audio packets on an artwork request.
+        let external = probed.metadata.get();
+        let internal = probed.format.metadata();
+        let image = external
+            .as_ref()
+            .and_then(|m| m.current())
+            .into_iter()
+            .chain(internal.current())
+            .flat_map(|r| r.visuals())
+            .filter(|v| (1..=MAX_COVER).contains(&v.data.len()))
+            .filter(|v| matches!(v.usage, Some(StandardVisualKey::FrontCover) | None))
+            .min_by_key(|v| v.usage.is_none());
+        if let Some(visual) = image {
+            io::stdout().lock().write_all(&visual.data)?;
+        }
+        return Ok(());
+    }
     let mut out = Map::new();
     if let Some(meta) = probed.metadata.get()
         && let Some(latest) = meta.current()

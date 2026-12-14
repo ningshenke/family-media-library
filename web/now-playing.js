@@ -58,8 +58,13 @@ const nowPlaying = (() => {
       }
     }
   }
+  function previewId() {
+    return $("miniPlayer").querySelector(".soundBadge img[data-chapter]")?.dataset.chapter || "";
+  }
   function render(state) {
     const old = current;
+    if(old?.native && (!state?.native || old.chapter!==state.chapter))
+      $("miniPlayer").querySelector(".soundBadge img[data-chapter]")?.remove();
     current = state;
     soundLibrary.playback(state);
     familySearch.playback(state);
@@ -83,6 +88,14 @@ const nowPlaying = (() => {
         host.querySelector(".soundBadge").replaceChildren(room.icon(music ? "music" : "headset"));
       }
     }
+    if(state.native && state.chapter && state.art && state.art.length<=131072 &&
+       state.art.startsWith("/9j/") && previewId()!==state.chapter){
+      const img=new Image();
+      img.alt="";
+      img.dataset.chapter=state.chapter;
+      img.src="data:image/jpeg;base64,"+state.art;
+      $("miniPlayer").querySelector(".soundBadge").append(img);
+    }
     if (old?.playing !== playing) {
       for (const id of ["audioToggle","miniToggle"]) {
         const node = $(id);
@@ -92,8 +105,12 @@ const nowPlaying = (() => {
     }
     const detail = [artist,album].filter(name=>name && name!==title).join(" · ");
     label("miniTitle",title);
-    label("miniDetail", failed ? $("audioMessage").textContent || "收听中断，请重新打开" : detail || kind);
-    if (old?.title!==title) $("miniExpand").setAttribute("aria-label","打开播放器 · "+title);
+    const sequence=state.parts>1 && state.part>0 ? (state.queue?"队列 ":"")+state.part+"/"+state.parts : "";
+    label("miniDetail", failed ? $("audioMessage").textContent || "收听中断，请重新打开" :
+      [sequence,detail || kind].filter(Boolean).join(" · "));
+    const expandLabel=["打开播放器",title,sequence,detail].filter(Boolean).join(" · ");
+    if ($("miniExpand").getAttribute("aria-label")!==expandLabel)
+      $("miniExpand").setAttribute("aria-label",expandLabel);
     label("audioTitle",album || kind);
     label("audioTrack",title);
     label("audioArtist",artist || "");
@@ -162,7 +179,7 @@ const nowPlaying = (() => {
     $("audioClose").onclick = minimize;
     $("audioPlayer").addEventListener("close",sync);
   }
-  return {init, render, expand, minimize, inStrip, matches, matchesTrack, updateHome};
+  return {init, render, expand, minimize, inStrip, matches, matchesTrack, updateHome, previewId};
 })();
 
 // Only the active track owns artwork and lyrics. Changing tabs never reloads it.

@@ -142,7 +142,7 @@ const familySearch = (() => {
   // All hits for one album/book share a single listening position, including
   // hits appended by “more”. Never infer membership from a title or an artist.
   const sounds=new Map();
-  let activeTrack, soundCovers;
+  let activeTrack, soundCovers, trackCovers;
   function playback(state) {
     const old=activeTrack;
     activeTrack=state?.work && state.chapter && !state.failed ? state : null;
@@ -181,7 +181,8 @@ const familySearch = (() => {
     if(nested){
       li.classList.add("insideWork");
       art.append(room.icon(music?"music":"headset"));
-    }else art.append(soundLibrary.artwork(item,music,soundCovers));
+    }else if(whole)art.append(soundLibrary.artwork(item,music,soundCovers));
+    else art.append(soundLibrary.artwork({id:hit.id,title:item.title},music,trackCovers));
     if(whole)work.header=true;
     const meter=element("progress","");
     art.setAttribute("aria-hidden","true");
@@ -278,6 +279,7 @@ const familySearch = (() => {
   function clearGroups(){
     posters?.clear();
     soundCovers?.clear();
+    trackCovers?.clear();
     sounds.clear();
     $("familyGroups").replaceChildren();
     $("familyKinds").replaceChildren();
@@ -409,6 +411,7 @@ const familySearch = (() => {
     else $("familyQuery").focus();
   }
   function init(){
+    trackCovers=mediaThumbnails(id=>"/audio-tracks/"+id+"/cover",".soundArt");
     soundCovers=mediaThumbnails(id=>"/audio-covers/"+id,".soundArt");
     posters=mediaThumbnails(id=>"/videos/"+id+"/poster",".filmArt");
     const originButton=()=>Array.from($("navigation").querySelectorAll("[data-view]")).find(b=>b.dataset.view===origin);

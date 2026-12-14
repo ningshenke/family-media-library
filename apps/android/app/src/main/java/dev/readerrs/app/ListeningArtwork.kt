@@ -19,6 +19,9 @@ internal class ListeningArtwork {
     private var published: String? = null
     private var revision = 0L
     private var image: Bitmap? = null
+    private var preview: String? = null
+
+    fun previewFor(id: String?): String? = preview.takeIf { id != null && selected == id }
 
     fun cover(id: String?): Bitmap? = image.takeIf { selected == id }
 
@@ -27,6 +30,7 @@ internal class ListeningArtwork {
         selected = null
         published = null
         image = null
+        preview = null
         task?.cancel(true)
     }
 
@@ -64,10 +68,12 @@ internal class ListeningArtwork {
         }
         task = worker.submit {
             val result = runCatching { decode(source.artwork(id)) }.getOrNull() ?: return@submit
+            val encoded = Base64.encodeToString(result.first, Base64.NO_WRAP)
             main.post {
                 if (ticket != revision || ListeningService.sourceFor(id) !== source ||
                     player.currentMediaItem?.mediaId != id) return@post
                 image = result.second
+                preview = encoded
                 publish(player, player.currentMediaItemIndex, result.first)
                 published = id
             }

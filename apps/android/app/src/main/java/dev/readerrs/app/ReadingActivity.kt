@@ -135,7 +135,8 @@ class ReadingActivity : Activity() {
                         val action = command.optString("command")
                         if (!hasWindowFocus() && action != "pause") return
                         val grant = bound ?: return
-                        val snapshot = ListeningService.mini(grant, action)
+                        val artFor = if (command.has("artFor")) command.optString("artFor") else null
+                        val snapshot = ListeningService.mini(grant, action, artFor)
                         if (action == "expand" && snapshot != null) {
                             startActivity(Intent(this@ReadingActivity, ListeningActivity::class.java))
                         }

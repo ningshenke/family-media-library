@@ -228,6 +228,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/audiobooks",get(audiobooks::list))
         .route("/api/v1/audiobooks/{id}/chapters",get(audiobooks::chapters))
         .route("/api/v1/audio-covers/{id}",get(media_art::audio))
+        .route("/api/v1/audio-tracks/{id}/cover",get(media_art::track))
         .route("/api/v1/audiobooks/scan",post(audiobook_scan::scan))
         .route("/api/v1/audiobooks/{id}/play",post(audiobooks::play))
         .route("/api/v1/listen/rate",put(audiobooks::set_rate))

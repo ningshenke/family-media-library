@@ -70,6 +70,49 @@ impl Tags {
     }
 }
 
+// Give the child only inherited handles. A thumbnail probe is independent of
+// scanning and its deadline must not stall playback or a search result.
+pub(crate) fn inspect(input: &File, cover: bool) -> Result<File> {
+    let mut output = tempfile::tempfile()?;
+    let helper = std::env::current_exe()?.with_file_name(format!(
+        "reader-music-inspect{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    let mut command = Command::new(helper);
+    if cover {
+        command.arg("--cover");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut process = command
+        .env_clear()
+        .stdin(input.try_clone()?)
+        .stdout(output.try_clone()?)
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| Error::internal(format!("无法启动音乐解析器：{e}")))?;
+    let deadline = Instant::now() + Duration::from_secs(if cover { 4 } else { 120 });
+    loop {
+        if let Some(status) = process.try_wait()? {
+            if !status.success() {
+                return Err(Error::bad("无法解析歌曲的音频帧或标签"));
+            }
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = process.kill();
+            let _ = process.wait();
+            return Err(Error::bad("单曲解析超时"));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    output.seek(SeekFrom::Start(0))?;
+    Ok(output)
+}
+
 pub fn read_tags(db: &Connection, root: &Path, file: &Scanned) -> Result<Tags> {
     let old:Option<String>=db.query_row("SELECT t.tags FROM music_tags t JOIN audio_chapters c ON c.id=t.chapter WHERE c.is_music=1 AND c.digest=? LIMIT 1",
         [&file.id],|r|r.get(0)).optional()?;
@@ -89,35 +132,8 @@ pub fn read_tags(db: &Connection, root: &Path, file: &Scanned) -> Result<Tags> {
         Ok(())
     };
     unchanged()?;
-    let mut output = tempfile::tempfile()?;
-    let helper = std::env::current_exe()?.with_file_name(format!(
-        "reader-music-inspect{}",
-        std::env::consts::EXE_SUFFIX
-    ));
-    let mut process = Command::new(helper)
-        .env_clear()
-        .stdin(input.try_clone()?)
-        .stdout(output.try_clone()?)
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| Error::internal(format!("无法启动音乐解析器：{e}")))?;
-    let deadline = Instant::now() + Duration::from_secs(120);
-    loop {
-        if let Some(status) = process.try_wait()? {
-            if !status.success() {
-                return Err(Error::bad("无法解析歌曲的音频帧或标签"));
-            }
-            break;
-        }
-        if Instant::now() >= deadline {
-            let _ = process.kill();
-            let _ = process.wait();
-            return Err(Error::bad("单曲解析超时"));
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let output = inspect(&input, false)?;
     unchanged()?;
-    output.seek(SeekFrom::Start(0))?;
     let tags: Tags = serde_json::from_reader(output.take(65536)).map_err(Error::internal)?;
     if tags.fingerprint.len() != 64 {
         return Err(Error::bad("歌曲缺少有效音频标识"));

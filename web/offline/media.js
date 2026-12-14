@@ -16,6 +16,27 @@ const offlineMedia=(()=>{
     b.onclick=()=>Promise.resolve().then(fn).catch(e=>status(e.message));
     return b;
   }
+  function audioHeading(player){
+    const m=player.m, music=m.kind==="music";
+    const row=node("div",null,"savedAudio");
+    const art=node("span",null,"savedSleeve");
+    art.setAttribute("aria-hidden","true");
+    art.classList.toggle("spoken",!music);
+    const copy=node("div");
+    copy.append(node("small",music?"离线音乐":"离线有声书"),node("h2",m.title));
+    if(m.collection && m.collection!==m.title)copy.append(node("p",m.collection));
+    row.append(art,copy);
+    if(m.artBytes)mediaStore.artwork(m).then(data=>{
+      if(!data || playing!==player || !live(m.owner))return;
+      const img=new Image();
+      img.alt="";
+      img.onload=()=>{
+        if(playing===player && live(m.owner) && row.isConnected)art.append(img);
+      };
+      img.src="data:image/jpeg;base64,"+data;
+    }).catch(()=>{});
+    return row;
+  }
   function playerStop(save=true){
     const player=playing;
     if(!player)return;
@@ -99,7 +120,7 @@ const offlineMedia=(()=>{
       }
     };
     el.onerror=()=>{if(playing===p)status(m.library?"设备无法解码家庭存储中的这个原件。":m.kind==="video"?"设备无法解码此下载。可移除后勾选「下载兼容影片」重新下载。":"设备无法解码此音频。");};
-    $("mediaNow").replaceChildren(node("h2",m.title),el,control("关闭播放",async()=>{playerStop();await lastSave;await render();}));
+    $("mediaNow").replaceChildren(m.kind==="video"?node("h2",m.title):audioHeading(p),el,control("关闭播放",async()=>{playerStop();await lastSave;await render();}));
     if(m.series)$("mediaNow").prepend(node("p",m.series.title+" · "+mediaSets.label(m)));
     if(prev)$("mediaNow").append(control(m.series?"上一集":"上一首或章",()=>play(prev)));
     if(following)$("mediaNow").append(control(m.series?"下一集":"下一首或章",()=>play(following)));
