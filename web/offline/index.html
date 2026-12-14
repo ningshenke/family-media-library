@@ -27,6 +27,7 @@
     <script src="/offline/text-projection.js" defer></script>
     <script src="/offline/chapter-location.js" defer></script>
     <script src="/offline/download-search.js" defer></script>
+    <script src="/offline/text-tools.js" defer></script>
     <script src="/offline/navigator.js" defer></script>
     <script src="/offline/reading-gestures.js" defer></script>
     <link rel="stylesheet" href="/offline/navigator.css" />
@@ -48,6 +49,7 @@
     <script src="/offline/book-picker.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
+    <link rel="stylesheet" href="/offline/text-tools.css" />
   </head>
   <body>
     <header>
@@ -214,7 +216,7 @@
         </div>
         <button id="openEdition" hidden>出版排版</button>
         <details id="findText">
-          <summary>查找已下载正文</summary>
+          <summary>搜索正文</summary>
           <form id="textQuery"><label>查找正文<input type="search" id="queryText" required placeholder="输入词句，查找时忽略空白" /></label><button>查找</button></form>
           <button type="button" id="findStop" hidden>停止查找</button>
             <button type="button" id="findBack" hidden>返回搜索前的位置</button>

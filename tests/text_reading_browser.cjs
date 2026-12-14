@@ -173,7 +173,7 @@ async page=>{
   await $(".journeyNumber").fill("1");await click(".journeyForm button");
   check(await page.evaluate(()=>reading.page===0 && reading.offset===0),"page number jump");
   await checkLargeType(false);
-  await click("#downloadBook");await click("#download");
+  await click("#toggleTools");await click("#downloadBook");await click("#download");
   const offline=$("#books").getByRole("button",{name:"离线阅读",exact:true});
   await offline.waitFor();
   await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));

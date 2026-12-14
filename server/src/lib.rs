@@ -146,6 +146,8 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/home", get(home::resume))
         .route("/api/v1/home/arrivals", get(home::arrivals))
         .route("/home.js", get(|| async { javascript(include_str!("../../web/home.js")) }))
+        .route("/text-tools.js",get(|| async {javascript(include_str!("../../web/offline/text-tools.js"))}))
+        .route("/text-tools.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/text-tools.css")) }))
         .route("/navigator.js",get(|| async {javascript(include_str!("../../web/offline/navigator.js"))}))
         .route("/reading-gestures.js",get(|| async {javascript(include_str!("../../web/offline/reading-gestures.js"))}))
         .route("/navigator.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/navigator.css")) }))

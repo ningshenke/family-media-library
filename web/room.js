@@ -61,6 +61,7 @@ const room = (() => {
     $("moreViews").setAttribute("aria-expanded", String(open));
   }
   function tools(open) {
+    if(textTools.active()){textTools.toggle(open);return;}
     if(open && $("reader").classList.contains("comicPage"))$("readingOptions").scrollTop=0;
     $("toggleTools").setAttribute("aria-expanded", String(open));
     $("readingOptions").hidden = !open;
@@ -87,7 +88,7 @@ const room = (() => {
       if ($("speechTools").open) tools(true);
     });
     $("moreViews").onclick = () => more($("moreViews").getAttribute("aria-expanded") !== "true");
-    $("toggleTools").onclick = () => tools($("readingOptions").hidden);
+    $("toggleTools").onclick = () => tools($("toggleTools").getAttribute("aria-expanded")!=="true");
     $("closeUploader").onclick = () => {
       placeUploader(false);
       $("bookUploadEntry").focus();

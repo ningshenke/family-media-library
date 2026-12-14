@@ -20,6 +20,7 @@ readingGestures.init({run:action,turn:turnAdjacent,checkpoint:bookNavigator.chec
 
 function notice(message = "", error = false) {
   $("status").textContent = message;
+  textTools.notify(message,error);
   $("status").classList.toggle("error", error);
 }
 async function action(fn) {
@@ -294,6 +295,7 @@ async function openBook(book, target = null) {
   if (state.shelf) await api(path + "/opened", "POST", {at: Date.now()});
 }
 async function drawPage(result, offset, target) {
+  textTools.close();
   activityMeter.touch();
   $("findText").open = false;
   $("bookMarks").open = false;
@@ -308,7 +310,7 @@ async function drawPage(result, offset, target) {
   const current = currentChapter(reading,result.page,offset);
   const index = reading.imagePublication ? reading.pageOrder.indexOf(result.page) : result.page;
   const count = book.pages;
-  $("findText").querySelector("summary").textContent = "书内搜索与跳转";
+  $("findText").querySelector("summary").textContent = "搜索正文";
   reading.page = result.page;
   reading.offset = offset;
   reading.text = result.text;

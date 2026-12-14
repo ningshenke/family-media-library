@@ -31,7 +31,7 @@ async page=>{
     await read.waitFor();
     await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
     await page.context().setOffline(true);await page.reload();
-    await read.click();await idle();await el("openEdition").click();await idle();
+    await read.click();await idle();await el("toggleTools").click();await el("openEdition").click();await idle();
     stage="offline focus";
     await el("enterEditionFocus").click();
     await page.waitForFunction(()=>document.documentElement.dataset.readingFocus==="edition");

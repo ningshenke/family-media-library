@@ -22,6 +22,7 @@ readingGestures.init({run:run,turn:move,checkpoint:bookNavigator.checkpoint});
 
 function tell(text = "", error = false) {
   $("message").textContent = text;
+  if(error || text.startsWith("已记住") || text.includes("笔记"))textTools.notify(text,error);
   $("message").classList.toggle("error", error);
 }
 function node(tag, text, cls) {
@@ -462,6 +463,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
     if(current!==book || !sameLogin() || owner!==book.owner)return;
   }
   if(target?.pageFraction != null)offset=Math.round(Math.max(0,Array.from(page.text).length-1)*target.pageFraction);
+  textTools.close();
   activePage = page;
   offlineOffset = offset;
   bookNavigator.update(number,offset,Array.from(page.text).length);

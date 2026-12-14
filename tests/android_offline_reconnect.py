@@ -41,6 +41,12 @@ def exercise(root, args):
 
     enter_room(adb, origin, offline=True)
     tap("打开《山海夜航》")
+    tap("工具")
+    wait_for(lambda: visible("阅读工具"), "local reading tools")
+    tap("离线朗读")
+    wait_for(lambda: visible("后台朗读"), "local speech controls")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: not visible("阅读工具") and visible("排版"), "return to page")
     tap("排版")
     tap("翻页")
     tap("左手")

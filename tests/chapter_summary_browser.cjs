@@ -8,6 +8,7 @@ async page=>{
   await el("reader").waitFor();await idle();
   let calls=0;
   page.on("request",r=>{if(r.method()==="POST" && r.url().endsWith("/chapter-summary"))calls++;});
+  await el("toggleTools").click();
   await el("pageNotes").locator("summary").click();await el("summaryChapter").click();await el("chapterSummaryDialog").waitFor();
   if(!(await el("summaryTarget").innerText()).includes("sample") || !(await el("summaryQuote").innerText()).includes("𠮷在岸边"))throw Error("Missing destination or first part");
   let pages=1;
@@ -27,12 +28,13 @@ async page=>{
   await el("summarySave").click();await el("noteEditor").waitFor();
   if(!(await el("noteQuote").innerText()).startsWith("段名·启航"))throw Error("Incorrect chapter-start note");
   await el("noteForm").getByRole("button",{name:"保存笔记"}).click();await el("noteEditor").waitFor({state:"hidden"});await idle();
+  if(!await el("readerActions").isVisible())await el("toggleTools").click();
   if(!(await el("pageNotes").evaluate(e=>e.open)))await el("pageNotes").locator("summary").click();
   await el("summaryChapter").click();await el("summarySave").waitFor();
   if(calls!==total || await el("summaryAnswer").innerText()!==answer)throw Error("Cached summary was not restored");
-  await el("summaryClose").click();await el("back").click();await idle();
+  await el("summaryClose").click();await el("toolLeave").click();await idle();
   await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"波光手记",exact:true})}).getByRole("button",{name:/^(继续)?阅读$/}).click();
-  await el("reader").waitFor();await idle();await el("openEdition").click();await el("editionSummary").waitFor();await idle();
+  await el("reader").waitFor();await idle();await el("toggleTools").click();await el("openEdition").click();await el("editionSummary").waitFor();await idle();
   await el("editionSummary").click();await el("chapterSummaryDialog").waitFor();
   const published=await el("summaryQuote").innerText();
   if(!published.includes("帆船离开东港") || published.includes("礁石"))throw Error("EPUB summary crossed spine sections");

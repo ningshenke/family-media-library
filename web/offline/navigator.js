@@ -663,11 +663,8 @@ function readingMenu(host,run,go,theme){
   el("lookInBook").onclick=()=>{
     dismiss();
     if(root.dataset.readingFocus)el("exitReadingFocus").click();
-    if(el("readingOptions")?.hidden)el("toggleTools").click();
-    el("findText").open=true;
     if(filter.value.trim())el("queryText").value=filter.value.trim();
-    el("queryText").focus();
-    el("queryText").scrollIntoView({block:"center"});
+    textTools.search();
   };
   function renderTaps(){
     const {action,left,right,normal}=textTapSettings();
@@ -838,6 +835,7 @@ function readingMenu(host,run,go,theme){
   }
   function mount(chapters){
     toc=chapters;current=-1;reverse=false;
+    textTools.mount();
     pane.append(turns);
     renderType();
   }
@@ -845,6 +843,7 @@ function readingMenu(host,run,go,theme){
     line=null;cancelAnimationFrame(frame);
     el("reader").style.removeProperty("--focus-tail");
     dismiss();
+    textTools.reset();
     if(turns.parentElement===pane)home.after(turns);
     rows.replaceChildren();group.replaceChildren();matches=[];filter.value="";toc=[];
     el("chapterCount").textContent="";

@@ -52,6 +52,7 @@
     <script src="/family-search.js" defer></script>
     <script src="/browse.js" defer></script>
     <script src="/video-upload.js" defer></script>
+    <script src="/text-tools.js" defer></script>
     <script src="/navigator.js" defer></script>
     <script src="/reading-gestures.js" defer></script>
     <script src="/search-pages.js" defer></script>
@@ -85,6 +86,7 @@
     <script src="/home.js" defer></script>
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
+    <link rel="stylesheet" href="/text-tools.css" />
   </head>
   <body>
     <header id="rail" hidden>
@@ -1014,7 +1016,7 @@
             <p id="speechStatus" role="status"></p>
           </details>
           <details id="txtRules" class="readerDetail" hidden>
-            <summary>个人 TXT 目录</summary>
+            <summary>目录修正</summary>
             <p>把以指定文字开头、最多 80 字的一行作为标题。留空恢复默认目录。</p>
             <label>常用模板<select id="txtTemplate"><option value="">自动识别</option><option value="第">中文章回</option><option value="Chapter ">英文 Chapter</option><option value="【">方括号标题</option><option value="custom">自定义前缀</option></select></label>
             <label>标题开头<input id="txtPrefix" type="text" /></label>
@@ -1040,7 +1042,7 @@
             <button type="button" id="findMore" hidden>更多匹配</button>
           </details>
           <details id="textCorrections" class="readerDetail" hidden>
-            <summary>个人正文纠错</summary>
+            <summary>正文纠错</summary>
             <span>选区原文</span><blockquote id="correctionQuote"></blockquote>
             <label>替换文字（留空隐藏）<textarea id="correctionValue" rows="3"></textarea></label>
             <div class="readerTools"><button id="correctionSave" disabled>保存修改</button><button id="correctionUndo" disabled>撤销上一次修改</button></div>

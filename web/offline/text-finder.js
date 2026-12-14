@@ -8,6 +8,7 @@ function createTextFinder({ scan, position, navigate, describe }) {
   let active = null, origin = null, selected = -1;
   const hits = [];
   const jumps = document.createElement("div");
+  jumps.id = "findJumps";
   jumps.className = "readerTools";
   jumps.hidden = true;
   jumps.innerHTML = '<button type="button">上一处</button><output aria-live="polite"></output><button type="button">下一处</button><button type="button">回到搜索起点</button>';
