@@ -39,13 +39,67 @@ function mountBookNavigator(host, run, go, saveScroll) {
         <input class="journeyChapterRange" aria-label="本章进度" type="range" min="0" max="100" step="0.1"></label>
     </div><div class="journeyLine"><label>全书进度 <output class="journeyValue"></output>
     <input class="journeyRange" aria-label="全书进度" type="range" min="0" max="100" step="0.1"></label></div>
-    <form class="journeyForm"><label>跳转到<select class="journeyMode"><option value="page">页码</option><option value="chapter">章节序号</option><option value="percent">全书百分比</option></select></label>
-    <label><span class="journeyUnit">页码</span><input class="journeyNumber" type="number" min="1" step="1" required></label>
-    <button>跳转</button><label>阅读主题<select class="journeyTheme"><option value="paper">纸白</option><option value="warm">暖纸</option><option value="green">豆绿</option><option value="night">深色</option></select></label></form>`;
+    <div class="journeySeek">
+      <div class="journeyModes" role="group" aria-label="跳转方式">
+        <button type="button" data-unit="page">页码</button>
+        <button type="button" data-unit="chapter">章节</button>
+        <button type="button" data-unit="percent">百分比</button>
+      </div>
+      <form class="journeyForm" novalidate>
+        <input class="journeyNumber" type="text" autocomplete="off" maxlength="24" required aria-describedby="jumpError">
+        <button type="submit">跳转</button>
+      </form>
+      <p id="jumpError" role="alert" hidden></p>
+    </div>
+    <button type="button" class="journeyBack" hidden><span>回到跳转前</span><small></small></button>
+    <label hidden>阅读主题<select class="journeyTheme"><option value="paper">纸白</option><option value="warm">暖纸</option><option value="green">豆绿</option><option value="night">深色</option></select></label>`;
   const find = name => host.querySelector(".journey"+name);
-  const mode=find("Mode"), number=find("Number"), range=find("Range"), value=find("Value"), theme=find("Theme");
-  let map=null, prefix=[], position=null;
-  const menu=readingMenu(host,run,go,theme,applyTheme);
+  const number=find("Number"), range=find("Range"), value=find("Value"), theme=find("Theme");
+  const units=[...find("Modes").children], error=host.querySelector("#jumpError");
+  let mode="page", map=null, prefix=[], position=null;
+  const menu=readingMenu(host,run,visit,theme,applyTheme);
+  const trail=[],back=find("Back"),undo=document.getElementById("undoJump");
+  function renderTrail(){
+    const last=trail.at(-1);
+    back.hidden=undo.hidden=!last;
+    const detail=last ? last.label : "";
+    back.querySelector("small").textContent=detail;
+    undo.title=last ? "回到跳转前 · "+detail : "";
+  }
+  function clearTrail(){
+    trail.length=0;
+    renderTrail();
+    number.value="";
+    clearError();
+  }
+  // Ordinary scrolling, search and narration also repaint the page. Only
+  // remember an explicit jump after it succeeded in this reading session.
+  async function visit(page,offset=0,options={},returning=false){
+    const from=position;
+    if(!from || !map)return;
+    if(available && !available(page))throw Error("目标页未下载，请选择已下载的位置。");
+    await finish();
+    if(position!==from)return;
+    const session=map;
+    const source={page:from.page,offset:from.offset};
+    await go(page,offset,options);
+    if(session!==map || !position || position===from || position.page!==page)return;
+    if(returning)trail.pop();
+    else if(source.page!==position.page || source.offset!==position.offset){
+      const n=(map.order ? map.order.indexOf(source.page) : source.page)+1;
+      const title=menu.titleAt(source.page,source.offset);
+      source.label=(title ? title+" · " : "")+"第 "+n+" 页";
+      trail.push(source);
+      if(trail.length>12)trail.shift();
+    }
+    renderTrail();
+  }
+  undo.onclick=back.onclick=()=>{
+    const here=trail.at(-1);
+    if(!here)return;
+    menu.dismiss();
+    run(()=>visit(here.page,here.offset,{resume:true},true));
+  };
   let paperPort=null;
   const strip=document.getElementById("strip");
   function syncPaper(){
@@ -166,20 +220,48 @@ function mountBookNavigator(host, run, go, saveScroll) {
   }
   theme.onchange=()=>{saveTextChoice("reader.text.theme",theme.value);applyTheme();};
   window.addEventListener("storage",e=>{if(e.key===readingPresets.key("reader.text.theme") && map) applyTheme();});
-  function configure() {
-    const percent=mode.value==="percent", chapter=mode.value==="chapter";
-    find("Unit").textContent=percent ? "百分比 (%)" : chapter ? "章节序号" : "页码";
-    number.min=percent?"0":"1";
-    number.max=String(percent ? 100 : chapter ? map?.chapters.length || 0 : map?.count || 0);
-    number.step=percent?"any":"1";
-    number.value="";
-    number.placeholder=percent?"0–100":"1–"+number.max;
+  function clearError(){
+    error.hidden=true;
+    error.textContent="";
+    number.removeAttribute("aria-invalid");
   }
-  mode.onchange=configure;
+  function invalid(message){
+    error.textContent=message;
+    error.hidden=false;
+    number.setAttribute("aria-invalid","true");
+    number.focus();
+    number.select();
+  }
+  function limit(){
+    return mode==="percent" ? 100 : mode==="chapter" ? map.chapters.length : map.count;
+  }
+  function configure(){
+    for(const choice of units){
+      choice.disabled=choice.dataset.unit==="chapter" && !map.chapters.length;
+      choice.setAttribute("aria-pressed",String(choice.dataset.unit===mode));
+    }
+    const percent=mode==="percent";
+    const label=percent ? (map.partial ? "下载范围百分比" : "全书百分比") : mode==="chapter" ? "章节序号" : "页码";
+    number.setAttribute("aria-label",label);
+    number.inputMode=percent?"decimal":"numeric";
+    number.placeholder=(percent?"0–100%":"1–"+limit());
+    number.value="";
+    clearError();
+  }
+  for(const choice of units)choice.onclick=()=>{
+    if(!map || mode===choice.dataset.unit)return;
+    mode=choice.dataset.unit;
+    configure();
+  };
+  number.oninput=clearError;
+  function paint(input,percent){
+    input.value=String(percent);
+    input.style.setProperty("--at",input.value+"%");
+  }
   function show(fraction) {
     const percent=Math.max(0,Math.min(100,100*fraction));
     value.textContent=Number(percent.toFixed(1))+"%";
-    range.value=String(percent);
+    paint(range,percent);
     range.setAttribute("aria-valuetext",value.textContent);
   }
   // Use source characters, not rendered lines. Page boundaries need not
@@ -214,14 +296,22 @@ function mountBookNavigator(host, run, go, saveScroll) {
     if (!span) return;
     const percent=Number(span.percent.toFixed(1))+"%";
     const remaining=span.remaining ? "剩约 "+span.remaining.toLocaleString("zh-CN")+" 字" : "本章末尾";
-    chapterControl.value=String(span.percent);
+    paint(chapterControl,span.percent);
     chapterControl.setAttribute("aria-valuetext",percent+"，"+remaining);
     find("ChapterValue").textContent=percent;
     find("Remaining").textContent=remaining;
   }
   function preview(at) {
     menu.preview(at.page,at.offset);
-    showChapter(spanAt(at.page,at.offset));
+    const span=spanAt(at.page,at.offset);
+    // Keep the whole-book slider under the finger even as it crosses the
+    // boundary of a partly downloaded chapter.
+    if(pending?.slider===range){
+      if(chapterLine.hidden)return;
+      chapterLine.style.visibility=span ? "" : "hidden";
+      if(!span)return;
+    }else chapterLine.style.visibility="";
+    showChapter(span);
   }
   function chapterTarget(){
     if (!position) return;
@@ -229,20 +319,6 @@ function mountBookNavigator(host, run, go, saveScroll) {
     if (!span) return;
     return location(span.first+Math.round((span.last-span.first)*Number(chapterControl.value)/100));
   }
-  chapterControl.oninput=()=>{
-    const at=chapterTarget();
-    if(!at)return;
-    show(fractionAt(at.page,at.offset));
-    preview(at);
-  };
-  chapterControl.addEventListener("pointercancel",restore);
-  chapterControl.onchange=()=>{
-    const at=chapterTarget();
-    restore();
-    if (!at) return;
-    menu.dismiss();
-    run(()=>go(at.page,at.offset));
-  };
   function target(fraction) {
     if (!map?.count) return;
     const n=map.count, at=i=>map.order?.[i] ?? i;
@@ -252,36 +328,69 @@ function mountBookNavigator(host, run, go, saveScroll) {
     const scaled=n*fraction, i=Math.min(n-1,Math.floor(scaled));
     return {page:at(i), offset:0, pageFraction:scaled-i};
   }
-  function jump(fraction) {
-    const at=target(fraction);
-    if(at) return go(at.page,at.offset,{pageFraction:at.pageFraction});
+  function seek(at){
+    if(!at || !map)return;
+    if(available && !available(at.page)){
+      error.textContent="目标页未下载，请选择已下载的位置。";
+      error.hidden=false;
+      return;
+    }
+    menu.dismiss();
+    run(()=>visit(at.page,at.offset,{pageFraction:at.pageFraction}));
   }
-  range.oninput=()=>{
-    value.textContent=Number(range.value)+"%";
-    const at=target(Number(range.value)/100);
-    range.setAttribute("aria-valuetext",value.textContent);
-    if(at)preview(at);
-  };
-  range.addEventListener("pointercancel",restore);
-  host.closest("dialog").addEventListener("close",restore);
+  const sheet=host.closest("dialog");
+  let pending=null;
   function restore(){
+    pending=null;
     if(!position)return;
     const {page,offset,length}=position;
     const fraction=fractionAt(page,offset,length);
     if(fraction!=null)show(fraction);
     preview({page,offset});
   }
-  range.onchange=()=>{const fraction=Number(range.value)/100;restore();menu.dismiss();run(()=>jump(fraction));};
+  for(const slider of [chapterControl,range]){
+    slider.oninput=()=>{
+      if(!position)return;
+      clearError();
+      const at=slider===range ? target(Number(range.value)/100) : chapterTarget();
+      if(!at)return;
+      pending={slider,at};
+      show(slider===range ? Number(range.value)/100 : fractionAt(at.page,at.offset));
+      preview(at);
+    };
+    slider.onchange=()=>{
+      if(pending?.slider!==slider)return;
+      const {at}=pending;
+      restore();
+      seek(at);
+    };
+    slider.onpointercancel=slider.onblur=()=>{if(pending?.slider===slider)restore();};
+  }
+  sheet.addEventListener("keydown",e=>{
+    if(e.key==="Escape" && pending){
+      e.preventDefault();
+      e.stopPropagation();
+      restore();
+    }
+  },true);
+  sheet.addEventListener("close",()=>{
+    restore();
+    if(!sheet.open){clearError();number.value="";}
+  });
   host.querySelector("form").onsubmit=e=>{
     e.preventDefault();
-    if(!map || !number.reportValidity())return;
-    const n=Number(number.value);
-    menu.dismiss();
-    run(()=>{
-      if(mode.value==="percent")return jump(n/100);
-      if(mode.value==="chapter")return go(...map.chapters[n-1]);
-      return go(map.order?.[n-1] ?? n-1,0);
-    });
+    if(!map)return;
+    const percent=mode==="percent";
+    const text=number.value.normalize("NFKC").trim();
+    const n=Number(text),min=percent?0:1,max=limit();
+    if(!(percent ? /^(?:\d+(?:\.\d+)?|\.\d+)$/ : /^\d+$/).test(text) ||
+       !Number.isFinite(n) || n<min || n>max){
+      invalid(percent ? "请输入 0 至 100 之间的百分比。" : "请输入 1 至 "+max+" 之间的整数。");
+      return;
+    }
+    if(percent)return seek(target(n/100));
+    const [page,offset]=mode==="chapter" ? map.chapters[n-1] : [map.order?.[n-1] ?? n-1,0];
+    seek({page,offset});
   };
   function update(page,offset,length) {
     if(!map)return;
@@ -306,6 +415,8 @@ function mountBookNavigator(host, run, go, saveScroll) {
   }
   function close(){
     menu.reset();
+    pending=null;clearTrail();
+    chapterLine.style.visibility="";
     stopGesture();
     map=null;position=null;prefix=[];starts=[];available=null;
     host.hidden=true;
@@ -315,6 +426,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
   }
   function open(data,toc,includes=null){
     stopGesture();
+    pending=null;clearTrail();
     map=data;prefix=[];position=null;starts=[];available=includes;
     if(!map?.count){close();return;}
     if(map.units.length===map.count){
@@ -325,11 +437,10 @@ function mountBookNavigator(host, run, go, saveScroll) {
           i>0 && n<starts[i-1])) starts=[];
       }
     }
-    mode.querySelector('[value="chapter"]').disabled=!map.chapters.length;
-    if(mode.value==="chapter" && !map.chapters.length)mode.value="page";
+    mode="page";
     host.querySelector(".journeyLine label").firstChild.textContent=map.partial ? "下载范围进度 " : "全书进度 ";
     range.setAttribute("aria-label",map.partial?"下载范围进度":"全书进度");
-    mode.querySelector('[value="percent"]').textContent=map.partial?"下载范围百分比":"全书百分比";
+    units[2].title=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();menu.mount(toc);
   }
   return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,decorate:menu.decorate};
@@ -533,6 +644,7 @@ function readingMenu(host,run,go,theme,applyTheme){
     <button id="previousScreen" aria-label="上一屏">${icon("M15 5l-7 7 7 7")}</button>
     <button id="openChapters">${icon("M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11")}目录</button>
     <button id="openProgress"><span></span></button>
+    <button id="undoJump" aria-label="回到跳转前" hidden>${icon("M8 4 3 9l5 5M4 9h10a6 6 0 0 1 0 12h-4")}</button>
     <button id="openTypeset">${icon("M2 18 8 4l6 14M4 14h8m3 0c0-6 7-6 7 0s-7 6-7 0Zm7-4v8")}排版</button>
     <button id="nextScreen" aria-label="下一屏">${icon("M9 5l7 7-7 7")}</button>`;
   sheet.id="readingSheet";
@@ -963,5 +1075,6 @@ function readingMenu(host,run,go,theme,applyTheme){
     el("chapter")?.classList.remove("duplicateTitle");
     article.classList.remove("leadLine");
   }
-  return {mount,reset,dismiss,anchor,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
+  const titleAt=(page,offset)=>chapterAt(toc,page,offset)?.title;
+  return {mount,reset,dismiss,anchor,titleAt,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
 }

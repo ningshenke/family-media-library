@@ -2,9 +2,8 @@
 .journeyLine label { display: block; color: var(--ink, inherit); font-weight: 600; }
 .journeyLine input[type=range] { display: block; width: 100%; height: 24px; padding: 0; margin: 0; accent-color: var(--accent,#245c48); }
 .journeyValue { font-variant-numeric: tabular-nums; }
-.journeyForm, .mediaSeek { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
-.journeyForm label, .mediaSeek label { display: grid; gap: 3px; margin: 0; }
-.journeyForm input { box-sizing: border-box; width: 6.4em; min-width: 0; }
+.mediaSeek { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
+.mediaSeek label { display: grid; gap: 3px; margin: 0; }
 .mediaSeek input { width: 9em; }
 .mediaSeek output { align-self: center; }
 html[data-reading-theme] { color-scheme: light; --paper:#fffdf8; --ink:#252923; --muted:#596358; --accent:#285f48; --surface:#fff; --line:#c6cec4; }
@@ -250,11 +249,20 @@ html:has(#readingSheet[open]) { overflow:hidden; }
   grid-column:3; color:var(--accent); font-variant-numeric:tabular-nums;
 }
 #readingSheet :is(.journeyChapterRange,.journeyRange) {
-  display:block; grid-column:1/-1; margin:0; padding:0; height:42px; width:100%;
-  cursor:pointer; accent-color:var(--accent);
+  display:block; grid-column:1/-1; width:100%; min-width:0; height:36px; min-height:0;
+  appearance:none; margin:0; padding:0; border:0;
+  background:linear-gradient(to right,var(--accent) var(--at,0%),var(--rule) var(--at,0%)) center / 100% 5px no-repeat;
+  cursor:pointer;
 }
-#readingSheet .journeyLine { margin:4px 0 12px; }
-#readingSheet .journeyForm { border-top:1px solid var(--rule); padding-top:12px; }
+#readingSheet #bookNavigator input[type=range]::-webkit-slider-thumb {
+  appearance:none; height:18px; width:18px; border-radius:50%;
+  background:var(--accent); box-shadow:0 0 0 2px var(--paper),0 1px 4px #18281560;
+}
+#readingSheet #bookNavigator input[type=range]::-moz-range-thumb {
+  height:18px; width:18px; border:0; border-radius:50%;
+  background:var(--accent); box-shadow:0 0 0 2px var(--paper),0 1px 4px #18281560;
+}
+#readingSheet .journeyLine { margin:3px 0 9px; }
 @media(max-width:375px) {
   #readingSheet .chapterDirectory { font-size:13px; }
   #readingSheet #chapterGroups button { width:36px; }
@@ -264,11 +272,49 @@ html:has(#readingSheet[open]) { overflow:hidden; }
 @media(max-height:660px) {
   #readingSheet #chapterRows { max-height:clamp(88px,100dvh - 236px,360px); }
 }
-#readingSheet .journeyForm { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; }
-#readingSheet .journeyForm label { color:var(--muted); font-size:14px; min-width:0; }
-#readingSheet .journeyForm :is(select,input) { width:100%; min-width:0; }
-#readingSheet .journeyForm button { color:var(--paper); background:var(--accent); padding-inline:14px; }
-#readingSheet :is(.turn,#pageActions) { border-top:1px solid var(--rule); padding:14px 0 0; margin:0; }
+#readingSheet .journeySeek {
+  display:grid; grid-template-columns:minmax(0,1.26fr) minmax(0,1fr); gap:10px; align-items:stretch;
+}
+#readingSheet .journeyModes {
+  display:grid; grid-template-columns:1fr 1fr 1.3fr; border-radius:12px; padding:3px; background:var(--tint);
+}
+#readingSheet [data-unit] { min-height:38px; padding:0; font-size:14px; color:var(--muted); }
+#readingSheet [data-unit][aria-pressed=true] {
+  color:var(--accent); background:var(--paper); font-weight:650; border-radius:9px; box-shadow:0 1px 4px #14231f22;
+}
+#readingSheet .journeyForm { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; margin:0; }
+#readingSheet .journeyNumber {
+  box-sizing:border-box; width:100%; min-width:0; padding:4px; text-align:center;
+  color:var(--ink); font:16px/1.4 var(--book-sans); font-variant-numeric:tabular-nums;
+  background:var(--surface); border:1px solid var(--rule); border-radius:11px;
+}
+#readingSheet .journeyNumber::placeholder { color:var(--muted); font-size:14px; }
+#readingSheet .journeyForm button { color:var(--paper); background:var(--accent); padding-inline:12px; }
+#readingSheet #jumpError { grid-column:1/-1; margin:0; font-size:14px; color:var(--ink); }
+#readingSheet .journeyNumber[aria-invalid=true] { border-color:var(--accent); }
+#readingSheet :is(.turn,#pageActions) { border-top:1px solid var(--rule); padding:7px 0 0; margin:10px 0 0; }
+#readingSheet .journeyBack {
+  width:100%; color:var(--accent); gap:12px; padding-inline:4px; margin-top:6px;
+}
+#readingSheet .journeyBack span { flex:none; }
+#readingSheet .journeyBack small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+#readingDock #undoJump { color:var(--accent); }
+#readingDock #undoJump[hidden], #readingSheet .journeyBack[hidden] { display:none; }
+html[data-reading-theme] #readingDock:has(#undoJump:not([hidden])) {
+  grid-template-columns:42px 1fr minmax(60px,1fr) 42px 1fr 1fr 42px;
+}
+@media(max-width:440px) {
+  #readingDock:has(#undoJump:not([hidden])) :is(#openTypeset,#openChapters,#toggleTools) svg { display:none; }
+}
+@media(max-width:375px) {
+  html[data-reading-theme] #readingDock:has(#undoJump:not([hidden])) {
+    grid-template-columns:37px 1fr minmax(49px,1fr) 38px 1fr 1fr 37px;
+  }
+  #readingDock #openProgress span { padding-inline:4px; font-size:13px; }
+  #readingSheet .journeySeek { gap:6px; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); }
+  #readingSheet .journeyForm button { padding-inline:8px; }
+  #readingSheet .journeyNumber::placeholder { font-size:12px; }
+}
 @media(hover:hover){
   #readingDock button:enabled:hover,#readingSheet #chapterRows button:hover { background:var(--tint); }
   #readingSheet button:enabled:hover { box-shadow:inset 0 0 0 1px var(--line); }
@@ -320,7 +366,7 @@ html[data-reading-theme] #reader > :is(#enterReadingFocus,#back) {
 html[data-reading-theme] #reader:has(> #title) > label:has(#toc) { margin:0; }
 html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px solid var(--rule); }
 #readingSheet .chapterStep {
-  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:6px; margin:12px 0;
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:6px; margin:0 0 9px;
 }
 #readingSheet #chapterPreview {
   text-align:center; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
@@ -346,6 +392,31 @@ html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px s
   #readingSheet .styleRow { margin-block:3px; }
   #readingSheet .readingShortcuts { margin-top:4px; padding-top:4px; }
 }
+@media(min-width:550px) and (max-height:500px), (min-width:900px) {
+  #readingSheet:has(#progressPane:not([hidden])) { width:min(96vw,790px); padding-inline:14px; }
+  #readingSheet #progressPane:not([hidden]) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 22px; align-items:center;
+  }
+  #readingSheet #bookNavigator:not([hidden]) { display:contents; }
+  #readingSheet .chapterStep { grid-area:1/1; margin:0; }
+  #readingSheet .journeyChapterLine { grid-area:2/1; }
+  #readingSheet .journeyLine { grid-area:3/1; margin:0; }
+  #readingSheet .journeySeek { grid-area:1/2; }
+  #readingSheet #progressPane :is(.turn,#pageActions) { grid-area:2/2; margin:0; padding:0; border:none; }
+  #readingSheet .journeyBack { grid-area:3/2; margin:0; background:var(--tint); padding-inline:10px; }
+  #readingSheet :is(.journeyChapterRange,.journeyRange) { height:32px; }
+}
+@media(min-width:661px) and (max-height:500px), (min-width:900px) {
+  #readingSheet #progressPane:has(.journeyBack[hidden]) :is(.turn,#pageActions) {
+    grid-row:2/4; padding-top:10px; border-top:1px solid var(--rule);
+  }
+}
+@media(min-width:550px) and (max-width:660px) and (max-height:500px) {
+  #readingSheet #progressPane:not([hidden]) { column-gap:14px; }
+  #readingSheet .journeySeek { grid-row:1/3; grid-template-columns:1fr; gap:6px; }
+  #readingSheet #progressPane :is(.turn,#pageActions) { grid-row:3; }
+  #readingSheet .journeyBack { grid-area:4/1/5/-1; }
+}
 @media(min-width:610px) and (max-height:500px) {
   #readingSheet { width:min(94vw,780px); padding-inline:14px; border-radius:18px 18px 0 0; }
   #readingSheet #chaptersPane:not([hidden]) {
@@ -361,14 +432,6 @@ html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px s
   #readingSheet #chapterGroups button { width:34px; }
   #readingSheet #chapterGroup { font-size:13px; max-width:91px; }
   #chaptersPane .readingShortcuts { align-self:end; }
-  #readingSheet #bookNavigator:not([hidden]) {
-    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:25px;
-  }
-  #readingSheet .journeyForm,#readingSheet .journeyChapterLine[hidden]+.journeyLine { grid-column:1/-1; }
-  #readingSheet .journeyForm { margin-block:0; padding-top:6px; }
-  #readingSheet .chapterStep,#readingSheet .journeyLine { margin:0; }
-  #readingSheet :is(.turn,#pageActions) { padding-top:2px; margin-top:6px; }
-  #readingSheet :is(.journeyChapterRange,.journeyRange) { height:32px; }
   #typesetPane > :is(#basicType,#spacingType):not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
   html[data-reading-theme] #reader article#text.leadLine::first-line { line-height:1.55; font-size:1.12em; }
   html[data-reading-theme] #reader article#text { margin-block:8px; }

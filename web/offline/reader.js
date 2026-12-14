@@ -11,7 +11,8 @@ let busy = false,
   shelfRequest = 0;
 const transfers = new Map();
 let offlineHit = null, offlineOffset = 0;
-const bookNavigator=mountBookNavigator($("bookNavigator"),run,(...args)=>turnPage(...args),async(page,offset)=>{
+const bookNavigator=mountBookNavigator($("bookNavigator"),run,
+  (page,offset,options)=>turnPage(page,offset,{...options,position:activePage?.scrollPosition}),async(page,offset)=>{
   const book=current, rendered=activePage;
   if(!book || page!==rendered?.number)return;
   rendered.scrollPosition=await saveLocalPosition(owner,book.id,page,offset,{
@@ -472,6 +473,13 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
       Array.from(page.text).slice(offset,note.endOffset).join("")!==note.quote))
     throw Error("原文已变化，无法定位这条笔记。");
   if(target?.pageFraction != null)offset=Math.round(Math.max(0,Array.from(page.text).length-1)*target.pageFraction);
+  // A second tab may have saved a different position. Keep the current
+  // article and its in-memory anchor intact if the write is rejected.
+  if (!book.imagePublication) {
+    page.scrollPosition=target?.previewRange ? target.position :
+      await saveLocalPosition(owner, book.id, number, offset,{gen:book.gen,expected:target?.position});
+  }
+  if (current !== book || owner !== book.owner || !sameLogin()) return;
   textTools.close();
   activePage = page;
   offlineOffset = offset;
@@ -494,11 +502,6 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
   const chapter = chapterAt(current.toc,number,offset,current.imagePublication);
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
-  if (!book.imagePublication) {
-    page.scrollPosition=target?.previewRange ? target.position :
-      await saveLocalPosition(owner, current.id, number, offset,{gen:book.gen,expected:target?.position});
-  }
-  if (current !== book || activePage !== page) return;
   await paintPage(offset,target?.resume,note);
   if(picture){
     $("text").hidden=$("write").parentElement.hidden=$("notes").hidden=true;

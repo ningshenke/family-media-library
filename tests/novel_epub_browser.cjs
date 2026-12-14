@@ -27,6 +27,12 @@ async page=>{
   await click("#openProgress");await click("#nextChapter");
   const same=await slide(100,"清点");
   check(same.page===end.page && same.offset===third.offset-1,"same-page endpoints");
+  await click("#undoJump");
+  const returned=await checkpoint();
+  check(returned.page===end.page && returned.offset===end.offset,"return within one page");
+  await click("#undoJump");
+  const past=await checkpoint();
+  check(past.page===last.page && past.offset===last.offset,"return across adjacent chapter anchors");
   await click("#openChapters");await click('#chapterRows [data-index="2"]');
   await click("#toggleTools");await click("#downloadBook");
   await $("#last").fill("3");await click("#download");
@@ -37,6 +43,11 @@ async page=>{
     await page.reload();await offline.click();await idle();
     await click("#openProgress");
     check(await $("#chapterPreview").textContent()==="进港" && await range.isHidden() && await range.isDisabled(),"partial chapter");
+    const original=await page.evaluate(()=>one("positions",owner,current.id));
+    await $(".journeyNumber").fill("4");await click(".journeyForm button");
+    check((await $("#jumpError").textContent()).includes("未下载") && await $(".journeyBack").isHidden(),"partial range");
+    const unchanged=await page.evaluate(()=>one("positions",owner,current.id));
+    check(unchanged.page===original.page && unchanged.offset===original.offset && unchanged.stamp===original.stamp,"missing page saved");
     await click("#previousChapter");await click("#openProgress");
     check(await range.isVisible() && await $("#chapterPreview").textContent()==="目录前正文","complete preface");
   }finally{await page.context().setOffline(false);}

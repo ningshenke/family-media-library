@@ -65,7 +65,7 @@ async page=>{
     await $("#fontLess").evaluate(button=>{for(let i=0;i<14;i++)button.click();});
     await click("#closeTypeset");
     await page.setViewportSize({width:320,height:568});
-    await click("#openProgress");await $(".journeyMode").selectOption("page");
+    await click("#openProgress");await click('[data-unit="page"]');
     await $(".journeyNumber").fill("1");await click(".journeyForm button");
   }
   await page.setViewportSize({width:360,height:650});
@@ -166,10 +166,10 @@ async page=>{
   await page.setViewportSize({width:320,height:568});
   await click("#openProgress");
   check(await page.evaluate(()=>document.querySelector("#readingSheet").scrollWidth<=innerWidth),"dialog overflow");
-  await $(".journeyMode").selectOption("percent");await $(".journeyNumber").fill("40");
+  await click('[data-unit="percent"]');await $(".journeyNumber").fill("40");
   await click(".journeyForm button");
   check(Math.abs(parseFloat(await $("#openProgress").innerText())-40)<.2,"inexact percentage");
-  await click("#openProgress");await $(".journeyMode").selectOption("page");
+  await click("#openProgress");await click('[data-unit="page"]');
   await $(".journeyNumber").fill("1");await click(".journeyForm button");
   check(await page.evaluate(()=>reading.page===0 && reading.offset===0),"page number jump");
   await checkLargeType(false);

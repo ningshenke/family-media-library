@@ -60,6 +60,16 @@ def exercise_epub(directory, host):
         print("PASS EPUB chapters across pages, same-page resume labels and partial downloads")
 
 
+def exercise_jump(directory, host):
+    login = dict(name="馆员", password=secrets.token_hex(14))
+    with windows_host(directory, host, setup=True) as (guest, code):
+        prepare(guest, code, login)
+        with browser_session(guest.base, directory, login["password"]) as run:
+            result = run(Path(__file__).with_name("novel_jump_browser.cjs"))
+            assert "jumpOK" in result.split("### Ran Playwright code")[0]
+        print("PASS novel jump controls, viewport fit, cancellation and competing online and offline updates")
+
+
 def exercise(directory, host):
     login = dict(name="馆员", password=secrets.token_hex(14))
     with windows_host(directory, host, setup=True) as (guest, code):
@@ -94,6 +104,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", required=True, type=Path)
     args = parser.parse_args()
-    for scenario in (exercise, exercise_epub):
+    for scenario in (exercise, exercise_epub, exercise_jump):
         with tempfile.TemporaryDirectory() as temp:
             scenario(Path(temp), args.host)

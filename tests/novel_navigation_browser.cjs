@@ -28,6 +28,7 @@ async page=>{
   await click("#lastReading .primary");await $("#text").waitFor();await idle();
   const start=await checkpoint();
   check(start.page===162 && start.pageUnits.length===245,"fixture");
+  check(await $("#undoJump").isHidden(),"empty trail");
   await click("#openChapters");
   check(await $("#chapterCount").textContent()==="共 245 章" && await rows.count()===80,"bounded directory");
   await first(161);await selected(163);
@@ -65,6 +66,17 @@ async page=>{
   await click("#openProgress");await change(100);await commit();
   const end=await checkpoint();
   check(end.page===242 && end.offset===chapter.pageUnits[242]-1,"end crossed into next chapter");
+  await click("#openProgress");
+  check((await $(".journeyBack small").textContent()).includes("第243章"),"missing previous name");
+  await click(".journeyBack");
+  const reverted=await checkpoint();
+  check(reverted.page===saved.page && reverted.offset===saved.offset,"return to exact character on page");
+  await click("#undoJump");
+  const head=await checkpoint();
+  check(head.page===chapter.page && head.offset===0,"return to chapter heading");
+  await click("#undoJump");
+  const home=await checkpoint();
+  check(home.page===start.page && home.offset===start.offset && await $("#undoJump").isHidden(),"return from directory");
   await click("#openChapters");await filter.fill("163");await click("#chapterRows button");
   await click("#toggleTools");
   await click("#downloadBook");await click("#download");
@@ -80,6 +92,12 @@ async page=>{
     check(point.dirty && point.page===162 && point.offset===Math.round((chapter.pageUnits[162]-1)*.75),"offline position");
     await page.reload();await offline.click();await idle();await click("#openProgress");
     check(await page.evaluate(()=>offlineOffset)===point.offset && Math.abs(Number(await range.inputValue())-75)<.2,"offline restore");
+    check(await $(".journeyBack").isHidden(),"trail leaked across reader sessions");
+    await $(".journeyNumber").fill("81");await click(".journeyForm button");
+    check((await page.evaluate(()=>one("positions",owner,current.id))).page===80,"offline jump");
+    await click("#undoJump");
+    const returned=await page.evaluate(()=>one("positions",owner,current.id));
+    check(returned.page===point.page && returned.offset===point.offset && returned.dirty,"offline return");
   }finally{await page.context().setOffline(false);}
   // Await the IndexedDB transaction itself. An async predicate can return
   // a Promise before the stored position is acknowledged.
