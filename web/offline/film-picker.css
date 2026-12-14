@@ -111,6 +111,4 @@ html:has(#filmPick[open]) { overflow:hidden; }
   #filmPick { width:700px; }
   #fpItems:not(.fpList) { grid-template-columns:repeat(10,minmax(0,1fr)); }
 }
-@media(prefers-color-scheme:dark) {
-  #filmPick { --fp-tint:var(--paper); --fp-green:#196653; }
-}
+:where(html[data-appearance=dark]:not([data-reading-theme])) #filmPick { --fp-tint:var(--paper); --fp-green:#196653; }

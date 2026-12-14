@@ -107,8 +107,20 @@ pub async fn edition_style() -> Response {
     )
         .into_response()
 }
+pub async fn appearance_script() -> Response {
+    crate::javascript(include_str!("../../web/offline/appearance.js")).into_response()
+}
+pub async fn appearance_style() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("../../web/offline/appearance.css"),
+    )
+        .into_response()
+}
 pub async fn asset(Path(name): Path<String>) -> Response {
     match name.as_str() {
+        "appearance.js" => appearance_script().await,
+        "appearance.css" => appearance_style().await,
         "reading-gestures.js" => {
             crate::javascript(include_str!("../../web/offline/reading-gestures.js")).into_response()
         }

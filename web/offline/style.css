@@ -1,6 +1,6 @@
 #layoutOption input, #pdfOption input { width: auto; }
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   font:
     16px/1.6 system-ui,
     sans-serif;
@@ -156,27 +156,12 @@ blockquote {
   overflow: auto;
   white-space: pre-wrap;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    background: #18211d;
-    color: #e2e8df;
-  }
-  button,
-  select,
-  input,
-  textarea,
-  dialog {
-    background: #25332b;
-    color: #e2e8df;
-  }
-  a,
-  #message,
-  small,
-  #disk,
-  #extent {
-    color: #abd3b3;
-  }
+:where(html[data-appearance=dark]:not([data-reading-theme])) :is(button,select,input,textarea,dialog) {
+  background:var(--surface); color:var(--ink); border-color:var(--edge);
 }
+:where(html[data-appearance=dark]:not([data-reading-theme])) :is(a,small),
+:where(html[data-appearance=dark]:not([data-reading-theme])) :is(#message,#disk,#extent) { color:var(--muted); }
+:where(html[data-appearance=dark]:not([data-reading-theme])) .error { color:var(--danger); }
 
 .offlineCover { max-width: 100%; width: auto; height: 6.5rem; object-fit: contain; display: block; margin-bottom: .5rem; }
 
@@ -270,10 +255,9 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
   #seriesDialog { padding-block:10px; max-height:100dvh; }
   .seriesGrid { min-height:150px; }
 }
-@media(prefers-color-scheme:dark) {
-  #seriesDialog { --series-bg:#1e2c27; --series-ink:#eff7f1; --series-line:#516b60; --selected:#1b7563; }
-  #seriesTask,.seriesCard { background:#243d35; }
-}
+:where(html[data-appearance=dark]:not([data-reading-theme])) #seriesDialog { --series-bg:#1e2c27; --series-ink:#eff7f1; --series-line:#516b60; --selected:#1b7563; }
+:where(html[data-appearance=dark]:not([data-reading-theme])) #seriesTask,
+:where(html[data-appearance=dark]:not([data-reading-theme])) .seriesCard { background:#243d35; }
 
 /* Local comic directory. The download chooser retains its selection grid. */
 #seriesDialog.localDirectory {
@@ -380,10 +364,9 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
   .localIssues { padding-block:4px; }
   .localIssues .seriesGrid { gap:3px; }
 }
-@media(prefers-color-scheme:dark){
-  #seriesDialog.localDirectory { --sheet:#243e35; --cover:#17342d; --hero-ink:#eef8f0; --badge:#34473e; --shade:#bed2ca; --dot:#efbf6e; }
-  #seriesDialog .directoryFilters button[aria-pressed=true],#seriesDialog .directoryNav button { color:#9edfc6; }
-}
+:where(html[data-appearance=dark]:not([data-reading-theme])) #seriesDialog.localDirectory { --sheet:#243e35; --cover:#17342d; --hero-ink:#eef8f0; --badge:#34473e; --shade:#bed2ca; --dot:#efbf6e; }
+:where(html[data-appearance=dark]:not([data-reading-theme])) #seriesDialog .directoryFilters button[aria-pressed=true],
+:where(html[data-appearance=dark]:not([data-reading-theme])) #seriesDialog .directoryNav button { color:#9edfc6; }
 
 /* Only the local reading directory has art. Multi-select downloads keep
    their compact checkboxes even after closing a gallery. */

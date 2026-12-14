@@ -109,6 +109,22 @@ class ReadingActivity : Activity() {
         holdingStripScreen = active
     }
 
+    // The app's light native theme can mask the device setting in WebView.
+    // Send only the system appearance to the existing origin-bound channel.
+    private fun systemNight(config: android.content.res.Configuration) =
+        (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    private fun sendSystemAppearance(config: android.content.res.Configuration) {
+        val mode = if (systemNight(config)) "system:dark" else "system:light"
+        paperPort?.postMessage(android.webkit.WebMessage(mode))
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        sendSystemAppearance(newConfig)
+    }
+
     private fun attachPaper(view: WebView, origin: Uri) {
         val channels = view.createWebMessageChannel()
         paperPort?.close()
@@ -127,6 +143,7 @@ class ReadingActivity : Activity() {
             }
         })
         view.postWebMessage(android.webkit.WebMessage("family-paper-v1", arrayOf(channels[1])), origin)
+        sendSystemAppearance(resources.configuration)
     }
     private var audioPort: android.webkit.WebMessagePort? = null
     private fun attachAudio(view: WebView, origin: Uri) {
@@ -258,6 +275,8 @@ class ReadingActivity : Activity() {
                 val asset = when (path) {
                     "/offline/" -> "index.html" to "text/html"
                     "/offline/navigator.css", "/offline/comic.css", "/offline/edition.css", "/offline/pdf-reader.css" -> url.lastPathSegment!! to "text/css"
+                    "/offline/appearance.css" -> "appearance.css" to "text/css"
+                    "/offline/appearance.js" -> "appearance.js" to "text/javascript"
                     "/offline/style.css" -> "style.css" to "text/css"
                     "/offline/text-tools.css", "/offline/film-picker.css", "/offline/book-picker.css", "/offline/downloads.css", "/offline/cinema.css", "/offline/listening.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/text-tools.js", "/offline/reading-presets.js", "/offline/book-picker.js", "/offline/downloads.js", "/offline/comic-strip.js", "/offline/cinema.js", "/offline/media-time.js",
@@ -285,7 +304,7 @@ class ReadingActivity : Activity() {
                 stripScreen(false)
                 paperPort?.close()
                 paperPort = null
-                applyPaper("default")
+                applyPaper(if (systemNight(resources.configuration)) "night" else "default")
                 bookTransfer?.close()
                 bookTransfer = null
                 audioPort?.close()

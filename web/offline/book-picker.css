@@ -92,4 +92,4 @@ body:has(#choose:not([hidden])) #message:empty { display:none; }
   #pickDialog { width:100%; max-width:none; margin:auto auto 0; border-radius:20px 20px 0 0;
     padding-bottom:max(14px,env(safe-area-inset-bottom)); }
 }
-@media(prefers-color-scheme:dark) { #choose { --danger:#ffb58f; } }
+:where(html[data-appearance=dark]:not([data-reading-theme])) #choose { --danger:#ffb58f; }

@@ -25,10 +25,10 @@ body:has(#homeEditor[open]) { overflow:hidden; }
   width:21px; height:21px; fill:none; stroke:currentColor; stroke-linecap:round;
   stroke-linejoin:round; stroke-width:1.7;
 }
-#homeEditor .editorNote { font-size:14px; line-height:1.55; color:#526760; margin:3px 0 14px; }
-#homeEditor .editorTabs { background:#eaf2ee; border-radius:14px; padding:3px; gap:0; }
-#homeEditor .editorTabs button { flex:1; min-width:0; color:#254840; padding-inline:0; }
-#homeEditor .editorTabs [aria-pressed=true],#homeEditor .editorFoot .primary { background:var(--accent); color:white; }
+#homeEditor .editorNote { font-size:14px; line-height:1.55; color:var(--muted); margin:3px 0 14px; }
+#homeEditor .editorTabs { background:var(--tint,#eaf2ee); border-radius:14px; padding:3px; gap:0; }
+#homeEditor .editorTabs button { flex:1; min-width:0; color:var(--ink); padding-inline:0; }
+#homeEditor .editorTabs [aria-pressed=true],#homeEditor .editorFoot .primary { background:var(--solid,var(--accent)); color:white; }
 #homeEditor .editorList {
   flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
   padding:0 1px 10px; scroll-padding:10px; scrollbar-width:thin;
@@ -37,15 +37,15 @@ body:has(#homeEditor[open]) { overflow:hidden; }
 #homeEditor .editorRow { min-height:70px; border-bottom:1px solid var(--line); padding:8px 0; }
 #homeEditor .editorGlyph {
   display:grid; place-items:center; color:var(--accent); width:40px; height:40px;
-  flex:none; background:#e0eee7; border-radius:11px; margin-right:4px;
+  flex:none; background:var(--soft); border-radius:11px; margin-right:4px;
 }
 #homeEditor .editorCopy { flex:1; min-width:0; line-height:1.45; }
 #homeEditor .editorCopy :is(strong,small) { display:block; overflow-wrap:anywhere; }
 #homeEditor .editorCopy strong { font-size:16px; font-weight:600; }
-#homeEditor .editorCopy small { margin-top:2px; font-size:13px; color:#516661; }
-#homeEditor .editorRow button:not(:has(svg)) { border:1px solid #b8cec5; font-size:14px; min-width:60px; }
+#homeEditor .editorCopy small { margin-top:2px; font-size:13px; color:var(--muted); }
+#homeEditor .editorRow button:not(:has(svg)) { border:1px solid var(--edge,#b8cec5); font-size:14px; min-width:60px; }
 #homeEditor .editorRow button.chosen,#homeEditor .autoOrder[aria-pressed=true] { background:var(--soft); border-color:transparent; }
-#homeEditor .editorRow button:has(svg) { color:#526660; }
+#homeEditor .editorRow button:has(svg) { color:var(--muted); }
 #homeEditor .autoOrder { border:1px solid var(--line); width:100%; margin:15px 0 8px; }
 #homeEditor .autoOrder[aria-pressed=true]::before { content:"✓"; }
 #homeEditor .editorStatus { color:var(--accent); font-size:14px; line-height:1.45; margin:8px 0; }

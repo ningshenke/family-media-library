@@ -250,11 +250,11 @@ body:has(#spaceDialog[open],#setDialog[open]) { overflow:hidden; }
   #spaceList { overflow:visible; }
   .spaceEnd { position:sticky; bottom:-16px; padding:8px 0; background:var(--paper); }
 }
-@media(prefers-color-scheme:dark) {
-  body:has(#shelf:not([hidden]),#media:not([hidden]),#choose:not([hidden])),#spaceDialog,#setDialog {
-    --paper:#13201d; --surface:#1e302c; --ink:#eef4ee; --hint:#b5c9bf; --action:#93d5bc;
-    --base:#113b32; --wash:#27483d; --line:#365247; --row:#283832;
-  }
+:where(html[data-appearance=dark]) body:has(#shelf:not([hidden]),#media:not([hidden]),#choose:not([hidden])),
+:where(html[data-appearance=dark]) #spaceDialog,
+:where(html[data-appearance=dark]) #setDialog {
+  --paper:#111a1a; --surface:#1a2727; --ink:#e7f1ed; --hint:#acc0bb; --action:#87dec1;
+  --base:#113b32; --wash:#27483d; --line:#344745; --row:#283832;
 }
 
 /* Keep the download library reachable on a phone with its address bar visible. */
@@ -373,7 +373,7 @@ body:has(#shelf:not([hidden])) #account:empty { display:none; }
   #books .seriesCard > .actions { gap:4px; }
   #books .bookDownload .deviceStatus { font-size:11px; padding-inline:4px; margin-right:4px; }
 }
-@media(prefers-color-scheme:dark) { #shelf { --warning:#ffc28a; } }
+:where(html[data-appearance=dark]:not([data-reading-theme])) #shelf { --warning:#ffc28a; }
 
 /* Download actions and reading history stay separate, including on small screens. */
 #books .seriesCard > .localTrail {

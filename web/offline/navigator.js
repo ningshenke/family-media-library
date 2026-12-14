@@ -105,15 +105,21 @@ function mountBookNavigator(host, run, go, saveScroll) {
   function syncPaper(){
     const paper=strip?.open || document.body.dataset.panel==="watch" ? "night" : document.documentElement.dataset.readingTheme;
     try{
-      paperPort?.postMessage(paper || "default");
+      paperPort?.postMessage(paper || (document.documentElement.dataset.appearance==="dark" ? "night" : "default"));
       paperPort?.postMessage(strip?.open && strip.hasAttribute("data-scrolling") ? "strip:active" : "strip:idle");
     }
     catch{paperPort=null;}
   }
   window.addEventListener("message",event=>{
     if(event.source || event.data!=="family-paper-v1" || !event.ports[0])return;
-    paperPort?.close();paperPort=event.ports[0];syncPaper();
+    paperPort?.close();paperPort=event.ports[0];
+    paperPort.onmessage=({data})=>{
+      if((data==="system:light" || data==="system:dark") && typeof libraryAppearance!=="undefined")
+        libraryAppearance.setSystem(data==="system:dark");
+    };
+    syncPaper();
   });
+  new MutationObserver(syncPaper).observe(document.documentElement,{attributes:true,attributeFilter:["data-appearance"]});
   new MutationObserver(syncPaper).observe(document.body,{attributes:true,attributeFilter:["data-panel"]});
   if(strip)new MutationObserver(syncPaper).observe(strip,{attributes:true,attributeFilter:["open","data-scrolling"]});
   // Only manual movement should replace an exact search, speech or resume

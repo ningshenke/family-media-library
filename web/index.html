@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f8f5" />
+    <script src="/appearance.js"></script>
     <title>家庭影视音乐小说库</title>
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/edition.css" />
@@ -92,14 +94,15 @@
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
     <link rel="stylesheet" href="/text-tools.css" />
+    <link rel="stylesheet" href="/appearance.css" />
   </head>
   <body>
     <!-- Shared bookplate illustrations. Each thumbnail references just one scene. -->
     <svg id="bookScenes" width="0" height="0" aria-hidden="true">
       <defs>
         <symbol id="homeLogo" viewBox="0 0 30 30">
-          <path fill="#11685a" d="M1 11 14 2v26L1 24z"/>
-          <path fill="#438e79" d="m16 12 13-5v17l-13 4z"/>
+          <path fill="var(--logo-left,#11685a)" d="M1 11 14 2v26L1 24z"/>
+          <path fill="var(--logo-right,#438e79)" d="m16 12 13-5v17l-13 4z"/>
           <circle cx="21" cy="5" r="4" fill="#d4894a"/>
         </symbol>
         <g id="inkBirds" fill="none" stroke="var(--pine)" stroke-width="1.3" stroke-linecap="round">
@@ -182,6 +185,7 @@
                 <a href="/offline/?media=1" data-icon="film">离线影音</a>
               </div>
               <div class="memberSettings">
+                <button type="button" data-appearance-trigger>外观<small></small></button>
                 <div class="memberPreference">
                   <span>底栏收听入口</span>
                   <div id="listenPreference" role="group" aria-label="底栏收听入口">
@@ -226,6 +230,7 @@
       <details id="profileMenu" class="flyout">
         <summary aria-label="我的账号"><span id="avatar"></span><span id="owner"></span></summary>
         <div id="profileActions">
+          <button type="button" data-appearance-trigger>外观<small></small></button>
           <button id="changeMyPassword" data-icon="key">修改我的密码</button>
           <button id="logout" data-icon="exit" hidden>退出登录</button>
         </div>
@@ -331,7 +336,10 @@
         <div class="welcomeArt" aria-hidden="true"></div>
         <div class="auth">
           <p class="loginBrand"><svg width="36" height="36" aria-hidden="true"><use href="#homeLogo"/></svg>家庭影视音乐小说库</p>
-          <h1 id="accountTitle">登录</h1>
+          <div class="authTitle">
+            <h1 id="accountTitle">登录</h1>
+            <button type="button" data-appearance-trigger>外观</button>
+          </div>
           <form id="credentials">
             <label id="setupCode" hidden
               >初始化码<input

@@ -87,7 +87,7 @@
 .soundArt:has(img) svg { display:none; }
 .soundButtons { margin:0; }
 .soundButtons .playSound {
-  position:absolute; right:9px; top:9px; width:38px; height:38px; min-height:38px; background:#ffffffef;
+  position:absolute; right:9px; top:9px; width:38px; height:38px; min-height:38px; background:var(--field,#ffffffef);
   box-shadow:0 2px 9px #17252130;
 }
 .soundButtons .browseTracks { padding:0; min-height:36px; background:none; color:var(--accent); border:0; }
@@ -113,7 +113,7 @@ body:has(#soundWork[open]) { overflow:hidden; }
 #trackNotice { padding:10px 3px; color:var(--accent); font-size:14px; }
 #songDialog { width:min(92vw,410px); }
 #songDialog :is(select,input) { width:100%; margin-top:6px; }
-#songError { color:#9c3125; font-size:14px; }
+#songError { color:var(--danger,#9c3125); font-size:14px; }
 #soundTracks,#musicListTracks { padding:0; margin:10px 0 0; list-style:none; }
 .soundRow { padding:6px 0; border-bottom:1px solid var(--line); position:relative; }
 button.soundJump { text-align:left; flex:1; border:none; min-height:48px; padding:8px; background:transparent; justify-content:flex-start; }
@@ -204,14 +204,14 @@ button.soundJump { text-align:left; flex:1; border:none; min-height:48px; paddin
 }
 #familyGroups .chooseSound svg { width:20px; height:20px; }
 #familyGroups .chooseSound::after { display:none; }
-#familyGroups .chooseSound:hover { background:#dfebe5; }
+#familyGroups .chooseSound:hover { background:var(--soft); }
 #familyGroups li.soundHit.insideWork { grid-template-columns:44px minmax(0,1fr); padding:10px 14px; }
 #familyGroups .insideWork .hitCover {
   display:grid; place-items:center; height:44px; border-radius:50%; background:var(--badge); color:var(--glyph);
 }
 #familyGroups .insideWork .hitCover svg { width:20px; height:20px; }
 #familyGroups .insideWork button:first-of-type { font-size:15px; font-weight:550; }
-#familyGroups .soundHit[data-current] { background:#f0f7f4; }
+#familyGroups .soundHit[data-current] { background:var(--tint,#f0f7f4); }
 #familyGroups .soundHit[data-current] button:first-of-type { color:var(--accent); }
 #soundTracks .soundJump[data-match] { box-shadow:inset 3px 0 var(--accent); }
 @media(max-width:520px){

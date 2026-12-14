@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f8f5" />
+    <script src="/offline/appearance.js"></script>
     <title>离线书房 · 家庭影视音乐小说库</title>
     <link rel="stylesheet" href="/offline/style.css" />
     <link rel="stylesheet" href="/offline/edition.css" />
@@ -54,11 +56,12 @@
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
     <link rel="stylesheet" href="/offline/text-tools.css" />
+    <link rel="stylesheet" href="/offline/appearance.css" />
   </head>
   <body>
     <header>
       <h1 class="offlineHeading">离线书房</h1><b>家庭影视音乐小说库</b><span id="account"></span><a href="/">在线书房</a
-      ><button id="signOut" hidden>退出本机</button>
+      ><button type="button" data-appearance-trigger>外观</button><button id="signOut" hidden>退出本机</button>
     </header>
     <main>
       <p id="message" role="status" aria-live="polite"></p>

@@ -21,7 +21,7 @@
         </service>
         <activity android:name=".ListeningActivity" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".ReadingActivity" android:exported="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
         <activity android:name=".AddressRecoveryActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
