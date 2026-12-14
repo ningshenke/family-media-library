@@ -136,13 +136,17 @@ function mountBookNavigator(host, run, go, saveScroll) {
     gestureUntil=0;
   }
   function gesture(event){
-    if(!position || event.ctrlKey || document.querySelector("dialog[open]"))return;
+    if(!position || event.ctrlKey || document.querySelector("dialog[open]") ||
+       event.target.closest?.("#readingDock"))return;
     gestureUntil=performance.now()+1600;
   }
   window.addEventListener("wheel",gesture,{passive:true});
   window.addEventListener("touchmove",gesture,{passive:true});
   window.addEventListener("pointerdown",event=>{
-    if(event.clientX>=document.documentElement.clientWidth)gesture(event);
+    // Changing text size realigns the same sentence. Do not mistake the
+    // resulting scroll for the tail of a previous manual reading gesture.
+    if(event.target.closest?.("#readingDock,#enterReadingFocus"))gestureUntil=0;
+    else if(event.clientX>=document.documentElement.clientWidth)gesture(event);
   });
   window.addEventListener("keydown",event=>{
     if(["PageUp","PageDown","ArrowDown","ArrowUp","Home","End"," "].includes(event.key) && !event.target.closest("input,select,button,textarea"))gesture(event);
@@ -406,8 +410,9 @@ function mountBookNavigator(host, run, go, saveScroll) {
   }
   function display(page,offset,length){
     const fraction=fractionAt(page,offset,length);
-    menu.progress(page,offset,fraction,map.partial);
-    showChapter(spanAt(page,offset));
+    const span=spanAt(page,offset);
+    menu.progress(page,offset,fraction,map.partial,span);
+    showChapter(span);
     range.disabled=fraction==null;
     if(range.disabled){value.textContent="当前页不在目录中";return;}
     show(fraction);
@@ -614,15 +619,21 @@ function textTapSettings() {
 // At a page end the browser may clamp scrollBy to a point mid-line.
 // Add only the missing space, without changing any text or its offsets.
 function shiftReadingSurface(surface,delta) {
-  if(surface.id==="text" && document.documentElement.dataset.readingTheme && delta>0) {
-    const reader=document.getElementById("reader");
-    const extra=Math.ceil(scrollY+delta+innerHeight-document.scrollingElement.scrollHeight);
-    if(extra>0){
-      const current=parseFloat(reader.style.getPropertyValue("--focus-tail")) || 0;
-      reader.style.setProperty("--focus-tail",current+extra+"px");
-    }
+  if(surface.id!=="text" || !document.documentElement.dataset.readingTheme){
+    window.scrollBy(0,delta);
+    return;
   }
-  window.scrollBy(0,delta);
+  // Keep only the room needed to align this line. Accumulating padding
+  // across focus changes or font edits let users scroll past the last line.
+  const target=Math.max(0,scrollY+delta);
+  const reader=document.getElementById("reader");
+  const current=parseFloat(reader.style.getPropertyValue("--focus-tail")) || 0;
+  const needed=Math.max(0,Math.ceil(current+target+innerHeight-document.scrollingElement.scrollHeight));
+  if(needed!==current){
+    if(needed)reader.style.setProperty("--focus-tail",needed+"px");
+    else reader.style.removeProperty("--focus-tail");
+  }
+  window.scrollTo(scrollX,target);
 }
 
 function positionReadingMatch(active,resume){
@@ -646,6 +657,22 @@ function readingMenu(host,run,go,theme,applyTheme){
   dock.setAttribute("aria-label","正文阅读");
   const icon=path=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
   dock.innerHTML=`
+    <div id="focusQuick">
+      <div class="focusHeading">
+        <button id="focusLocation" aria-haspopup="dialog">
+          <strong></strong><small></small>
+        </button>
+      </div>
+      <div class="quickFormat">
+        <button id="quickPaper"><span></span></button>
+        <div class="fontAdjust">
+          <button id="quickLess" aria-label="减小字号">A−</button>
+          <input type="range" id="quickSize" min="15" max="34" step="1" aria-label="正文字号">
+          <output id="quickValue" for="quickSize"></output>
+          <button id="quickMore" aria-label="增大字号">A+</button>
+        </div>
+      </div>
+    </div>
     <div class="readingMeter"><i></i></div>
     <button id="previousScreen" aria-label="上一屏">${icon("M15 5l-7 7 7 7")}</button>
     <button id="openChapters">${icon("M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11")}目录</button>
@@ -709,8 +736,10 @@ function readingMenu(host,run,go,theme,applyTheme){
       <div id="presetEditor" hidden></div>
       <div id="basicType">
         <div class="paperRow">${Array.from(theme.options,o=>`<button data-paper="${o.value}">${o.text}</button>`).join("")}</div>
-        <div class="styleRow">字号<div>
-          <button id="fontLess" aria-label="减小字号">A−</button><output id="fontValue" aria-label="字号"></output>
+        <div class="styleRow">字号<div class="fontAdjust">
+          <button id="fontLess" aria-label="减小字号">A−</button>
+          <input type="range" id="fontSizeRange" min="15" max="34" step="1" aria-label="正文字号">
+          <output id="fontValue" for="fontSizeRange" aria-label="字号"></output>
           <button id="fontMore" aria-label="增大字号">A+</button></div></div>
         <div class="styleRow">字体<div>
           <button data-face="serif">宋体</button><button data-face="sans">黑体</button></div></div>
@@ -738,7 +767,13 @@ function readingMenu(host,run,go,theme,applyTheme){
   pane.append(host);
   theme.parentElement.hidden=true;
   let toc=[],current=-1;
-  const key="reader.text.layout";
+  const key="reader.text.layout", dayPaper="reader.text.lastLight";
+  const exitFocus=el("exitReadingFocus"), exitHome=document.createComment("exit text focus");
+  const quickPaper=el("quickPaper"), location=el("focusLocation");
+  const fontControls=[
+    [el("fontSizeRange"),el("fontValue"),el("fontLess"),el("fontMore")],
+    [el("quickSize"),el("quickValue"),el("quickLess"),el("quickMore")]
+  ];
   const defaults=()=>({size:matchMedia("(max-width:600px)").matches?19:21,face:"serif",leading:1.85,inset:0,gap:0.4,indent:0,tracking:0.05});
   function layout(){
     let saved;
@@ -768,9 +803,13 @@ function readingMenu(host,run,go,theme,applyTheme){
     alignLine();
     trackLine();
     presets.draw();
-    el("fontValue").textContent=String(data.size);
-    el("fontLess").disabled=data.size<=15;
-    el("fontMore").disabled=data.size>=34;
+    for(const [slider,output,less,more] of fontControls){
+      slider.value=data.size;
+      slider.style.setProperty("--font-at",100*(data.size-slider.min)/(slider.max-slider.min)+"%");
+      output.textContent=String(data.size);
+      less.disabled=data.size<=Number(slider.min);
+      more.disabled=data.size>=Number(slider.max);
+    }
     for(const field of ["face","leading","inset","gap","indent","tracking"]){
       for(const button of sheet.querySelectorAll("[data-"+field+"]")){
         button.setAttribute("aria-pressed",String(button.dataset[field]===String(data[field])));
@@ -790,21 +829,43 @@ function readingMenu(host,run,go,theme,applyTheme){
         if(root.dataset.readingTheme){applyTheme();renderType();}
       };
       refresh();
-      for(const pref of [key,"reader.text.theme"]){
+      for(const pref of [key,"reader.text.theme",dayPaper]){
         const scoped=readingPresets.key(pref);
         if(scoped)restoreReadingTheme(scoped,()=>{if(scoped===readingPresets.key(pref))refresh();});
       }
     });
   window.addEventListener("storage",e=>{if(e.key===readingPresets.key(key))renderType();});
-  el("fontLess").onclick=()=>setType({...layout(),size:layout().size-1});
-  el("fontMore").onclick=()=>setType({...layout(),size:layout().size+1});
+  for(const [slider,,less,more] of fontControls){
+    const resize=size=>{
+      const current=layout();
+      if(size!==current.size && size>=Number(slider.min) && size<=Number(slider.max))
+        setType({...current,size});
+    };
+    slider.oninput=()=>resize(slider.valueAsNumber);
+    less.onclick=()=>resize(layout().size-1);
+    more.onclick=()=>resize(layout().size+1);
+  }
   el("resetType").onclick=()=>{setType(defaults());choosePaper("paper");};
   el("switchFocus").onclick=()=>{
     dismiss();
     el(root.dataset.readingFocus?"exitReadingFocus":"enterReadingFocus").click();
   };
-  function choosePaper(value){theme.value=value;theme.onchange();}
+  function choosePaper(value){
+    // Quick night mode changes paper only, independent of saved layout presets.
+    if(value==="night" && theme.value!=="night")saveTextChoice(dayPaper,theme.value);
+    theme.value=value;
+    theme.onchange();
+  }
+  quickPaper.onclick=()=>{
+    const light=textChoice(dayPaper);
+    choosePaper(theme.value!=="night"?"night":["warm","green"].includes(light)?light:"paper");
+  };
+  location.onclick=()=>display("progress");
   function swatches(){
+    const night=theme.value==="night";
+    quickPaper.innerHTML=(night ? icon("M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1") :
+      icon("M20.5 14.2A9 9 0 0 1 9.8 3.5a9 9 0 1 0 10.7 10.7Z"))+(night?"日间":"夜间");
+    quickPaper.title=night?"恢复上次的日间底色":"切换为夜间底色";
     presets.draw();
     for(const button of sheet.querySelectorAll("[data-paper]"))
       button.setAttribute("aria-pressed",String(button.dataset.paper===theme.value));
@@ -990,7 +1051,7 @@ function readingMenu(host,run,go,theme,applyTheme){
   }
   el("previousChapter").onclick=()=>stepChapter(-1);
   el("nextChapter").onclick=()=>stepChapter(1);
-  function progress(page,offset,fraction,partial){
+  function progress(page,offset,fraction,partial,span){
     preview(page,offset);
     const chapter=chapterAt(toc,page,offset);
     current=chapter?toc.indexOf(chapter):-1;
@@ -999,6 +1060,12 @@ function readingMenu(host,run,go,theme,applyTheme){
     el("chapterPreview").parentElement.hidden=!toc.length;
     const percent=fraction==null?null:Math.max(0,Math.min(100,100*fraction));
     const label=percent==null?"进度":Number(percent.toFixed(1))+"%";
+    const title=chapter?.title || "第 "+(page+1)+" 页";
+    location.firstElementChild.textContent=title;
+    location.title=title+" · 调整阅读进度";
+    location.lastElementChild.textContent=span ? "本章 "+Number(span.percent.toFixed(1))+"% · "+
+      (span.remaining?"剩约 "+span.remaining.toLocaleString("zh-CN")+" 字":"已到章末") :
+      (partial?"下载范围 ":"全书 ")+label;
     el("openProgress").firstElementChild.textContent=label;
     el("openProgress").setAttribute("aria-label",(partial?"下载范围进度 ":"全书进度 ")+label);
     dock.querySelector("i").style.width=(percent||0)+"%";
@@ -1084,6 +1151,10 @@ function readingMenu(host,run,go,theme,applyTheme){
   function mount(chapters){
     toc=chapters;current=-1;reverse=false;
     textTools.mount();
+    if(!exitHome.parentNode){
+      exitFocus.before(exitHome);
+      dock.querySelector(".focusHeading").append(exitFocus);
+    }
     pane.append(turns);
     renderType();
   }
@@ -1093,6 +1164,8 @@ function readingMenu(host,run,go,theme,applyTheme){
     el("reader").style.removeProperty("--focus-tail");
     dismiss();
     textTools.reset();
+    if(exitHome.parentNode)exitHome.replaceWith(exitFocus);
+    location.firstElementChild.textContent=location.lastElementChild.textContent=location.title="";
     if(turns.parentElement===pane)home.after(turns);
     rows.replaceChildren();group.replaceChildren();matches=[];filter.value="";toc=[];
     el("chapterCount").textContent="";

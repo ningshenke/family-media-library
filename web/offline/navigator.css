@@ -84,12 +84,16 @@ html[data-reading-theme] #reader > label #toc { flex:1; }
 html[data-reading-theme] #reader > #findText { color:var(--ink); font-size:14px; }
 html[data-reading-theme] #reader > #findText summary { padding:8px 0; cursor:pointer; }
 html[data-reading-theme] #message:empty { display:none; }
-html[data-reading-theme][data-reading-focus=page] #reader { padding-bottom:var(--focus-tail,0); }
+html[data-reading-theme][data-reading-focus=page] #reader { padding-bottom:0; }
 html[data-reading-theme][data-reading-focus=page] #reader #text::after {
   content:""; position:fixed; z-index:2; inset:auto 0 0; height:var(--partial-line,0);
   background:var(--paper); pointer-events:none;
 }
-html[data-reading-theme][data-reading-focus=page] #reader article#text { margin-block:8px; }
+/* The area below the last sentence must accept the same taps and swipes
+   as the paragraph, even when resuming at the end of a page. */
+html[data-reading-theme][data-reading-focus=page] #reader article#text {
+  margin-block:8px; box-sizing:content-box; padding-bottom:var(--focus-tail,0);
+}
 html[data-reading-theme]:not([data-reading-focus]) #readingDock,
 html[data-reading-theme][data-reading-focus=page].showFocusExit #readingDock {
   display:grid; position:fixed; z-index:10; inset:auto 0 0; box-sizing:border-box;
@@ -499,4 +503,65 @@ html[data-reading-theme] #reader #text mark.resumePoint {
   #readingSheet #presetOptions { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
   #readingSheet .presetOption { grid-template-columns:1fr; margin-block:3px; }
   #readingSheet #presetEditor p { margin-block:0 5px; }
+}
+
+/* Text focus has one bottom tray. The ordinary PDF, comic and publication
+   readers keep their independent controls. */
+#focusQuick { display:none; }
+html[data-reading-theme][data-reading-focus=page].showFocusExit #readingDock {
+  border-radius:20px 20px 0 0; box-shadow:0 -6px 32px #10271f24;
+}
+html[data-reading-theme][data-reading-focus=page].showFocusExit #focusQuick {
+  display:grid; grid-column:1/-1; grid-template-columns:minmax(0,1fr);
+  order:-2; padding:4px 10px 10px; gap:8px; border-bottom:1px solid var(--rule);
+}
+html[data-reading-theme][data-reading-focus=page] #readingDock .readingMeter { display:none; }
+#focusQuick .focusHeading,#focusQuick .quickFormat {
+  display:grid; align-items:center; gap:12px;
+}
+#focusQuick .focusHeading { grid-template-columns:minmax(0,1fr) auto; }
+#focusQuick .quickFormat { grid-template-columns:auto minmax(0,1fr); }
+#readingDock #focusLocation { display:block; text-align:left; padding:4px 0; }
+#focusLocation > * {
+  display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+}
+#focusLocation strong { font:650 17px/1.6 var(--book-sans); }
+#focusLocation small { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+html[data-reading-theme] #readingDock #exitReadingFocus {
+  position:static; opacity:1; pointer-events:auto; border:0; box-shadow:none; border-radius:12px;
+  font-weight:600; padding-inline:14px; background:var(--accent); color:var(--paper);
+}
+#readingDock #quickPaper { padding-inline:12px; background:var(--tint); color:var(--accent); }
+#readingDock .fontAdjust,#readingSheet .styleRow .fontAdjust {
+  display:grid; grid-template-columns:44px minmax(0,1fr) 28px 44px; gap:4px;
+  align-items:center; border-radius:12px; background:var(--tint);
+}
+:is(#readingSheet,#readingDock) .fontAdjust input[type=range] {
+  display:block; appearance:none; box-sizing:border-box; width:100%; min-width:0;
+  padding:0; margin:0; border:0; height:42px; cursor:pointer; touch-action:pan-y;
+  background:linear-gradient(to right,var(--accent) var(--font-at),color-mix(in srgb,var(--ink) 18%,transparent) var(--font-at)) center/100% 4px no-repeat;
+}
+:is(#readingSheet,#readingDock) .fontAdjust input::-webkit-slider-thumb {
+  appearance:none; width:20px; height:20px; border:2px solid var(--paper); border-radius:50%;
+  background:var(--accent); box-shadow:0 1px 3px #0003;
+}
+:is(#readingSheet,#readingDock) .fontAdjust input::-moz-range-thumb {
+  width:18px; height:18px; border:2px solid var(--paper); border-radius:50%; background:var(--accent);
+}
+#readingSheet .fontAdjust #fontValue,#readingDock .fontAdjust output {
+  color:var(--accent); text-align:center; font:650 15px/1.35 var(--book-sans); font-variant-numeric:tabular-nums;
+}
+#readingDock .fontAdjust button { padding:0; font-size:17px; }
+@media(max-width:375px){
+  #readingDock #quickPaper { padding-inline:8px; }
+  html[data-reading-theme][data-reading-focus=page].showFocusExit #focusQuick { padding-inline:6px; }
+  #focusQuick .quickFormat { gap:7px; }
+  #readingDock .fontAdjust,#readingSheet .styleRow .fontAdjust { gap:1px; }
+}
+@media(min-width:625px) and (max-height:460px){
+  html[data-reading-theme][data-reading-focus=page].showFocusExit #focusQuick {
+    grid-template-columns:minmax(0,1fr) minmax(300px,1.3fr); gap:14px; padding-block:2px 6px;
+  }
+  #readingDock #quickPaper { padding-inline:7px; }
+  #focusQuick .quickFormat { gap:5px; }
 }

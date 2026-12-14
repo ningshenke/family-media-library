@@ -58,6 +58,9 @@ async page=>{
     await page.setViewportSize({width:390,height:844});
     await open();await press("toolFocus");
     check(await page.evaluate(()=>document.documentElement.dataset.readingFocus==="page"),"enter focus");
+    check(await id("readingDock").isHidden(),"controls cover text");
+    await page.keyboard.press("Tab");
+    check(await id("exitReadingFocus").evaluate(b=>b===document.activeElement),"keyboard toolbar access");
     await open();await press("toolFocus");
     check(await page.evaluate(()=>!document.documentElement.dataset.readingFocus),"exit focus");
     if(!local){

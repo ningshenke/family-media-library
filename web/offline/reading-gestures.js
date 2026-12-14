@@ -79,7 +79,14 @@ const readingGestures = (() => {
       }
       else if (next) surface.scrollIntoView({block:"start"});
     }
-    if(fromPanel){
+    if(next==="page" && surface?.id==="text" && root.dataset.readingTheme){
+      // Leave the first screen clear. A centre tap or Tab reveals the dock.
+      const reader=byId("reader");
+      const temporary=!reader.hasAttribute("tabindex");
+      if(temporary)reader.tabIndex=-1;
+      reader.focus({preventScroll:true});
+      if(temporary)reader.removeAttribute("tabindex");
+    }else if(fromPanel){
       // A tap on the art should immediately leave the entire page clear.
       // Keep keyboard navigation on the reader instead of a hidden button.
       byId("reader").focus({preventScroll:true});
@@ -98,6 +105,13 @@ const readingGestures = (() => {
     return true;
   }
   function escape(event) {
+    if(event.key==="Tab" && mode()==="page" && root.dataset.readingTheme &&
+       !root.classList.contains("showFocusExit") && !otherDialog()){
+      event.preventDefault();
+      toggleTools();
+      exitButton().focus({preventScroll:true});
+      return;
+    }
     if (event.key==="Escape" && back()) {
       event.preventDefault();
       event.stopPropagation();
@@ -230,7 +244,9 @@ const readingGestures = (() => {
     byId("exitReadingFocus").onclick=()=>setFocus(undefined);
     document.addEventListener("keydown",escape,true);
     document.addEventListener("click",event=>{
-      if(mode() && event.target.matches?.("html,body,main,#reader,.reading,#editionStage,#comicReader"))reveal();
+      if(!mode() || !event.target.matches?.("html,body,main,#reader,.reading,#editionStage,#comicReader"))return;
+      if(mode()==="page" && root.dataset.readingTheme)toggleTools();
+      else reveal();
     });
     for(const id of ["text","pdfScroll"]){
       const surface=byId(id);
