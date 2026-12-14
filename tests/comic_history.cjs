@@ -40,11 +40,25 @@ async page=>{
   check(!await entries.first().isVisible(),"history did not close");
   await log.locator("summary").click();
   check(await entries.count()===29,"lost loaded pages on reopen");
+  // Hold the open timestamp request until Back has been clicked. Checking
+  // only after aria-busy cleared would miss a dropped navigation request.
+  let release;
+  const hold=new Promise(resolve=>{release=resolve;});
+  const recording=page.waitForRequest("**/books/*/opened");
+  await page.route("**/books/*/opened",async route=>{
+    await hold;
+    await route.continue();
+  },{times:1});
   await entries.last().filter({hasText:"第001话"}).click();
   await page.waitForFunction(()=>document.querySelector("#comicSurface img")?.naturalWidth>0 &&
     document.querySelector("#comicIssue").innerText.includes("第001话") &&
     document.querySelector("#position").innerText.startsWith("2 / "));
-  await $("#back").click();
+  await recording;
+  try{
+    await $("#back").click();
+  }finally{
+    release();
+  }
   await $("#lastReading").waitFor();
   check((await $("#lastReading").innerText()).includes("第001话"),"selected old chapter did not resume");
   return "longHistoryOK";

@@ -24,7 +24,7 @@ async page=>{
     [...node.children].every(b=>b.scrollWidth<=b.clientWidth+1 && b.getBoundingClientRect().height>=36));
   check(!await id("books").locator(".seriesEntry").count(),"repeated empty shelf");
   check(await panel.locator(".issuePageList [aria-current]").getAttribute("aria-label")==="第038话","mobile anchor");
-  const download=page.locator(".bookHeading .homeDownload");
+  const download=page.locator("#homeIssues .homeDownload");
   check(await download.isVisible(),"missing download shortcut");
   const href=await download.getAttribute("href");
   await click(panel.locator(".homePick"));

@@ -1,0 +1,84 @@
+"""Check a five-issue handoff and offline cold start on a dedicated phone emulator."""
+import argparse
+from pathlib import Path
+import re
+import secrets
+import tempfile
+from urllib.parse import urlsplit
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk, tap_control
+from notebook import Client
+from windows_comic_upgrade import windows_host
+from windows_offline_series import prepare
+
+
+def exercise(directory, args):
+    adb = install_emulator_apk(args)
+    prepare(directory, count=60)
+
+    def visible(value):
+        return any(value in (n.get("text"), n.get("content-desc")) for n in controls(adb))
+
+    def wait_tap(value):
+        def location():
+            for item in controls(adb):
+                if value in (item.get("text"), item.get("content-desc")):
+                    return item.get("bounds")
+        tap(wait_for(location, value))
+
+    def tap(bounds):
+        left, top, right, bottom = map(int, re.findall(r"\d+", bounds))
+        adb("shell", "input", "tap", str((left+right)//2), str((top+bottom)//2))
+
+    with windows_host(directory, args.host, setup=True) as (guest, code):
+        account = dict(name="mobile", password=secrets.token_hex(12))
+        client = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
+        assert not client.call("/books/scan", "POST", timeout=90)["failed"]
+        group, = client.call("/comic-series")
+        path = {c["number"]: "/books/" + c["book"] for c in group["chapters"]}
+        client.call(path[46]+"/progress", "PUT", dict(page=1, revision=0))
+        origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
+        enter_room(adb, origin)
+        sign_in(adb, account)
+        wait_tap("预选 46–50 话")
+        wait_for(lambda: any("已选 5 项 · 第 46–50 话" in n.get("text", "") for n in controls(adb)), "preview")
+        tap_control(adb, "text", "下载所选")
+        wait_for(lambda: visible("漫画已下载 5 项。"), "five comics", 60)
+        enter_room(adb, origin)
+        wait_for(lambda: visible("预选 51–55 话"), "next batch")
+        assert client.call(path[46])["revision"] == 1
+        assert all(client.call(path[n])["revision"] == 0 for n in range(47, 56))
+        print("PASS APK preview across groups, download and next range after restart", flush=True)
+
+        def number_field():
+            fields = [n for n in controls(adb) if n.get("class") == "android.widget.EditText"]
+            return fields[-1].get("bounds") if fields else None
+
+        tap(wait_for(number_field, "number field"))
+        adb("shell", "input", "text", "55")
+        adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+        wait_for(lambda: visible("1 / 3"), "jump from home")
+        assert visible("第055话")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: client.call(path[55])["revision"] > 0, "correct issue")
+        assert client.call(path[46])["revision"] == 1
+        print("PASS direct numeric jump, Back and original position", flush=True)
+
+    enter_room(adb, origin, offline=True)
+    wait_tap("离线选话")
+    wait_tap("49–50")
+    tap_control(adb, "text", "第050话", button=True)
+    wait_for(lambda: visible("1 / 3 页"), "read downloaded last issue offline")
+    assert any("第050话" in n.get("text", "") for n in controls(adb))
+    print("PASS cold offline page with the temporary server stopped")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args())

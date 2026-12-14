@@ -15,7 +15,7 @@ async function localIssues(chapters,signal) {
     open.onsuccess=()=>resolve(open.result);
   });
   const copies=new Set();
-  if(!db)return copies;
+  if(!db)return {owner,copies};
   try{
     if(signal.aborted || token!==session)throw Error("登录已变化");
     const items=new Map(chapters.map(c=>[c.book.id,c.book]));
@@ -31,7 +31,7 @@ async function localIssues(chapters,signal) {
         req.onsuccess=()=>{if(comicCopyComplete(req.result,item))copies.add(id);};
       }
     });
-    return copies;
+    return {owner,copies};
   }finally{db.close();}
 }
 
@@ -473,7 +473,7 @@ const issueBrowser = (() => {
       const session=token;
       const timer=setTimeout(()=>ctrl.abort(),8000);
       let next=null;
-      try{next=await localIssues(chapters,ctrl.signal);}catch{}finally{clearTimeout(timer);}
+      try{next=(await localIssues(chapters,ctrl.signal)).copies;}catch{}finally{clearTimeout(timer);}
       if(loading!==ctrl || !dialog.open || token!==session)return;
       copies=next;
       device.disabled=!copies;

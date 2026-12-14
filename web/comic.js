@@ -8,6 +8,55 @@ function comicCopyComplete(book,item){
     book.plan.count===item.pages && (item.format==="pdf" ? !!book.pdfSource : book.assetCount===item.pages);
 }
 
+// Follow physical entries in catalog order. Do not cross a gap, a choice
+// between copies or a shared content ID when suggesting a download.
+// Both documents compute this from their own current account and directory.
+function comicLocalWindow(entries,anchor) {
+  const seen=new Set(),shared=new Set();
+  for(const {id} of entries){
+    if(seen.has(id))shared.add(id);
+    seen.add(id);
+  }
+  const rows=entries.filter(e=>e.number!=null);
+  const at=rows.findIndex(e=>e.id===anchor);
+  const unique=i=>rows[i] && !shared.has(rows[i].id) &&
+    rows[i-1]?.number!==rows[i].number && rows[i+1]?.number!==rows[i].number;
+  if(at<0 || !unique(at))return {hint:"请在目录中查看分话",ahead:[]};
+  const here=rows[at],next=rows[at+1];
+  const contiguous=i=>unique(i) && rows[i].number===here.number+i-at;
+  let first=at,end=at;
+  if(here.complete){
+    while(contiguous(first-1) && rows[first-1].complete)first--;
+    while(contiguous(end) && rows[end].complete)end++;
+  }
+  const ahead=[];
+  for(let i=end;contiguous(i) && ahead.length<5;i++){
+    if(rows[i].complete || !rows[i].available)break;
+    ahead.push(rows[i]);
+  }
+  let hint=here.complete ? "本话已下载" : "本话未下载";
+  if(next && !contiguous(at+1)){
+    hint+=next.number!==here.number+1 ? " · 缺第 "+(here.number+1)+" 话" : " · 下一话请选文件";
+  }else if(end>at+1 || (here.complete && !next && first<at)){
+    hint="第 "+rows[first].number+"–"+rows[end-1].number+" 话已下载";
+  }else if(next){
+    if(!here.complete && !next.complete)hint="第 "+here.number+"、"+next.number+" 话未下载";
+    else hint+=next.complete ? " · 下一话已下载" : " · 下一话未下载";
+  }
+  return {hint,ahead};
+}
+
+// This is a stale selection check, not a download permission. Only the
+// offline chooser can start a transfer, on a separate explicit action.
+function comicWindowKey(owner,group,ahead) {
+  return sha256(JSON.stringify([owner,group,ahead.map(e=>[e.number,e.id])]));
+}
+
+function comicWindowLabel(ahead){
+  const first=ahead[0].number,last=ahead.at(-1).number;
+  return first===last ? first+" 话" : first+"–"+last+" 话";
+}
+
 function comicReadingState(shelf,page) {
   if (shelf?.mark==="finished" || shelf?.effective==="finished") return "finished";
   return page!=null || shelf?.mark==="reading" ? "reading" : "new";

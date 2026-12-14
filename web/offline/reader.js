@@ -825,9 +825,9 @@ async function start() {
     }
   }
   else if (id.online && new URLSearchParams(location.search).get("series")==="1") {
-    const groupKey=new URLSearchParams(location.search).get("group");
+    const params=new URLSearchParams(location.search);
     history.replaceState(null,"","/offline/");
-    await offlineSeries.choose(wanted,groupKey);
+    await offlineSeries.choose(wanted,params.get("group"),params.get("ahead"));
   }
   else if (id.online && wanted) await bookPicker.choose(wanted);
   else if (id.online && (!$("seriesTask").hidden || $("books").querySelector(".seriesCard"))) {

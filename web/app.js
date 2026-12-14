@@ -297,7 +297,17 @@ async function openBook(book, target = null) {
   const resume=target?.page==null && offset>0 && document.documentElement.dataset.readingTheme;
   await drawPage(result, offset, resume ? {...target,resume:true} : target);
   if(state.imagePublication) await openEdition({page,offset});
-  if (state.shelf) await api(path + "/opened", "POST", {at: Date.now()});
+  if (state.shelf) {
+    // The page is already interactive. A slow recent-history update must not
+    // discard Back, or let the returning shelf race the new open timestamp.
+    state.recordingOpen=true;
+    try {
+      await api(path + "/opened", "POST", {at: Date.now()});
+    } finally {
+      state.recordingOpen=false;
+      if (state.backRequested && reading===state && !$("reader").hidden) await leaveReader();
+    }
+  }
 }
 async function drawPage(result, offset, target) {
   textTools.close();
@@ -507,11 +517,21 @@ $("search").oninput = () => {
   drawBooks();
   if(familySearch.fullShelf() || collection==="library")window.scrollTo(0,0);
 };
-$("back").onclick = () =>
-  action(async () => {
-    await bookNavigator.finish();
-    return editionView ? editionBack() : reading?.returnToSearch ? familySearch.back() : reading?.returnToNotes ? openNoteLibrary() : reading?.returnToBookmarks ? openBookmarkLibrary() : loadCollection();
-  });
+async function leaveReader() {
+  await bookNavigator.finish();
+  if (editionView) return editionBack();
+  if (reading?.returnToSearch) return familySearch.back();
+  if (reading?.returnToNotes) return openNoteLibrary();
+  if (reading?.returnToBookmarks) return openBookmarkLibrary();
+  return loadCollection();
+}
+$("back").onclick = () => {
+  if (reading?.recordingOpen) {
+    reading.backRequested=true;
+    return;
+  }
+  return action(leaveReader);
+};
 $("refresh").onclick = () => action(() => loadCollection());
 $("prev").onclick = () => action(() => turnAdjacent(-1));
 $("next").onclick = () => action(() => turnAdjacent(1));

@@ -31,7 +31,7 @@ async page=>{
       "empty library should expose media routes only");
     return {emptyOK:true};
   }
-  if(await page.locator(".bookHeading .homeDownload").count()) {
+  if(await page.locator(".homeDownload").count()) {
     check(await id("arrivals").isHidden(),"repeated series");
     if (await id("lastReading").getByRole("button",{name:"开始阅读",exact:true}).count()) {
       check(!await id("lastReading").locator("progress").count(),"false reading position");

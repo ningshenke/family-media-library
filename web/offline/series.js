@@ -120,7 +120,7 @@ const offlineSeries=(()=>{
     });
     return {section,showGroup};
   }
-  async function choose(wanted,groupKey) {
+  async function choose(wanted,groupKey,aheadKey) {
     await identify();
     const account=owner;
     const [rows,cached,batch,estimate]=await Promise.all([
@@ -166,6 +166,21 @@ const offlineSeries=(()=>{
         !seriesQueue.complete(byId.get(item.id),item)).map(item=>[item.id,item]));
       const initial=group===target ? wanted : null;
       const selected=new Set();
+      // A quick selection from the home screen is only a suggestion. Match
+      // the actual files again after identifying the active offline account.
+      let suggested=[],changed=false;
+      if(initial && aheadKey && groupKey){
+        const entries=group.items.map(item=>({
+          id:item.id,number:item.series.number,available:available.has(item.id),
+          complete:seriesQueue.complete(byId.get(item.id),item)
+        }));
+        const {ahead}=comicLocalWindow(entries,initial);
+        if(ahead.length && comicWindowKey(account,groupKey,ahead)===aheadKey){
+          suggested=ahead;
+          for(const item of ahead)selected.add(item.id);
+        }else changed=true;
+        aheadKey=null;
+      }
       const count=node("p");
       count.setAttribute("role","status");
       const toolbar=node("div",null,"seriesHead");
@@ -195,7 +210,7 @@ const offlineSeries=(()=>{
       const space=node("small",estimate?.quota ?
         "站点可用约 "+size(Math.max(0,estimate.quota-estimate.usage))+"，实际占用包含图页和阅读组件。" :
         "下载时请保持页面打开，实际占用包含图页和阅读组件。");
-      const hint=space.textContent;
+      const hint=(changed?"分话或下载状态已变化，请重新选择。":"")+space.textContent;
       function update() {
         let bytes=0,known=true;
         for (const id of selected) {
@@ -206,7 +221,9 @@ const offlineSeries=(()=>{
         if(follow)follow.setAttribute("aria-pressed",String(block.every(item=>selected.has(item.id))));
         for (const tile of body.querySelectorAll("[data-id]"))
           tile.setAttribute("aria-pressed",String(selected.has(tile.dataset.id)));
-        count.textContent="已选 "+selected.size+" 项"+(bytes?" · 原件"+(known?"约 ":"至少 ")+size(bytes):"");
+        const quick=suggested.length && suggested.length===selected.size && suggested.every(x=>selected.has(x.id));
+        const schedule=quick ? " · 第 "+comicWindowLabel(suggested) : "";
+        count.textContent="已选 "+selected.size+" 项"+schedule+(bytes?" · 原件"+(known?"约 ":"至少 ")+size(bytes):"");
         const low=estimate?.quota && bytes>estimate.quota-estimate.usage;
         space.classList.toggle("error",Boolean(low));
         space.textContent=low ? "所选原件大于站点可用空间，建议分组下载。"+hint : hint;
@@ -235,8 +252,9 @@ const offlineSeries=(()=>{
         tile.setAttribute("aria-pressed",String(selected.has(item.id)));
         if (tile.disabled) tile.append(node("small",byId.has(item.id)?"已下载":"不可用"));
         if (item.id===initial) tile.setAttribute("aria-current","step");
+        if (item.id===suggested[0]?.id) tile.dataset.anchor="";
         return tile;
-      },initial || span[0]?.id);
+      },suggested[0]?.id || initial || span[0]?.id);
       if(block.length){
         const first=block[0].series.number, last=block.at(-1).series.number;
         const label="选第 "+first+(last===first?"":"–"+last)+" 话";

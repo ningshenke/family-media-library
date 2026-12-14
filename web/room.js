@@ -2,6 +2,7 @@
 
 const room = (() => {
   const paths = {
+    number: "M10 4 6 20M18 4l-4 16M4 9H21M3 15H20",
     left: "m15 5-7 7 7 7",
     right: "m9 5 7 7-7 7",
     list: "M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11",
@@ -471,6 +472,99 @@ const room = (() => {
     host.append(counts,panel);
     return host;
   }
+  function homeJump(group,index,numbered) {
+    const form=element("form","","homeJump");
+    const input=element("input","");
+    input.type="text";
+    input.inputMode="numeric";
+    input.enterKeyHint="go";
+    input.maxLength=18;
+    input.autocomplete="off";
+    input.setAttribute("aria-label","指定话号");
+    input.placeholder=numbered.length===1?"输入话号":"输入话号，"+numbered[0].number+" 至 "+numbered.at(-1).number;
+    const go=element("button","跳转");
+    go.type="submit";
+    form.append(icon("number"),input,go);
+    input.oninput=()=>input.setCustomValidity("");
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const number=comicIssueNumber(input.value);
+      if(!Number.isSafeInteger(number)){
+        input.setCustomValidity("请输入数字话号，例如 38");
+        input.reportValidity();
+        return;
+      }
+      const found=numbered.filter(c=>c.number===number);
+      if(found.length!==1){
+        input.focus();
+        return comicSeries.choose(group,index,{number});
+      }
+      input.blur();
+      const chapter=found[0];
+      action(()=>openBook(chapter.book,{issue:{group,index:chapter.index}}));
+    };
+    return form;
+  }
+  let stopCopies;
+  function homeCopies(group,index,numbered,mark) {
+    const current=group.chapters[index];
+    const link=issueDownload(group,current.book.id);
+    const host=element("div","","homeCopies");
+    const manual=element("a","","homeDownload");
+    manual.href=link;
+    manual.setAttribute("aria-label","下载漫画");
+    manual.title="打开下载目录，自选分话";
+    const text=element("span","");
+    const hint=element("small","正在查看本机下载…");
+    hint.id="homeCopyHint";
+    hint.setAttribute("role","status");
+    manual.setAttribute("aria-describedby",hint.id);
+    text.append(element("strong","本机离线"),hint);
+    manual.append(icon("download"),text);
+    // Keep this control in the original accessibility tree. Some Android
+    // WebViews miss a new sibling added during the initial library load.
+    const select=element("button","选择分话","homeBatch");
+    select.value=link;
+    select.type="button";
+    select.onclick=()=>location.assign(select.value);
+    manual.append(icon("right"));
+    host.append(manual,select);
+    const session=token,life=new AbortController();
+    let loading;
+    stopCopies=()=>{life.abort();loading?.abort();};
+    async function refresh(){
+      if(document.hidden || life.signal.aborted || token!==session)return;
+      loading?.abort();
+      const ctrl=loading=new AbortController();
+      let copies,owner;
+      const timer=setTimeout(()=>ctrl.abort(),8000);
+      try{({owner,copies}=await localIssues(numbered,ctrl.signal));}catch{}finally{clearTimeout(timer);}
+      if(life.signal.aborted || token!==session || ctrl!==loading || !host.isConnected)return;
+      const rows=group.chapters.map(c=>({
+        id:c.book.id,number:c.number,complete:copies?.has(c.book.id),
+        available:c.book.pages>0 && (comicFormat(c.book.format) || c.book.format==="pdf")
+      }));
+      const {ahead,hint:message}=copies ? comicLocalWindow(rows,current.book.id) :
+        {ahead:[],hint:"暂时无法读取下载记录"};
+      hint.textContent=message;
+      mark(copies);
+      if(ahead.length && typeof sha256==="function"){
+        select.value=link+"&ahead="+comicWindowKey(owner,sha256(group.folder),ahead);
+        select.textContent="预选 "+comicWindowLabel(ahead);
+        select.title="核对分话和大小后开始下载";
+      }else{
+        select.value=link;
+        select.textContent="选择分话";
+        select.title=manual.title;
+      }
+    }
+    document.addEventListener("visibilitychange",refresh,{signal:life.signal});
+    window.addEventListener("pageshow",event=>{
+      if(event.persisted)refresh();
+    },{signal:life.signal});
+    refresh();
+    return host;
+  }
   function issuePages(host,group,numbered,index,all,{pick,header,steps}) {
     // Keep the actual chapter index. Numbers may be duplicated or missing.
     const current=numbered.findIndex(c=>c.index===index);
@@ -553,6 +647,22 @@ const room = (() => {
     const locate=button("回到本话",()=>{page=start;render();row.querySelector("[aria-current]")?.focus();});
     locate.className="returnIssue";
     const row=element("div","","issuePageList");
+    let local;
+    function markCopies(copies){
+      local=copies;
+      for(const tile of row.children){
+        const downloaded=copies?.has(group.chapters[Number(tile.dataset.index)].book.id);
+        const name=tile.querySelector("small")?.textContent;
+        tile.querySelector(".copyBadge")?.remove();
+        if(downloaded){
+          const badge=icon("download");
+          badge.classList.add("copyBadge");
+          tile.append(badge);
+          tile.setAttribute("aria-description",[name,"本机已下载"].filter(Boolean).join("，"));
+        }else if(name)tile.setAttribute("aria-description",name);
+        else tile.removeAttribute("aria-description");
+      }
+    }
     const log=issueLog(group,group.chapters[index].book);
     let lastPage;
     const navigation=element("div","","issueRanges");
@@ -623,13 +733,11 @@ const room = (() => {
         const label=state==="finished" ? "已读" : b.page!=null ? "第 "+((b.displayPage??b.page)+1)+" 页" :
           state==="reading" ? "在读" : b.onShelf ? "已在架" : "";
         open.dataset.state=state;
+        open.dataset.index=c.index;
         open.title=rank ? c.label+" · "+b.title : c.label;
         open.setAttribute("aria-label",rank ? c.label+"，第 "+rank+" 项，"+b.title : c.label);
         open.append(element("span",c.number+(size===5?"":" 话")+(rank?" · "+rank:""),"issueNumber"));
-        if(label){
-          open.append(element("small",label));
-          open.setAttribute("aria-description",label);
-        }
+        if(label || !illustrated)open.append(element("small",label || "未读"));
         if(c.index===index)open.setAttribute("aria-current","step");
         if(b.page!=null && b.pages>0){
           const position=(b.page+(b.imageY||0)/10000)/b.pages;
@@ -639,6 +747,7 @@ const room = (() => {
         if(illustrated && !section.hidden)bookCovers.issueArt(open,b);
         row.append(open);
       }
+      markCopies(local);
       steps?.(!section.hidden && page===start && size===5 ? shown : []);
       log?.omit(section.hidden?[]:shown,illustrated);
     }
@@ -646,10 +755,10 @@ const room = (() => {
     row.setAttribute("aria-live","polite");
     bar.append(heading);
     bar.append(locate,jumpControl(group,index),all,pick);
-    section.append(row,navigation);
+    section.append(row,navigation,homeJump(group,index,numbered));
     const overview=issueOverview(group,numbered,index);
     if(overview)section.append(overview);
-    host.append(bar,section);
+    host.append(bar,section,homeCopies(group,index,numbered,markCopies));
     if(log)host.append(log.panel,log.preview);
     layout();
   }
@@ -776,6 +885,8 @@ const room = (() => {
   }
   function recent(books, selected, first, single) {
     const host = $("lastReading");
+    stopCopies?.();
+    stopCopies=null;
     $("collectionTitle").parentElement.querySelector(".homeDownload,.chooseShelf")?.remove();
     $("homeIssues").hidden = true;
     $("homeIssues").replaceChildren();
@@ -1111,7 +1222,8 @@ const room = (() => {
       const copy=element("div","","shelfCopy");
       const actions=element("div","","firstPicks");
       if(recent?.solo){
-        // This work already has a reading card, shelf action and chapter grid.
+        if(recent.issue)return;
+        // A shared file has no unambiguous issue grid on the home page.
         const download=element("a","下载漫画","homeDownload");
         download.prepend(icon("download"));
         download.href=issueDownload(recent.group,recent.id);
