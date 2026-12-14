@@ -63,7 +63,71 @@ const bookCovers = (() => {
     },
     { rootMargin: "100px" },
   );
+  // An issue row can be replaced on every slider input. Release its URLs
+  // and cancel pending work independently of the main book cover.
+  let issueBatch;
+  function clearIssues(){
+    issueBatch?.abort();
+    issueBatch=null;
+  }
+  function issueArt(button,book){
+    issueBatch ||= new AbortController();
+    const {signal}=issueBatch;
+    const art=element("div","","issueArt jacket");
+    art.setAttribute("aria-hidden","true");
+    bookplate(art,book.id,"");
+    button.prepend(art);
+    let objectURL,timer;
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.at(-1).isIntersecting){clearTimeout(timer);return;}
+      timer=setTimeout(load,180);
+    });
+    observer.observe(art);
+    signal.addEventListener("abort",()=>{
+      clearTimeout(timer);
+      observer.disconnect();
+      if(objectURL)URL.revokeObjectURL(objectURL);
+    },{once:true});
+
+    async function load(){
+      observer.disconnect();
+      if(signal.aborted || !art.isConnected)return;
+      const cover=book.cover;
+      const pdf=book.format==="pdf" && !cover?.image;
+      const key=pdf ? "preview:"+book.id : cover?.image;
+      try{
+        let blob=key && thumbnails.get(key),id=key;
+        if(!blob){
+          if(pdf){
+            const response=await request(root+"/books/"+encodeURIComponent(book.id)+"/preview",{signal});
+            if(response.headers.get("content-type")!=="image/jpeg")return;
+            blob=await response.blob();
+          }else{
+            if(!cover?.image && !cover?.pending)return;
+            const result=await picture(book,cover,signal,false);
+            if(!result)return;
+            ({blob,id}=result);
+          }
+        }
+        if(!blob || signal.aborted || !art.isConnected)return;
+        const image=new Image();
+        image.alt="";
+        image.draggable=false;
+        image.src=objectURL=URL.createObjectURL(blob);
+        await image.decode();
+        if(signal.aborted || !art.isConnected)return;
+        remember(id,blob);
+        if(!pdf && book.cover===cover)book.cover={...cover,pending:false,image:id};
+        art.replaceChildren(image);
+      }catch{
+        // Number, progress and opening the issue never depend on its art.
+        if(objectURL)URL.revokeObjectURL(objectURL);
+      }
+    }
+  }
+
   function clearCards(signOut=false) {
+    clearIssues();
     if(signOut){thumbnails.clear();cachedBytes=0;}
     observer.disconnect();
     cards.abort();
@@ -311,5 +375,5 @@ const bookCovers = (() => {
     $("coverSave").onclick = () => action(() => save(false));
     $("coverReset").onclick = () => action(() => save(true));
   }
-  return { mount, bookplate, clearCards, open, close, init };
+  return { mount, bookplate, clearCards, issueArt, clearIssues, open, close, init };
 })();

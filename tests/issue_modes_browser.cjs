@@ -53,7 +53,7 @@ async page=>{
   await first.waitFor();
   check((await id("comicIssue").innerText()).includes("038"),"wrong paged chapter");
   await click(id("back"));
-  check((await next.innerText()).includes("下一话") && (await next.getAttribute("aria-label")).includes("39"),
+  check(await next.isVisible() && (await next.getAttribute("aria-label"))==="下一话 · 39 话",
     "wrong nearby chapter");
   await click(next);
   await first.waitFor();

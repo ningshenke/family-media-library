@@ -98,7 +98,26 @@ function reflow(lines, repeated) {
   }
   return paragraphs.join("\n");
 }
+// First-page art is ephemeral. Never run the full text/index loop for a tile.
+async function preview(doc) {
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const page = await doc.getPage(1);
+  const { width, height } = page.getViewport({ scale: 1 });
+  const scale = Math.min(256 / width, 400 / height);
+  if (!Number.isFinite(scale) || scale <= 0) throw Error("无效的图页尺寸");
+  const viewport = page.getViewport({ scale });
+  const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  await page.render({
+    canvasContext: canvas.getContext("2d"),
+    viewport,
+    background: "#ffffff",
+    annotationMode: 0,
+  }).promise;
+  process.stdout.write(canvas.toBuffer("image/jpeg", 82));
+}
+
 async function main() {
+  const thumbnail = process.argv[2] === "--preview";
   const bytes = new Uint8Array(readFileSync(0));
   const task = getDocument({
     data: bytes,
@@ -111,10 +130,12 @@ async function main() {
     standardFontDataUrl: asset("standard_fonts"),
     wasmUrl: asset("wasm"),
     verbosity: 0,
+    ...(thumbnail && { maxImageSize: 16777216, canvasMaxAreaInBytes: 67108864 }),
   });
   const doc = await task.promise;
   try {
     if (doc.numPages > 10000) throw Error("PDF 超过一万页");
+    if (thumbnail) return await preview(doc);
     const outline = [],
       todo = [...((await doc.getOutline()) || [])]
         .reverse()

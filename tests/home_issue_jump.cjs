@@ -43,7 +43,8 @@ async page=>{
   await history.filter({hasText:"下篇"}).waitFor({timeout:4500});
   if(await history.count()!==1 || await history.filter({hasText:/第00[24]话/}).count())
     throw Error("Current or nearby issue repeated in previous reads");
-  await click(panel.locator(".issueMode"));
+  await click(panel.locator(".issueSettings"));
+  await click(page.locator("#readingMenu .issueMode"));
   await click(next);
   if(!(await history.filter({hasText:"第004话"}).isVisible()))throw Error("Lost earlier issue after paging");
   await click(panel.getByRole("button",{name:"回到本话"}));

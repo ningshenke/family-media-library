@@ -1355,3 +1355,94 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #homeResume.hasBoth #homeReading #lastReading.soloSeries .readingAlternate { font-size:13px; padding:0; }
   #homeResume.hasBoth #homeReading #homeIssues:not(.issuePages) { display:none; }
 }
+
+/* A single primary action flanked by compact, labelled chapter steps.
+   Missing or ambiguous numbers keep their full warning and choice. */
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .nearbyIssues:not(:has([aria-haspopup])) {
+  grid-template-columns:46px minmax(0,1fr) 46px; gap:12px; max-width:355px;
+}
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .nearbyIssues .adjacentStep {
+  width:46px; height:46px; border:1px solid #ffffff4d; background:#102c3040;
+  justify-content:center; border-radius:50%; justify-self:start;
+}
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .adjacentStep[data-direction=next] { justify-self:end; }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .adjacentStep svg {
+  width:22px; height:22px; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round;
+}
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .adjacentStep span { display:none; }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .adjacentStep:hover { background:#ffffff38; }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .bookFoot .primary {
+  min-height:46px; border-radius:30px; font-size:16px; letter-spacing:.025em;
+}
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .bookFoot { max-width:355px; }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .bookFoot > .primary { flex:1; }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .readingPosition { width:min(355px,100%); }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .recentHead { width:min(355px,100%); }
+#homeResume:not(.mediaFirst) #lastReading.soloSeries .homeProgress { margin-bottom:8px; }
+@media(max-width:720px) and (min-height:630px) {
+  #homeResume:not(.mediaFirst) #lastReading.soloSeries {
+    padding:12px 20px 21px; row-gap:7px; column-gap:16px;
+    grid-template-columns:minmax(0,1fr) clamp(80px,25vw,118px);
+    background:linear-gradient(90deg,#071e20df,#112d2f8a 58%,transparent 98%),
+      linear-gradient(0deg,#071b21ee,transparent 75%),url(/river-evening.webp) 69% center / cover,#123236;
+  }
+  #homeResume:not(.mediaFirst) #lastReading.soloSeries .recentHead { width:100%; }
+  #homeResume:not(.mediaFirst) #lastReading.soloSeries .bookFoot { max-width:100%; margin-top:14px; }
+  #homeResume:not(.mediaFirst) #lastReading.soloSeries .nearbyIssues { max-width:none; }
+  #homeResume:not(.mediaFirst) #lastReading.soloSeries .homeProgress { margin:5px 0 0; }
+  #homeResume:not(.mediaFirst) #lastReading.soloSeries h2 { font-size:clamp(25px,7.6vw,33px); }
+}
+#home .issuePages .issuePageBar .issueSettings {
+  width:44px; color:var(--muted); margin:0 auto 0 0; border-radius:50%; padding:0;
+}
+#home .issuePages .issuePageBar h2:has(+ .issueSettings:not([hidden])) { margin-right:0; }
+#home .issuePages .issuePageBar .issueSettings svg { width:19px; height:19px; }
+#home .issuePages .issuePageBar .jumpToIssue { color:var(--muted); }
+#readingMenu button[role=switch] {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 12px;
+  text-align:left; width:100%; border:0; padding:15px 0; background:none; color:var(--ink);
+}
+#readingMenu button[role=switch]+button { border-top:1px solid var(--line); border-radius:0; }
+#readingMenu button[role=switch] strong { font-size:16px; }
+#readingMenu button[role=switch] small { color:var(--muted); font-size:13px; }
+#readingMenu button[role=switch] i { grid-area:1/2/3/3; width:42px; border-radius:20px; background:#899493; padding:3px; }
+#readingMenu button[role=switch] i::after { content:""; display:block; width:18px; height:18px; border-radius:50%; background:white; }
+#readingMenu button[aria-checked=true] i { background:var(--accent); }
+#readingMenu button[aria-checked=true] i::after { margin-left:auto; }
+#home .issuePageList.illustrated { align-items:start; gap:clamp(9px,1.4cqw,20px); }
+#home .issuePageList.illustrated button {
+  background:transparent; color:var(--ink); border:0; border-radius:9px; padding:0;
+  min-width:0; gap:6px; overflow:visible; font-size:15px; line-height:1.35; font-weight:550;
+}
+#home .issuePageList.illustrated button:hover { box-shadow:none; color:var(--accent); }
+#home .issuePageList.illustrated button[aria-current] { font-weight:700; color:var(--accent); }
+#home .issuePageList.illustrated button::after { display:none; }
+#home .issuePageList.illustrated small { display:block; color:var(--muted); line-height:1.25; margin:-3px 0 0; }
+#home .issuePageList.illustrated .issueArt {
+  position:relative; width:100%; aspect-ratio:4/5; border-radius:9px; margin:0;
+  box-shadow:0 1px 4px #06291c12; overflow:hidden; display:block; padding:0;
+}
+#home .issuePageList.illustrated .issueArt img { width:100%; height:100%; object-fit:cover; object-position:50% 18%; }
+#home .issueArt .spineTitle { display:none; }
+#home .issueArt .bookLandscape { width:100%; height:100%; }
+#home .issueArt::after {
+  position:absolute; content:""; inset:0; box-shadow:inset 0 0 0 1px #031a1b14; background:none;
+}
+#home .issuePageList.illustrated .hasPosition .issueArt::after {
+  background:linear-gradient(90deg,#51dfb0 var(--at),#081e208a var(--at)) bottom/100% 4px no-repeat;
+}
+#home .issuePageList.illustrated button:is(:hover,[aria-current]) .issueArt {
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+#home .issuePageList.illustrated button[aria-current] .issueArt::before {
+  content:""; position:absolute; z-index:1; top:0; right:7px; width:13px; height:18px;
+  background:#186552; clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%);
+}
+@container libraryHome (max-width:620px) {
+  #home .issuePageList.illustrated button { font-size:15px; }
+  #home .issuePageList.illustrated .issueArt { border-radius:7px; }
+  #home .issuePageList.illustrated { row-gap:14px; }
+}
+@container libraryHome (max-width:315px) {
+  #home .issuePageList.illustrated button { font-size:13px; }
+}

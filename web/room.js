@@ -35,6 +35,7 @@ const room = (() => {
     key: "M14 12a6 6 0 1 1-3-3L18 2h4v5h-3v3h-3Z",
     refresh: "M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5",
     exit: "M11 4H4v16h7m-1-8h11m-5-5 5 5-5 5",
+    tune: "M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0m8 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
     dots: "M5 12h.1m6.9 0h.1m6.9 0h.1",
     folder: "M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 2h20",
     order: "M7 4v16m-4-4 4 4 4-4M12 5h9m-9 5h6m-4 5h2",
@@ -328,11 +329,38 @@ const room = (() => {
     const modeKey="reader.home.issueGroups."+user.id;
     let grouped=false,starts=[],page=0,start=0,size=8;
     try{grouped=localStorage.getItem(modeKey)==="wide";}catch{}
-    const mode=button("",()=>{
-      grouped=!grouped;
-      try{localStorage.setItem(modeKey,grouped?"wide":"near");}catch{}
-      layout();
-    },"issueMode");
+    const artKey="reader.home.issueArt."+user.id;
+    let illustrated=!navigator.connection?.saveData;
+    try{
+      const choice=localStorage.getItem(artKey);
+      if(choice!==null)illustrated=choice==="on";
+    }catch{}
+    const settings=button("",()=>{
+      const menu=readingMenu("选话显示","仅影响此账号在本机的首页。");
+      function option(cls,label,hint,checked,change){
+        const control=button("",()=>{menu.close();change();layout();},cls);
+        control.setAttribute("role","switch");
+        control.setAttribute("aria-checked",String(checked));
+        control.setAttribute("aria-label",label);
+        control.append(element("strong",label),element("small",hint),element("i",""));
+        menu.append(control);
+      }
+      option("issueArtToggle","显示预览图","关闭后只显示话号和阅读状态",illustrated,()=>{
+        illustrated=!illustrated;
+        try{localStorage.setItem(artKey,illustrated?"on":"off");}catch{}
+      });
+      if(phoneIssues.matches && numbered.length>5){
+        option("issueMode","每组八话","关闭后显示当前话附近的五话",grouped,()=>{
+          grouped=!grouped;
+          try{localStorage.setItem(modeKey,grouped?"wide":"near");}catch{}
+        });
+      }
+      menu.showModal();
+    },"issueSettings");
+    settings.title="选话显示";
+    settings.setAttribute("aria-label",settings.title);
+    settings.setAttribute("aria-haspopup","dialog");
+    settings.append(icon("tune"));
     const bar=element("div","","issuePageBar");
     const heading=element("h2","");
     const toggle=button("选话",()=>{setExpanded(section.hidden,true);render();},"issueToggle");
@@ -397,9 +425,6 @@ const room = (() => {
       lastPage=starts.length-1;
       page=away==null?start:starts.findLastIndex(n=>n<=away);
       seek.max=String(lastPage);
-      mode.textContent=grouped?"附近":"分组";
-      mode.title=grouped?"显示当前话附近五话":"每组八话，拖动滑杆换组";
-      mode.setAttribute("aria-description",mode.title);
       section.classList.toggle("nearIssues",compact);
       render();
     }
@@ -411,7 +436,9 @@ const room = (() => {
       row.replaceChildren();
       const shown=numbered.slice(starts[page],starts[page+1]);
       navigation.hidden=!lastPage || (size===5 && page===start);
-      mode.hidden=section.hidden || !phoneIssues.matches || numbered.length<=5 || page!==start;
+      settings.hidden=section.hidden || page!==start;
+      bookCovers.clearIssues();
+      row.classList.toggle("illustrated",illustrated);
       const left=shown[0].number,right=shown.at(-1).number;
       const range=(left===right?left:left+"–"+right)+" 话";
       label.value=range;
@@ -440,6 +467,7 @@ const room = (() => {
           open.style.setProperty("--at",Math.max(0,Math.min(100,position*100))+"%");
           open.classList.add("hasPosition");
         }
+        if(illustrated && !section.hidden)bookCovers.issueArt(open,b);
         row.append(open);
       }
     }
@@ -464,7 +492,7 @@ const room = (() => {
     }
     row.setAttribute("aria-live","polite");
     bar.append(heading);
-    bar.append(locate,mode,jumpControl(group,index),all,pick);
+    bar.append(settings,locate,jumpControl(group,index),all,pick);
     section.append(row,navigation);
     host.append(bar,section);
     if(log)host.append(log.panel,log.preview);
@@ -530,6 +558,7 @@ const room = (() => {
         ? comicSeries.choose(group,index,{number:expected})
         : openBook(dest.book,{issue:{group,index:dest.index}}));
       item.dataset.direction=step<0?"prev":"next";
+      if(resume && !gap && !duplicate)item.classList.add("adjacentStep");
       item.title=label+" · "+number;
       item.setAttribute("aria-label",item.title);
       if(gap || duplicate)item.setAttribute("aria-haspopup","dialog");

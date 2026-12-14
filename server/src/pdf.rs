@@ -48,7 +48,7 @@ fn component() -> PathBuf {
         .unwrap_or_else(|| FsPath::new("components").join("pdf"))
 }
 
-pub fn extract(bytes: &[u8], book: &mut Book) -> Result<()> {
+fn run_pdf(bytes: &[u8], preview: bool) -> Result<std::fs::File> {
     if !bytes[..bytes.len().min(1024)]
         .windows(5)
         .any(|s| s == b"%PDF-")
@@ -70,6 +70,12 @@ pub fn extract(bytes: &[u8], book: &mut Book) -> Result<()> {
         .arg("extract.mjs")
         .current_dir(&root)
         .env_clear();
+    let (seconds, limit) = if preview {
+        cmd.arg("--preview");
+        (12, 256 * 1024)
+    } else {
+        (120, 48 * 1024 * 1024)
+    };
     for key in [
         "SystemRoot",
         "WINDIR",
@@ -88,14 +94,14 @@ pub fn extract(bytes: &[u8], book: &mut Book) -> Result<()> {
         .stdout(Stdio::from(output.try_clone()?))
         .stderr(Stdio::from(errors.try_clone()?))
         .spawn()
-        .map_err(|e| Error::internal(format!("无法启动 PDF.js 索引子进程: {e}")))?;
+        .map_err(|e| Error::internal(format!("无法启动 PDF.js 子进程: {e}")))?;
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if start.elapsed() > Duration::from_secs(120)
-            || output.metadata()?.len() > 48 * 1024 * 1024
+        if start.elapsed() > Duration::from_secs(seconds)
+            || output.metadata()?.len() > limit
             || errors.metadata()?.len() > 1024 * 1024
         {
             let _ = child.kill();
@@ -122,10 +128,15 @@ pub fn extract(bytes: &[u8], book: &mut Book) -> Result<()> {
             "PDF 无法解析，或超过索引限制"
         }));
     }
-    if output.metadata()?.len() > 48 * 1024 * 1024 {
+    if output.metadata()?.len() > limit {
         return Err(Error::bad("PDF 文字索引超过限制"));
     }
     output.rewind()?;
+    Ok(output)
+}
+
+pub fn extract(bytes: &[u8], book: &mut Book) -> Result<()> {
+    let output = run_pdf(bytes, false)?;
     let result: Extraction = serde_json::from_reader(output)
         .map_err(|_| Error::internal("PDF 索引子进程返回了无效结果"))?;
     if result.pages.is_empty() || result.pages.len() > 10000 {
@@ -160,67 +171,131 @@ struct Snapshot {
     id: String,
     path: PathBuf,
     modified: Option<SystemTime>,
+    source_size: u64,
     bytes: Bytes,
 }
 #[derive(Default)]
 pub struct Originals(Mutex<VecDeque<Snapshot>>);
 impl Originals {
     fn bytes(&self, db: &Connection, root: &FsPath, id: &str) -> Result<Bytes> {
-        let mut q = db.prepare(
-            "SELECT l.path FROM locations l JOIN pdf_books p ON p.book=l.book
-            WHERE l.book=? ORDER BY l.path",
-        )?;
         let mut cache = self.0.lock().map_err(Error::internal)?;
-        for name in q.query_map([id], |r| r.get::<_, String>(0))? {
-            let Ok(path) = root.join(name?).canonicalize() else {
-                continue;
-            };
-            if !path.starts_with(root) {
-                continue;
-            }
-            let Ok(meta) = path.metadata() else { continue };
-            let modified = meta.modified().ok();
-            if let Some(i) = cache.iter().position(|s| {
-                s.id == id
-                    && s.path == path
-                    && modified.is_some()
-                    && s.modified == modified
-                    && s.bytes.len() as u64 == meta.len()
-            }) {
-                let s = cache.remove(i).expect("position exists");
-                let bytes = s.bytes.clone();
-                cache.push_back(s);
-                return Ok(bytes);
-            }
-            let Ok(raw) = read_book(root, &path) else {
-                continue;
-            };
-            if digest(&raw) != id {
-                continue;
-            }
-            let bytes = Bytes::from(raw);
-            while cache.len() >= 3
-                || cache.iter().map(|s| s.bytes.len()).sum::<usize>() + bytes.len()
-                    > crate::format::PDF_LIMIT
-            {
-                if cache.pop_front().is_none() {
-                    break;
-                }
-            }
-            cache.push_back(Snapshot {
-                id: id.into(),
-                path,
-                modified,
-                bytes: bytes.clone(),
-            });
-            return Ok(bytes);
-        }
-        Err(Error(
-            StatusCode::NOT_FOUND,
-            "PDF 原件不可用或已变化，请重扫书库".into(),
-        ))
+        load_snapshot(db, root, id, &mut cache, false)
     }
 }
+fn load_snapshot(
+    db: &Connection,
+    root: &FsPath,
+    id: &str,
+    cache: &mut VecDeque<Snapshot>,
+    preview: bool,
+) -> Result<Bytes> {
+    let mut q = db.prepare(
+        "SELECT l.path FROM locations l JOIN pdf_books p ON p.book=l.book
+            WHERE l.book=? ORDER BY l.path",
+    )?;
+    for name in q.query_map([id], |r| r.get::<_, String>(0))? {
+        let Ok(path) = root.join(name?).canonicalize() else {
+            continue;
+        };
+        if !path.starts_with(root) {
+            continue;
+        }
+        let Ok(meta) = path.metadata() else { continue };
+        let modified = meta.modified().ok();
+        if let Some(i) = cache.iter().position(|s| {
+            s.id == id
+                && s.path == path
+                && modified.is_some()
+                && s.modified == modified
+                && s.source_size == meta.len()
+        }) {
+            let s = cache.remove(i).expect("position exists");
+            let bytes = s.bytes.clone();
+            cache.push_back(s);
+            return Ok(bytes);
+        }
+        if preview && meta.len() > 96 * 1024 * 1024 {
+            continue;
+        }
+        let Ok(raw) = read_book(root, &path) else {
+            continue;
+        };
+        if digest(&raw) != id {
+            continue;
+        }
+        let bytes = if preview {
+            render_preview(raw)?
+        } else {
+            Bytes::from(raw)
+        };
+        let (count, capacity) = if preview {
+            (96, 8 * 1024 * 1024)
+        } else {
+            (3, crate::format::PDF_LIMIT)
+        };
+        while cache.len() >= count
+            || cache.iter().map(|s| s.bytes.len()).sum::<usize>() + bytes.len() > capacity
+        {
+            if cache.pop_front().is_none() {
+                break;
+            }
+        }
+        cache.push_back(Snapshot {
+            id: id.into(),
+            path,
+            modified,
+            source_size: meta.len(),
+            bytes: bytes.clone(),
+        });
+        return Ok(bytes);
+    }
+    Err(Error(
+        StatusCode::NOT_FOUND,
+        "PDF 原件不可用或已变化，请重扫书库".into(),
+    ))
+}
+
+#[derive(Default)]
+pub(crate) struct Previews(VecDeque<Snapshot>);
+
+// Loading the full PDFs for an eight-issue row would evict the reader's active
+// documents. Keep only small JPEGs here, keyed by content and source metadata.
+fn render_preview(raw: Vec<u8>) -> Result<Bytes> {
+    let mut jpeg = Vec::new();
+    run_pdf(&raw, true)?.read_to_end(&mut jpeg)?;
+    if !jpeg.starts_with(&[0xff, 0xd8]) || !jpeg.ends_with(&[0xff, 0xd9]) {
+        return Err(Error::bad("无法生成图页预览"));
+    }
+    Ok(jpeg.into())
+}
+
+pub async fn preview(
+    State(store): State<Store>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let key = session(&headers)?;
+    let root = store.books.clone();
+    // One preview subprocess at a time. A dropped request waiting in the
+    // queue costs no worker, and a running job owns its permit until exit.
+    let mut previews = store.pdf_previews.clone().lock_owned().await;
+    let data = store
+        .work(move |db| {
+            let uid = user(db, &key)?.id;
+            crate::library::available(db, uid, &id)?;
+            let bytes = load_snapshot(db, &root, &id, &mut previews.0, true)?;
+            crate::library::available(db, user(db, &key)?.id, &id)?;
+            Ok(bytes)
+        })
+        .await?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, "image/jpeg")
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(data))
+        .map_err(Error::internal)
+}
+
 pub async fn content(
     State(store): State<Store>,
     Path(id): Path<String>,

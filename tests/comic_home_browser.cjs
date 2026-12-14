@@ -41,6 +41,7 @@ async page=>{
   const labels=()=>$(".issuePageList button").evaluateAll(nodes=>nodes.map(n=>n.getAttribute("aria-label")));
   const near=["第036话","第037话","第038话","第039话","第040话"];
   check((await labels()).join()===near.join() && await $(".issueRanges").isHidden(),"not centered on latest issue");
+  await $(".issueSettings").click();await idle();
   await $(".issueMode").click();await idle();
   check((await labels()).length===8 && await $(".issueRanges").isVisible(),"cannot show grouped shortcuts");
   await $(".issueRanges [aria-label=下一组选话]").click();
@@ -69,6 +70,7 @@ async page=>{
   check(await grid.isVisible() && await $(".issuePageList [aria-current]").getAttribute("aria-label")==="第038话",
     "reopening grid lost location");
   check((await labels()).length===8,"member group preference lost");
+  await $(".issueSettings").click();await idle();
   await $(".issueMode").click();await idle();
   check((await labels()).join()===near.join(),"nearby mode did not return to saved file");
   return {comicHomeOK:true};

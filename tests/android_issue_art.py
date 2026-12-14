@@ -1,0 +1,61 @@
+"""Exercise the chapter display on a dedicated portrait Android emulator."""
+import argparse
+from pathlib import Path
+import secrets
+import tempfile
+from urllib.parse import urlsplit
+
+from android_comic_release import controls, sign_in, wait_for
+from android_session import enter_room, install_emulator_apk, tap_control
+from notebook import Client
+from windows_comic_upgrade import windows_host
+from windows_issue_art import volumes
+
+
+def exercise(root, args):
+    adb = install_emulator_apk(args)
+    volumes(root)
+    with windows_host(root, args.host, setup=True) as (guest, code):
+        origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
+        account = dict(name="mobile", password=secrets.token_hex(10))
+        client = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
+        assert not client.call("/books/scan", "POST", timeout=90)["failed"]
+        chapters = client.call("/comic-series")[0]["chapters"]
+        path = "/books/" + chapters[5]["book"]
+        client.call(path+"/progress", "PUT", dict(page=0, imageY=1500, revision=0))
+        enter_room(adb, origin)
+        sign_in(adb, account)
+
+        def find(text):
+            return any(text in n.get("text", "") for n in controls(adb))
+
+        def tap(text):
+            tap_control(adb, "text", text)
+
+        tap("选话显示")
+        wait_for(lambda: find("每组八话"), "display controls")
+        tap("每组八话")
+        wait_for(lambda: find("下一组选话"), "group controls")
+        tap("选话显示")
+        tap("显示预览图")
+        enter_room(adb, origin)
+        wait_for(lambda: find("下一组选话"), "grouped display after restart")
+        assert client.call(path)["revision"] == 1
+        tap("选话显示")
+        tap("显示预览图")
+        tap("继续阅读")
+        wait_for(lambda: find("单页"), "continue strip")
+        assert client.call(path)["imageY"] == 1500
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: find("选话显示"), "back on home")
+        print("PASS APK display controls, cold restart, original PDF anchor and Back")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--serial", required=True, help="Disposable Android emulator serial")
+    parser.add_argument("--adb", default="adb")
+    with tempfile.TemporaryDirectory() as directory:
+        exercise(Path(directory).resolve(), parser.parse_args())
