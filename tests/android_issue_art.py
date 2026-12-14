@@ -43,6 +43,15 @@ def exercise(root, args):
         assert client.call(path)["revision"] == 1
         tap("选话显示")
         tap("显示预览图")
+        tap("选话，共 11 话")
+        wait_for(lambda: find("定位上次"), "full directory")
+        tap("分话预览")
+        tap("分话预览")
+        tap("定位上次")
+        wait_for(lambda: find("上次") and find("第006话"), "current issue")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: find("选话显示") and not find("定位上次"), "directory Back")
+        assert client.call(path)["revision"] == 1
         tap("继续阅读")
         wait_for(lambda: find("单页"), "continue strip")
         assert client.call(path)["imageY"] == 1500

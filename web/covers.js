@@ -63,67 +63,107 @@ const bookCovers = (() => {
     },
     { rootMargin: "100px" },
   );
-  // An issue row can be replaced on every slider input. Release its URLs
-  // and cancel pending work independently of the main book cover.
+  // The home strip and the directory have separate lifetimes. Each keeps
+  // just the visible, settled thumbnails decoded, sharing the blob LRU.
   let issueBatch;
   function clearIssues(){
-    issueBatch?.abort();
+    issueBatch?.clear();
     issueBatch=null;
   }
   function issueArt(button,book){
-    issueBatch ||= new AbortController();
-    const {signal}=issueBatch;
-    const art=element("div","","issueArt jacket");
-    art.setAttribute("aria-hidden","true");
-    bookplate(art,book.id,"");
-    button.prepend(art);
-    let objectURL,timer;
-    const observer=new IntersectionObserver(entries=>{
-      if(!entries.at(-1).isIntersecting){clearTimeout(timer);return;}
-      timer=setTimeout(load,180);
-    });
-    observer.observe(art);
-    signal.addEventListener("abort",()=>{
-      clearTimeout(timer);
-      observer.disconnect();
-      if(objectURL)URL.revokeObjectURL(objectURL);
-    },{once:true});
+    (issueBatch ||= issueGallery()).add(button,book);
+  }
 
-    async function load(){
-      observer.disconnect();
-      if(signal.aborted || !art.isConnected)return;
-      const cover=book.cover;
-      const pdf=book.format==="pdf" && !cover?.image;
-      const key=pdf ? "preview:"+book.id : cover?.image;
-      try{
-        let blob=key && thumbnails.get(key),id=key;
-        if(!blob){
-          if(pdf){
-            const response=await request(root+"/books/"+encodeURIComponent(book.id)+"/preview",{signal});
-            if(response.headers.get("content-type")!=="image/jpeg")return;
-            blob=await response.blob();
-          }else{
-            if(!cover?.image && !cover?.pending)return;
-            const result=await picture(book,cover,signal,false);
-            if(!result)return;
-            ({blob,id}=result);
-          }
-        }
-        if(!blob || signal.aborted || !art.isConnected)return;
-        const image=new Image();
-        image.alt="";
-        image.draggable=false;
-        image.src=objectURL=URL.createObjectURL(blob);
-        await image.decode();
-        if(signal.aborted || !art.isConnected)return;
-        remember(id,blob);
-        if(!pdf && book.cover===cover)book.cover={...cover,pending:false,image:id};
-        art.replaceChildren(image);
-      }catch{
-        // Number, progress and opening the issue never depend on its art.
-        if(objectURL)URL.revokeObjectURL(objectURL);
+  async function issuePicture(book,signal){
+    const cover=book.cover;
+    const pdf=book.format==="pdf" && !cover?.image;
+    if(!pdf)return cover?.image || cover?.pending ? picture(book,cover,signal,false) : null;
+    const id="preview:"+book.id;
+    if(thumbnails.has(id))return {blob:thumbnails.get(id),id};
+    const response=await request(root+"/books/"+encodeURIComponent(book.id)+"/preview",{signal});
+    if(response.headers.get("content-type")!=="image/jpeg")return null;
+    return {blob:await response.blob(),id};
+  }
+
+  function issueGallery(viewport=null){
+    const entries=new Map(),waiting=new Set();
+    let active=0, timer;
+    const observer=new IntersectionObserver(changes=>{
+      for(const change of changes){
+        const entry=entries.get(change.target);
+        if(!entry)continue;
+        if(change.intersectionRatio<.01)release(entry);
+        else if(!entry.load)waiting.add(entry);
+      }
+      // A fling across a long range should not start work on passing tiles.
+      clearTimeout(timer);
+      timer=setTimeout(()=>{timer=null;pump();},180);
+    },{root:viewport,threshold:.01});
+
+    function add(button,book){
+      const art=element("div","","issueArt jacket");
+      art.setAttribute("aria-hidden","true");
+      bookplate(art,book.id,"");
+      button.prepend(art);
+      entries.set(art,{art,book});
+      observer.observe(art);
+    }
+    function release(entry){
+      waiting.delete(entry);
+      entry.load?.abort();
+      entry.load=null;
+      if(entry.url){
+        URL.revokeObjectURL(entry.url);
+        entry.url=null;
+        entry.art.querySelector("img")?.remove();
       }
     }
+    function clear(){
+      clearTimeout(timer);
+      observer.disconnect();
+      for(const entry of entries.values())release(entry);
+      entries.clear();
+    }
+    function pump(){
+      if(timer || !waiting.size)return;
+      const center=viewport ? viewport.getBoundingClientRect().top+viewport.clientHeight/2 : 0;
+      const distance=({art})=>Math.abs(art.getBoundingClientRect().top+art.clientHeight/2-center);
+      const queue=[...waiting];
+      if(viewport)queue.sort((a,b)=>distance(a)-distance(b));
+      for(const entry of queue){
+        if(active>=2)break;
+        waiting.delete(entry);
+        if(!entry.art.isConnected)continue;
+        active++;
+        const ctrl=entry.load=new AbortController();
+        load(entry,ctrl.signal).finally(()=>{active--;pump();});
+      }
+    }
+    async function load(entry,signal){
+      const {art,book}=entry,cover=book.cover;
+      try{
+        const data=await issuePicture(book,signal);
+        if(!data || signal.aborted || !art.isConnected)return;
+        const image=new Image();
+        image.className="bookCover";
+        image.alt="";
+        image.draggable=false;
+        image.src=entry.url=URL.createObjectURL(data.blob);
+        await image.decode();
+        if(signal.aborted || !art.isConnected)return;
+        remember(data.id,data.blob);
+        if(cover?.pending && book.cover===cover && book.format!=="pdf")
+          book.cover={...cover,pending:false,image:data.id};
+        art.append(image);
+      }catch{
+        // Leave the numbered tile and its local fallback available.
+        if(!signal.aborted && entry.url){
+          URL.revokeObjectURL(entry.url);
+          entry.url=null;
+        }
+      }
+    }
+    return {add,clear};
   }
 
   function clearCards(signOut=false) {
@@ -134,23 +174,6 @@ const bookCovers = (() => {
     cards = new AbortController();
     for (const url of urls) URL.revokeObjectURL(url);
     urls.clear();
-  }
-  async function pdfCover(book, signal) {
-    const id = "pdf:" + book.id;
-    if (thumbnails.has(id)) return {blob:thumbnails.get(id)};
-    // Keep automatic previews bounded. Pass local bytes to PDF.js so a card
-    // leaving the viewport never tears down a worker during range setup.
-    const url = root + "/books/" + encodeURIComponent(book.id) + "/content";
-    const meta = await request(url, {method:"HEAD", signal});
-    const length = Number(meta.headers.get("content-length"));
-    if (!length || length > 4 * 1024 * 1024) return null;
-    const response = await request(url, {signal});
-    const data = await response.arrayBuffer();
-    const lib = await pdfEngine();
-    if (signal.aborted) return null;
-    const blob=await comicPdfCover(data,lib,signal);
-    if(!blob || signal.aborted)return null;
-    return {blob};
   }
   // The fallback is local to the view. A renamed file keeps its palette,
   // and neither the server's cover record nor the original book changes.
@@ -216,7 +239,9 @@ const bookCovers = (() => {
     card.loadCover = async () => {
       try {
         if (signal.aborted || !card.isConnected) return;
-        const got = fromPdf ? await pdfCover(book, signal) : await picture(book, cover, signal, false);
+        // A separate 封面.pdf is also just a preview. Never fetch its
+        // document bytes to show a thumbnail on home or in the directory.
+        const got = fromPdf ? await issuePicture(book,signal) : await picture(book, cover, signal, false);
         if (signal.aborted || !card.isConnected) return;
         if (got) {
           const url = URL.createObjectURL(got.blob);
@@ -231,7 +256,7 @@ const bookCovers = (() => {
             throw error;
           }
           if (signal.aborted || !urls.has(url) || !card.isConnected) return;
-          remember(fromPdf ? "pdf:" + book.id : got.id, got.blob);
+          remember(got.id,got.blob);
           img.hidden = false;
         }
         if (!fromPdf && book.cover === cover)
@@ -375,5 +400,5 @@ const bookCovers = (() => {
     $("coverSave").onclick = () => action(() => save(false));
     $("coverReset").onclick = () => action(() => save(true));
   }
-  return { mount, bookplate, clearCards, issueArt, clearIssues, open, close, init };
+  return { mount, bookplate, clearCards, issueArt, issueGallery, clearIssues, open, close, init };
 })();

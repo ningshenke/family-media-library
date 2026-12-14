@@ -45,10 +45,15 @@ function issueDownload(group,id){
 // All entry points use the original chapter indices. Ranges and order are
 // presentation choices and never change the order used by the reader.
 const issueBrowser = (() => {
-  let releaseCover,loading,onVisible,metadata,resize;
+  let releaseCover,loading,onVisible,metadata,resize,gallery;
+  function releaseGallery(){
+    gallery?.clear();
+    gallery=null;
+  }
   function close() {
     const dialog = $("issueBrowser");
     if (dialog.open) dialog.close();
+    releaseGallery();
     resize?.disconnect();
     resize=null;
     loading?.abort();
@@ -79,6 +84,13 @@ const issueBrowser = (() => {
     const at = inReader ? page : current.book.page;
     const title = group.folder.split("/").at(-1);
     const numbered = chapters.filter(c=>c.number!==null);
+    const totals=new Map(),ranks=new Map();
+    // Keep copy numbers stable when reversing or filtering a range.
+    for(const c of numbered){
+      const rank=(totals.get(c.number) || 0)+1;
+      totals.set(c.number,rank);
+      ranks.set(c,rank);
+    }
     const cover = chapters.find(c=>c.number===null);
     let mode="auto";
     const open = i => {
@@ -159,7 +171,18 @@ const issueBrowser = (() => {
       arrange();
     },"quiet");
     order.setAttribute("title","切换正序和倒序");
-    controls.append(headingLabel,all,locate,order);
+    // Default to the home preference, but allow a dense directory with
+    // illustrated home shortcuts (and the reverse) on the same device.
+    const artKey="reader.directory.issueArt."+user.id;
+    let illustrated=!navigator.connection?.saveData;
+    try{
+      const preference=localStorage.getItem(artKey) ?? localStorage.getItem("reader.home.issueArt."+user.id);
+      if(preference!==null)illustrated=preference==="on";
+    }catch{}
+    const preview=button("预览",toggleArt,"directoryArt");
+    preview.prepend(room.icon("grid"));
+    preview.setAttribute("aria-label","分话预览");
+    controls.append(headingLabel,all,locate,order,preview);
     const tabs = element("div","","issueTabs");
     tabs.setAttribute("role","group");
     tabs.setAttribute("aria-label","章节范围");
@@ -229,6 +252,9 @@ const issueBrowser = (() => {
         offer([...numbered].reverse().find(c=>c.number<value)?.number);
         offer(numbered.find(c=>c.number>value)?.number);
       }
+      releaseGallery();
+      preview.disabled=true;
+      grid.classList.remove("withArt");
       grid.setAttribute("aria-label","可选分话");
       grid.replaceChildren(candidates);
       grid.scrollTop=0;
@@ -291,9 +317,9 @@ const issueBrowser = (() => {
       const status=tile.querySelector("small");
       status.replaceChildren();
       if(local){
-        tile.title="本机已下载";
         status.append(room.icon("download"));
-      }else tile.removeAttribute("title");
+      }
+      tile.title=[tile.dataset.copy,local && "本机已下载"].filter(Boolean).join(" · ");
       status.append(tile.dataset.status);
       status.hidden=!local && !tile.dataset.status;
     }
@@ -341,6 +367,9 @@ const issueBrowser = (() => {
       tabs.replaceChildren(...ranges.map(({label},n)=>button(label,()=>render(n))));
       message.textContent="";
       if(!items.length){
+        releaseGallery();
+        preview.disabled=true;
+        grid.classList.remove("withArt");
         grid.setAttribute("aria-label","章节");
         const empty=element("div","","noIssues");
         const label=options.find(([key])=>key===filter)[1];
@@ -356,13 +385,53 @@ const issueBrowser = (() => {
       const n=ranges.findIndex(range=>range.entries.some(c=>c.index===target));
       render(Math.max(0,n),target);
     }
+    function center(tile){
+      const space=grid.clientHeight-tile.offsetHeight;
+      // When two preview rows fit on a short phone, align the selected
+      // row at the top instead of cutting two adjacent rows in half.
+      grid.scrollTop=tile.offsetTop-(illustrated && space>tile.offsetHeight && space<2*tile.offsetHeight ? 8 : space/2);
+    }
+    function decorate(){
+      preview.disabled=false;
+      preview.setAttribute("aria-pressed",String(illustrated));
+      preview.title=illustrated?"关闭预览，只看话号":"显示分话预览";
+      grid.classList.toggle("withArt",illustrated);
+      if(illustrated){
+        gallery=bookCovers.issueGallery(grid);
+        for(const tile of grid.querySelectorAll("button[data-index]"))
+          gallery.add(tile,chapters[Number(tile.dataset.index)].book);
+      }
+    }
+    function middleTile(){
+      const mid=grid.scrollTop+grid.clientHeight/2;
+      let closest, distance=Infinity;
+      for(const tile of grid.querySelectorAll("button[data-index]")){
+        const gap=Math.abs(tile.offsetTop+tile.offsetHeight/2-mid);
+        if(gap<distance){closest=tile;distance=gap;}
+      }
+      return closest;
+    }
+    function toggleArt(){
+      // Keep the user's place when switching between a scrollable gallery
+      // and a number grid that can fit an entire range without scrolling.
+      const target=anchor && grid.contains(anchor) && anchor.offsetTop>=grid.scrollTop &&
+        anchor.offsetTop+anchor.offsetHeight<=grid.scrollTop+grid.clientHeight ? anchor : middleTile();
+      illustrated=!illustrated;
+      try{localStorage.setItem(artKey,illustrated?"on":"off");}catch{}
+      releaseGallery();
+      for(const art of grid.querySelectorAll(".issueArt"))art.remove();
+      decorate();
+      if(target){anchor=target;manual=false;center(target);}
+    }
     function render(n,target) {
+      releaseGallery();
       message.textContent="";
       for (const [i,tab] of [...tabs.children].entries()) tab.setAttribute("aria-pressed",String(i===n));
       const tab = tabs.children[n];
       tabs.scrollLeft = tab.offsetLeft-(tabs.clientWidth-tab.offsetWidth)/2;
       grid.setAttribute("aria-label",tabs.hidden ? "章节" : "第 "+tab.textContent+" 话");
-      grid.replaceChildren(...ranges[n].entries.map(c=>{
+      const entries=ranges[n].entries;
+      grid.replaceChildren(...entries.map(c=>{
         const here = c.index===index && (at!=null || inReader);
         const position = here ? at : c.book.page;
         const state = description(c.book,position);
@@ -371,31 +440,45 @@ const issueBrowser = (() => {
         tile.dataset.index = c.index;
         tile.dataset.number = c.number ?? "";
         const name = c.label.replace(/^第\s*0*(\d+)\s*[話话回]/,"第 $1 话");
-        tile.append(element("span",name));
+        const duplicate=totals.get(c.number)>1;
+        const caption=duplicate ? "第 "+c.number+" 话 · "+ranks.get(c) : name;
+        tile.append(element("span",caption,"issueName"));
+        if(duplicate)tile.dataset.copy=c.book.title;
+        if(position!=null && c.book.pages>0){
+          const within=here && inReader ? 0 : (c.book.imageY || 0)/10000;
+          const value=Math.max(0,Math.min(1,(position+within)/c.book.pages));
+          tile.dataset.position="";
+          tile.style.setProperty("--read",value*100+"%");
+        }
         tile.dataset.status=status;
         tile.append(element("small",""));
         if (here) tile.setAttribute("aria-current","step");
         if (state==="已读") tile.dataset.finished = "true";
-        tile.dataset.name=[c.label,c.book.pages+" 页",here && status,state || "未读"].filter(Boolean).join("，");
+        tile.dataset.name=[c.label,duplicate && ("第 "+ranks.get(c)+" 份 · "+c.book.title),c.book.pages+" 页",here && status,state || "未读"].filter(Boolean).join("，");
         markCopy(tile,c);
         return tile;
       }));
+      decorate();
+      anchor=null;
+      manual=false;
       grid.scrollTop=0;
       if (target===undefined) return;
       const selected = grid.querySelector('[data-index="'+target+'"]') ?? top.querySelector(".jacket");
       selected.focus({preventScroll:true});
-      if (grid.contains(selected)) grid.scrollTop = selected.offsetTop-(grid.clientHeight-selected.offsetHeight)/2;
+      if (grid.contains(selected)){anchor=selected;center(selected);}
     }
-    // A narrower grid can move the focused issue several rows down. Only
-    // follow the active tile, and leave manual scrolling and lookups alone.
-    let follow=true;
-    for(const type of ["wheel","touchmove","pointerdown"])grid.addEventListener(type,()=>{follow=false;},{passive:true});
-    grid.addEventListener("focusin",()=>{follow=true;});
+    // Follow keyboard focus until the reader scrolls by hand. Preserve that
+    // row instead of snapping back to the last read issue on rotation.
+    let manual=false,anchor=null;
+    for(const type of ["wheel","touchmove","pointerdown"])
+      grid.addEventListener(type,()=>{manual=true;},{passive:true});
+    grid.addEventListener("scroll",()=>{if(manual)anchor=middleTile();},{passive:true});
+    grid.addEventListener("focusin",event=>{
+      manual=false;
+      anchor=event.target.closest("button[data-index]");
+    });
     resize=new ResizeObserver(()=>{
-      const tile=document.activeElement;
-      if(!follow || !tile || !grid.contains(tile) || !tile.hasAttribute("data-index"))return;
-      if(tile.offsetTop<grid.scrollTop || tile.offsetTop+tile.offsetHeight>grid.scrollTop+grid.clientHeight)
-        grid.scrollTop=tile.offsetTop-(grid.clientHeight-tile.offsetHeight)/2;
+      if(anchor && grid.contains(anchor))center(anchor);
     });
     resize.observe(grid);
     arrange(index);

@@ -39,6 +39,11 @@ def exercise(root, host):
         admin.call(path(38)+"/progress", "PUT", dict(page=1, revision=0, imageY=3250))
         admin.call("/users", "POST", dict(login, name="新成员"))
         with browser_session(guest.base, root, login["password"]) as run:
+            result = run(Path(__file__).with_name("directory_art.cjs"))
+            assert "directoryArtOK" in result.split("### Ran Playwright code")[0]
+        assert [admin.call(path(i))["revision"] for i in (25, 38, 48, 71, 72)] == [0, 1, 0, 0, 0]
+        print("PASS responsive directory, manual scroll, copy labels and isolated preferences", flush=True)
+        with browser_session(guest.base, root, login["password"]) as run:
             result = run(Path(__file__).with_name("comic_home_browser.cjs"))
             assert "comicHomeOK" in result.split("### Ran Playwright code")[0]
         print("PASS compact controls, position details, folded directory per account and direct jump")

@@ -45,6 +45,20 @@ async page=>{
   check(!(await art().count()) && await find("#homeIssueGrid").isHidden(),"fold kept previews");
   await click(".issueToggle");
   await art().nth(4).waitFor();
+  // The open directory shares cached bytes, but owns independent object
+  // URLs. Turning it off must not remove shortcuts from the page beneath.
+  await page.unroute(slow);
+  await click("#homeIssues .homePick");
+  const directory=find("#issueBrowser .issueTiles");
+  await directory.locator('[aria-current] img').waitFor();
+  await directory.locator('[data-number="1"] img').waitFor();
+  const url=await directory.locator('[aria-current] img').getAttribute("src");
+  check(!whole.length && url.startsWith("blob:"),"full file instead of JPEG preview");
+  await click("#issueBrowser .directoryArt");
+  check(!await directory.locator(".issueArt").count(),"disabled previews retained");
+  check(await page.evaluate(src=>fetch(src).then(()=>false,()=>true),url),"stale object URL");
+  await click("#issueBrowser .issueClose");
+  check(await art().count()===5,"closing directory disturbed home");
   const requests=previews.length;
   await click(".issueSettings");await click(".issueArtToggle");
   check(await art().count()===0 && await tiles.count()===5,"opt out");

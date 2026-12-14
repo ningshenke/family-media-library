@@ -34,14 +34,39 @@ def exercise(directory, args):
             client.call(path[i]+"/progress", "PUT", dict(page=1, revision=0))
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, account)
-        wait_for(lambda: visible("第038话") and visible("分组"), "nearby issues")
+        wait_for(lambda: visible("第038话") and visible("选话显示"), "nearby issues")
         assert not slider() and visible("第036话") and visible("第040话") and not visible("第041话")
-        tap_control(adb, "text", "分组")
+        tap_control(adb, "text", "选话，共 136 话")
+        wait_for(lambda: visible("分话预览"), "directory display control")
+        tap_control(adb, "text", "121–136")
+        tap_control(adb, "text", "分话预览")
+        tap_control(adb, "text", "分话预览")
+        tap_control(adb, "text", "定位上次")
+        wait_for(lambda: any("第038话" in n.get("text", "") and "上次" in n.get("text", "")
+                             for n in controls(adb)), "saved tile after changing range and view")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: visible("第038话"), "return from full directory")
+        assert client.call(path[38])["revision"] == 1 and client.call(path[136])["revision"] == 0
+        print("PASS preview toggle, last range, locate and Back in 136-issue directory", flush=True)
+        tap_control(adb, "text", "选话显示")
+        tap_control(adb, "text", "每组八话")
         wait_for(slider, "visible issue slider")
         tap_control(adb, "text", "选话")
         wait_for(lambda: not slider() and visible("跳话"), "folded grid keeps jump")
         tap_control(adb, "text", "选话")
         wait_for(slider, "expanded grid")
+        # Eight illustrated shortcuts occupy two rows. The accessibility
+        # tree also reports the part of the slider behind the bottom rail.
+        def bounds(name):
+            item = next(n for n in controls(adb) if n.get("text") == name)
+            return tuple(map(int, re.findall(r"\d+", item.get("bounds"))))
+
+        rail = bounds("首页")[1]
+        if int(re.findall(r"\d+", slider())[3]) >= rail:
+            left, top, right, bottom = bounds("第036话")
+            x, y = str((left + right) // 2), (top + bottom) // 2
+            adb("shell", "input", "swipe", x, str(y), x, str(y - rail // 3), "600")
+            wait_for(lambda: int(re.findall(r"\d+", slider())[3]) < rail, "unobscured slider")
 
         def swipe_group(number, direction):
             label = f"第{number:03}话"
@@ -60,7 +85,9 @@ def exercise(directory, args):
         adb("shell", "input", "swipe", str(x1+(x2-x1)//4), y, str(x2-1), y, "850")
         wait_for(lambda: visible("第136话"), "last issue after horizontal drag")
         swipe_group(134, -1)
-        assert visible("第136话") and client.call(path[134])["revision"] == 0
+        wait_for(lambda: visible("第136话"), "remain in final group after boundary swipe")
+        assert client.call(path[134])["revision"] == 0
+        print("PASS eight-issue grid, slider drag to last group and no accidental open", flush=True)
         assert client.call(path[38])["revision"] == 1 and client.call(path[136])["revision"] == 0
         tap_control(adb, "text", "回到本话")
         wait_for(lambda: visible("第037话"), "restore active group")

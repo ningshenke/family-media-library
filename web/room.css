@@ -728,6 +728,99 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
   .issueActions,.issueFind,.issueTabs { padding-block:2px; }
   .issueTiles { padding-block:6px; }
 }
+/* Keep the text controls reachable when a shelf filter also offers
+   “view full series”. Artwork is an optional presentation of the same tiles. */
+.issueActions .directoryArt {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:42px;
+  font-size:14px; font-weight:600; background:none; border:0; border-radius:12px;
+}
+.directoryArt svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.8; fill:none; }
+.issueActions .directoryArt[aria-pressed=true] { background:#e1f0ea; color:#115b4b; }
+.issueActions .directoryArt:hover { background:#d7ebe2; }
+.issueTiles.withArt { grid-auto-rows:max-content; gap:15px 12px; padding-block:14px 18px; }
+.issueTiles.withArt button[data-index] {
+  min-width:0; display:grid; align-content:start; justify-items:stretch; gap:6px; container-type:inline-size;
+  grid-template-columns:minmax(0,1fr); align-items:center;
+  padding:0; background:none; border:0; border-radius:9px;
+  color:var(--ink); font-weight:550; font-size:14px; box-shadow:none;
+}
+.issueTiles.withArt .issueArt {
+  margin:0; width:100%; aspect-ratio:auto; height:min(88px,102cqw); border-radius:8px; box-shadow:0 1px 3px #0b302216;
+}
+.issueTiles.withArt .issueArt img.bookCover {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 16%;
+}
+.issueTiles .issueArt .bookLandscape { width:100%; height:100%; stroke:none; fill:currentColor; }
+.issueTiles .issueArt::after { background:none; box-shadow:inset 0 0 0 1px #10271b17; }
+.issueTiles [data-position] .issueArt::after {
+  background:linear-gradient(90deg,#67e6c0 var(--read),#061c2080 var(--read)) bottom/100% 4px no-repeat;
+}
+.issueTiles.withArt .issueName { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.issueTiles.withArt [data-index] small {
+  position:absolute; top:4px; left:4px; max-width:calc(100% - 8px);
+  color:white; background:#0a2124c9; border-radius:5px; padding:3px 5px;
+  font-weight:550; font-size:12px; line-height:1.25;
+}
+.issueTiles.withArt [data-finished] small { background:#233936dc; }
+.issueTiles.withArt [aria-current] small { background:#106554; color:#fff3cb; }
+.issueTiles.withArt :is([aria-current],button:hover) .issueArt {
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+.issueTiles.withArt :is([aria-current],button:hover) .issueName { color:var(--accent); font-weight:700; }
+.issueTiles.withArt button:focus-visible { outline-offset:4px; }
+@media (min-width:900px) and (min-height:560px) {
+  #issueBrowser.manyIssues:has(.directoryArt[aria-pressed=true]) { height:min(792px,94dvh); }
+}
+/* The long directory has a definite height. Size preview rows to the
+   space between filters and jump controls, including two-line ranges. */
+@media (max-width:640px) and (min-height:531px) {
+  #issueBrowser.manyIssues .issueTiles.withArt { container:issues / size; padding-block:8px; row-gap:10px; }
+  #issueBrowser.manyIssues .issueTiles.withArt .issueArt { height:clamp(52px,calc((100cqh - 12px)/2 - 25px),110px); }
+  @container issues (min-height:290px) {
+    #issueBrowser.manyIssues .issueTiles.withArt .issueArt { height:min(111cqw,calc((100cqh - 22px)/3 - 25px)); }
+  }
+}
+@media (max-width:640px) and (min-height:720px) {
+  #issueBrowser .issueHero { grid-template-columns:75px minmax(0,1fr); padding-block:11px; }
+  .issuePoint { gap:4px; margin-bottom:8px; }
+  .issueInfo > p { margin-block:2px 5px; }
+}
+@media (max-width:720px) {
+  .issueActions button { min-height:42px; font-size:14px; padding-inline:7px; white-space:nowrap; }
+  .issueTiles.withArt { gap:13px 9px; padding-block:11px 14px; }
+  .issueTiles.withArt .issueArt { height:min(103px,106cqw); }
+}
+@media (max-width:435px) {
+  .issueActions h3:has(+button:not([hidden])) { display:none; }
+  .issueActions h3 + button:not([hidden]) { margin-right:auto; }
+}
+@media (max-width:355px) {
+  .issueActions button { padding-inline:4px; }
+  .issueActions .directoryArt { gap:3px; }
+}
+@media (max-width:720px) and (min-height:531px) and (max-height:719px) {
+  #issueBrowser .issueHero { grid-template-columns:54px minmax(0,1fr); gap:9px; padding-block:9px; }
+  .issueInfo h2 { font-size:17px; -webkit-line-clamp:1; }
+  .issueInfo > p,.issuePoint progress { display:none; }
+  .issuePoint { margin:5px 0 8px; }
+  .issueTiles.withArt .issueArt { height:min(72px,78cqw); }
+}
+@media (max-height:530px) {
+  .issueTiles.withArt {
+    grid-template-columns:repeat(auto-fit,minmax(min(147px,100%),1fr)); gap:8px; padding-block:6px;
+  }
+  .issueTiles.withArt button[data-index] {
+    grid-template-columns:44px minmax(0,1fr); align-content:center;
+    text-align:left; gap:2px 8px; min-height:48px;
+  }
+  .issueTiles.withArt .issueArt { grid-row:1/span 2; height:44px; }
+  .issueTiles.withArt .issueName { align-self:end; }
+  .issueTiles.withArt [data-index] small {
+    position:static; background:transparent; color:var(--accent); padding:0; max-width:100%; align-self:start;
+  }
+  .issueTiles.withArt button:has(small[hidden]) .issueName { grid-row:1/span 2; align-self:center; }
+}
+
 #comicIssueBar { min-width:0; }
 #comicIssue { max-width:100%; }
 #comicIssue span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
