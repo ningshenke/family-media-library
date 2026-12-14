@@ -638,65 +638,104 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
   #home .issuePageBar .issuePicker svg { display:none; }
 }
 
-/* Reading is the primary activity here. In a mixed library the existing
-   side-by-side reading and playback cards keep their compact layout. */
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading {
-  --tone:#88e5c3;
+/* The reading banner owns the first row when reading was the last activity.
+   The three playback shortcuts share a row beneath it. */
+@container libraryHome (min-width:850px) {
+  #homeResume:not(.mediaFirst) #watchShelf .resumeHeading { margin-bottom:6px; }
+  #homeResume:not(.mediaFirst) #watchShelfCards:not(.screening) {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:22px;
+  }
+  #homeResume:not(.mediaFirst) #watchShelfCards:not(.screening) .mediaResume {
+    border:0; border-radius:10px; background:transparent;
+    padding:0; gap:15px; grid-template-columns:78px minmax(0,1fr) 36px;
+  }
+  #homeResume:not(.mediaFirst) #watchShelfCards:not(.screening) .mediaArt {
+    height:83px; border-radius:9px;
+  }
+  #watchShelfCards:not(.screening) .mediaResume:hover strong { color:var(--accent); }
+  #watchShelfCards:not(.screening) .mediaResume:hover > svg { background:var(--tone); color:white; }
+  #watchShelfCards:not(.screening) .mediaInfo strong { grid-row:1; font-size:17px; }
+  #watchShelfCards:not(.screening) .mediaInfo { gap:3px; }
+}
+#homeResume:not(.mediaFirst) #lastReading {
+  --tone:#fdf9e9;
   color:#fffdf4;
-  background:linear-gradient(90deg,#102c2c 0%,#112e2ef5 27%,#102927bd 52%,#1028251a 95%),
-    linear-gradient(0deg,#08262982,transparent 62%),
-    url(/reading-room.webp) right 62% / 80% auto no-repeat,#143734;
+  background:linear-gradient(90deg,#061e2138,#0921278c 35%,#09202763 51%,transparent 75%),
+    url(/river-evening.webp) 65% 52% / cover,#123236;
+}
+#homeResume:not(.mediaFirst) #lastReading .jacket {
+  border-radius:4px 8px 8px 4px; box-shadow:1px 3px 6px #0002,4px 13px 22px #05151d6b;
+}
+#homeResume:not(.mediaFirst) #lastReading .readingPosition { width:min(318px,100%); text-shadow:0 1px 4px #05181c; }
+#homeResume:not(.mediaFirst) #lastReading .recentHead { text-shadow:0 1px 4px #132521; }
+#homeResume:not(.mediaFirst) #lastReading .bookFoot .homeAdd { padding-inline:12px; }
+@container libraryHome (min-width:700px) {
+  #homeResume:not(.mediaFirst) #lastReading {
+    grid-template-columns:clamp(132px,16cqw,185px) minmax(0,1fr);
+    padding:clamp(26px,3cqw,40px) clamp(28px,4cqw,60px);
+    column-gap:clamp(28px,4cqw,56px);
+    row-gap:8px; align-content:center;
+  }
+  #homeResume:not(.mediaFirst) #lastReading h2 { font-size:clamp(30px,4cqw,44px); }
+  #homeResume:not(.mediaFirst) #lastReading .bookFoot { gap:12px; margin-top:9px; }
+  #homeResume:not(.mediaFirst) #lastReading .bookFoot button { min-height:46px; }
+  #homeResume:not(.mediaFirst) #lastReading .primary { padding-inline:25px; font-size:16px; }
+}
+@container libraryHome (max-width:700px) {
+  #homeResume:not(.mediaFirst) #lastReading {
+    background:linear-gradient(0deg,#092127db,transparent 76%),
+      linear-gradient(90deg,#0a242e38 0%,#0c2532a8 50%,#12262d80),
+      url(/river-evening.webp) 73% center / cover,#123236;
+  }
+  #homeResume:not(.mediaFirst) #lastReading .bookFoot .homeAdd { padding-inline:0; }
+}
+@media(max-width:720px) and (min-height:660px) {
+  #homeResume:not(.mediaFirst) #lastReading {
+    padding:clamp(20px,6.2vw,31px) 18px 18px; gap:5px 17px;
+    grid-template-columns:clamp(85px,24vw,115px) minmax(0,1fr);
+  }
+  #homeResume:not(.mediaFirst) #lastReading:has(.nearbyIssues) { padding-bottom:5px; }
+  #homeResume:not(.mediaFirst) #lastReading .readingPosition { line-height:1.45; }
+  #homeResume:not(.mediaFirst) #lastReading .bookFoot { margin-top:13px; }
 }
 #homeResume #lastReading .homeSeriesTitle { margin:0; }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading :is(h2,.homeSeriesTitle,p,.recentHead,.recentListLink,.homeProgress,.readingSwitch button) {
+#homeResume:not(.mediaFirst) #lastReading :is(h2,.homeSeriesTitle,p,.recentHead,.recentListLink,.homeProgress,.readingSwitch button) {
   color:inherit;
 }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading h2 { text-shadow:0 2px 6px #0c222b80; }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .readingPosition small { color:#d1e5dd; }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .recentHead { color:#bcecd9; }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading progress { background:#ffffff42; }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .readingSwitch { background:#092623a8; color:white; }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .readingSwitch button:hover { background:#ffffff27; }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .bookFoot button {
+#homeResume:not(.mediaFirst) #lastReading h2 { text-shadow:0 2px 6px #0c222b80; }
+#homeResume:not(.mediaFirst) #lastReading .readingPosition small { color:#d1e5dd; }
+#homeResume:not(.mediaFirst) #lastReading .recentHead { color:#bcecd9; }
+#homeResume:not(.mediaFirst) #lastReading progress { background:#ffffff42; }
+#homeResume:not(.mediaFirst) #lastReading .readingSwitch { background:#092623a8; color:white; }
+#homeResume:not(.mediaFirst) #lastReading .readingSwitch button:hover { background:#ffffff27; }
+#homeResume:not(.mediaFirst) #lastReading .bookFoot button {
   border-radius:24px; min-height:44px; background:#0b292abd; color:white; border:1px solid #ffffff88;
 }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .bookFoot .primary {
+#homeResume:not(.mediaFirst) #lastReading .bookFoot .primary {
   background:#fffdf5; border-color:transparent; color:#103d34; font-weight:650;
 }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .bookFoot button:hover {
+#homeResume:not(.mediaFirst) #lastReading .bookFoot button:hover {
   background:#bdf8df; border-color:transparent; color:#0d4035;
 }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading button:focus-visible {
+#homeResume:not(.mediaFirst) #lastReading button:focus-visible {
   outline:3px solid #97f7ce; outline-offset:2px;
 }
 #lastReading.readingSeries .bookFoot:not(:has(.homeAdd)) { gap:10px; }
 @container (max-width:700px) {
-  #homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading {
-    background:linear-gradient(90deg,#102b2cd9,#102b2c92),linear-gradient(0deg,#102b2cb8,transparent),
-      url(/reading-room.webp) center / cover;
-  }
   #lastReading.readingSeries .bookFoot:not(:has(.homeAdd)) .readingAlternate { flex:1; }
 }
 @media (max-width:720px) {
-  #homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading h2 { font-size:clamp(21px,6.5vw,29px); }
-  #homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .readingPosition { min-width:0; }
+  #homeResume:not(.mediaFirst) #lastReading h2 { font-size:clamp(21px,6.5vw,29px); }
+  #homeResume:not(.mediaFirst) #lastReading .readingPosition { min-width:0; }
 }
 #books .startShelf.seriesShelf {
   padding:0; background:none; display:flex; align-items:center; flex-wrap:wrap; gap:10px;
 }
 .seriesSave { display:flex; flex-wrap:wrap; gap:8px; }
-.previousIssues { width:100%; text-align:left; margin-top:17px; }
-@media(min-width:721px) { .previousIssues { display:none; } }
 #home .previousIssues h2 { font:650 20px/1.4 var(--serif); color:var(--ink); margin:0 0 6px; }
-#home .previousIssues button {
-  background:transparent; width:100%; min-height:58px; margin:0; color:var(--ink);
-  display:grid; grid-template-columns:22px minmax(0,1fr) auto 16px; gap:12px;
-  align-items:center; text-align:left; padding:8px 3px; border:0; border-bottom:1px solid var(--line); border-radius:0;
-}
-#home .previousIssues button:hover { background:var(--soft); }
 .previousIssues button strong { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .previousIssues button span { font-size:13px; font-variant-numeric:tabular-nums; color:var(--muted); }
-.previousIssues svg { width:17px; height:17px; stroke:var(--accent); fill:none; stroke-width:1.6; }
+
 .seriesSave button { display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:9px 19px; }
 .seriesSave svg,#readingMenu svg {
   width:18px; height:18px; flex:none; stroke:currentColor; stroke-width:1.8;
@@ -725,7 +764,7 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
     display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-column:1/-1;
     border-top:1px solid #17382f24; padding-top:4px; margin-top:7px; gap:6px; color:#184838;
   }
-  #homeResume:not(:has(#watchShelf:not([hidden]))) .nearbyIssues { color:#fff; border-color:#ffffff36; }
+  #homeResume:not(.mediaFirst) .nearbyIssues { color:#fff; border-color:#ffffff36; }
   #lastReading .nearbyIssues button {
     display:flex; align-items:center; justify-content:flex-start; min-height:44px; padding:3px 0;
     background:none; border:0; gap:5px; font-size:14px; color:inherit; font-variant-numeric:tabular-nums;
@@ -826,7 +865,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   margin-bottom:3px; font-size:15px; font-weight:600;
 }
 #lastReading .currentChapter[hidden] { display:none; }
-#homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading .currentChapter { color:#bff4df; }
+#homeResume:not(.mediaFirst) #lastReading .currentChapter { color:#bff4df; }
 #homeIssues>.jumpToIssue {
   flex:none; min-height:40px; padding:6px; font-size:13px; color:var(--accent); background:#fff9;
 }
@@ -850,7 +889,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #home .issuePageList button { min-height:46px; padding:3px; gap:0; font-size:13px; line-height:1.25; }
   #homeResume #lastReading .homeSeriesTitle { min-height:28px; }
   #collection.personal .collectionHeading { margin-bottom:2px; }
-  #homeResume:not(:has(#watchShelf:not([hidden]))) #lastReading { padding-block:7px; }
+  #homeResume:not(.mediaFirst) #lastReading { padding-block:7px; }
   #homeResume #lastReading .bookFoot { margin-top:2px; }
 }
 
@@ -910,4 +949,87 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #issueBrowser.homePicker .issueStart button { padding-inline:6px; }
   #issueBrowser.homePicker .issueStart { gap:4px; }
   #issueBrowser.homePicker .issueHero { grid-template-columns:64px minmax(0,1fr); gap:9px; }
+}
+
+/* A single work needs fast access to the whole run, not a second full directory. */
+#home .issuePageBar output {
+  margin:0 auto 0 10px; font-size:14px; font-variant-numeric:tabular-nums;
+  color:var(--muted); white-space:nowrap;
+}
+#home .issuePages .issuePageBar:has(output) h2 { margin-right:0; }
+#home .issuePages .issuePageBar .returnIssue { background:var(--soft); border-radius:24px; padding-inline:12px; }
+#home .issuePageList button { min-height:54px; font-size:16px; border-radius:10px; }
+#home .issueRanges {
+  display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center;
+  margin:4px 0 0; gap:10px;
+}
+#home .issueRanges button {
+  min-height:44px; width:44px; display:grid; place-items:center; padding:0; margin:0;
+  background:transparent; color:var(--accent); border:0; border-radius:50%;
+}
+#home .issueRanges button:enabled:hover { background:var(--soft); }
+#home .issueRanges button:disabled { opacity:.36; }
+#home .issueRanges svg { width:20px; height:20px; stroke:currentColor; stroke-width:1.8; fill:none; }
+#home .issueRanges input {
+  --bar:linear-gradient(to right,#72a396 var(--pos),#dce3de var(--pos));
+  width:100%; min-width:0; height:44px; padding:0; margin:0; border:none; cursor:pointer;
+  appearance:none; background:transparent; accent-color:var(--accent); touch-action:pan-y;
+}
+#home .issueRanges input::-webkit-slider-runnable-track { height:5px; border-radius:5px; background:var(--bar); }
+#home .issueRanges input::-moz-range-track { height:5px; border-radius:5px; background:var(--bar); }
+#home .issueRanges input::-webkit-slider-thumb {
+  appearance:none; width:32px; height:11px; margin-top:-3px; border-radius:8px; background:var(--accent);
+}
+#home .issueRanges input::-moz-range-thumb {
+  width:32px; height:11px; border:none; border-radius:8px; background:var(--accent);
+}
+#home .issueRanges input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media(forced-colors:active) { #home .issueRanges input { appearance:auto; } }
+@container libraryHome (max-width:620px) {
+  #home .issuePages .issuePageBar { column-gap:6px; }
+  #home .issuePageBar output { font-size:13px; margin-left:0; }
+  #home .issuePages .issuePageBar .returnIssue:not([hidden]) { order:-1; margin:0; padding-inline:8px; }
+  #home .issuePages .issuePageBar:has(.returnIssue:not([hidden])) h2 { display:none; }
+  #home .issuePageList { gap:7px; }
+  #home .issuePageList button { font-size:15px; min-height:49px; }
+}
+@container libraryHome (max-width:310px) {
+  #home .issuePages .issuePageBar h2 { font-size:17px; }
+  #home .issuePageBar output { font-size:12px; }
+  #home .issueRanges { gap:4px; }
+  #home .issuePageList button { font-size:13px; }
+}
+#home .previousIssues {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));
+  column-gap:25px; margin:10px 0 0;
+}
+#home .previousIssues h2 { grid-column:1/-1; }
+#home #otherReading { margin:0 0 24px; }
+#home .previousIssues .previousCopy > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#home .previousIssues button {
+  display:grid; grid-template-columns:42px minmax(0,1fr) 20px; align-items:center;
+  min-height:70px; padding:9px 0; gap:13px; border:0; border-radius:7px;
+  text-align:left; background:none; color:var(--ink);
+}
+#home .previousIssues button:hover strong { color:var(--accent); }
+#home .previousIssues .jacket { margin:0; width:100%; height:56px; border-radius:4px; }
+#home .previousIssues .previousCopy { display:grid; gap:2px; min-width:0; }
+#home .previousIssues progress { height:3px; margin-top:3px; }
+#home .previousIssues svg:not(.bookLandscape) { width:17px; height:17px; stroke:var(--accent); fill:none; stroke-width:1.6; }
+#home .previousIssues strong { color:var(--ink); }
+.firstMedia {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; grid-column:1/-1;
+}
+.firstMedia button {
+  display:flex; gap:12px; align-items:center; justify-content:flex-start; min-height:60px;
+  background:var(--surface); color:var(--ink); font-size:16px; font-weight:600;
+  padding-inline:16px; border-radius:14px;
+}
+.firstMedia svg { width:20px; height:20px; fill:none; stroke:var(--accent); stroke-width:1.75; }
+.firstMedia svg:last-child { margin-left:auto; width:16px; }
+#home + #arrivals:not([hidden]) ~ #books .firstMedia { display:none; }
+@media(max-width:560px) {
+  .firstMedia { gap:8px; }
+  .firstMedia button { padding:9px 3px; flex-direction:column; justify-content:center; font-size:14px; gap:6px; }
+  .firstMedia svg:last-child { display:none; }
 }

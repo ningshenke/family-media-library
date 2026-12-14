@@ -108,6 +108,9 @@ pub fn router(store: db::Store) -> Router {
         .route("/room.css", get(|| async {
             ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/room.css"))
         }))
+        .route("/river-evening.webp", get(|| async {
+            ([(header::CONTENT_TYPE, "image/webp")], include_bytes!("../../web/river-evening.webp").as_slice())
+        }))
         .route("/reading-room.webp", get(|| async {
             ([(header::CONTENT_TYPE, "image/webp")], include_bytes!("../../web/reading-room.webp").as_slice())
         }))

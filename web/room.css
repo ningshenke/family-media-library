@@ -74,7 +74,7 @@ body[data-panel=account] #status:not(:empty) { position:fixed; top:14px; right:4
 }
 #navigation svg { width:20px; height:20px; }
 #navigation button:hover,.offlineLinks a:hover,.flyout > div > :is(button,a):hover { background:#f2f6f4; }
-#navigation [aria-current=page] { background:#e1f0e9; color:#115a48; font-weight:650; }
+#navigation [aria-current=page] { background:var(--accent); color:#fff; font-weight:650; }
 #navigation #moreViews { display:none; }
 #extraViews button[data-view=sources], .offlineLinks { margin-top:17px; }
 #extraViews::before { content:""; order:1; margin:17px 12px; height:1px; background:var(--line); }
@@ -890,48 +890,25 @@ body:has(#audioPlayer[open]:not(.inlinePlayer)) { overflow:hidden; }
 #watchShelfCards .mediaResume { min-width:0; width:100%; }
 #watchShelfCards .mediaResume:focus-visible,#recentActivity button:focus-visible { outline-offset:-3px; }
 @container libraryHome (min-width:850px) {
-  #homeResume:has(>#watchShelf:not([hidden])):has(>#homeReading:not([hidden])) {
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])):has(>#homeReading:not([hidden])) {
     grid-template-columns:minmax(0,1.52fr) minmax(320px,1fr); gap:20px;
   }
-  #homeResume:has(>#watchShelf:not([hidden])) #homeReading {
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #homeReading {
     display:flex; flex-direction:column; margin-bottom:26px; min-width:0;
   }
-  #homeResume:has(>#watchShelf:not([hidden])) #lastReading {
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #lastReading {
     grid-template-columns:clamp(115px,12cqw,157px) minmax(0,1fr);
     flex:1; padding:clamp(18px,2cqw,28px); margin:0; gap:6px clamp(18px,2cqw,30px);
     background-size:100% 100%,cover; background-position:0 0,58% center;
     background-image:linear-gradient(108deg,#f3e7cff7 21%,#f7efdef2 50%,#f5e7cdc0 67%,#f7e5be20 100%),url(/reading-room.webp);
   }
-  #homeResume:has(>#watchShelf:not([hidden])) #lastReading h2 { max-width:100%; font-size:clamp(24px,2.65cqw,34px); }
-  #homeResume:has(>#watchShelf:not([hidden])) #lastReading .bookFoot { gap:6px; }
-  #homeResume:has(>#watchShelf:not([hidden])) #lastReading .bookFoot button { padding-inline:11px; }
-  #homeResume:has(>#watchShelf:not([hidden])) #homeIssues { margin:0; padding:9px 16px; gap:8px; }
-  #homeResume:has(>#watchShelf:not([hidden])) .issueShortcuts { gap:5px; }
-  #homeResume:has(>#watchShelf:not([hidden])) .issueShortcuts button { padding-inline:8px; }
-  #homeReading:not([hidden]) + #watchShelf {
-    display:flex; flex-direction:column; padding:12px 18px 6px;
-    background:var(--surface); border:1px solid var(--line); border-radius:18px;
-  }
-  #homeReading:not([hidden]) + #watchShelf #watchShelfCards {
-    flex:1; display:grid; grid-template-columns:minmax(0,1fr); gap:0;
-    margin-top:2px; align-content:stretch;
-  }
-  #homeReading:not([hidden]) + #watchShelf .mediaResume {
-    border:0; padding:10px 0; gap:14px; background:transparent; border-radius:0;
-    grid-template-columns:58px minmax(0,1fr) 34px;
-  }
-  #homeReading:not([hidden]) + #watchShelf .mediaResume + .mediaResume { border-top:1px solid var(--line); }
-  #homeReading:not([hidden]) + #watchShelf .mediaArt { height:58px; }
-  #homeReading:not([hidden]) + #watchShelf .mediaInfo { gap:2px; }
-  #homeReading:not([hidden]) + #watchShelf .mediaInfo strong { grid-row:1; font-size:17px; }
-  #homeReading:not([hidden]) + #watchShelf .mediaInfo progress { margin-top:4px; }
-  #homeReading:not([hidden]) + #watchShelf .mediaResume:hover strong { color:var(--accent); }
-  #homeReading:not([hidden]) + #watchShelf .mediaResume:hover > svg { background:var(--tone); color:white; }
-  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] .mediaResume { grid-template-columns:minmax(92px,40%) minmax(0,1fr); }
-  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] .mediaArt { grid-row:1/3; align-self:center; height:auto; aspect-ratio:1; }
-  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] [data-kind=videos] .mediaArt { aspect-ratio:2/3; }
-  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] .mediaInfo { align-self:end; gap:6px; }
-  #homeReading:not([hidden]) + #watchShelf[data-rows="1"] .mediaResume>svg { align-self:start; }
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #lastReading h2 { max-width:100%; font-size:clamp(24px,2.65cqw,34px); }
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #lastReading .bookFoot { gap:6px; }
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #lastReading .bookFoot button { padding-inline:11px; }
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) #homeIssues { margin:0; padding:9px 16px; gap:8px; }
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) .issueShortcuts { gap:5px; }
+  #homeResume.mediaFirst:has(>#watchShelf:not([hidden])) .issueShortcuts button { padding-inline:8px; }
+
 }
 @media (max-width:720px) {
   #watchShelf { margin-bottom:16px; }
@@ -1012,15 +989,15 @@ body:has(#recentActivity[open]) { overflow:hidden; }
    personal shelf and the shared catalog. */
 #roomBar:has(#searchScope:not([hidden])) { gap:10px; }
 #searchScope {
-  display:flex; align-items:center; flex:none; background:#e9eee9;
-  padding:3px; border-radius:24px;
+  display:flex; align-items:center; flex:none; gap:4px;
 }
 #searchScope button {
-  font-size:14px; min-height:38px; min-width:51px; padding:0 10px;
-  background:transparent; border:none; color:#49635d; border-radius:20px;
+  font-size:16px; min-height:44px; min-width:51px; padding:0 8px;
+  position:relative; background:transparent; border:0; color:#52655e;
 }
-#searchScope [aria-pressed=true] {
-  background:var(--accent); color:#fff; font-weight:600;
+#searchScope [aria-pressed=true] { color:var(--accent); font-weight:700; }
+#searchScope [aria-pressed=true]::after {
+  position:absolute; content:""; height:3px; border-radius:2px; bottom:1px; left:18%; right:18%; background:currentColor;
 }
 #roomBar:has(#searchScope:not([hidden])) :is(#bookFind,#familySearchForm) {
   flex:1; min-width:0; max-width:525px; margin-block:0;
@@ -1099,7 +1076,7 @@ body:has(#recentActivity[open]) { overflow:hidden; }
 #familyGroups [role=status]:empty { display:none; }
 @media(max-width:640px){
   #roomBar:has(#searchScope:not([hidden])) { gap:7px; }
-  #searchScope button { min-width:44px; padding-inline:6px; }
+  #searchScope button { font-size:15px; min-width:44px; padding-inline:5px; }
   #roomBar:has(#searchScope:not([hidden])) #familySearchForm { padding-right:5px; }
   #roomBar:has(#searchScope:not([hidden])) #familySearchForm button { width:32px; }
   #roomBar #closeShelfSearch { padding:0 6px; }

@@ -116,6 +116,7 @@ async function resetSession() {
   $("books").replaceChildren();
   $("lastReading").replaceChildren();
   $("homeIssues").replaceChildren();
+  $("otherReading").replaceChildren();
   $("home").hidden = true;
   $("text").textContent = "";
   delete $("text").readerProjection;

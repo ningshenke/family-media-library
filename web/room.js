@@ -264,7 +264,7 @@ const room = (() => {
     jump.setAttribute("aria-haspopup","dialog");
     return jump;
   }
-  function issuePages(host,group,numbered,index,all,pick,showHistory) {
+  function issuePages(host,group,numbered,index,all,pick) {
     // Keep the actual chapter index. Numbers may be duplicated or missing.
     const size=8;
     const current=numbered.findIndex(c=>c.index===index);
@@ -281,29 +281,56 @@ const room = (() => {
     const start=Math.max(0,Math.floor(current/size));
     let page=start;
     const bar=element("div","","issuePageBar");
-    const heading=element("h2","选话");
+    const heading=element("h2","快捷选话");
     const locate=button("回到本话",()=>{page=start;render();row.querySelector("[aria-current]")?.focus();});
     locate.className="returnIssue";
     const row=element("div","","issuePageList");
     const history=element("div","","issueHistory");
+    const lastPage=Math.floor((numbered.length-1)/size);
+    const navigation=element("div","","issueRanges");
+    const seek=document.createElement("input");
+    seek.type="range";
+    seek.min="0";
+    seek.max=String(lastPage);
+    seek.step="1";
+    seek.setAttribute("aria-label","滑动切换分话组");
+    const label=element("output","");
+    label.setAttribute("aria-hidden","true");
+    function moveTo(n){
+      const dest=Math.max(0,Math.min(lastPage,n));
+      if(dest===page)return;
+      page=dest;
+      render();
+    }
+    // Navigate by file order, not by dividing possibly sparse issue numbers.
+    // Dragging changes only the displayed choices. A book opens on explicit tap.
+    seek.oninput=()=>moveTo(seek.valueAsNumber);
     const change=(step,name,key)=>{
-      const control=button("",()=>{page+=step;render();});
+      const control=button("",()=>moveTo(page+step));
       control.setAttribute("aria-label",name);
       control.title=name;
       control.append(icon(key));
       return control;
     };
     const prev=change(-1,"上一组选话","left"), next=change(1,"下一组选话","right");
+    navigation.append(prev,seek,next);
+    const art=[];
     function render(){
       prev.disabled=page===0;
-      next.disabled=(page+1)*size>=numbered.length;
+      next.disabled=page===lastPage;
       locate.hidden=page===start || current<0;
       row.replaceChildren();
       const shown=numbered.slice(page*size,(page+1)*size);
-      if(showHistory){
-        history.replaceChildren();
-        previousIssues(history,group,group.chapters[index],shown);
-      }
+      const left=shown[0].number,right=shown.at(-1).number;
+      const range=(left===right?left:left+"–"+right)+" 话";
+      label.value=range;
+      seek.value=String(page);
+      seek.setAttribute("aria-valuetext",range+"，第 "+(page+1)+" 组，共 "+(lastPage+1)+" 组");
+      seek.style.setProperty("--pos",(100*page/Math.max(1,lastPage))+"%");
+      for(const release of art)release?.();
+      art.length=0;
+      history.replaceChildren();
+      previousIssues(history,group,group.chapters[index],shown,art);
       for(const c of shown){
         const rank=ranks.get(c);
         const b=c.book;
@@ -329,14 +356,16 @@ const room = (() => {
       }
     }
     row.setAttribute("aria-live","polite");
-    bar.append(heading,locate,jumpControl(group,index));
-    if(numbered.length>size)bar.append(prev,next);
+    bar.append(heading);
+    if(lastPage)bar.append(label);
+    bar.append(locate,jumpControl(group,index));
     bar.append(all,pick);
     host.append(bar,row);
-    if(showHistory)host.append(history);
+    if(lastPage)host.append(navigation);
+    host.append(history);
     render();
   }
-  function issues({group,index},quickPick,showHistory) {
+  function issues({group,index},quickPick) {
     const host = $("homeIssues");
     const chapters = group.chapters;
     const jump = i => openBook(chapters[i].book,{issue:{group,index:i}});
@@ -345,7 +374,7 @@ const room = (() => {
     const numbered=chapters.filter(c=>c.number!==null);
     host.classList.toggle("issuePages",!!quickPick);
     if(quickPick){
-      issuePages(host,group,numbered,index,all,quickPick,showHistory);
+      issuePages(host,group,numbered,index,all,quickPick);
       host.hidden=false;
       return all;
     }
@@ -409,6 +438,8 @@ const room = (() => {
     $("collectionTitle").parentElement.querySelector(".homeDownload")?.remove();
     $("homeIssues").hidden = true;
     $("homeIssues").replaceChildren();
+    $("otherReading").replaceChildren();
+    $("otherReading").hidden=true;
     delete host.dataset.book;
     host.hidden = true;
     host.replaceChildren();
@@ -424,6 +455,7 @@ const room = (() => {
     const current=Math.max(0,recent.indexOf(selected));
     const last=first?.book ?? recent[current];
     host.dataset.book=last.id;
+    if(!single)otherBooks(recent,last);
     const issue = first ? {group:first.group,index:first.recent.index} : comicSeries.context(last);
     const group = issue?.group;
     const cover = group?.chapters.find(c => c.number === null);
@@ -469,8 +501,7 @@ const room = (() => {
     }
     const position = element("div","","readingPosition");
     const meter = element("progress","");
-    meter.value = last.imageY==null ? (last.shelf?.progress ?? (page-1)/last.pages)
-      : (page-1+last.imageY/10000)/last.pages;
+    meter.value=positionOf(last);
     meter.setAttribute("aria-label",issue ? "本话进度" : "全书进度");
     if(!issue && ["txt","epub","kindle"].includes(last.format)){
       const chapter=element("span","","currentChapter");
@@ -521,7 +552,7 @@ const room = (() => {
     heading.title=title;
     host.append(top,heading,position,actions);
     if(issue && !first && (single || last.page===last.pages-1))addNeighbors(host,issue);
-    const details=issue ? issues(issue,solo?pick:null,emptyShelf) : null;
+    const details=issue ? issues(issue,solo?pick:null) : null;
     const titleLink=element("button",title,"homeSeriesTitle");
     titleLink.append(icon("right"));
     titleLink.setAttribute("aria-haspopup","dialog");
@@ -541,7 +572,45 @@ const room = (() => {
     }
     return {id:last.id,group,issue,first,solo};
   }
-  function previousIssues(box,group,current,shown){
+  function positionOf(book){
+    const page=book.displayPage??book.page;
+    return book.imageY==null ? (book.shelf?.progress ?? page/book.pages)
+      : (page+book.imageY/10000)/book.pages;
+  }
+  function readingShortcut(book,issue,title,detail,whole){
+    const item=button("",()=>openBook(book,{issue}));
+    const cover=whole && issue?.group.chapters.find(c=>c.number===null);
+    const release=bookCovers.mount(item,cover?.book||book,title,null,!!cover);
+    const copy=element("span","","previousCopy");
+    const meter=element("progress","");
+    const location=whole && issue ? comicSeries.location(issue.group,issue.index) : null;
+    meter.value=location?.at!=null ? location.fraction : positionOf(book);
+    meter.setAttribute("aria-label",location?.at!=null?"全套位置":issue?"本话位置":"全书进度");
+    copy.append(element("strong",title),element("span",detail),meter);
+    item.append(copy,icon("right"));
+    item.title=title+" · "+detail;
+    return {item,release};
+  }
+  function otherBooks(recent,last){
+    const list=$("otherReading");
+    // The current work has a banner. Shelved works have their own section.
+    // Use one previous position per remaining work, including unshelved books.
+    for(const book of recent){
+      if(book===last || book.onShelf)continue;
+      const issue=comicSeries.context(book);
+      if(issue?.group.chapters.some(c=>c.book.onShelf))continue;
+      const title=issue?issue.group.folder.split("/").at(-1):book.title;
+      const page="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
+      const detail=issue?issue.group.chapters[issue.index].label+" · "+page:page;
+      const {item}=readingShortcut(book,issue,title,detail,true);
+      item.dataset.book=book.id;
+      if(!list.childElementCount)list.append(element("h2","最近读过"));
+      list.append(item);
+      if(list.childElementCount===4)break;
+    }
+    list.hidden=!list.childElementCount;
+  }
+  function previousIssues(box,group,current,shown,art){
     const time=c=>c.book.shelf?.lastReadAt || 0;
     const previous=group.chapters.filter(c=>c.number!==null && c.book.page!=null &&
       c.book.id!==current.book.id && comicSeries.context(c.book)?.group===group)
@@ -551,13 +620,12 @@ const room = (() => {
     list.append(element("h2","最近读过"));
     for(const c of previous){
       const b=c.book;
-      const item=button("",()=>openBook(b,{issue:{group,index:c.index}}));
       const copies=group.chapters.filter(other=>other.number===c.number);
       const label=copies.length>1 ? c.label+" · "+(copies.indexOf(c)+1)+" · "+b.title : c.label;
       const page=(b.displayPage??b.page)+1;
       const position="第 "+page+" / "+b.pages+" 页";
-      item.append(icon("library"),element("strong",label),element("span",position),icon("right"));
-      item.title=label;
+      const {item,release}=readingShortcut(b,{group,index:c.index},label,position,false);
+      art.push(release);
       list.append(item);
     }
     box.append(list);
@@ -625,6 +693,17 @@ const room = (() => {
       }
     }
     grid.append(box);
+    if(onShelf && box.classList.contains("emptyShelf")){
+      const destinations=element("div","","firstMedia");
+      for(const [view,title,key] of [["videos","影视","videos"],["music","音乐","music"],["audioBooks","有声书","headset"]]){
+        const open=element("button",title);
+        open.prepend(icon(key));
+        open.append(icon("right"));
+        open.onclick=()=>entry(view).click();
+        destinations.append(open);
+      }
+      grid.append(destinations);
+    }
   }
   function libraryBack(){
     if($("collection").hidden)return false;

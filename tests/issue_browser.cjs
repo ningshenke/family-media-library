@@ -31,8 +31,25 @@ async page => {
   const pageAction=name=>click(id("homeIssues").getByRole("button",{name,exact:true}));
   check(await shortcuts.count()===8 && (await shortcuts.nth(4).innerText()).includes("已读") &&
     (await shortcuts.nth(5).innerText()).includes("第 2 页"),"Home shortcuts lost state");
+  const range=id("homeIssues").getByRole("slider",{name:"滑动切换分话组"});
+  check(await range.inputValue()==="4","slider did not follow current issue");
+  const bounds=await range.boundingBox();
+  await page.mouse.move(bounds.x+bounds.width*.25,bounds.y+bounds.height/2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x+bounds.width-2,bounds.y+bounds.height/2,{steps:8});
+  await page.mouse.up();
+  check(await range.inputValue()==="16" && (await shortcuts.last().innerText()).includes("136 话"),"last slider group");
+  check(await id("lastReading").locator("progress").evaluate(p=>Math.abs(p.value-(37*3+1.325)/407)<.00001),
+    "Browsing groups changed the reading position");
+  await range.press("Home");
+  check((await shortcuts.first().innerText()).includes("1 话"),"keyboard first group");
+  await range.press("ArrowRight");
+  check((await range.getAttribute("aria-valuetext")).includes("9–16 话"),"keyboard range announcement");
+  await pageAction("回到本话");
+  check(await range.inputValue()==="4","slider position was not restored");
   for(let i=0;i<4;i++)await pageAction("下一组选话");
   const labels=await shortcuts.allInnerTexts();
+  check((await range.getAttribute("aria-valuetext")).includes("65–72 话"),"missing and repeated issues changed real range");
   check(labels[5]==="70 话" && labels[6]==="72 话 · 1" && labels[7]==="72 话 · 2","Invented or combined chapter");
   await page.setViewportSize({width:721,height:568});
   check(await id("homeIssues").evaluate(row=>row.scrollWidth<=row.clientWidth &&
