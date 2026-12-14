@@ -44,7 +44,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
     <button>跳转</button><label>阅读主题<select class="journeyTheme"><option value="paper">纸白</option><option value="warm">暖纸</option><option value="green">豆绿</option><option value="night">深色</option></select></label></form>`;
   const find = name => host.querySelector(".journey"+name);
   const mode=find("Mode"), number=find("Number"), range=find("Range"), value=find("Value"), theme=find("Theme");
-  let map=null, prefix=[], position=null, scrollTimer, gestureUntil=0;
+  let map=null, prefix=[], position=null;
   const menu=readingMenu(host,run,go,theme,applyTheme);
   let paperPort=null;
   const strip=document.getElementById("strip");
@@ -62,40 +62,100 @@ function mountBookNavigator(host, run, go, saveScroll) {
   });
   new MutationObserver(syncPaper).observe(document.body,{attributes:true,attributeFilter:["data-panel"]});
   if(strip)new MutationObserver(syncPaper).observe(strip,{attributes:true,attributeFilter:["open","data-scrolling"]});
-  const gesture=()=>{if(!menu.isOpen())gestureUntil=performance.now()+1600;};
+  // Only manual movement should replace an exact search, speech or resume
+  // position. A scroll event can arrive one frame after the user leaves.
+  let quietTimer, deadline, dirty=false, gestureUntil=0, lastY=scrollY;
+  function clearPending(){
+    clearTimeout(quietTimer);
+    clearTimeout(deadline);
+    deadline=null;
+    dirty=false;
+  }
+  function stopGesture(){
+    clearPending();
+    gestureUntil=0;
+  }
+  function gesture(event){
+    if(!position || event.ctrlKey || document.querySelector("dialog[open]"))return;
+    gestureUntil=performance.now()+1600;
+  }
   window.addEventListener("wheel",gesture,{passive:true});
   window.addEventListener("touchmove",gesture,{passive:true});
-  window.addEventListener("keydown",event=>{
-    if(["PageUp","PageDown","ArrowDown","ArrowUp","Home","End"," "].includes(event.key) && !event.target.closest("input,select,button,textarea"))gesture();
+  window.addEventListener("pointerdown",event=>{
+    if(event.clientX>=document.documentElement.clientWidth)gesture(event);
   });
+  window.addEventListener("keydown",event=>{
+    if(["PageUp","PageDown","ArrowDown","ArrowUp","Home","End"," "].includes(event.key) && !event.target.closest("input,select,button,textarea"))gesture(event);
+  });
+  function moved(){
+    return position && performance.now()<=gestureUntil && scrollY!==lastY;
+  }
   window.addEventListener("scroll",()=>{
-    if(!map || !position || menu.isOpen() || performance.now()>gestureUntil)return;
-    clearTimeout(scrollTimer);
-    const expected=position;
-    scrollTimer=setTimeout(()=>{
-      if(position===expected && !document.body.hasAttribute("aria-busy") && !document.querySelector("dialog[open]:not(#readingSheet)"))
-        run(checkpoint);
-    },220);
+    // With passive listeners the compositor may have already advanced
+    // scrollY when wheel fires. Compare against the previous scroll event.
+    const manual=moved() && !menu.isOpen();
+    lastY=scrollY;
+    if(!manual)return;
+    dirty=true;
+    gestureUntil=Math.max(gestureUntil,performance.now()+300);
+    clearTimeout(quietTimer);
+    quietTimer=setTimeout(autoSave,220);
+    deadline??=setTimeout(autoSave,4000);
   },{passive:true});
-  async function checkpoint(){
-    if(!map || !position)return;
+  function autoSave(){
+    if(document.body.hasAttribute("aria-busy")){
+      clearTimeout(quietTimer);
+      quietTimer=setTimeout(autoSave,220);
+      return;
+    }
+    backgroundSave();
+  }
+  function finish(keepalive=false){
+    return dirty || moved() ? checkpoint(keepalive) : position?.writing;
+  }
+  function backgroundSave(){
     const expected=position;
+    finish(true)?.catch(error=>{
+      if(expected===position)textTools.notify(error.message || "阅读位置保存失败",true);
+    });
+  }
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)backgroundSave();});
+  window.addEventListener("pagehide",backgroundSave);
+
+  function checkpoint(keepalive=false){
+    clearPending();
+    lastY=scrollY;
+    const expected=position;
+    if(!expected)return;
     const article=document.getElementById("text"),rect=article.getBoundingClientRect();
-    if(rect.bottom<10 || rect.top>=window.innerHeight || !article.readerProjection)return;
-    const [page,old,length]=expected;
+    if(rect.bottom<10 || rect.top>=window.innerHeight || !article.readerProjection)return expected.writing;
+    const {page,length}=expected;
     let offset=0;
     if(rect.top < -1){
-      const caret=firstReadingLine(article);
-      if(!caret)return;
+      const caret=menu.anchor();
+      if(!caret)return expected.writing;
       const span=document.createRange();
       span.selectNodeContents(article);
       span.setEnd(caret.startContainer,caret.startOffset);
       offset=Math.max(0,Math.min(length-1,article.readerProjection.source(Array.from(span.toString()).length)));
     }
-    if(old!==offset){
-      await saveScroll(page,offset);
-      if(position===expected)update(page,offset,length);
+    // A slow write must not disable Back. Coalesce movement, including a
+    // return to the original line, while the previous revision is in flight.
+    expected.target=offset;
+    if(!expected.writing && expected.offset!==offset){
+      expected.writing=(async()=>{
+        try{
+          while(position===expected && expected.offset!==expected.target){
+            const next=expected.target;
+            await saveScroll(page,next,keepalive);
+            if(position!==expected)return;
+            expected.offset=next;
+            display(page,next,length);
+          }
+        }finally{expected.writing=null;}
+      })();
     }
+    return expected.writing;
   }
   function applyTheme() {
     const saved=textChoice("reader.text.theme") || "paper";
@@ -165,7 +225,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
   }
   function chapterTarget(){
     if (!position) return;
-    const span=spanAt(position[0],position[1]);
+    const span=spanAt(position.page,position.offset);
     if (!span) return;
     return location(span.first+Math.round((span.last-span.first)*Number(chapterControl.value)/100));
   }
@@ -206,7 +266,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
   host.closest("dialog").addEventListener("close",restore);
   function restore(){
     if(!position)return;
-    const [page,offset,length]=position;
+    const {page,offset,length}=position;
     const fraction=fractionAt(page,offset,length);
     if(fraction!=null)show(fraction);
     preview({page,offset});
@@ -225,8 +285,11 @@ function mountBookNavigator(host, run, go, saveScroll) {
   };
   function update(page,offset,length) {
     if(!map)return;
-    clearTimeout(scrollTimer);gestureUntil=0;
-    position=[page,offset,length];
+    stopGesture();
+    position={page,offset,length};
+    display(page,offset,length);
+  }
+  function display(page,offset,length){
     const fraction=fractionAt(page,offset,length);
     menu.progress(page,offset,fraction,map.partial);
     showChapter(spanAt(page,offset));
@@ -243,7 +306,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
   }
   function close(){
     menu.reset();
-    clearTimeout(scrollTimer);
+    stopGesture();
     map=null;position=null;prefix=[];starts=[];available=null;
     host.hidden=true;
     showChapter(null);
@@ -251,6 +314,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
     syncPaper();
   }
   function open(data,toc,includes=null){
+    stopGesture();
     map=data;prefix=[];position=null;starts=[];available=includes;
     if(!map?.count){close();return;}
     if(map.units.length===map.count){
@@ -268,7 +332,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
     mode.querySelector('[value="percent"]').textContent=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();menu.mount(toc);
   }
-  return {open,update,close,target,fractionAt,checkpoint,decorate:menu.decorate};
+  return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,decorate:menu.decorate};
 }
 
 // The modal prevents hit testing the page underneath. Locate the first visible
@@ -433,8 +497,7 @@ function textTapSettings() {
 // At a page end the browser may clamp scrollBy to a point mid-line.
 // Add only the missing space, without changing any text or its offsets.
 function shiftReadingSurface(surface,delta) {
-  if(surface.id==="text" && document.documentElement.dataset.readingTheme &&
-      document.documentElement.dataset.readingFocus==="page" && delta>0) {
+  if(surface.id==="text" && document.documentElement.dataset.readingTheme && delta>0) {
     const reader=document.getElementById("reader");
     const extra=Math.ceil(scrollY+delta+innerHeight-document.scrollingElement.scrollHeight);
     if(extra>0){
@@ -443,6 +506,16 @@ function shiftReadingSurface(surface,delta) {
     }
   }
   window.scrollBy(0,delta);
+}
+
+function positionReadingMatch(active,resume){
+  if(!resume || !document.documentElement.dataset.readingTheme){
+    active.scrollIntoView({block:resume?"start":"center"});
+    return;
+  }
+  // On a larger device the saved line may be closer than one screen to
+  // the page end. Leave room below it so it is still easy to spot.
+  shiftReadingSurface(document.getElementById("text"),active.getBoundingClientRect().top-12);
 }
 
 function readingMenu(host,run,go,theme,applyTheme){
@@ -810,6 +883,10 @@ function readingMenu(host,run,go,theme,applyTheme){
     requestAnimationFrame(edges);
   }
   let line, width, top, frame, alignedY;
+  function anchor(){
+    if(line && article.contains(line.startContainer) && (scrollY===alignedY || width!==article.clientWidth))return line;
+    return firstReadingLine(article);
+  }
   function captureLine(){
     // A wider screen can wrap earlier text onto the line we are reading.
     // Retain the original character through repeated rotations and edits
@@ -822,7 +899,7 @@ function readingMenu(host,run,go,theme,applyTheme){
   }
   function alignLine(){
     if(line && article.contains(line.startContainer)){
-      window.scrollBy(0,line.getBoundingClientRect().top-top);
+      shiftReadingSurface(article,line.getBoundingClientRect().top-top);
       alignedY=scrollY;
     }
     width=article.clientWidth;
@@ -886,5 +963,5 @@ function readingMenu(host,run,go,theme,applyTheme){
     el("chapter")?.classList.remove("duplicateTitle");
     article.classList.remove("leadLine");
   }
-  return {mount,reset,dismiss,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
+  return {mount,reset,dismiss,anchor,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
 }

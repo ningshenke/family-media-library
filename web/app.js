@@ -9,10 +9,10 @@ let user,
   reading,
   busy = false;
 
-const bookNavigator=mountBookNavigator($("bookNavigator"),action,(...args)=>turn(...args),async(page,offset)=>{
+const bookNavigator=mountBookNavigator($("bookNavigator"),action,(...args)=>turn(...args),async(page,offset,keepalive)=>{
   const state=reading;
   if(!state || state.page!==page)return;
-  await saveReadingPosition(state,page,offset);
+  await saveReadingPosition(state,page,offset,keepalive);
   if(reading===state && state.page===page){state.offset=offset;state.bookmarkOffset=offset;previewBookmark();}
 });
 
@@ -395,14 +395,14 @@ $("history").ontoggle = async () => {
   }
 };
 // Manual navigation and the current sentence share one optimistic revision sequence.
-function saveReadingPosition(state, page, offset) {
+function saveReadingPosition(state, page, offset, keepalive=false) {
   const account = token;
   const write = async () => {
     if (reading !== state || token !== account) return;
     if (state.savedPage === page && state.savedOffset === offset) return;
     const saved = await api("/books/" + state.book.id + "/progress", "PUT", {
       page, offset, revision:state.revision,
-    });
+    },undefined,keepalive);
     state.revision = saved.revision;
     state.savedPage = page;
     if (state.issue) state.book.page = page;
@@ -422,6 +422,7 @@ async function turn(page, offset = 0, target = null, narration = null) {
     if (target?.pageFraction != null) offset=Math.round(Math.max(0,Array.from(result.text).length-1)*target.pageFraction);
     checkBookmarkQuote(result.text, target);
     if (reading !== state || (narration && !speechActive(narration))) return;
+    bookNavigator.stopGesture();
     await saveReadingPosition(state, page, offset);
     if (reading !== state || (narration && !speechActive(narration))) return;
     await drawPage(result, offset, target);
@@ -457,6 +458,7 @@ $("credentials").onsubmit = (event) => {
 };
 $("logout").onclick = () =>
   action(async () => {
+    await bookNavigator.finish();
     await nasLibrary.finish();
     await leaveVideo();
     await listening.leave().catch(() => {});
@@ -469,6 +471,7 @@ $("navigation").onclick = (event) => {
   const view = event.target.closest("button")?.dataset.view;
   if (view && user && (view!=="manage" || user.admin))
     action(async () => {
+      await bookNavigator.finish();
       await leaveVideo();
       clearTimeout(scanTimer);
       if (view === "audioBooks" || view === "music") {
@@ -499,9 +502,10 @@ $("navigation").onclick = (event) => {
 };
 $("search").oninput = drawBooks;
 $("back").onclick = () =>
-  action(() =>
-    editionView ? editionBack() : reading?.returnToSearch ? familySearch.back() : reading?.returnToNotes ? openNoteLibrary() : reading?.returnToBookmarks ? openBookmarkLibrary() : loadCollection(),
-  );
+  action(async () => {
+    await bookNavigator.finish();
+    return editionView ? editionBack() : reading?.returnToSearch ? familySearch.back() : reading?.returnToNotes ? openNoteLibrary() : reading?.returnToBookmarks ? openBookmarkLibrary() : loadCollection();
+  });
 $("refresh").onclick = () => action(() => loadCollection());
 $("prev").onclick = () => action(() => turnAdjacent(-1));
 $("next").onclick = () => action(() => turnAdjacent(1));

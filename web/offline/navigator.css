@@ -61,7 +61,7 @@ html[data-reading-theme] {
   --book-serif:"Source Han Serif SC","Noto Serif CJK SC","Songti SC",STSong,SimSun,serif;
   --book-sans:"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;
 }
-html[data-reading-theme] #reader { padding-bottom:calc(72px + env(safe-area-inset-bottom)); }
+html[data-reading-theme] #reader { padding-bottom:calc(72px + env(safe-area-inset-bottom) + var(--focus-tail,0px)); }
 html[data-reading-theme] #reader :is(#chapter.duplicateTitle,label:has(> #size)) { display:none; }
 html[data-reading-theme] #reader article#text {
   font:var(--book-size,19px)/var(--book-leading,1.85) var(--book-serif);

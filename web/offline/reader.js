@@ -12,10 +12,12 @@ let busy = false,
 const transfers = new Map();
 let offlineHit = null, offlineOffset = 0;
 const bookNavigator=mountBookNavigator($("bookNavigator"),run,(...args)=>turnPage(...args),async(page,offset)=>{
-  const book=current;
-  if(!book || page!==activePage?.number)return;
-  await saveLocalPosition(owner,book.id,page,offset);
-  if(current===book && activePage?.number===page)offlineOffset=offset;
+  const book=current, rendered=activePage;
+  if(!book || page!==rendered?.number)return;
+  rendered.scrollPosition=await saveLocalPosition(owner,book.id,page,offset,{
+    gen:book.gen,expected:rendered.scrollPosition,
+  });
+  if(current===book && activePage===rendered)offlineOffset=offset;
 });
 
 readingGestures.init({run:run,turn:move,checkpoint:bookNavigator.checkpoint});
@@ -445,7 +447,7 @@ async function openBook(book, edge, paged=false) {
   tell(preview?"上次位置不在下载范围内。翻屏或跳转后才会更新进度。":"");
   await turnPage(
     anchor?.page ?? (edge ? numberAt(current.plan,edge>0 ? 0 : current.plan.count-1) : inside ? pos.page : numberAt(current.plan,0)),
-    offset,{previewRange:preview,resume:!!offset && !!document.documentElement.dataset.readingTheme},
+    offset,{previewRange:preview,position:pos,resume:!!offset && !!document.documentElement.dataset.readingTheme},
   );
   await rememberOpen(book);
 }
@@ -492,7 +494,10 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
   const chapter = chapterAt(current.toc,number,offset,current.imagePublication);
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
-  if (!book.imagePublication && !target?.previewRange) await saveLocalPosition(owner, current.id, number, offset);
+  if (!book.imagePublication) {
+    page.scrollPosition=target?.previewRange ? target.position :
+      await saveLocalPosition(owner, current.id, number, offset,{gen:book.gen,expected:target?.position});
+  }
   if (current !== book || activePage !== page) return;
   await paintPage(offset,target?.resume,note);
   if(picture){
@@ -605,9 +610,10 @@ async function paintPage(offset = null, resume = false, noteJump) {
     $("notes").append(el);
   }
   if (offset != null) {
-    if (offset > 0 || hit || noteJump)
-      $("text").querySelector(".focus")?.scrollIntoView({ block: resume?"start":"center" });
-    else positionReadingStart();
+    if (offset > 0 || hit || noteJump) {
+      const active=$("text").querySelector(".focus");
+      if(active)positionReadingMatch(active,resume);
+    } else positionReadingStart();
   }
 }
 function capture() {
@@ -711,6 +717,7 @@ async function showConflicts(book) {
 }
 async function synchronize(report="always") {
   const account=owner;
+  await bookNavigator.finish();
   await comicStrip.checkpoint();
   activityMeter.sample(true);await activityMeter.flush(true);
   try {
@@ -850,7 +857,10 @@ $("signOut").onclick = () =>
 $("sync").onclick = () => run(synchronize);
 $("catalog").onclick = () => run(() => bookPicker.choose());
 for (const id of ["chooseBack", "back", "resolveBack"])
-  $(id).onclick = () => run(editionView ? editionBack : shelf);
+  $(id).onclick = () => run(async()=>{
+    await bookNavigator.finish();
+    return editionView ? editionBack() : shelf();
+  });
 const offlineFinder = createTextFinder({
   scan: searchDownload,
   position: () => current && activePage && ({locator: {page: activePage.number, offset: offlineOffset},
@@ -875,11 +885,12 @@ document.addEventListener("selectionchange", capture);
 $("pin").onclick = () =>
   run(async () => {
     if (selection) {
-      await saveLocalPosition(
+      activePage.scrollPosition=await saveLocalPosition(
         owner,
         current.id,
         selection.page,
         selection.offset,
+        {gen:current.gen},
       );
       offlineOffset = selection.offset;
       bookNavigator.update(selection.page,selection.offset,Array.from(activePage.text).length);

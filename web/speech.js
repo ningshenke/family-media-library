@@ -261,6 +261,7 @@ async function narrate(run) {
     let write;
     const started=()=>{
       if (!speechActive(run) || write) return;
+      bookNavigator.stopGesture();
       state.offset=state.bookmarkOffset=origin;
       write=saveReadingPosition(state,state.page,origin).catch(error=>{
         if (speechActive(run)) stopSpeech(error.message);

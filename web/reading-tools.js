@@ -57,7 +57,7 @@ function renderPassage(result, offset, target, scroll = true) {
 
 function positionPassage(target) {
   const active=$("text").querySelector(".passageFocus");
-  if(active)active.scrollIntoView({block:target?.resume?"start":"center"});
+  if(active)positionReadingMatch(active,target?.resume);
   else positionReadingStart();
 }
 
