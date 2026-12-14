@@ -18,7 +18,10 @@ const stripSource = {
     revision:detail.revision,page:at.page,offset:0,imageY:at.imageY
   },undefined,keepalive),
   opened:(book,detail)=>detail.shelf && api("/books/"+book.id+"/opened","POST",{at:Date.now()}),
-  start(){ stopSpeech();closePdf();nowPlaying.inStrip(true); },
+  start(s){
+    $("stripBack").textContent=s.fromSearch ? "← 搜索结果" : "← 书房";
+    stopSpeech();closePdf();nowPlaying.inStrip(true);
+  },
   close(){ nowPlaying.inStrip(false);issueBrowser.close(); },
   label:(control,label)=>control.replaceChildren(room.icon("grid"),element("span",label)),
   issues:options=>issueBrowser.show(options),
@@ -28,9 +31,9 @@ const stripSource = {
   },
   paged:(at,s)=>openBook(at.book,{
     issue:s.group ? {group:s.group,index:at.index} : null,page:at.page,
-    paged:true,expectedRevision:s.details.get(at.book.id).revision
+    fromSearch:s.fromSearch,paged:true,expectedRevision:s.details.get(at.book.id).revision
   }),
-  shelf:()=>loadCollection(),
+  shelf:s=>s.fromSearch ? familySearch.back() : loadCollection(),
   error:text=>notice(text,true),
   run:fn=>action(fn)
 };
@@ -62,9 +65,14 @@ const comicSeries = (() => {
       }
     }
   }
-  function open(group, index, page) {
+  function locate(hit){
+    const group=groups.find(g=>g.folder===hit.folder);
+    const index=group?.chapters.findIndex(c=>c.book.id===hit.id && c.label===hit.label);
+    return index>=0 ? {group,index} : null;
+  }
+  function open(group, index, page, fromSearch=false) {
     const chapter = group.chapters[index];
-    return openBook(chapter.book, {issue:{group, index}, page});
+    return openBook(chapter.book, {issue:{group, index}, page, fromSearch});
   }
   function context(book, target) {
     return target?.issue ?? byId.get(book.id) ?? null;
@@ -113,15 +121,19 @@ const comicSeries = (() => {
     const grouped=new Set(), previews=new Set(), result=[];
     const key=query.normalize("NFKC").replace(/\s+/g,"").toLocaleLowerCase();
     const number=key.match(/^第?0*(\d+)[话話回]?$/);
+    const issueQuery=query.normalize("NFKC").toLocaleLowerCase()
+      .match(/^(.+?)(?:\s*第|\s+)\s*0*(\d+)[话話回]?\s*$/);
     for (const group of groups) {
       const chapters=group.chapters;
       if (group.preview) previews.add(group.preview.id);
-      const whole=group.folder.normalize("NFKC").replace(/\s+/g,"").toLocaleLowerCase().includes(key);
+      const folder=group.folder.normalize("NFKC").replace(/\s+/g,"").toLocaleLowerCase();
+      const whole=folder.includes(key);
       const subset=chapters.filter(c=>{
         if (!matches.has(c.book.id)) return false;
         grouped.add(c.book.id);
         if (whole) return true;
         if (number) return c.number===Number(number[1]);
+        if (issueQuery && folder.includes(issueQuery[1].replace(/\s+/g,""))) return c.number===Number(issueQuery[2]);
         return bookMetadata.matches(c.book,query) ||
           c.label.normalize("NFKC").replace(/\s+/g,"").toLocaleLowerCase().includes(key);
       });
@@ -175,7 +187,7 @@ const comicSeries = (() => {
       select:async i=>{
         if (i===issue.index) return;
         await state.progressWrite;
-        if (state === reading) await open(issue.group,i);
+        if (state === reading) await open(issue.group,i,undefined,state.returnToSearch);
       }
     }));
   }
@@ -185,7 +197,7 @@ const comicSeries = (() => {
   }
   function cross(state, step) {
     const next=neighbor(state,step);
-    if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1);
+    if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,works,location,show,neighbor,cross,outside,addToShelf,picker,alternate};
+  return {reset,load,context,locate,works,location,show,neighbor,cross,outside,addToShelf,picker,alternate};
 })();

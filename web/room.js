@@ -319,6 +319,11 @@ const room = (() => {
           else bookGallery.allKinds();
           drawBooks();
         }));
+      if(query && !shelfSelection.active){
+        const wider=element("button","搜全库","primary");
+        wider.onclick=()=>familySearch.widen();
+        box.append(wider);
+      }
     } else if (onShelf && library.length) {
       box.classList.add("startShelf");
       const mark=element("div","","shelfMark");

@@ -18,6 +18,7 @@ const PAGE: u32 = 12;
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Books,
+    Comics,
     Videos,
     Music,
     Audiobooks,
@@ -33,6 +34,8 @@ pub struct Search {
     offset: u32,
     #[serde(default, rename = "withNas")]
     with_nas: bool,
+    #[serde(default, rename = "withComics")]
+    with_comics: bool,
     #[serde(default, rename = "withNasWorks")]
     with_nas_works: bool,
 }
@@ -125,6 +128,7 @@ impl Kind {
     fn key(self) -> &'static str {
         match self {
             Self::Books => "books",
+            Self::Comics => "comics",
             Self::Videos => "videos",
             Self::Music => "music",
             Self::Audiobooks => "audiobooks",
@@ -143,6 +147,9 @@ impl Kind {
     ) -> Result<Value> {
         let (prefix, body) = match self {
             Self::Books => (metadata::CATALOG, BOOKS),
+            Self::Comics => {
+                return crate::comic_series::search::page(db, uid, phrase, offset, PAGE);
+            }
             Self::Videos => (VIDEO_CTE, VIDEOS),
             Self::Music => ("", MUSIC),
             Self::Audiobooks => ("", AUDIOBOOKS),
@@ -193,6 +200,9 @@ pub async fn search(
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
             let mut kinds = vec![Kind::Books, Kind::Videos, Kind::Music, Kind::Audiobooks];
+            if query.with_comics {
+                kinds.insert(1, Kind::Comics);
+            }
             if query.with_nas {
                 kinds.push(Kind::Nas);
             }

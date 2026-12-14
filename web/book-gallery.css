@@ -519,12 +519,12 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
 .personal #collectionActions { gap:5px; }
 .personal #pickRow { margin:0; }
 .personal #collectionActions :is(#bookUploadEntry,#pickMore,#bookActions>summary),
-#findOnShelf,#shelfOptions > summary,#closeShelfSearch {
+#shelfOptions > summary,#closeShelfSearch {
   padding:0 9px; min-height:42px; min-width:42px; border:0;
   color:var(--accent); font-size:14px; background:transparent; gap:5px;
 }
 .personal #collectionActions :is(#bookUploadEntry,#pickMore,#bookActions>summary):hover,
-#findOnShelf:is(:hover,[aria-expanded=true]),#shelfOptions > summary:hover { background:var(--soft); }
+#shelfOptions > summary:hover { background:var(--soft); }
 #collectionActions #moreBookActions #pickStart {
   color:var(--ink); font-weight:400; background:transparent; border:0;
 }

@@ -597,7 +597,7 @@ const comicStrip = (() => {
     if (paged && at && !failed) {
       await stripSource.paged(at,s);
     } else {
-      await stripSource.shelf();
+      await stripSource.shelf(s);
     }
     if (failed) stripSource.error(failed.message);
   }
@@ -611,7 +611,7 @@ const comicStrip = (() => {
     const index = issue?.index ?? 0;
     const name = group ? group.folder.split("/").at(-1) : book.title;
     const s = current = {
-      chapters,group,name,title:document.title,account,run:0,items:[],
+      chapters,group,name,title:document.title,account,run:0,items:[],fromSearch:!!detail.returnToSearch,
       saved:detail.imageY == null || stripSource.local ? null : {index,book,page:detail.page,imageY:detail.imageY},
       docs:new Map(),abort:new AbortController(),details:new Map([[book.id,detail]]),
       resize:new ResizeObserver(()=>{
@@ -620,7 +620,7 @@ const comicStrip = (() => {
         fill(s);
       })
     };
-    stripSource.start();
+    stripSource.start(s);
     comicReader.close();
     document.title = name+" · 家庭书房";
     $("stripTitle").textContent = name;

@@ -114,9 +114,13 @@
     </header>
     <main>
       <div id="roomBar" hidden>
+      <div id="searchScope" role="group" aria-label="搜索范围" hidden>
+        <button id="scopeFamily" type="button" aria-pressed="true" aria-controls="familySearchForm">全库</button>
+        <button id="findOnShelf" type="button" aria-pressed="false" aria-controls="bookFind" title="搜索我的书架">书架</button>
+      </div>
       <div id="bookFind" hidden>
         <label class="search" id="bookSearchLabel" data-icon="search"><span class="visuallyHidden">查找书籍</span><input type="search" id="search" placeholder="在书架中查找"></label>
-        <button type="button" id="closeShelfSearch" hidden>取消</button>
+        <button type="button" id="closeShelfSearch" hidden aria-label="取消书架搜索">取消</button>
         <button type="button" id="findFamily">搜全库</button>
       </div>
       <form id="familySearchForm" class="familySearchForm" role="search" aria-label="家庭库搜索" hidden>
@@ -194,8 +198,11 @@
         <p id="audioMessage" role="status"></p>
       </dialog>
       <section id="familyResults" hidden aria-labelledby="familyHeading">
-        <button id="backFamilySearch" class="quiet">← 返回书架</button>
-        <h1 id="familyHeading" tabindex="-1">搜索结果</h1>
+        <div class="resultsHeading">
+          <button id="backFamilySearch" class="quiet">← 返回首页</button>
+          <h1 id="familyHeading" tabindex="-1">搜索结果</h1>
+        </div>
+        <div id="familyKinds" role="group" aria-label="结果类型" hidden></div>
         <p id="familyStatus" role="status"></p>
         <div id="familyGroups"></div>
       </section>
@@ -322,7 +329,6 @@
           <div id="shelfFilter" role="group" aria-label="阅读状态">
             <button data-status="" aria-pressed="true">全部</button><button data-status="reading" aria-pressed="false">在读</button><button data-status="want" aria-pressed="false">想读</button><button data-status="finished" aria-pressed="false">已读</button>
           </div>
-          <button id="findOnShelf" data-icon="search" aria-label="搜索我的书架" title="搜索我的书架" aria-controls="bookFind" aria-expanded="false"></button>
           <details id="shelfOptions" class="flyout"><summary data-icon="sliders" aria-label="筛选与排序" title="筛选与排序">筛选</summary>
           <div>
           <label>排序 <select id="shelfSort"><option value="added">加入书架时间</option><option value="read">最近阅读</option><option value="title">书名</option><option value="author">作者</option></select></label>
