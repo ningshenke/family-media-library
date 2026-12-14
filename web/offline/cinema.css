@@ -254,3 +254,62 @@ body[data-panel=watch] #status:not(:empty) { background:#273b35; color:#fff; }
 @container (max-width:319px) {
   .cinema .filmControls button[data-film=jump] { max-width:calc(100% - 141px); }
 }
+
+/* A stationary time label while swiping the picture, or a frame above the
+   thumb when dragging the timeline. It must not intercept pointer capture. */
+.cinema .filmPreview {
+  --frame:clamp(126px,min(222px,36cqw,44dvh),var(--max-frame));
+  position:absolute; z-index:2; top:calc(32px - var(--gap)); pointer-events:none;
+  left:clamp(calc(var(--frame)/2 + 7px),var(--target),calc(100% - var(--frame)/2 - 7px));
+  transform:translate(-50%,-100%); width:var(--frame); overflow:hidden;
+  border-radius:12px; background:#081514f2; color:white;
+  border:1px solid #b9efd569; box-shadow:0 5px 24px #0008; box-sizing:border-box;
+}
+.cinema .filmPreview canvas { display:block; width:100%; max-height:calc(var(--max-frame)*9/16); object-fit:contain; aspect-ratio:16/9; }
+.cinema .filmPreview [hidden],.cinema .filmPreview[hidden] { display:none; }
+.cinema .filmPreview > div {
+  display:flex; gap:4px; align-items:center; justify-content:space-between; padding:5px 10px;
+  font:600 14px/1.4 var(--filmFont); font-variant-numeric:tabular-nums;
+}
+.cinema .filmPreview span { color:var(--filmMint); font-size:13px; }
+.cinema.filmSeeking :is(.filmTop,.filmTransport,.filmHint) { opacity:0; }
+.cinema.filmSeeking .filmTransport button { pointer-events:none; }
+.cinema.filmSeeking .filmFoot input::-webkit-slider-runnable-track { height:6px; }
+.cinema.filmSeeking .filmFoot input::-webkit-slider-thumb { margin-top:-4px; box-shadow:0 0 0 6px #98e3c635; }
+.cinema .filmControls button span { display:none; }
+.cinema.filmFull .filmFoot {
+  padding-left:max(16px,env(safe-area-inset-left));
+  padding-right:max(16px,env(safe-area-inset-right));
+  padding-bottom:max(5px,env(safe-area-inset-bottom));
+}
+.cinema.filmFull .filmTop {
+  padding-block: max(15px,env(safe-area-inset-top)) 36px;
+  padding-left:max(22px,env(safe-area-inset-left));
+  padding-right:max(22px,env(safe-area-inset-right));
+  font-weight:600; text-shadow:0 1px 5px #0009;
+}
+.cinema.filmFull .filmFoot input[type=range] { height:38px; }
+.cinema.filmFull:not(.filmIdle) video::-webkit-media-text-track-container { transform:translateY(-92px); }
+@container (min-width:550px) {
+  .cinema.filmFull .filmControls button:has(span) {
+    width:auto; gap:6px; padding-inline:10px; border-radius:12px;
+  }
+  .cinema.filmFull .filmControls :is([data-film=tracks],[data-film=episodes]) span { display:inline; }
+  .cinema.filmFull .filmControls button[data-film=speed] {
+    height:36px; background:#ffffff17; color:var(--filmMint); margin-inline:5px;
+  }
+}
+@container (min-width:720px) {
+  .cinema.filmFull .filmControls button[data-film=next] span { display:inline; }
+  .cinema.filmFull .filmControls button[data-film] { font-size:15px; }
+}
+@container (max-width:590px) {
+  .cinema .filmPreview { top:calc(16px - var(--gap)); }
+  .cinema .filmPreview > div { padding:4px 7px; font-size:13px; }
+  .cinema .filmPreview span { font-size:12px; }
+}
+@container (max-width:365px) {
+  .cinema .filmPreview > div { font-size:11px; padding-inline:4px; }
+  .cinema .filmPreview span { font-size:10px; }
+  .cinema.filmFull .filmFoot { padding-inline:8px; }
+}

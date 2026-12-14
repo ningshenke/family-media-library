@@ -1,12 +1,16 @@
 """Play and switch episodes in the signed APK on a disposable portrait emulator."""
 import argparse
+import io
 from pathlib import Path
 import re
 import secrets
+import subprocess
 import tempfile
 import time
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
+
+from PIL import Image
 
 from android_comic_release import controls, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk
@@ -93,6 +97,51 @@ def exercise(root, args):
                        "退出全屏" in (n.get("text"), n.get("content-desc")) for n in nodes)
 
         wait_for(fullscreen, "full screen")
+        rotation = adb("shell", "wm", "user-rotation").split()
+        try:
+            adb("shell", "wm", "user-rotation", "lock", "1")
+
+            def timeline():
+                for node in controls(adb):
+                    if node.get("class") == "android.widget.SeekBar" and "播放进度" in node.get("text", ""):
+                        rect = tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+                        if rect[2] - rect[0] > rect[3]:
+                            return rect
+
+            x, y, right, bottom = wait_for(timeline, "landscape progress slider")
+            original = progress(0)
+
+            def pointer(kind, ratio):
+                adb("shell", "input", "motionevent", kind,
+                    str(round(x + (right - x) * ratio)), str((y + bottom) // 2))
+
+            def two_frames():
+                # Synthetic sun appears on the right of the paused picture
+                # and in the thumbnail at the first quarter of the timeline.
+                data = subprocess.check_output([args.adb, "-s", args.serial, "exec-out",
+                                                "screencap", "-p"], timeout=10)
+                with Image.open(io.BytesIO(data)) as shot:
+                    image = shot.convert("RGB").resize((320, 160))
+
+                def sun(left):
+                    colors = image.crop((left, 0, left + 160, 160)).getcolors(160 * 160)
+                    return sum(n for n, (r, g, b) in colors if r > 220 and g > 190 and b < 197) > 12
+
+                return sun(0) and sun(160)
+
+            pointer("DOWN", .5)
+            try:
+                pointer("MOVE", .25)
+                wait_for(two_frames, "decoded preview alongside main frame", 8)
+                assert progress(0) == original
+            finally:
+                pointer("UP", .25)
+            wait_for(lambda: abs(progress(0) - 12000) < 600, "released seek")
+            landed = progress(0)
+            print("PASS landscape preview and release saved at", landed, flush=True)
+        finally:
+            adb("shell", "wm", "user-rotation", *rotation)
+        wait_for(fullscreen, "full screen after rotation")
         tap("字幕与音轨")
         wait_for(lambda: bounds("关闭面板"), "subtitle sheet")
         back()
@@ -105,7 +154,7 @@ def exercise(root, args):
         wait_for(lambda: bounds("返回首页") or bounds("← 返回首页"), "exit fullscreen")
         tap("← 返回首页")
         wait_for(lambda: bounds("我的书架"), "back to home")
-        assert abs(progress(0)-first-10000) < 400 and progress(1) > 500
+        assert progress(0) == landed and progress(1) > 500
         print("PASS Android Back navigation and independent checkpoints")
 
 

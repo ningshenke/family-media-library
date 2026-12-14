@@ -23,9 +23,115 @@ const cinema=(()=>{
     const n=Math.max(0,Math.floor(seconds)),h=Math.floor(n/3600),m=Math.floor(n/60)%60;
     return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(n%60).padStart(2,"0");
   }
+  // Probe only already-authorized household streams and local downloads.
+  // The muted, detached decoder never plays, owns tracks or writes progress.
+  function framePreview(video,canvas){
+    let decoder,source,target,issued,painted,wake,timeout,expiry,busy=false,last=0;
+    function near(time){
+      return time!=null && Math.abs(time-target)<=.2;
+    }
+    function distant(time){
+      return Math.abs(time-target)>Math.max(1,video.duration*.12);
+    }
+    function refreshFrame(){
+      // A new sample replaces the previous one in place. While moving,
+      // allow a brief gap between decodes but drop large discontinuities.
+      clearTimeout(expiry);
+      canvas.hidden=painted==null || distant(painted);
+      if(!canvas.hidden && !near(painted)){
+        expiry=setTimeout(()=>{canvas.hidden=true;},240);
+      }
+    }
+    function release(){
+      clearTimeout(wake);
+      clearTimeout(timeout);
+      clearTimeout(expiry);
+      painted=null;
+      if(decoder){
+        decoder.onloadedmetadata=decoder.onseeked=decoder.onerror=null;
+        decoder.removeAttribute("src");
+        decoder.load();
+        decoder=null;
+      }
+      busy=false;
+      canvas.hidden=true;
+      // Clear even a previous frame from the same video on cancellation.
+      if(issued!=null)canvas.getContext("2d")?.clearRect(0,0,canvas.width,canvas.height);
+    }
+    function reset(){
+      release();
+      source=null;
+      target=issued=null;
+      last=0;
+    }
+    function request(){
+      if(!decoder || busy || decoder.readyState<1 || !decoder.videoWidth || !decoder.videoHeight)return;
+      if(source!==video.currentSrc)return reset();
+      clearTimeout(wake);
+      if(near(issued))return;
+      // Coalesce fast movement into one seek at a time.
+      const delay=160-(performance.now()-last);
+      if(delay>0){
+        wake=setTimeout(request,delay);return;
+      }
+      last=performance.now();
+      issued=target;
+      busy=true;
+      clearTimeout(timeout);
+      timeout=setTimeout(release,3500);
+      try{decoder.currentTime=issued;}catch{release();}
+    }
+    function start(){
+      if(!source || source!==video.currentSrc)return;
+      const probe=decoder=document.createElement("video");
+      probe.muted=true;probe.playsInline=true;probe.preload="metadata";
+      probe.onloadedmetadata=request;
+      probe.onerror=release;
+      probe.onseeked=()=>{
+        busy=false;
+        clearTimeout(timeout);
+        if(source!==video.currentSrc)return reset();
+        if(distant(issued)){
+          // A reversal may return to this time before the next sample.
+          // The discarded frame was never painted, so allow another seek.
+          issued=null;return request();
+        }
+        const w=probe.videoWidth,h=probe.videoHeight;
+        if(!w || !h || probe.readyState<2)return release();
+        const scale=Math.min(canvas.width/w,canvas.height/h);
+        try{
+          const ctx=canvas.getContext("2d",{alpha:false});
+          ctx.clearRect(0,0,canvas.width,canvas.height);
+          ctx.drawImage(probe,(canvas.width-w*scale)/2,(canvas.height-h*scale)/2,w*scale,h*scale);
+          painted=issued;
+          refreshFrame();
+          if(!near(issued))request();
+        }catch{release();}
+      };
+      timeout=setTimeout(release,3500);
+      probe.src=source;
+    }
+    function show(time){
+      const src=video.currentSrc;
+      if(!src)return;
+      if(!source){
+        const url=new URL(src);
+        if(url.protocol!=="blob:" && !(url.origin===location.origin && url.pathname.startsWith("/api/v1/play/video/")))return;
+        source=src;
+        // A simple tap or a short flick does not need a second decoder.
+        wake=setTimeout(start,120);
+      }
+      const aligned=near(painted);
+      target=Math.min(time,Math.max(0,video.duration-.05));
+      if(painted!=null && (aligned || near(painted) || distant(painted)))refreshFrame();
+      if(decoder && !near(issued))request();
+    }
+    return {show,reset};
+  }
   let active;
   function back(){
     if(!active)return false;
+    if(active.cancelSeek())return true;
     if(active.panel.open){active.dismiss();return true;}
     if(active.full()){active.expand(false);return true;}
     return false;
@@ -40,11 +146,15 @@ const cinema=(()=>{
     host.tabIndex=0;
     host.innerHTML=`
       <div class="filmTouch" aria-hidden="true"></div>
-      <div class="filmTop"><span></span>${button("exit","退出全屏","shrink")}</div>
+      <div class="filmTop"><span></span></div>
       <div class="filmTransport">
         ${button("rewind","后退 10 秒")}${button("play","播放")}${button("forward","前进 10 秒")}
       </div>
       <div class="filmFoot">
+        <div class="filmPreview" hidden aria-hidden="true">
+          <canvas width="384" height="216" hidden></canvas>
+          <div><strong></strong><span></span></div>
+        </div>
         <input type="range" aria-label="播放进度" min="0" max="0" value="0" step="0.1" disabled>
         <div class="filmControls">
           ${button("jump","跳转到指定时间",null)}
@@ -66,7 +176,8 @@ const cinema=(()=>{
     const range=pick(".filmFoot input"),hint=pick(".filmHint");
     const full=()=>host.classList.contains("filmFull");
     const duration=()=>Number.isFinite(video.duration)&&video.duration>0?video.duration:0;
-    let marker,idle,feedback,tapTimer,gesture,previousTap,dragging=false;
+    const preview=pick(".filmPreview"),frames=framePreview(video,preview.querySelector("canvas"));
+    let marker,idle,feedback,tapTimer,gesture,previousTap,dragging,slider;
     function flash(message,ms=1150){
       clearTimeout(feedback);hint.textContent=message;
       if(ms)feedback=setTimeout(()=>hint.textContent="",ms);
@@ -79,8 +190,8 @@ const cinema=(()=>{
       },2850);
     }
     function redraw(){
-      const d=duration(),time=dragging?Number(range.value):video.currentTime;
-      if(!dragging){range.max=d;range.value=time||0;}
+      const d=duration(),time=dragging?dragging.time:video.currentTime;
+      range.max=d;range.value=time||0;
       range.disabled=!d;
       range.style.setProperty("--played",d?(time/d*100)+"%":"0%");
       const text=clock(time)+" / "+clock(video.duration);
@@ -185,22 +296,97 @@ const cinema=(()=>{
     btn("rewind").onclick=()=>skip(-10);
     btn("forward").onclick=()=>skip(10);
     btn("full").onclick=()=>expand(!full());
-    btn("exit").onclick=()=>expand(false);
+    for(const [key,text] of [["tracks","字幕 / 音轨"],["episodes","选集"],["next","下一集"]]){
+      if(!btn(key))continue;
+      const caption=document.createElement("span");
+      caption.textContent=text;btn(key).append(caption);
+    }
     if(next)btn("next").onclick=next;
     for(const key of ["jump","speed","sound","tracks","episodes"]){
       if(btn(key))btn(key).onclick=()=>open(key);
     }
     pick(".filmTop span").textContent=title;
     for(const key of ["rewind","forward"])btn(key).append("10");
-    range.oninput=()=>{dragging=true;redraw();reveal();};
-    range.onchange=()=>{dragging=false;seek(Number(range.value));};
-    range.onpointercancel=()=>{dragging=false;redraw();reveal();};
-    range.onpointerup=()=>{if(dragging)setTimeout(()=>{dragging=false;redraw();},0);};
+    listen(window,"resize",()=>{if(dragging)cancel();});
+    function previewAt(time,start,swipe){
+      const d=duration();
+      if(!d)return;
+      const t=clamp(time,0,d);
+      if(!dragging){
+        // Reserve a line for subtitles when there is room. In a small
+        // embedded player the picture gets smaller before the time label.
+        const space=range.getBoundingClientRect().top-host.getBoundingClientRect().top;
+        const subtitles=Array.from(video.textTracks).some(track=>track.mode==="showing");
+        const gap=subtitles?clamp(space-125,13,clamp(host.clientWidth*.06+14,42,80)):12;
+        preview.style.setProperty("--gap",gap+"px");
+        const width=Math.floor((space-gap-42)*16/9);
+        preview.style.setProperty("--max-frame",Math.max(0,width)+"px");
+        preview.classList.toggle("timeOnly",width<85);
+        flash("");
+      }
+      dragging={time:t,source:video.currentSrc};
+      const delta=Math.floor(t)-Math.floor(start);
+      preview.querySelector("strong").textContent=clock(t);
+      preview.querySelector("span").textContent=delta?(delta>0?"+":"−")+clock(Math.abs(delta)):"原位置";
+      const tip=range.offsetLeft+7+(range.clientWidth-14)*t/d;
+      preview.style.setProperty("--target",swipe?"50%":tip+"px");
+      preview.hidden=false;
+      host.classList.add("filmSeeking");
+      if(!preview.classList.contains("timeOnly"))frames.show(t);
+      redraw();
+      reveal();
+    }
+    function finish(apply){
+      const draft=dragging;
+      dragging=null;
+      slider=null;
+      if(!draft)return;
+      frames.reset();
+      host.classList.remove("filmSeeking");
+      preview.hidden=true;
+      if(apply && draft.source===video.currentSrc && duration())seek(draft.time);
+      else {redraw();reveal();}
+    }
+    function moveThumb(e){
+      if(!slider || slider.id!==e.pointerId)return;
+      const r=range.getBoundingClientRect();
+      // Match the 14px thumb's travel. Keep keyboard and assistive input
+      // on the native range, and commit a pointer seek only on release.
+      const ratio=clamp((e.clientX-r.left-7)/Math.max(1,r.width-14),0,1);
+      previewAt(Math.round(ratio*duration()*10)/10,slider.start,false);
+    }
+    range.onpointerdown=e=>{
+      if(!e.isPrimary || e.button!==0 || gesture || !duration())return;
+      e.preventDefault();
+      clearTimeout(tapTimer);previousTap=null;
+      slider={id:e.pointerId,start:video.currentTime};
+      if(e.pointerType==="mouse")range.focus({preventScroll:true});
+      range.setPointerCapture(e.pointerId);
+      moveThumb(e);
+    };
+    range.onpointermove=moveThumb;
+    range.onpointerup=e=>{
+      if(slider?.id!==e.pointerId)return;
+      moveThumb(e);finish(true);
+    };
+    range.onlostpointercapture=range.onpointercancel=e=>{
+      if(slider?.id===e.pointerId)cancel();
+    };
+    range.onchange=()=>{if(!dragging)seek(Number(range.value));};
+    listen(host,"pointerdown",e=>{if(!e.isPrimary)cancel();});
+    listen(window,"blur",()=>{if(gesture || dragging || previousTap)cancel();});
+    listen(document,"visibilitychange",()=>{if(document.hidden)cancel();});
+    for(const name of ["emptied","error","ended"])listen(video,name,()=>{if(gesture || dragging)cancel();});
     listen(document,"fullscreenchange",()=>{
+      if(gesture || dragging)cancel();
       host.classList.toggle("filmFull",document.fullscreenElement===host);paintFull();
     });
     listen(document,"keydown",e=>{
       if(panel.open || e.altKey || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]"))return;
+      if(dragging){
+        if(e.key==="Escape" || e.key==="Tab")cancel();
+        e.preventDefault();return;
+      }
       if(e.key==="Escape" && full()){e.preventDefault();expand(false);return;}
       if(e.target.closest("input,textarea,select,summary,[contenteditable]") ||
          (!host.contains(e.target) && !(host.id==="screen" && e.target===document.body)))return;
@@ -214,15 +400,21 @@ const cinema=(()=>{
     for(const event of ["timeupdate","durationchange","loadedmetadata","seeked"])listen(video,event,redraw);
     for(const event of ["play","pause","ended"])listen(video,event,showPlayback);
     listen(video,"ratechange",refreshSpeed);listen(video,"volumechange",refreshSound);
+    function cancelSeek(){
+      if(!dragging)return false;
+      cancel();
+      return true;
+    }
     function cancel(){
+      finish(false);
       gesture=null;previousTap=null;clearTimeout(tapTimer);flash("");reveal();
     }
     // Seek on release only. An interrupted swipe must not write a position.
     touch.onpointerdown=e=>{
-      if(!e.isPrimary || e.button!==0){cancel();return;}
+      if(!e.isPrimary || e.button!==0 || slider){cancel();return;}
       clearTimeout(tapTimer);
       const rect=touch.getBoundingClientRect();
-      gesture={x:e.clientX,y:e.clientY,w:rect.width,h:rect.height,at:performance.now(),idle:host.classList.contains("filmIdle"),
+      gesture={id:e.pointerId,x:e.clientX,y:e.clientY,w:rect.width,h:rect.height,at:performance.now(),idle:host.classList.contains("filmIdle"),
         ratio:(e.clientX-rect.left)/rect.width,t:video.currentTime,light:brightness,volume:video.muted?0:video.volume};
       touch.setPointerCapture(e.pointerId);
     };
@@ -234,8 +426,7 @@ const cinema=(()=>{
         g.axis=Math.abs(dx)>Math.abs(dy)?"seek":g.ratio<.5?"light":"sound";previousTap=null;
       }
       if(g.axis==="seek" && duration()){
-        g.target=clamp(g.t+dx/g.w*Math.min(duration(),180),0,duration());
-        flash(clock(g.target)+" / "+clock(duration()),0);
+        previewAt(g.t+dx/g.w*Math.min(duration(),180),g.t,true);
       }else if(g.axis==="light"){
         setBrightness(g.light+dy/g.h);flash("画面亮度 "+Math.round(brightness*100)+"%",0);
       }else if(g.axis==="sound"){
@@ -243,10 +434,15 @@ const cinema=(()=>{
       }
     };
     touch.onpointercancel=cancel;
+    touch.onlostpointercapture=e=>{if(gesture?.id===e.pointerId)cancel();};
     touch.onpointerup=e=>{
       const g=gesture;gesture=null;if(!g||!e.isPrimary)return;
       const now=performance.now();
-      if(g.axis){if(g.target!=null)seek(g.target);flash(hint.textContent,700);reveal();return;}
+      if(g.axis){
+        if(g.axis==="seek")finish(true);
+        else flash(hint.textContent,700);
+        reveal();return;
+      }
       if(now-g.at>330)return;
       if(previousTap && now-previousTap.at<320 && Math.abs(previousTap.x-g.x)<45 && Math.abs(previousTap.y-g.y)<45){
         previousTap=null;
@@ -264,8 +460,8 @@ const cinema=(()=>{
       },295);
     };
     setBrightness(brightness);paintFull();refreshSpeed();refreshSound();redraw();showPlayback();
-    const view={panel,dismiss,expand,full,flash,brightness:()=>brightness,destroy(keepFull=false){
-      dismiss();
+    const view={panel,dismiss,expand,full,flash,cancelSeek,brightness:()=>brightness,destroy(keepFull=false){
+      cancel();dismiss();
       if(!keepFull && full())expand(false);
       abort.abort();clearTimeout(idle);clearTimeout(feedback);clearTimeout(tapTimer);
       if(active===view)active=null;

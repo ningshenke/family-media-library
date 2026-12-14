@@ -94,6 +94,18 @@ async page=>{
     await el("#mediaSaved").getByRole("button",{name:"离线播放",exact:true}).click();
     await ready();await paused();await cue();
     check(await movie().evaluate(v=>v.currentSrc.startsWith("blob:") && v.currentTime>=14.9 && v.currentTime<18),"offline resume");
+    await click(cmd("full"));await page.waitForFunction(()=>document.fullscreenElement);
+    await page.setViewportSize({width:844,height:390});
+    const initial=await movie().evaluate(v=>v.currentTime);
+    const seek=el(".filmFoot input");await seek.scrollIntoViewIfNeeded();
+    const bar=await seek.boundingBox();
+    await page.mouse.move(bar.x+bar.width*.8,bar.y+bar.height/2);await page.mouse.down();
+    await el(".filmPreview canvas").waitFor({timeout:4000});
+    check(await movie().evaluate((v,t)=>v.paused && v.currentTime===t,initial),"offline preview moved player");
+    await page.keyboard.press("Escape");await page.mouse.up();
+    check(await el(".filmPreview").isHidden() && await movie().evaluate(v=>v.currentTime)===initial,"offline preview cancel");
+    await click(cmd("full"));await page.waitForFunction(()=>!document.fullscreenElement);
+    await page.setViewportSize({width:320,height:568});
     await click(cmd("tracks"));await el(".filmSheet select").selectOption("-1");
     check(await movie().evaluate(v=>v.textTracks[0].mode==="disabled"),"offline subtitles not disabled");
     await click(cmd("close"));await jump("0:15");await position(15);
