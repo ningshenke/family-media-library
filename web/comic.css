@@ -134,6 +134,8 @@ body:has(#strip[open]) { overflow:hidden; }
   width:calc(100% * var(--strip-scale,1)); max-width:calc(54rem * var(--strip-scale,1)); margin:auto;
   -webkit-touch-callout:none; -webkit-user-drag:none;
 }
+#stripPages .stripSheet { position:relative; overflow:hidden; }
+#stripPages .stripSheet canvas { position:absolute; left:0; top:0; height:100%; pointer-events:none; }
 #stripPages img { -webkit-user-drag:none; }
 #stripPages :is(canvas,img) { display:block; width:100%; height:auto; max-height:none; margin:0; }
 #stripTail { position:sticky; left:0; height:calc(100% - 1px); display:flex; justify-content:center; padding-top:32px; color:#b7c7bf; }

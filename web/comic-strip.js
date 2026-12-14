@@ -486,9 +486,22 @@ const comicStrip = (() => {
     }
     doc.opening.then(finish,finish);
   }
+  function releaseCanvas(canvas) {
+    canvas.width=canvas.height=0;
+  }
+  function clearDetail(item) {
+    if (item.detail) {
+      item.detail.canvas.remove();
+      releaseCanvas(item.detail.canvas);
+      item.detail=null;
+    }
+    item.failedArea=null;
+  }
   function drop(item) {
+    clearDetail(item);
     item.node.remove();
-    if (item.node.tagName === "CANVAS") item.node.width = item.node.height = 0;
+    if (item.preview) releaseCanvas(item.node.firstElementChild);
+    else if (item.node.tagName==="CANVAS") releaseCanvas(item.node);
   }
   function cancelRender(s) {
     s.run++;
@@ -525,7 +538,27 @@ const comicStrip = (() => {
     document.title = s.title;
   }
 
-  const pdfWidth = ()=>Math.min(pages().clientWidth * Math.max(1,devicePixelRatio),1600);
+  // A page can span dozens of screens. Keep the same layout and a complete
+  // preview in place while PDF.js paints a sharper crop over the visible part.
+  const pdfPixels = 3200000;
+  const pdfWidth = ()=>Math.min(Math.round(pages().clientWidth * Math.max(1,devicePixelRatio)),1600);
+  async function paintPdf(doc,leaf,viewport,width,height,y=0) {
+    const canvas=document.createElement("canvas");
+    canvas.width=width;
+    canvas.height=height;
+    try {
+      doc.render=leaf.render({canvasContext:canvas.getContext("2d"),viewport,
+        transform:y ? [1,0,0,1,0,-y] : null});
+      await doc.render.promise;
+      return canvas;
+    } catch (error) {
+      releaseCanvas(canvas);
+      throw error;
+    } finally {
+      doc.render=null;
+      leaf.cleanup();
+    }
+  }
   async function renderPdf(s, item) {
     const {book, page} = item;
     let doc = s.docs.get(book.id);
@@ -549,23 +582,23 @@ const comicStrip = (() => {
     const leaf = await doc.pdf.getPage(page + 1);
     if (doc.abort.signal.aborted) return;
     const natural = leaf.getViewport({scale:1});
-    const width = pdfWidth();
-    item.renderWidth = width;
+    const width = item.renderWidth = pdfWidth();
     const scale = Math.min(width/natural.width, 8192/natural.height,
-      Math.sqrt(3200000 / (natural.width * natural.height)));
+      Math.sqrt(pdfPixels / (natural.width * natural.height)));
     const viewport = leaf.getViewport({scale});
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1,Math.round(viewport.width));
-    canvas.height = Math.max(1,Math.round(viewport.height));
-    canvas.style.aspectRatio = natural.width + " / " + natural.height;
-    try {
-      doc.render = leaf.render({canvasContext:canvas.getContext("2d"),viewport});
-      await doc.render.promise;
-      return canvas;
-    } finally {
-      doc.render = null;
-      leaf.cleanup();
+    const canvas=await paintPdf(doc,leaf,viewport,Math.max(1,Math.round(viewport.width)),
+      Math.max(1,Math.round(viewport.height)));
+    let node=canvas;
+    if (canvas.width < width) {
+      node=document.createElement("div");
+      node.className="stripSheet";
+      node.setAttribute("role","img");
+      node.append(canvas);
+      item.preview=canvas.width;
+      item.natural=natural;
     }
+    node.style.aspectRatio = natural.width + " / " + natural.height;
+    return node;
   }
   async function render(s,item,run) {
     const {book,page} = item;
@@ -581,7 +614,8 @@ const comicStrip = (() => {
     } else {
       node = (await comicPicture(await stripSource.picture(book,page,signal,s.account))).image;
     }
-    if (!active(s) || s.run !== run || !node) return;
+    if (!node) return;
+    if (!active(s) || s.run !== run) return drop({...item,node});
     node.setAttribute("aria-label", s.chapters[item.index].label+" · 第 "+(page+1)+" 页");
     node.dataset.page = String(page + 1);
     node.dataset.issue = String(item.index);
@@ -739,29 +773,78 @@ const comicStrip = (() => {
     if (backward && box.top-first.node.getBoundingClientRect().top < box.height && index<3) return [backward,-1];
     return [];
   }
-  // Repaint only visible PDFs after zoom, on the same serial decoder as
-  // the neighbours. The old surface remains readable if repaint fails.
+  // Leave a margin in both directions so smooth scrolling reuses the same
+  // pixels. Use integer offsets in the full-size viewport, even on the last row.
+  function detailWindow(item,rect,box,target) {
+    const width=Math.min(target,Math.floor(Math.sqrt(pdfPixels*rect.width/(1.5*box.height))));
+    if (!(width>item.preview*1.08)) return;
+    const scale=width/item.natural.width, full=scale*item.natural.height;
+    const screen=box.height*full/rect.height;
+    const height=Math.min(Math.ceil(full),Math.ceil(screen*2),Math.floor(pdfPixels/width),8192);
+    if (height<screen*1.4 && height<full) return;
+    const top=(box.top-rect.top)*full/rect.height;
+    const y=Math.max(0,Math.min(Math.ceil(full)-height,Math.round(top+(screen-height)/2)));
+    return {width,scale,full,height,y,top,screen};
+  }
+  function covers(band,area) {
+    if (!band || band.width!==area.width) return false;
+    if (band.y===area.y && band.height===area.height) return true;
+    const margin=area.screen*.12;
+    return band.y<=Math.max(0,area.top-margin) &&
+      band.y+band.height>=Math.min(area.full,area.top+area.screen+margin);
+  }
+  async function detailPdf(s,item,area,run) {
+    const doc=s.docs.get(item.book.id);
+    const {width,scale,full,height,y}=area;
+    try {
+      const leaf=await doc.pdf.getPage(item.page+1);
+      if (!active(s) || s.run!==run) return;
+      const canvas=await paintPdf(doc,leaf,leaf.getViewport({scale}),width,height,y);
+      if (!active(s) || s.run!==run) return releaseCanvas(canvas);
+      canvas.className="stripDetail";
+      canvas.style.top=100*y/full+"%";
+      canvas.style.height=100*height/full+"%";
+      clearDetail(item);
+      item.node.append(canvas);
+      item.detail={width,y,height,canvas};
+    } catch {
+      // Never retry the same failed crop on every scroll tick.
+      item.failedArea=area;
+    }
+  }
   async function sharpen(s,run) {
     const box = view().getBoundingClientRect(), width = pdfWidth();
-    const old = s.items.find(item=>{
-      if (!item.renderWidth || width <= item.renderWidth*1.08) return false;
-      const r = item.node.getBoundingClientRect();
-      return r.top<box.bottom && r.bottom>box.top;
-    });
-    if (!old) return false;
-    const copy = locationOf(s,old.index,old.page);
-    try {
-      if (!await render(s,copy,run)) return false;
-      old.node.replaceWith(copy.node);
-      drop(old);
-      Object.assign(old,copy);
-    } catch {
-      old.renderWidth=width;
+    for (const item of s.items) {
+      if (!item.renderWidth) continue;
+      const r=item.node.getBoundingClientRect();
+      if (r.top>=box.bottom || r.bottom<=box.top) {
+        clearDetail(item);
+        continue;
+      }
+      if (item.preview) {
+        const area=detailWindow(item,r,box,width);
+        if (!area) clearDetail(item);
+        else if (!covers(item.detail,area) && !covers(item.failedArea,area)) {
+          await detailPdf(s,item,area,run);
+          return true;
+        }
+      } else if (width>item.renderWidth*1.08) {
+        const copy=locationOf(s,item.index,item.page);
+        try {
+          if (!await render(s,copy,run)) return false;
+          item.node.replaceWith(copy.node);
+          drop(item);
+          Object.assign(item,copy);
+        } catch {
+          item.renderWidth=width;
+        }
+        return true;
+      }
     }
-    return true;
+    return false;
   }
   async function fill(s) {
-    if (!active(s) || s.pinch || s.loading || s.loadError || !s.items.length) return;
+    if (!active(s) || s.pinch || s.loading || !s.items.length) return;
     const run = s.run;
     s.loading = true;
     try {
@@ -769,7 +852,7 @@ const comicStrip = (() => {
         prune(s);
         const last=s.items.at(-1);
         $("stripTail").textContent = neighbor(s,last,1) ? "" : stripSource.tail(last.book);
-        const [target,dir] = pending(s);
+        const [target,dir] = s.loadError ? [] : pending(s);
         if (!target) {
           if (await sharpen(s,run)) continue;
           break;
@@ -789,12 +872,15 @@ const comicStrip = (() => {
       }
     } catch (e) {
       if (!active(s) || s.run!==run) return;
+      if (s.loadError) return;
       s.loadError = {message:"相邻图页加载失败 · "+e.message,retry:()=>{
         s.loadError = null;
         errorMessage(s);
         fill(s);
       }};
       errorMessage(s);
+      // An unavailable neighbour must not prevent sharpening the current page.
+      queueMicrotask(()=>fill(s));
     } finally {
       if (s.run===run) s.loading = false;
     }
