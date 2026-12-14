@@ -66,6 +66,7 @@ async page=>{
   await click(group);
   const before=await copies();
   check(before.length===2 && before[0][1]!==before[1][1],"duplicate label");
+  await click(dialog.getByRole("button",{name:"筛选与排序"}));
   await click(dialog.getByText("正序 ↑"));await click(group);
   check(JSON.stringify(await copies())===JSON.stringify(before.reverse()),"copy numbers changed on sort");
   await click(preview);await close();

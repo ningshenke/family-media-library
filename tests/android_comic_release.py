@@ -92,8 +92,11 @@ def exercise(root, args):
 
         tap_control(adb, "text", "选话，共 3 话")
         wait_for(lambda: visible("全部章节"), "home directory")
+        tap_control(adb, "text", "筛选与排序")
         tap_control(adb, "text", "正序 ↑")
+        tap_control(adb, "text", "筛选与排序")
         wait_for(lambda: visible("倒序 ↓"), "reverse order")
+        tap_control(adb, "text", "筛选与排序")
         tap_control(adb, "text", "继续阅读")
         wait_for(lambda: visible("单页"), "continuous reader")
         tap_control(adb, "text", "跳到指定页，当前第 1 页")

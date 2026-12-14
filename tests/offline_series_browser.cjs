@@ -54,6 +54,7 @@ async page=>{
     await click(page.locator('[data-view="library"]').first());
     await click(page.locator("#books .seriesVolume .issuePicker"));
     const copies=page.locator('#issueBrowser [data-kind="local"]');
+    await click(page.locator("#issueBrowser .issueRefine"));
     await copies.filter({hasText:"1"}).waitFor({timeout:5000});
     await click(copies);
     check(await page.locator(".issueTiles [data-index]").count()===1 &&
@@ -93,10 +94,15 @@ async page=>{
     await id("collection").waitFor();await idle();
     await click(page.locator('[data-view="library"]').first());
     await click(page.locator("#books .seriesVolume .issuePicker"));
+    await click(page.locator("#issueBrowser .issueRefine"));
     await copies.filter({hasText:"26"}).waitFor({timeout:5000});
     await click(copies);
-    check(await page.locator(".issueTiles [data-index] svg").count()===24 &&
-      (await page.locator('.issueTiles [data-number="2"]').getAttribute("aria-label")).includes("本机已下载"),
+    // Preview placeholders can have their own SVG. Check the download badge of every issue.
+    const downloaded=page.locator(".issueTiles [data-index]");
+    check(await downloaded.count()===24 &&
+      await downloaded.evaluateAll(items=>items.every(item=>
+        item.querySelector("small:not([hidden]) svg") && item.getAttribute("aria-label").includes("本机已下载"))) &&
+      await page.locator('.issueTiles [data-number="2"]').count()===1,
       "Missing published PDF or comic copies");
     await page.goto(base+"/offline/");await id("books").locator(".seriesCard").waitFor();await idle();
     stage="offline reload";
@@ -196,6 +202,7 @@ async page=>{
     await login("读者");
     await click(page.locator('[data-view="library"]').first());
     await click(page.locator("#books .seriesVolume .issuePicker"));
+    await click(page.locator("#issueBrowser .issueRefine"));
     await copies.filter({hasText:"0"}).waitFor({timeout:5000});
     await click(copies);
     check(!await page.locator(".issueTiles [data-index]").count(),"Member saw another account's downloads");

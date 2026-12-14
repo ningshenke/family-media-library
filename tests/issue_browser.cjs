@@ -72,18 +72,26 @@ async page => {
     (await recent.innerText()).includes("第 3 / 3 页"),"Earlier issue lost its saved position");
   await click(recent.getByRole("button",{name:"关闭最近使用"}));
   const facet=key=>dialog.locator('.issueFilters [data-kind="'+key+'"]');
+  const refine=dialog.getByRole("button",{name:"筛选与排序"});
+  const choose=async key=>{
+    if(!await facet(key).isVisible())await click(refine);
+    await click(facet(key));
+    check(await refine.getAttribute("aria-expanded")==="false","Options stayed open");
+  };
   const shown=()=>dialog.locator(".issueTiles button[data-number]").evaluateAll(rows=>rows.map(b=>Number(b.dataset.number)));
   await click(id("lastReading").locator(".jacket"));
+  await click(refine);
   await facet("local").filter({hasText:"0"}).waitFor({timeout:4500});
   const baseline=await facet("all").boundingBox();
-  await click(facet("reading"));
+  await choose("reading");
   check((await shown()).join(",")==="38,39","Last page or partial image lost");
-  await click(facet("finished"));
+  await choose("finished");
   check((await shown()).join(",")==="37","Finished mark");
-  await click(facet("local"));
+  await choose("local");
   check(!(await shown()).length && await dialog.locator(".noIssues").isVisible(),"Phantom download");
+  await click(refine);
   check(Math.abs((await facet("all").boundingBox()).y-baseline.y)<1,"Controls moved after filtering");
-  await click(facet("new"));
+  await choose("new");
   check(await facet("new").getAttribute("aria-label")==="未读 133 话","Skipped chapters counted as read");
   await click(dialog.getByText("定位上次"));
   check(await facet("all").getAttribute("aria-pressed")==="true","Locate did not clear status");
@@ -106,6 +114,7 @@ async page => {
         f.bottom<=innerHeight+1 && a.height>=42 && document.activeElement===d.querySelector("[aria-current]");
     }),"Directory overflow or hidden selection at "+width);
   }
+  await click(refine);
   await click(dialog.getByText("正序 ↑"));
   check(await dialog.locator(".issueTiles button").first().getAttribute("data-number")==="136","Descending order");
   const lookup=async n=>{

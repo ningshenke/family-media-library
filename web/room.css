@@ -605,19 +605,47 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
 .issueIntro { grid-column:1/-1; font-size:14px; }
 .issueIntro summary { color:var(--accent); font-weight:650; cursor:pointer; }
 .issueIntro p { margin:7px 0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; }
-.issueActions,.issueFind,.issueTabs,.issueFilters { display:flex; align-items:center; gap:6px; padding:8px var(--gutter); }
-.issueActions h3 { margin:0 auto 0 0; font:650 19px/1.4 var(--serif); }
-.issueActions button { color:var(--accent); padding:7px 9px; }
-.issueFilters { overflow-x:auto; scrollbar-width:thin; padding-block:0; gap:14px; margin:0 var(--gutter); padding-inline:0; border-bottom:1px solid var(--line); }
-.issueFilters button {
-  flex:none; display:flex; gap:4px; align-items:center; background:transparent; color:#5b6964; border:0;
-  border-radius:0; padding:0 3px; min-height:42px; font-size:14px;
+.issueActions,.issueFind,.issueOptions,.issueRanges {
+  display:flex; align-items:center; gap:6px; padding:8px var(--gutter);
 }
-.issueFilters small { font-size:12px; font-variant-numeric:tabular-nums; }
-.issueFilters [aria-pressed=true] { color:var(--accent); box-shadow:inset 0 -3px var(--accent); font-weight:680; }
-.issueTabs { position:relative; grid-row:4; overflow-x:auto; padding-block:10px 4px; scrollbar-width:thin; overscroll-behavior-x:contain; }
-.issueTabs button { flex:none; font-variant-numeric:tabular-nums; padding:6px 13px; border-color:transparent; background:#f1f5f2; border-radius:20px; font-size:14px; }
-.issueTabs [aria-pressed=true] { color:var(--accent); background:#e1f0ea; border-color:#9bbfb1; font-weight:650; }
+.issueActions h3 { margin:0 auto 0 0; font:700 18px/1.4 system-ui,sans-serif; }
+.issueActions button { color:var(--accent); padding:7px 9px; white-space:nowrap; min-height:44px; }
+.issueActions .issueRefine {
+  display:inline-flex; align-items:center; gap:5px; background:none; border:0; border-radius:12px;
+}
+@media(max-width:376px){
+  .issueActions .issueRefine span span { display:none; }
+}
+.issueActions .issueRefine:is(.active,[aria-expanded=true],:hover) { background:#e1f0ea; }
+.issueActions .issueRefine svg,.issueRanges > button svg {
+  width:18px; height:18px; stroke:currentColor; stroke-width:1.8; fill:none;
+  stroke-linecap:round; stroke-linejoin:round;
+}
+.issueOptions { grid-row:3; padding-block:2px 8px; border-bottom:1px solid var(--line); }
+.issueOptions > button { flex:none; min-height:44px; padding:4px 10px; color:var(--accent); }
+.issueFilters { display:flex; flex:1; min-width:0; gap:3px; justify-content:space-between; }
+.issueFilters button {
+  flex:1; display:flex; gap:4px; align-items:center; justify-content:center; background:transparent;
+  color:#41564f; border:0; border-radius:10px; padding:0 2px; min-height:44px; font-size:14px;
+}
+.issueFilters small { color:inherit; font-size:12px; font-variant-numeric:tabular-nums; }
+.issueFilters [aria-pressed=true] { background:var(--accent); color:white; font-weight:650; }
+.issueRanges { grid-row:4; padding:0 max(3px,calc(var(--gutter) - 11px)) 4px; gap:2px; }
+.issueRanges > button {
+  display:grid; place-items:center; flex:none; width:40px; padding:0; height:44px; color:var(--accent);
+}
+.issueRanges > button[aria-disabled=true] { opacity:.32; cursor:default; }
+.issueTabs {
+  position:relative; flex:1; min-width:0; display:flex; gap:6px; align-items:center; padding:2px 0;
+  overflow-x:auto; scrollbar-width:none; scroll-snap-type:x mandatory; overscroll-behavior-x:contain;
+}
+.issueTabs::-webkit-scrollbar { display:none; }
+.issueTabs button {
+  flex:1 0 84px; scroll-snap-align:center; min-height:40px; white-space:nowrap; padding:4px 7px;
+  border:0; font-variant-numeric:tabular-nums; background:#eef3f0; color:#3f5a51; border-radius:22px; font-size:14px;
+}
+.issueTabs [aria-pressed=true],.issueTabs [aria-pressed=true]:enabled:hover { color:white; background:var(--accent); font-weight:650; }
+.issueTabs button:focus-visible { outline:2px solid #bf8231; outline-offset:-2px; }
 .issueTiles {
   grid-row:5; position:relative; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px;
   overflow-y:auto; overscroll-behavior:contain; padding:12px var(--gutter) 20px; align-content:start;
@@ -672,7 +700,8 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
   .issueStart button,.issueStart a { padding-inline:12px; }
   .issueIntro p { text-align:left; }
   .issueActions { padding-top:15px; }
-  .issueTabs { grid-row:3; }
+  .issueOptions { grid-row:2; }
+  .issueRanges { grid-row:3; }
   .issueTiles { grid-row:4; }
   .issueTiles button { min-height:66px; }
   .issueFind { grid-row:5; }
@@ -690,9 +719,13 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
   .issueStart button,.issueStart a { padding-inline:10px; font-size:14px; gap:5px; }
   .issueActions { gap:3px; padding-block:4px 0; }
   .issueActions h3 { font-size:16px; }
-  .issueFilters { gap:0; justify-content:space-between; }
-  .issueFilters button { font-size:13px; padding:0 1px; }
-  .issueTabs button { padding-inline:10px; font-size:13px; }
+  .issueOptions { gap:4px; padding-inline:10px; }
+  .issueFilters button { flex-direction:column; font-size:13px; gap:1px; padding:0; }
+  .issueOptions > button { font-size:14px; padding:2px 5px; }
+  .issueTabs button {
+    flex:1 0 calc((100% + 6px) / var(--groups) - 6px); min-width:max-content;
+    font-size:13px; padding-inline:3px;
+  }
   .issueTiles { grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; padding-block:9px 16px; }
   .issueTiles button { min-height:53px; font-size:13px; }
   .issueFind { flex-wrap:wrap; }
@@ -700,8 +733,7 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
   .issueFind span:not(:empty) { flex-basis:100%; order:1; }
 }
 @media (max-width:440px) {
-  .issueFilters small { display:none; }
-  .issueFilters [aria-pressed=true] small,.issueFilters [data-kind=local] small { display:block; }
+  .issueRanges > button { width:36px; }
 }
 @media (max-width:355px) {
   #issueBrowser { --gutter:11px; }
@@ -720,7 +752,9 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
   .issueInfo { display:flex; align-items:center; gap:9px; margin-right:39px; }
   .issueInfo h2 { margin:0 auto 0 0; font-size:17px; -webkit-line-clamp:1; }
   .issueInfo > p,.issuePoint,.issueIntro { display:none; }
-  .issueActions,.issueFind,.issueTabs { padding-block:2px; }
+  .issueActions,.issueFind,.issueRanges,.issueOptions { padding-block:2px; }
+  .issueRanges > button,.issueOptions > button,.issueFilters button { height:38px; min-height:38px; }
+  .issueTabs button { min-height:36px; }
   .issueTiles { padding-block:6px; }
 }
 /* Keep the text controls reachable when a shelf filter also offers
@@ -766,19 +800,32 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
 @media (min-width:900px) and (min-height:560px) {
   #issueBrowser.manyIssues:has(.directoryArt[aria-pressed=true]) { height:min(792px,94dvh); }
 }
-/* The long directory has a definite height. Size preview rows to the
-   space between filters and jump controls, including two-line ranges. */
+/* Illustrated chapters have a wider target than the compact number grid.
+   Fit whole rows between the range strip and jump form on small phones. */
 @media (max-width:640px) and (min-height:531px) {
+  #issueBrowser.manyIssues { height:100dvh; }
+  #issueBrowser .issueTiles.withArt { grid-template-columns:repeat(3,minmax(0,1fr)); }
   #issueBrowser.manyIssues .issueTiles.withArt { container:issues / size; padding-block:8px; row-gap:10px; }
   #issueBrowser.manyIssues .issueTiles.withArt .issueArt { height:clamp(52px,calc((100cqh - 12px)/2 - 25px),110px); }
-  @container issues (min-height:290px) {
-    #issueBrowser.manyIssues .issueTiles.withArt .issueArt { height:min(111cqw,calc((100cqh - 22px)/3 - 25px)); }
+  @container issues (min-height:338px) {
+    #issueBrowser.manyIssues .issueTiles.withArt .issueArt { height:min(125cqw,calc((100cqh - 22px)/3 - 25px)); }
   }
-}
-@media (max-width:640px) and (min-height:720px) {
-  #issueBrowser .issueHero { grid-template-columns:75px minmax(0,1fr); padding-block:11px; }
-  .issuePoint { gap:4px; margin-bottom:8px; }
-  .issueInfo > p { margin-block:2px 5px; }
+  #issueBrowser .issueHero {
+    grid-template-columns:62px minmax(0,1fr); padding-block:13px; gap:10px 13px;
+    color:white; background:linear-gradient(96deg,#082928ed,#112e2cca 55%,#15272647),
+      linear-gradient(0deg,#0c221fcc,transparent 78%),url(/river-evening.webp) 78% center / cover,#103837;
+  }
+  #issueBrowser .issueClose { color:white; background:#0a292ad1; }
+  .issueInfo h2 { font-size:21px; color:white; -webkit-line-clamp:1; }
+  .issueInfo > p { margin:2px 40px 5px 0; color:#d8e7de; }
+  .issuePoint { gap:5px; margin-bottom:9px; color:#fff; text-shadow:0 1px 3px #061b1a; }
+  .issuePoint progress { accent-color:#f8d59f; }
+  .issuePoint progress::-webkit-progress-bar { background:#ffffff42; }
+  .issuePoint progress::-webkit-progress-value { background:#f8d59f; }
+  .issueStart .primary { background:#fffdf6; color:#133b33; }
+  .issueStart a { color:white; border:1px solid #ffffff82; background:#0e37349c; }
+  .issueStart .primary,.issueStart a { border-radius:24px; }
+  .issueIntro summary { color:white; }
 }
 @media (max-width:720px) {
   .issueActions button { min-height:42px; font-size:14px; padding-inline:7px; white-space:nowrap; }
@@ -792,6 +839,10 @@ body:has(#issueBrowser[open]) { overflow:hidden; }
 @media (max-width:355px) {
   .issueActions button { padding-inline:4px; }
   .issueActions .directoryArt { gap:3px; }
+  .issueActions .issueRefine svg { display:none; }
+  .issueActions .issueRefine { min-width:40px; justify-content:center; }
+  .issueOptions { padding-inline:5px; }
+  .issueFilters { gap:1px; }
 }
 @media (max-width:720px) and (min-height:531px) and (max-height:719px) {
   #issueBrowser .issueHero { grid-template-columns:54px minmax(0,1fr); gap:9px; padding-block:9px; }

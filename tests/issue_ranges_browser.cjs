@@ -31,9 +31,50 @@ async page=>{
   check(await dialog.locator(".issueDownload").getAttribute("href")===href,"download target changed");
   for(const width of [320,390]){
     await page.setViewportSize({width,height:width===320?568:844});
-    check(await fits(dialog.locator(".issueTabs")),"clipped phone directory "+width);
+    const strip=dialog.locator(".issueTabs");
+    await page.waitForFunction(()=>{
+      const active=document.querySelector(".issueTabs [aria-pressed=true]");
+      const a=active.getBoundingClientRect(),b=active.parentElement.getBoundingClientRect();
+      return a.left>=b.left-1 && a.right<=b.right+1;
+    });
+    check(await strip.evaluate(node=>{
+      const rect=node.getBoundingClientRect();
+      const tabs=[...node.children];
+      return rect.height<=48 && new Set(tabs.map(b=>b.offsetTop)).size===1 &&
+        tabs.every(b=>b.scrollWidth<=b.clientWidth+1 && b.offsetHeight>=38) &&
+        tabs.filter(b=>{
+          const r=b.getBoundingClientRect();
+          return r.left>=rect.left-1 && r.right<=rect.right+1;
+        }).length===3;
+    }),"clipped range or label at "+width);
+    check(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth &&
+      d.querySelector(".issueTiles").getBoundingClientRect().top<310),"too little gallery space");
+    const toggle=dialog.getByRole("button",{name:"筛选与排序"});
+    for(let i=0;i<3;i++){
+      await click(toggle);
+      check(await toggle.getAttribute("aria-expanded")==="true","missing filters");
+      await page.keyboard.press("Escape");
+      check(await toggle.evaluate(t=>t===document.activeElement && t.getAttribute("aria-expanded")==="false"),
+        "Escape closed directory or lost focus");
+    }
   }
-  await click(dialog.locator(".issueTabs button").last());
+  const next=dialog.getByRole("button",{name:"下一个话数区间"});
+  const prev=dialog.getByRole("button",{name:"上一个话数区间"});
+  await click(prev);
+  check(await selected("#issueBrowser .issueTabs")==="1–24" &&
+    await prev.getAttribute("aria-disabled")==="true","first range boundary");
+  await click(next);
+  await checkDirectory();
+  const activeRange=dialog.locator('.issueTabs [aria-pressed=true]');
+  await activeRange.press("ArrowRight");
+  check(await activeRange.innerText()==="49–72","right key");
+  await activeRange.press("ArrowLeft");
+  await checkDirectory();
+  await activeRange.press("End");
+  check(await next.getAttribute("aria-disabled")==="true" && await activeRange.innerText()==="121–136","end key");
+  await activeRange.press("Home");
+  check(await activeRange.innerText()==="1–24","home key");
+  for(let n=0;n<5;n++)await click(next);
   check(await dialog.locator('[data-number="136"]').count()===1,"cannot reach final chapter");
   await click(dialog.getByText("定位上次"));
   await checkDirectory();

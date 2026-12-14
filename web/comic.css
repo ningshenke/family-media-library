@@ -337,14 +337,12 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; }
   #comicDock #comicRange { inset-block-start:-4px; }
 }
 
-/* Shared by the reader, the online directory and offline chapter selection. */
+/* The offline picker keeps its compact two-row layout. */
 @media (max-width:640px) and (min-height:550px) {
-  #issueBrowser .issueTabs.compactRanges:not([hidden]),
   #seriesDialog .seriesRanges.compactRanges:not([hidden]) {
     display:grid; grid-template-columns:repeat(var(--range-columns),minmax(0,1fr)); gap:5px;
     padding-block:4px; overflow-x:auto;
   }
-  #issueBrowser .issueTabs.compactRanges button,
   #seriesDialog .seriesRanges.compactRanges button {
     justify-content:center; min-width:max-content; padding:4px; min-height:38px;
     font-size:13px; font-variant-numeric:tabular-nums; border-radius:20px;

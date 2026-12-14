@@ -45,10 +45,14 @@ function issueDownload(group,id){
 // All entry points use the original chapter indices. Ranges and order are
 // presentation choices and never change the order used by the reader.
 const issueBrowser = (() => {
-  let releaseCover,loading,onVisible,metadata,resize,gallery;
+  let releaseCover,loading,onVisible,metadata,resize,gallery,dismissOptions;
   function releaseGallery(){
     gallery?.clear();
     gallery=null;
+  }
+  // The same Back behavior is used by Escape and the Android WebView.
+  function back(){
+    return dismissOptions?.() || false;
   }
   function close() {
     const dialog = $("issueBrowser");
@@ -64,6 +68,8 @@ const issueBrowser = (() => {
     onVisible=null;
     releaseCover?.();
     releaseCover = null;
+    dismissOptions=null;
+    dialog.onkeydown=dialog.oncancel=dialog.onclick=dialog.onclose=null;
     dialog.replaceChildren();
   }
 
@@ -101,6 +107,7 @@ const issueBrowser = (() => {
     const info = element("div","","issueInfo");
     const heading = element("h2",title);
     heading.id="issueTitle";
+    heading.title=title;
     const count = numbered.length+" 话 · "+numbered.reduce((sum,c)=>sum+c.book.pages,0)+" 页";
     const where = at==null ? current.label : current.label+" · 第 "+(at+1)+" / "+current.book.pages+" 页";
     const resumeLabel=inReader ? "返回阅读" : at==null ? "开始阅读" : "继续阅读";
@@ -163,9 +170,10 @@ const issueBrowser = (() => {
 
     const controls = element("div","","issueActions");
     const headingLabel = element("h3","全部章节");
-    const all = button("查看全套",()=>{ subset=chapters;filter="all";arrange(index); },"quiet");
-    const locate = button(inReader ? "定位本话" : at==null ? "定位首话" : "定位上次",()=>{filter="all";arrange(index);},"quiet");
+    const all = button("查看全套",()=>{subset=chapters;filter="all";fold();arrange(index);},"quiet");
+    const locate = button(inReader ? "定位本话" : at==null ? "定位首话" : "定位上次",()=>{filter="all";fold();arrange(index);},"quiet");
     const order = button("正序 ↑",()=>{
+      fold();
       reverse = !reverse;
       order.textContent = reverse ? "倒序 ↓" : "正序 ↑";
       arrange();
@@ -182,10 +190,60 @@ const issueBrowser = (() => {
     const preview=button("预览",toggleArt,"directoryArt");
     preview.prepend(room.icon("grid"));
     preview.setAttribute("aria-label","分话预览");
-    controls.append(headingLabel,all,locate,order,preview);
+    const refine=button("",()=>setExpanded(panel.hidden),"issueRefine");
+    refine.setAttribute("aria-label","筛选与排序");
+    refine.setAttribute("aria-controls","issueOptions");
+    const panel=element("div","","issueOptions");
+    panel.id="issueOptions";
+    function setExpanded(open){
+      panel.hidden=!open;
+      refine.setAttribute("aria-expanded",String(open));
+    }
+    function fold(){
+      if(panel.contains(document.activeElement))refine.focus({preventScroll:true});
+      setExpanded(false);
+    }
+    setExpanded(false);
+    controls.append(headingLabel,all,locate,preview,refine);
+    const rail=element("div","","issueRanges");
     const tabs = element("div","","issueTabs");
     tabs.setAttribute("role","group");
     tabs.setAttribute("aria-label","章节范围");
+    // Preserve all real range labels in order, including sparse numbers.
+    // Step buttons work without horizontal gestures or a precision scrollbar.
+    let activeRange=0;
+    function step(delta){
+      const next=activeRange+delta;
+      if(next<0 || next>=ranges.length)return;
+      fold();
+      render(next);
+    }
+    function arrow(label,icon,delta){
+      const control=button("",()=>step(delta),"quiet");
+      control.setAttribute("aria-label",label);
+      control.append(room.icon(icon));
+      return control;
+    }
+    const previousRange=arrow("上一个话数区间","left",-1);
+    const nextRange=arrow("下一个话数区间","right",1);
+    rail.append(previousRange,tabs,nextRange);
+    function revealRange(){
+      if(rail.hidden)return;
+      const tab=tabs.children[activeRange];
+      if(tab)tabs.scrollLeft=tab.offsetLeft-(tabs.clientWidth-tab.offsetWidth)/2;
+    }
+    tabs.onkeydown=event=>{
+      if(event.isComposing || event.altKey || event.metaKey || event.ctrlKey)return;
+      const i=Array.from(tabs.children).indexOf(event.target);
+      const n={Home:0,End:ranges.length-1,ArrowRight:i+1,ArrowLeft:i-1}[event.key];
+      if(i<0 || !Number.isInteger(n))return;
+      event.preventDefault();
+      const dest=tabs.children[n];
+      if(!dest)return;
+      dest.focus({preventScroll:true});
+      fold();
+      render(n);
+    };
     const grid = element("div","","issueTiles");
     grid.setAttribute("role","group");
     const bottom = element("form","","issueFind");
@@ -268,6 +326,7 @@ const issueBrowser = (() => {
         input.focus();
         return;
       }
+      fold();
       if(direct)return jump(value);
       const exact = subset.find(c=>c.number===value);
       if (!exact) {
@@ -291,7 +350,7 @@ const issueBrowser = (() => {
       return comicReadingState(c.book.shelf,page);
     };
     for(const [key,label] of options){
-      const btn=button(label,()=>{filter=key;arrange();});
+      const btn=button(label,()=>{filter=key;fold();arrange();});
       btn.dataset.kind=key;
       filters.append(btn);
     }
@@ -303,6 +362,14 @@ const issueBrowser = (() => {
         counts[stateOf(c)]++;
         if(copies?.has(c.book.id))counts.local++;
       }
+      const label=options.find(([key])=>key===filter)[1];
+      const summary=element("span",filter==="all" ? "筛选" : label);
+      if(reverse)summary.append(" ↓");
+      else if(filter==="all")summary.append(element("span","与排序"));
+      refine.replaceChildren(room.icon("sliders"),summary);
+      refine.classList.toggle("active",filter!=="all" || reverse);
+      refine.title=label+" "+counts[filter]+" 话 · "+(reverse?"倒序":"正序");
+      refine.setAttribute("aria-description",refine.title);
       options.forEach(([key,label],i)=>{
         const btn=filters.children[i];
         btn.setAttribute("aria-pressed",String(key===filter));
@@ -344,7 +411,19 @@ const issueBrowser = (() => {
           markCopy(tile,chapters[Number(tile.dataset.index)]);
       }
     }
-    dialog.append(top,controls,filters,tabs,grid,bottom,exit);
+    panel.append(filters,order);
+    dialog.append(top,controls,panel,rail,grid,bottom,exit);
+    dismissOptions=()=>{
+      if(panel.hidden)return false;
+      fold();
+      refine.focus({preventScroll:true});
+      return true;
+    };
+    dialog.onkeydown=event=>{
+      if(event.key==="Escape" && !event.isComposing && !event.defaultPrevented && back())
+        event.preventDefault();
+    };
+    dialog.oncancel=event=>{if(back())event.preventDefault();};
     dialog.onclick=e=>{
       if(e.target!==dialog)return;
       const b=dialog.getBoundingClientRect();
@@ -362,9 +441,11 @@ const issueBrowser = (() => {
       refreshCounts(pool);
       const items=pool.filter(c=>filter==="all" || (filter==="local" ? copies?.has(c.book.id) : stateOf(c)===filter));
       ranges=comicIssueRanges(reverse ? items.reverse() : items);
-      tabs.hidden=ranges.length<2;
-      comicRangeLayout(tabs,ranges);
-      tabs.replaceChildren(...ranges.map(({label},n)=>button(label,()=>render(n))));
+      rail.hidden=ranges.length<2;
+      const longest=ranges.reduce((length,r)=>Math.max(length,r.label.length),0);
+      const capacity=longest>11 ? 1 : longest>7 ? 2 : 3;
+      tabs.style.setProperty("--groups",Math.max(1,Math.min(ranges.length,capacity)));
+      tabs.replaceChildren(...ranges.map(({label},n)=>button(label,()=>{fold();render(n);})));
       message.textContent="";
       if(!items.length){
         releaseGallery();
@@ -426,10 +507,16 @@ const issueBrowser = (() => {
     function render(n,target) {
       releaseGallery();
       message.textContent="";
-      for (const [i,tab] of [...tabs.children].entries()) tab.setAttribute("aria-pressed",String(i===n));
+      activeRange=n;
+      previousRange.setAttribute("aria-disabled",String(n===0));
+      nextRange.setAttribute("aria-disabled",String(n===ranges.length-1));
+      for(const [i,tab] of [...tabs.children].entries()){
+        tab.setAttribute("aria-pressed",String(i===n));
+        tab.tabIndex=i===n ? 0 : -1;
+      }
       const tab = tabs.children[n];
-      tabs.scrollLeft = tab.offsetLeft-(tabs.clientWidth-tab.offsetWidth)/2;
-      grid.setAttribute("aria-label",tabs.hidden ? "章节" : "第 "+tab.textContent+" 话");
+      revealRange();
+      grid.setAttribute("aria-label",rail.hidden ? "章节" : "第 "+tab.textContent+" 话");
       const entries=ranges[n].entries;
       grid.replaceChildren(...entries.map(c=>{
         const here = c.index===index && (at!=null || inReader);
@@ -477,10 +564,12 @@ const issueBrowser = (() => {
       manual=false;
       anchor=event.target.closest("button[data-index]");
     });
-    resize=new ResizeObserver(()=>{
+    resize=new ResizeObserver(changes=>{
+      if(changes.some(change=>change.target===tabs))revealRange();
       if(anchor && grid.contains(anchor))center(anchor);
     });
     resize.observe(grid);
+    resize.observe(tabs);
     arrange(index);
     if(number!=null){
       input.value=String(number);
@@ -490,5 +579,5 @@ const issueBrowser = (() => {
     document.addEventListener("visibilitychange",onVisible);
     refresh();
   }
-  return {show,close};
+  return {show,close,back};
 })();

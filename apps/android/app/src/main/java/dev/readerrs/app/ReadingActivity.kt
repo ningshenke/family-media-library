@@ -486,6 +486,7 @@ class ReadingActivity : Activity() {
             """(() => {
                 const dialog = document.querySelector('dialog[open]:not(#editionDialog)');
                 if (dialog) {
+                    if (dialog.id === 'issueBrowser' && typeof issueBrowser !== 'undefined' && issueBrowser.back?.()) return true;
                     if (dialog.id === 'strip' && typeof comicStrip !== 'undefined' && comicStrip.back?.()) return true;
                     // Older servers handle pause and zoom through the original buttons.
                     const pause = dialog.querySelector('#stripPause');
