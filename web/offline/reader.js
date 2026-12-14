@@ -416,7 +416,8 @@ async function openBook(book, edge, paged=false) {
   if (current.pdfSource) setOfflinePdf(current);
   $("findText").hidden = comicFormat(current.format);
   $("title").textContent = current.series ? current.series.label+" · "+current.series.title : book.title;
-  offlineSeries.reader(current);
+  if (paged && inside) comicTravel.remember(current,pos);
+  await offlineSeries.reader(current);
   comicPage.set(comicFormat(current.format) ? "image" : "");
   $("toc").replaceChildren(
     ...current.toc.map(
@@ -485,6 +486,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
     " 页" +
     (current.format === "pdf" && !current.pdfSource && !page.text ? " · 此页仅有图像，请联网查看原页。" : "");
   offlineSeries.turnControls(current,i);
+  if(comicFormat(current.format)) offlineSeries.position(current,number);
   comicPage.fold();
   const chapter = chapterAt(current.toc,number,offset,current.imagePublication);
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
@@ -505,6 +507,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
     offlinePdf.page = number;
     offlinePdf.text = page.text;
     await displayPdf(offlinePdf,target);
+    if(current.series) offlineSeries.position(current,number);
   }
 }
 function move(step) {

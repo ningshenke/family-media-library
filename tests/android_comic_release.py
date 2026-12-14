@@ -78,6 +78,16 @@ def exercise(root, args):
         wait_for(lambda: visible("倒序 ↓"), "reverse order")
         tap_control(adb, "text", "继续阅读")
         wait_for(lambda: visible("单页"), "continuous reader")
+        tap_control(adb, "text", "跳到指定页，当前第 1 页")
+        wait_for(lambda: visible("跳到指定页"), "page number entry")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        for _ in range(2):
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            if not visible("跳到指定页"):
+                break
+        wait_for(lambda: visible("单页") and not visible("跳到指定页"), "dismiss number entry only")
+        assert position(0) == (0, 2000, 1)
+        print("PASS Android strip number dialog, volume key guard and Back", flush=True)
         tap_control(adb, "text", "缩放画面，当前 100%")
         tap_control(adb, "text", "放大")
         wait_for(lambda: visible("缩放画面，当前 125%"), "zoom in")
@@ -105,6 +115,16 @@ def exercise(root, args):
         tap_control(adb, "text", "单页")
         wait_for(lambda: position(1)[:2] == (second, None), "paged position")
         wait_for(lambda: visible("连读"), "paged controls")
+        tap_control(adb, "text", "连读")
+        wait_for(lambda: position(1)[:2] == (second, anchor), "restore image position on mode switch")
+        tap_control(adb, "text", "单页")
+        wait_for(lambda: position(1)[:2] == (second, None), "back to single page")
+        tap_control(adb, "text", "切到下一话")
+        wait_for(lambda: position(2)[2] > 0, "direct jump to third issue")
+        tap_control(adb, "text", "切到上一话")
+        wait_for(lambda: visible("第002话") and visible("连读"), "return to second PDF")
+        assert position(1)[:2] == (second, None)
+        print("PASS Android same-page restoration and adjacent PDF buttons", flush=True)
         key = "KEYCODE_VOLUME_UP" if second else "KEYCODE_VOLUME_DOWN"
         adb("shell", "input", "keyevent", key)
         wait_for(lambda: position(1)[:2] == (1-second, None), "paged volume turn")

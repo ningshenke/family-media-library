@@ -254,6 +254,7 @@ function initOfflinePdf() {
     notice: tell,
     controls(original) {
       comicPage.set(original && offlinePdf?.download.series ? "pdf" : "");
+      if (original && offlinePdf?.download.series) offlineSeries.position(offlinePdf.download,offlinePdf.page);
       $("findText").hidden = $("write").parentElement.hidden = $("notes").hidden = original;
     },
     async mode(state, choice) {

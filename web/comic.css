@@ -232,3 +232,104 @@ html[data-reading-focus=page] #reader.comicPage { --page-bar:0px; }
 @media (max-height:430px) {
   #reader.comicPage { --page-bar:46px; }
 }
+
+/* Keep both readers' page and chapter controls in a single thumb row. */
+#comicDock {
+  grid-area:3/1/4/-1; width:min(100%,54rem); height:100%; justify-self:center;
+  display:flex; align-items:center; justify-content:space-between; position:relative;
+  padding:0 8px; gap:4px; min-width:0; box-sizing:border-box;
+}
+#comicDock:has(#comicRange:not([hidden])) { padding-top:15px; }
+#comicDock #comicRange {
+  position:absolute; inset:-2px 12px auto; width:calc(100% - 24px); height:20px;
+  margin:0; padding:0; border:0; background:none; cursor:pointer;
+}
+:is(#comicDock #comicRange,#strip #stripRange) {
+  min-height:0; appearance:none; -webkit-appearance:none; accent-color:#92e1c5; background:none;
+  border:0; padding:0; cursor:pointer;
+  --track:linear-gradient(to right,#8ad9bb var(--read),#465852 var(--read));
+}
+:is(#comicDock #comicRange,#strip #stripRange)::-webkit-slider-runnable-track {
+  height:4px; background:var(--track); border-radius:3px;
+}
+:is(#comicDock #comicRange,#strip #stripRange)::-webkit-slider-thumb {
+  appearance:none; width:14px; height:14px; margin-top:-5px;
+  background:#abefd6; border-radius:50%; box-shadow:0 0 0 3px #a4fbd21a;
+}
+:is(#comicDock #comicRange,#strip #stripRange)::-moz-range-track { height:4px; border-radius:3px; background:var(--track); }
+:is(#comicDock #comicRange,#strip #stripRange)::-moz-range-thumb { border:none; background:#abefd6; }
+#comicPreview {
+  position:absolute; bottom:calc(100% + 12px); left:50%; transform:translateX(-50%); pointer-events:none;
+  padding:9px 20px; color:#eafff8; border:1px solid #53665f; background:#192722f2;
+  font:600 16px/1.4 system-ui,sans-serif; box-shadow:0 6px 24px #1114; border-radius:14px;
+}
+:is(#comicDock,#strip) .issueSteps {
+  display:flex; align-items:center; min-width:0; max-width:50%; justify-content:space-between;
+  gap:2px; border-radius:11px; background:#25342f;
+}
+:is(#comicDock,#strip) .issueStep {
+  display:inline-flex; justify-content:center; align-items:center; gap:7px; flex:none;
+  margin:0; padding:0 10px; width:auto; min-width:40px; min-height:40px; border:0; border-radius:9px;
+  font:500 14px/1.25 system-ui,sans-serif; background:none; color:#a7e4d0;
+}
+.issueStep::before {
+  content:""; width:13px; height:13px; background:currentColor;
+  clip-path:polygon(0 0,16% 0,16% 47%,100% 0,100% 100%,16% 53%,16% 100%,0 100%);
+}
+.issueStep:last-child { flex-direction:row-reverse; }
+.issueStep:last-child::before { transform:rotate(180deg); }
+:is(#comicDock,#strip) .issueStep:disabled { opacity:.28; }
+#reader.comicPage #comicDock :is(#seriesChapters,#comicIssue,#comicSeek,#prev,#next),
+#strip .issueSteps #stripIssue,#strip #stripCount {
+  display:inline-flex; align-items:center; justify-content:center; min-height:var(--dock-button,40px);
+  min-width:0; background:transparent; border:0; white-space:nowrap; margin:0;
+  padding:0 7px; line-height:1.3; cursor:pointer; flex:none;
+}
+#reader.comicPage #comicDock :is(#seriesChapters,#comicIssue),#strip .issueSteps #stripIssue {
+  flex:0 1 auto; max-width:100%; font-size:14px; color:#f5fcf7; overflow:hidden; text-overflow:ellipsis;
+}
+#reader.comicPage #comicDock #comicIssueBar { min-width:0; }
+#reader.comicPage #comicDock #position { white-space:nowrap; line-height:1.35; }
+#strip #stripCount { color:#dbe6e2; font-size:14px; gap:5px; }
+#strip #stripCount::after {
+  content:""; width:6px; height:6px; border:solid #97bcae; border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg); margin-top:-4px;
+}
+#strip #stripRange { height:40px; }
+#reader.comicPage #comicDock button:enabled:hover,#strip footer button:enabled:hover { background:#ffffff14; }
+#stripPageDialog {
+  width:min(calc(100% - 28px),360px); border:1px solid #3c5149; border-radius:19px;
+  color:#f3f9f6; background:#1b2623; padding:20px; margin:auto;
+}
+#stripPageDialog::backdrop { background:#080f0ec4; }
+#stripPageDialog form { display:block; padding:0; margin:0; }
+#stripPageDialog label { margin:0; color:inherit; font:650 19px/1.4 system-ui,sans-serif; }
+#stripPageDialog p { color:#bdd1ca; font-size:14px; line-height:1.45; margin:7px 0 14px; overflow-wrap:anywhere; }
+#stripPageDialog #stripPageError { color:#ffc095; }
+#stripPageError:empty { display:none; }
+#stripPageDialog input {
+  margin:0; min-height:49px; font-size:19px; width:100%; color:inherit; padding:7px 12px; border-radius:10px;
+  background:#111b18; border:1px solid #69867b; outline-color:#91dfc6;
+}
+#stripPageDialog form>div { display:flex; gap:10px; margin-top:18px; }
+#stripPageDialog button { flex:1; min-height:44px; background:#30443d; color:#e1f9ee; border:0; border-radius:10px; }
+#stripPageDialog button.primary { background:#9cdec6; color:#112821; font-weight:650; }
+@media(max-width:680px) {
+  :is(#comicDock,#strip) .issueStep span,#comicDock #comicIssue svg,#stripIssue svg { display:none; }
+  #reader.comicPage #comicDock :is(#seriesChapters,#comicIssue,#comicSeek,#prev,#next),
+  #strip .issueSteps #stripIssue,#strip #stripCount { padding-inline:4px; font-size:13px; }
+  #strip footer { gap:8px; padding-inline:8px; }
+}
+@media(max-width:370px) {
+  #comicDock { padding-inline:4px; gap:2px; }
+  :is(#comicDock,#strip) .issueSteps { gap:0; }
+  :is(#comicDock,#strip) .issueStep { min-width:36px; padding-inline:6px; }
+  #strip footer { gap:5px; padding-inline:5px; }
+  #reader.comicPage #comicDock #position { font-size:12px; }
+}
+@media(max-height:430px) {
+  #comicDock:has(#comicRange:not([hidden])) { padding-top:11px; }
+  #comicDock #comicRange { inset-block-start:-4px; }
+  #comicDock { --dock-button:35px; }
+  #comicDock .issueStep { min-height:var(--dock-button); }
+}

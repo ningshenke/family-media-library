@@ -219,6 +219,64 @@ const comicReader = (() => {
   };
 })();
 
+// The central button always opens the directory. The two edge buttons
+// address actual neighbours, never a guessed issue number.
+const comicTravel = (() => {
+  function surround(picker, prefix) {
+    const box=document.createElement("div");
+    box.className="issueSteps";
+    box.setAttribute("role","group");
+    box.setAttribute("aria-label","切换分话");
+    picker.before(box);
+    function edge(key,name) {
+      const button=document.createElement("button");
+      button.id=prefix+key;
+      button.type="button";
+      button.className="issueStep";
+      button.setAttribute("aria-label","切到"+name);
+      const caption=document.createElement("span");
+      caption.textContent=name;
+      button.append(caption);
+      return button;
+    }
+    const prev=edge("PrevIssue","上一话"),next=edge("NextIssue","下一话");
+    box.append(prev,picker,next);
+    function update(adjacent) {
+      box.hidden=!adjacent;
+      for (const [control,step] of [[prev,-1],[next,1]]) {
+        const entry=adjacent?.(step);
+        control.disabled=!entry;
+        control.title=entry?.label || (step<0?"没有可用的上一话":"没有可用的下一话");
+        control.onclick=entry?.select || null;
+      }
+    }
+    update(null);
+    return {update,lock(){prev.disabled=next.disabled=true;},remove(){box.replaceWith(picker);}};
+  }
+
+  // A temporary switch to single-page view can return to the same point
+  // in a tall panel. Turning the page or reopening the book drops this hint.
+  const returnPoints=new WeakMap();
+  function remember(state,position) {
+    if (position?.imageY!=null)
+      returnPoints.set(state,{page:position.page,imageY:position.imageY,resumeFrame:true});
+  }
+  function start(state,page) {
+    const at=returnPoints.get(state);
+    return at?.page===page ? at : {page,imageY:0};
+  }
+  function moved(state,page) {
+    if (returnPoints.get(state)?.page!==page) returnPoints.delete(state);
+  }
+  function fill(range) {
+    const total=Number(range.max)-Number(range.min);
+    const fraction=total ? (Number(range.value)-Number(range.min))/total : 0;
+    range.style.setProperty("--read",fraction*100+"%");
+    range.setAttribute("aria-valuetext","第 "+range.value+" 页");
+  }
+  return {surround,remember,start,moved,fill};
+})();
+
 // Preserve the actual controls (and their listeners) while a comic is active.
 // Restore their original positions before switching to an ordinary PDF or text.
 const comicPage = (() => {
@@ -250,6 +308,65 @@ const comicPage = (() => {
     const input=id(mode==="pdf"?"pdfPage":"comicNumber");
     input.focus();
     input.select();
+  }
+  let refresh;
+  function mountDock(reader,offline,seek) {
+    const dock=document.createElement("div");
+    dock.id="comicDock";
+    const slider=document.createElement("input");
+    slider.type="range";
+    slider.id="comicRange";
+    slider.setAttribute("aria-label","拖动跳至本话页码");
+    const preview=document.createElement("output");
+    preview.id="comicPreview";
+    preview.hidden=true;
+    const picker=offline ? id("seriesChapters") : id("comicIssueBar");
+    reader.append(dock);
+    dock.append(slider,preview);
+    move(id("prev"),dock);
+    move(picker,dock);
+    const steps=comicTravel.surround(picker,"comic");
+    dock.append(seek);
+    move(id("next"),dock);
+    let point=null;
+    function cancel() {
+      preview.hidden=true;
+      if (!point)return;
+      slider.value=point.page+1;
+      comicTravel.fill(slider);
+    }
+    slider.oninput=()=>{
+      comicTravel.fill(slider);
+      preview.textContent="第 "+slider.value+" 页";
+      preview.hidden=false;
+    };
+    slider.onchange=async()=>{
+      const target=Number(slider.value)-1;
+      const from=point;
+      preview.hidden=true;
+      if (!from || target===from.page) return;
+      try {await from.go(target);}
+      finally {if (point===from) cancel();}
+    };
+    slider.onpointercancel=slider.onblur=cancel;
+    slider.onkeydown=e=>{
+      if(e.key==="Escape" && !preview.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      }
+    };
+    refresh=state=>{
+      point=state;
+      steps.update(point?.adjacent);
+      slider.hidden=!point || point.first===point.last;
+      if(!point)return;
+      slider.min=point.first+1;
+      slider.max=point.last+1;
+      cancel();
+    };
+    undo.push(()=>{refresh=null;steps.remove();});
+    undo.unshift(()=>dock.remove());
   }
   function set(next) {
     if(mode===next)return;
@@ -297,7 +414,7 @@ const comicPage = (() => {
     seek.onclick=jump;
     id("position").before(seek);
     move(id("position"),seek);
-    undo.unshift(()=>seek.remove());
+    mountDock(reader,offline,seek);
     fold();
   }
   document.addEventListener("keydown",e=>{
@@ -307,5 +424,5 @@ const comicPage = (() => {
       id(mode==="pdf"?"pdfTurn":"comicGo").click();
     }
   });
-  return {set,fold,back};
+  return {set,fold,back,position:state=>refresh?.(state)};
 })();

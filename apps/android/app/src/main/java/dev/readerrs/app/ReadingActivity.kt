@@ -424,7 +424,7 @@ class ReadingActivity : Activity() {
             val editionTurn = if (turn == "next") "editionNext" else "editionPrev"
             web.evaluateJavascript(
                 """(() => {
-                    if (document.getElementById('issueBrowser')?.open || document.getElementById('seriesDialog')?.open) return;
+                    if (document.querySelector('dialog[open]:not(#strip):not(#editionDialog)')) return;
                     const strip = document.getElementById('strip');
                     if (strip?.open) {
                         if (document.getElementById('stripZoom')?.getAttribute('aria-expanded') === 'true') return;
@@ -432,7 +432,6 @@ class ReadingActivity : Activity() {
                         view.scrollBy(0, Math.round(view.clientHeight * ('$turn' === 'next' ? 0.9 : -0.9)));
                         return;
                     }
-                    if (document.querySelector('dialog[open]:not(#editionDialog)')) return;
                     if (typeof readingGestures !== 'undefined' &&
                         readingGestures.textStep?.('$turn' === 'next' ? 1 : -1)) return;
                     const button = document.getElementById('editionDialog')?.open ? '$editionTurn' : '$turn';

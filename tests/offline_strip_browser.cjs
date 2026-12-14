@@ -56,6 +56,11 @@ async page=>{
       check(await el("strip").evaluate(d=>d.scrollWidth<=d.clientWidth &&
         d.querySelector("footer").scrollWidth<=d.clientWidth),"overflow "+width);
     }
+    check(await el("stripPrevIssue").isDisabled() && await el("stripNextIssue").isEnabled(),"strip edges");
+    await click(el("stripPaged"));await idle();
+    check(await el("comicPrevIssue").isDisabled() && await el("comicNextIssue").isEnabled(),"single page edges");
+    check(await el("comicRange").inputValue()==="3","wrong offline slider");
+    await click(el("readStrip"));await anchor(1,3,.675);
     stage="cross PDF";
     await locate(2,1,.5);await locate(2,2,.42);
     await surface(3,1).waitFor({timeout:7500});
@@ -80,7 +85,13 @@ async page=>{
     await locate(3,2,.8);
     await locate(3,3,.75);
     await page.waitForFunction(()=>document.getElementById("stripTail").textContent.includes("补充下载"));
-    check(await surface(4,1).count()===0,"skipped the missing fourth issue");
+    check(await surface(4,1).count()===0 && await el("stripNextIssue").isDisabled(),"skipped the missing fourth issue");
+    await click(el("stripPrevIssue"));await anchor(2,2,.42);
+    await click(el("stripNextIssue"));await anchor(3,3,.75);
+    // Restoring the last page need not decode distant pages above the viewport.
+    stage="offline numeric seek";
+    await click(el("stripCount"));await el("stripNumber").fill("1");
+    await el("stripNumber").press("Enter");await anchor(3,1,0);
     await locate(3,1,.625);
     await click(el("stripBack"));
     await idle();
@@ -152,14 +163,23 @@ async page=>{
     check(await stillOriginal(),"Original anchor absent");
     await click(button("离线阅读",card));
     await el("comicSurface").locator("img").waitFor({timeout:6500});
+    check(await el("comicRange").evaluate(n=>n.min==="2" && n.max==="4" && n.value==="2"),
+      "partial single page slider");
     await click(el("back"));await idle();
     check(await stillOriginal(),"Opening partial single page replaced remote anchor");
     await click(strip);
     await anchor(1,2,0);
+    await click(el("stripCount"));
+    check(await el("stripNumber").evaluate(n=>n.min==="2" && n.max==="4"),"partial page input bounds");
+    await el("stripNumber").fill("5");await el("stripNumber").press("Enter");
+    check(await el("stripPageError").isVisible(),"partial input accepted missing page");
+    await page.keyboard.press("Escape");
     await click(el("stripBack"));await idle();
     check(await stillOriginal(),"Previewing partial strip replaced remote anchor");
     await click(strip);
     await anchor(1,2,0);
+    await click(el("stripCount"));await el("stripNumber").fill("3");await el("stripNumber").press("Enter");
+    await anchor(1,3,0);
     await locate(1,3,.44);
     await surface(1,4).waitFor({timeout:6000});
     check(await el("stripRange").evaluate(n=>n.min==="2" && n.max==="4") &&

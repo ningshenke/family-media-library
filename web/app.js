@@ -258,7 +258,8 @@ async function openBook(book, target = null) {
     state.corrections = detail.correctionRevision ? await api(path+"/corrections") : {revision:0,canUndo:false,items:[]};
   }
   const page = target?.page ?? state.page;
-  if (!target?.paged && target?.page == null && state.imageY != null && comicStrip.supports(book)) {
+  const paged=target?.paged || target?.stayPaged;
+  if (!paged && target?.page == null && state.imageY != null && comicStrip.supports(book)) {
     return comicStrip.open(book, state.issue, state);
   }
   const offset = target?.offset ?? (page === state.page ? state.offset ?? 0 : 0);
@@ -266,7 +267,7 @@ async function openBook(book, target = null) {
   const result = await readAnnotatedPage(state, page);
   checkBookmarkQuote(result.text, target);
   if (!state.imagePublication && (state.revision === 0 || page !== state.page || offset !== state.offset ||
-      (target?.paged && state.imageY != null))) {
+      (paged && state.imageY != null))) {
     const saved = await api(path + "/progress", "PUT", {
       page,
       offset,
@@ -276,6 +277,7 @@ async function openBook(book, target = null) {
   }
   stopSpeech();
   if(detail.pages!=null) book.pages=detail.pages;
+  if (paged && page===detail.page) comicTravel.remember(state,detail);
   state.savedPage = state.imagePublication ? (state.revision ? state.page : null) : page;
   if (state.issue) state.book.page = state.savedPage;
   state.savedOffset = state.imagePublication ? state.offset : offset;
@@ -337,6 +339,7 @@ async function drawPage(result, offset, target) {
   const prose=!!document.documentElement.dataset.readingTheme;
   renderPassage(result, offset, target, !prose);
   await displayPdf(reading,target);
+  if (result.picture) comicSeries.position(reading);
   if(prose)positionPassage(target);
   comicPage.fold();
   if(reading.imagePublication && !result.text) {
@@ -562,6 +565,7 @@ initPdf({
   state: () => reading, open: openOnlinePdf, run: action, turn, notice,
   controls(original) {
   comicPage.set(original && reading?.issue ? "pdf" : comicFormat(reading?.book.format) ? "image" : "");
+  if (original && reading?.issue) comicSeries.position(reading);
   $("reader").classList.toggle("graphic", original);
   $("textCorrections").hidden = original || !reading?.corrections;
   $("findText").hidden =

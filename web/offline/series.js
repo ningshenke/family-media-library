@@ -524,7 +524,9 @@ const offlineSeries=(()=>{
     }
     return containers;
   }
-  function reader(book) {
+  let neighbours;
+  async function reader(book) {
+    neighbours=null;
     const series=!!book?.series;
     $("reader").classList.toggle("seriesReader",series);
     $("seriesChapters").hidden=!series;
@@ -536,6 +538,35 @@ const offlineSeries=(()=>{
       control.setAttribute("aria-expanded",String(control.getAttribute("aria-expanded")!=="true"));
       if($("comicOptions"))$("comicOptions").scrollTop=0;
     };
+    if(!series || book.plan.first!==0 || book.plan.count!==book.series.pages)return;
+    const links=neighbours=new Map();
+    await Promise.all([-1,1].map(async step=>{
+      const key=step>0 ? book.series.next : book.series.prev;
+      if(!key)return;
+      const other=await one("books",book.owner,key);
+      if(other?.series?.key===book.series.key && other.series.number!=null &&
+         (step>0 ? other.series.prev : other.series.next)===book.id &&
+         other.plan.first===0 && other.plan.count===other.series.pages)
+        links.set(step,other);
+    }));
+  }
+  function position(book,page) {
+    comicTravel.moved(book,page);
+    comicPage.position({
+      page,first:book.plan.first,last:book.plan.first+book.plan.count-1,
+      go:n=>run(()=>turnPage(n)),
+      adjacent:book.series && (step=>{
+        const other=neighbours?.get(step);
+        if (!other) return;
+        return {label:other.series.label,select:()=>run(async()=>{
+          const copy=await one("books",book.owner,other.id);
+          if (!sameLogin() || book.owner!==owner || book!==current)return;
+          if (!copy || copy.gen!==other.gen || copy.series?.key!==book.series.key)
+            throw Error("此话的下载已变化，请返回书房重新打开。");
+          await openBook(copy,null,true);
+        })};
+      })
+    });
   }
   function turnControls(book,index) {
     const first=index===0, last=index===book.plan.count-1;
@@ -575,7 +606,7 @@ const offlineSeries=(()=>{
   }
   document.getElementById("seriesCatalog").onclick=()=>run(()=>choose());
   document.getElementById("seriesChapters").onclick=()=>run(()=>show(current,openBook,activePage.number));
-  return {shelf,choose,bind,refresh,reset,reader,turnControls,cross,strip,show,close};
+  return {shelf,choose,bind,refresh,reset,reader,position,turnControls,cross,strip,show,close};
 })();
 
 // Only an actual visit can write a checkpoint. Decoding a neighbouring issue
@@ -615,7 +646,7 @@ const stripSource = {
     if (next<0) throw Error("此话暂不可连读，请返回书房检查下载。");
     return select(next);
   },page),
-  fromPage:()=>offlineSeries.strip(current,{page:activePage.number,imageY:0}),
+  fromPage:()=>offlineSeries.strip(current,comicTravel.start(current,activePage.number)),
   paged:at=>openBook(at.book,null,true),
   shelf:()=>shelf(),
   error:text=>tell(text,true),

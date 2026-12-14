@@ -27,7 +27,7 @@ const stripSource = {
   issues:options=>issueBrowser.show(options),
   async fromPage(){
     await reading.progressWrite;
-    await comicStrip.open(reading.book,reading.issue,reading,{page:reading.page,imageY:0});
+    await comicStrip.open(reading.book,reading.issue,{...reading,imageY:null},comicTravel.start(reading,reading.page));
   },
   paged:(at,s)=>openBook(at.book,{
     issue:s.group ? {group:s.group,index:at.index} : null,page:at.page,
@@ -191,6 +191,24 @@ const comicSeries = (() => {
       }
     }));
   }
+  function position(state) {
+    const issue=state.issue;
+    comicTravel.moved(state,state.page);
+    comicPage.position({
+      page:state.page,first:0,last:state.book.pages-1,
+      go:page=>action(()=>turn(page)),
+      adjacent:issue && (step=>{
+        const next=neighbor(state,step);
+        if(!next || next.number==null)return;
+        return {label:next.label,select:()=>action(async()=>{
+          await state.progressWrite;
+          if(state!==reading)return;
+          await openBook(next.book,{issue:{group:issue.group,index:next.index},stayPaged:true,
+            fromSearch:state.returnToSearch});
+        })};
+      })
+    });
+  }
   function neighbor(state, step) {
     const issue=state?.issue;
     return issue?.group.chapters[issue.index+step];
@@ -199,5 +217,5 @@ const comicSeries = (() => {
     const next=neighbor(state,step);
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,locate,works,location,show,neighbor,cross,outside,addToShelf,picker,alternate};
+  return {reset,load,context,locate,works,location,show,position,neighbor,cross,outside,addToShelf,picker,alternate};
 })();

@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 from browser_session import browser_session
 from comic_series import pdf
+from notebook import Client
 from windows_comic_upgrade import windows_host
 from windows_offline_strip import landscape
 from windows_text_reading import prepare
@@ -32,6 +33,17 @@ def exercise(root, host):
         assert client.call(path(first))["page"] == 1
         assert client.call(path(second))["page"] == 1
         print("PASS whole pages, direction, tools, focus, rotation, pan, page jumps and ordinary readers")
+        family = dict(name="家人", password=secrets.token_hex(16))
+        client.call("/users", "POST", family)
+        member = Client(guest.base, guest.call("/auth/login", "POST", family)["token"])
+        member.call(path(first)+"/progress", "PUT", dict(page=1, imageY=3725, revision=0))
+        with browser_session(guest.base, root, family["password"]) as run:
+            result = run(Path(__file__).with_name("comic_dock_browser.cjs"))
+            assert "pageDockOK" in result.split("### Ran Playwright code")[0]
+        assert member.call(path(first))["page"] == 0
+        assert member.call(path(second))["page"] == 1
+        assert client.call(path(first))["page"] == 1
+        print("PASS mixed issue controls, slider preview, single commit, same-panel crop and page changes")
 
 
 if __name__ == "__main__":
