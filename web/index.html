@@ -1098,9 +1098,19 @@
       <header>
         <button id="stripBack" type="button">← 书房</button>
         <span id="stripTitle"></span>
+        <button type="button" id="stripZoom" aria-controls="stripScaleTools" aria-expanded="false" title="缩放画面">100%</button>
+        <div id="stripScaleTools" role="group" aria-label="画面缩放" hidden>
+          <div>
+            <button type="button" id="stripMinus" aria-label="缩小">−</button>
+            <button type="button" id="stripFit">适宽</button>
+            <button type="button" id="stripPlus" aria-label="放大">＋</button>
+          </div>
+          <small class="stripTouchHint">双指缩放 · 双击放大或还原</small>
+          <small class="stripKeyHint">按 + 或 − 缩放 · 按 0 还原</small>
+        </div>
         <button id="stripPaged" type="button">单页</button>
       </header>
-      <div id="stripView" tabindex="0" aria-label="上下滑动阅读，点图页隐藏或显示菜单" autofocus>
+      <div id="stripView" tabindex="0" aria-label="滑动阅读，轻点收起或显示菜单，双击放大或还原" autofocus>
         <div id="stripPages"></div>
         <div id="stripTail" aria-hidden="true"></div>
       </div>

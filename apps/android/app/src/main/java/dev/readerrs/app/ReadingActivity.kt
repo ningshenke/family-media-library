@@ -427,6 +427,7 @@ class ReadingActivity : Activity() {
                     if (document.getElementById('issueBrowser')?.open || document.getElementById('seriesDialog')?.open) return;
                     const strip = document.getElementById('strip');
                     if (strip?.open) {
+                        if (document.getElementById('stripZoom')?.getAttribute('aria-expanded') === 'true') return;
                         const view = document.getElementById('stripView');
                         view.scrollBy(0, Math.round(view.clientHeight * ('$turn' === 'next' ? 0.9 : -0.9)));
                         return;
@@ -461,7 +462,7 @@ class ReadingActivity : Activity() {
     override fun onBackPressed() = navigateBack()
 
     private fun navigateBack() {
-        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]:not(#editionDialog)'); if (dialog) { dialog.close(); return true; } if (typeof cinema !== 'undefined' && cinema.back()) return true; if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true; if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') { action(editionBack); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','findBooks','pickCancel','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
+        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]:not(#editionDialog)'); if (dialog) { const zoom = dialog.querySelector('#stripZoom[aria-expanded=true]'); if (zoom) zoom.click(); else dialog.close(); return true; } if (typeof cinema !== 'undefined' && cinema.back()) return true; if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true; if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') { action(editionBack); return true; } const back = ['cancelVideoPrepare','cancelAudioSwitch','back','backVideo','audioClose','backFamilySearch','findBooks','pickCancel','chooseBack','resolveBack','mediaBack'].map(id => document.getElementById(id)).find(button => button?.offsetWidth); if (!back) return false; back.click(); return true; })()") {
             if (it != "true" && !isFinishing) {
                 if (fullView != null) closeFullscreen() else finish()
             }

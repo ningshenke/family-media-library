@@ -78,6 +78,14 @@ def exercise(root, args):
         wait_for(lambda: visible("倒序 ↓"), "reverse order")
         tap_control(adb, "text", "继续阅读")
         wait_for(lambda: visible("单页"), "continuous reader")
+        tap_control(adb, "text", "缩放画面，当前 100%")
+        tap_control(adb, "text", "放大")
+        wait_for(lambda: visible("缩放画面，当前 125%"), "zoom in")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: visible("单页") and not visible("适宽"), "dismiss zoom only")
+        tap_control(adb, "text", "缩放画面，当前 125%")
+        tap_control(adb, "text", "适宽")
         tap_control(adb, "text", "第001话")
         wait_for(lambda: visible("全部章节"), "directory over strip")
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
@@ -104,7 +112,7 @@ def exercise(root, args):
         wait_for(lambda: position(1)[1] == 0, "return to strip")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: visible("我的书架"), "return to shelf")
-        print("PASS signed APK directory, reverse order, nested Back, volume scroll and page turn")
+        print("PASS signed APK zoom, directory, reverse order, nested Back, volume scroll and page turn")
 
 
 if __name__ == "__main__":

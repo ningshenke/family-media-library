@@ -66,8 +66,15 @@ async page=>{
     await el("stripView").click({position:{x:180,y:180}});
     await anchor(3,1,.625);
     stage="cold reload";
+    await click(el("stripZoom"));await click(el("stripPlus"));await click(el("stripPlus"));
+    await el("stripView").evaluate(v=>v.scrollLeft=150);
+    await anchor(3,1,.625);
     await page.reload();
     await click(button("阅读 · 第003话"));
+    await anchor(3,1,.625);
+    check(await el("stripView").evaluate(v=>Math.abs(v.scrollLeft-150)<2 &&
+      Math.abs(v.scrollWidth/v.clientWidth-1.5)<.01),"offline crop lost");
+    await click(el("stripZoom"));await click(el("stripFit"));
     await anchor(3,1,.625);
     await locate(3,2,.8);
     await locate(3,3,.75);

@@ -1,6 +1,7 @@
 "use strict";
 const stripSource = {
   account:()=>token,
+  deviceOwner:()=>user?.id,
   supports:book=>book.format==="pdf" || comicFormat(book.format),
   adjacent:()=>true,
   tail:()=>"已读到最后一页",

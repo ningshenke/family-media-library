@@ -334,6 +334,7 @@ const offlineSeries=(()=>{
 const stripSource = {
   local:true,
   account:()=>sameLogin() && owner,
+  deviceOwner:()=>owner,
   supports:b=>!!b.pdfSource || comicFormat(b.format),
   adjacent(book,other,dir){
     const [before,after]=dir>0 ? [book,other] : [other,book];

@@ -7,6 +7,200 @@ const comicStrip = (() => {
   const active = s => !!s && s === current && !!s.account && s.account === stripSource.account();
   const view = () => $("stripView");
   const pages = () => $("stripPages");
+  // Only the vertical reading position travels to another device. A crop
+  // is useful on this screen only while that exact position is current.
+  function snapshots(s) {
+    if (!s.frameKey) return [];
+    try {
+      const rows = JSON.parse(localStorage.getItem(s.frameKey));
+      if (Array.isArray(rows)) return rows.filter(row=>row && typeof row==="object").slice(0,16);
+    } catch {}
+    return [];
+  }
+  function remember(s) {
+    clearTimeout(s.frameTimer);
+    if (!active(s) || !s.frameKey || !s.at || s.pinch) return;
+    const {book,page,imageY} = s.at;
+    const rows = snapshots(s).filter(row=>row.id!==book.id);
+    if (s.scale>1) rows.unshift({id:book.id,page,imageY,scale:s.scale,x:s.center});
+    try {
+      if (rows.length) localStorage.setItem(s.frameKey,JSON.stringify(rows.slice(0,16)));
+      else localStorage.removeItem(s.frameKey);
+    } catch {}
+  }
+  function restore(s,book,detail,start) {
+    const owner = stripSource.deviceOwner();
+    if (owner) s.frameKey = "reader.strip.frame.v1."+(stripSource.local?"offline.":"online.")+owner;
+    const last = !start && snapshots(s).find(row=>row.id===book.id &&
+      row.page===detail.page && row.imageY===detail.imageY &&
+      Number.isFinite(row.scale) && row.scale>1 && row.scale<=3 && Number.isFinite(row.x) && row.x>=0 && row.x<=1);
+    s.center = last ? last.x : .5;
+    setScale(s,last ? last.scale : 1);
+  }
+  function trackCenter(s) {
+    const v = view(), r = pages().getBoundingClientRect();
+    const x = (v.getBoundingClientRect().left+v.clientWidth/2-r.left)/r.width;
+    if (!Number.isFinite(x) || Math.abs(x-s.center)<.0001) return;
+    s.center = x;
+    clearTimeout(s.frameTimer);
+    s.frameTimer = setTimeout(()=>remember(s),340);
+  }
+  function tools(show) {
+    if (!show && $("stripScaleTools").contains(document.activeElement)) {
+      $("stripZoom").focus({preventScroll:true});
+    }
+    $("stripScaleTools").hidden = !show;
+    $("stripZoom").setAttribute("aria-expanded",String(show));
+  }
+  function setScale(s, scale) {
+    s.scale = Math.max(1,Math.min(3,scale));
+    pages().style.setProperty("--strip-scale",s.scale);
+    const button = $("stripZoom");
+    button.textContent = Math.round(s.scale*100)+"%";
+    button.setAttribute("aria-label","缩放画面，当前 "+button.textContent);
+    button.classList.toggle("magnified",s.scale>1);
+    for (const [id,limit] of [["stripMinus",1],["stripPlus",3]]) {
+      const button = $(id);
+      if (s.scale===limit && document.activeElement===button) $("stripFit").focus({preventScroll:true});
+      button.disabled = s.scale===limit;
+    }
+  }
+  // Store a point in page coordinates. Prepending a page or re-rendering
+  // a PDF changes document coordinates but not this point.
+  function focusAt(s,x,y) {
+    const item = s.items.find(it=>it.node.getBoundingClientRect().bottom>y) || s.items.at(-1);
+    const r = item.node.getBoundingClientRect();
+    return {item,u:(x-r.left)/r.width,v:(y-r.top)/r.height};
+  }
+  function magnify(s,scale,point,x,y) {
+    setScale(s,scale);
+    const r = point.item.node.getBoundingClientRect();
+    view().scrollBy(r.left+point.u*r.width-x,r.top+point.v*r.height-y);
+  }
+  function settled(s) {
+    s.pinch = null;
+    s.width = view().clientWidth;
+    locate(s);
+    remember(s);
+    fill(s);
+  }
+  function zoomTo(scale,x,y) {
+    const s = current;
+    if (!active(s) || !s.items.length || s.jumping || s.pinch) return;
+    if (x==null) {
+      // Button and keyboard steps must reuse the saved fraction. Re-reading
+      // a rounded top pixel on each step can creep into the preceding issue.
+      locate(s);
+      setScale(s,scale);
+      anchor(s,s.at);
+    } else {
+      magnify(s,scale,focusAt(s,x,y),x,y);
+    }
+    settled(s);
+  }
+  function toggleMenu() {
+    if (!$("stripScaleTools").hidden) tools(false);
+    else $("strip").classList.toggle("immersive");
+    view().focus({preventScroll:true});
+  }
+  function pinchPair([a,b]) {
+    return {x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,
+      gap:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))};
+  }
+  function touchStart(event) {
+    const s = current;
+    if (!active(s) || !s.items.length || s.jumping) return;
+    const [finger] = event.touches;
+    if (event.touches.length===1) {
+      s.finger = {x:finger.clientX,y:finger.clientY,time:performance.now()};
+      return;
+    }
+    if (event.cancelable) event.preventDefault();
+    tools(false);
+    clearTimeout(s.tapTimer);
+    s.tap = s.finger = null;
+    const {x,y,gap} = pinchPair(event.touches);
+    s.pinch = {point:focusAt(s,x,y),ratio:s.scale/gap};
+  }
+  function touchMove(event) {
+    const s = current;
+    if (!active(s)) return;
+    if (s.pinch && event.touches.length>=2) {
+      if (event.cancelable) event.preventDefault();
+      const {x,y,gap} = pinchPair(event.touches);
+      magnify(s,s.pinch.ratio*gap,s.pinch.point,x,y);
+    } else if (s.finger) {
+      const [t] = event.touches;
+      if (Math.hypot(t.clientX-s.finger.x,t.clientY-s.finger.y)>9) s.finger = null;
+    }
+  }
+  function touchEnd(event) {
+    const s = current;
+    if (!active(s)) return;
+    if (s.pinch && event.touches.length<2) settled(s);
+    const tap = s.finger;
+    s.finger = null;
+    if (event.type==="touchcancel" || !tap || performance.now()-tap.time>420) return;
+    if (event.cancelable) event.preventDefault();
+    const {x,y} = tap;
+    if (s.tap && tap.time-s.tap.time<320 && Math.hypot(x-s.tap.x,y-s.tap.y)<38) {
+      clearTimeout(s.tapTimer);
+      s.tap = null;
+      tools(false);
+      zoomTo(s.scale>1 ? 1 : 2,x,y);
+      return;
+    }
+    clearTimeout(s.tapTimer);
+    s.tap = tap;
+    s.tapTimer = setTimeout(()=>{
+      s.tap = null;
+      if (active(s)) toggleMenu();
+    },290);
+  }
+  function initZoom() {
+    $("stripZoom").onclick = ()=>tools($("stripScaleTools").hidden);
+    $("stripMinus").onclick = ()=>zoomTo(current.scale-.25);
+    $("stripPlus").onclick = ()=>zoomTo(current.scale+.25);
+    $("stripFit").onclick = ()=>{zoomTo(1);tools(false);view().focus({preventScroll:true});};
+    $("strip").addEventListener("pointerdown",e=>{
+      if (!e.target.closest("header,#stripView")) tools(false);
+    });
+    $("strip").addEventListener("keydown",e=>{
+      if (e.altKey || e.metaKey || e.ctrlKey || !["=","+","-","0"].includes(e.key)) return;
+      e.preventDefault();
+      zoomTo(e.key==="0" ? 1 : current.scale+(e.key==="-" ? -.25 : .25));
+    });
+    view().addEventListener("wheel",e=>{
+      if (!e.ctrlKey || !current) return;
+      e.preventDefault();
+      zoomTo(current.scale*Math.exp(-e.deltaY*.002),e.clientX,e.clientY);
+    },{passive:false});
+    view().addEventListener("touchstart",touchStart,{passive:false});
+    view().addEventListener("touchmove",touchMove,{passive:false});
+    view().addEventListener("touchend",touchEnd,{passive:false});
+    view().addEventListener("touchcancel",touchEnd);
+    pages().onpointerdown = e=>{
+      const s=current;
+      if (!active(s) || e.pointerType!=="mouse" || e.button!==0) return;
+      s.dragged=false;
+      if (s.scale<=1) return;
+      pages().setPointerCapture(e.pointerId);
+      s.drag={x:e.clientX,y:e.clientY,left:view().scrollLeft,top:view().scrollTop};
+    };
+    pages().onpointermove = e=>{
+      const s=current;
+      if (!s?.drag || !pages().hasPointerCapture(e.pointerId)) return;
+      const dx=s.drag.x-e.clientX,dy=s.drag.y-e.clientY;
+      if (!s.dragged && Math.hypot(dx,dy)<5) return;
+      s.dragged=true;
+      view().scrollTo(s.drag.left+dx,s.drag.top+dy);
+    };
+    pages().onlostpointercapture = ()=>{if (current) current.drag=null;};
+    pages().onclick = e=>{
+      if (e.pointerType!=="touch" && !e.sourceCapabilities?.firesTouchEvents && !current?.dragged) toggleMenu();
+    };
+  }
+
   const locationOf = (s, index, page) => ({index, page, book:s.chapters[index].book});
   function neighbor(s, item, dir) {
     let {page,index,book} = item;
@@ -66,6 +260,9 @@ const comicStrip = (() => {
     if (!s) return;
     current = null;
     clearTimeout(s.timer);
+    clearTimeout(s.tapTimer);
+    clearTimeout(s.frameTimer);
+    tools(false);
     s.resize.disconnect();
     cancelRender(s);
     stripSource.close();
@@ -79,6 +276,7 @@ const comicStrip = (() => {
     document.title = s.title;
   }
 
+  const pdfWidth = ()=>Math.min(pages().clientWidth * Math.max(1,devicePixelRatio),1600);
   async function renderPdf(s, item) {
     const {book, page} = item;
     let doc = s.docs.get(book.id);
@@ -102,7 +300,8 @@ const comicStrip = (() => {
     const leaf = await doc.pdf.getPage(page + 1);
     if (doc.abort.signal.aborted) return;
     const natural = leaf.getViewport({scale:1});
-    const width = Math.min(pages().clientWidth * Math.max(1,devicePixelRatio), 1600);
+    const width = pdfWidth();
+    item.renderWidth = width;
     const scale = Math.min(width/natural.width, 8192/natural.height,
       Math.sqrt(3200000 / (natural.width * natural.height)));
     const viewport = leaf.getViewport({scale});
@@ -158,6 +357,7 @@ const comicStrip = (() => {
   // was read before the page was shown. Never rebase a conflicting write.
   async function flush(s, keepalive = false) {
     clearTimeout(s.timer);
+    remember(s);
     if (s.saving) {
       await s.saving;
       if (active(s) && !s.saveError && !same(s.saved,s.at) && s.at) return flush(s,keepalive);
@@ -189,9 +389,10 @@ const comicStrip = (() => {
     s.saving = null;
   }
   function locate(s) {
-    if (!active(s) || !s.items.length || !$("strip").open) return;
+    if (!active(s) || !s.items.length || !$("strip").open || s.pinch || s.width!==view().clientWidth) return;
+    trackCenter(s);
     const top = view().getBoundingClientRect().top;
-    const item = s.items.find(it=>it.node.getBoundingClientRect().bottom > top + 0.5) || s.items.at(-1);
+    const item = s.items.find(it=>it.node.getBoundingClientRect().bottom > top + 0.5/Math.min(1,devicePixelRatio)) || s.items.at(-1);
     const rect = item.node.getBoundingClientRect();
     const imageY = Math.min(9999, Math.max(0, Math.round(10000*(top-rect.top)/rect.height)));
     const at = {index:item.index,book:item.book,page:item.page,imageY};
@@ -212,6 +413,8 @@ const comicStrip = (() => {
     if (!item) return;
     const rect = item.node.getBoundingClientRect();
     const y = Math.min(rect.height-1,rect.height*at.imageY/10000);
+    s.width = view().clientWidth;
+    view().scrollLeft = s.center*rect.width-s.width/2;
     view().scrollTop += rect.top-view().getBoundingClientRect().top + y;
     locate(s);
   }
@@ -244,17 +447,41 @@ const comicStrip = (() => {
     if (backward && box.top-first.node.getBoundingClientRect().top < box.height && index<3) return [backward,-1];
     return [];
   }
+  // Repaint only visible PDFs after zoom, on the same serial decoder as
+  // the neighbours. The old surface remains readable if repaint fails.
+  async function sharpen(s,run) {
+    const box = view().getBoundingClientRect(), width = pdfWidth();
+    const old = s.items.find(item=>{
+      if (!item.renderWidth || width <= item.renderWidth*1.08) return false;
+      const r = item.node.getBoundingClientRect();
+      return r.top<box.bottom && r.bottom>box.top;
+    });
+    if (!old) return false;
+    const copy = locationOf(s,old.index,old.page);
+    try {
+      if (!await render(s,copy,run)) return false;
+      old.node.replaceWith(copy.node);
+      drop(old);
+      Object.assign(old,copy);
+    } catch {
+      old.renderWidth=width;
+    }
+    return true;
+  }
   async function fill(s) {
-    if (!active(s) || s.loading || s.loadError || !s.items.length) return;
+    if (!active(s) || s.pinch || s.loading || s.loadError || !s.items.length) return;
     const run = s.run;
     s.loading = true;
     try {
-      while (active(s) && s.run===run) {
+      while (active(s) && !s.pinch && s.run===run) {
         prune(s);
         const last=s.items.at(-1);
         $("stripTail").textContent = neighbor(s,last,1) ? "" : stripSource.tail(last.book);
         const [target,dir] = pending(s);
-        if (!target) break;
+        if (!target) {
+          if (await sharpen(s,run)) continue;
+          break;
+        }
         const item = await render(s,target,run);
         if (!item) break;
         if (dir>0) {
@@ -307,6 +534,10 @@ const comicStrip = (() => {
       page=book.firstPage ?? 0;
       imageY=0;
     }
+    tools(false);
+    clearTimeout(s.tapTimer);
+    s.tap = s.finger = null;
+    if (s.pinch) settled(s);
     s.jumping = true;
     await flush(s);
     if (!active(s)) return;
@@ -350,6 +581,7 @@ const comicStrip = (() => {
     const s = current;
     if (!active(s) || s.leaving) return;
     s.leaving = true;
+    s.pinch = null;
     locate(s);
     await flush(s,true);
     if (!active(s)) return;
@@ -376,7 +608,7 @@ const comicStrip = (() => {
       saved:detail.imageY == null || stripSource.local ? null : {index,book,page:detail.page,imageY:detail.imageY},
       docs:new Map(),abort:new AbortController(),details:new Map([[book.id,detail]]),
       resize:new ResizeObserver(()=>{
-        if (!active(s) || !s.at) return;
+        if (!active(s) || !s.at || s.pinch) return;
         anchor(s,s.at);
         fill(s);
       })
@@ -392,6 +624,7 @@ const comicStrip = (() => {
     }));
     $("strip").classList.remove("immersive");
     $("strip").showModal();
+    restore(s,book,detail,start);
     s.resize.observe(view());
     await jump(s,index,start?.page ?? detail.page,start?.imageY ?? detail.imageY ?? 0);
     if (active(s) && s.at && !s.saveError && !s.loadError) await stripSource.opened?.(book,detail);
@@ -414,6 +647,11 @@ const comicStrip = (() => {
     };
     $("strip").oncancel = event => {
       event.preventDefault();
+      if (!$("stripScaleTools").hidden) {
+        tools(false);
+        view().focus({preventScroll:true});
+        return;
+      }
       stripSource.run(()=>leave());
     };
     view().onscroll = ()=>{
@@ -421,10 +659,7 @@ const comicStrip = (() => {
       locate(current);
       fill(current);
     };
-    pages().onclick = ()=> {
-      $("strip").classList.toggle("immersive");
-      view().focus({preventScroll:true});
-    };
+    initZoom();
     window.addEventListener("pagehide",checkpoint);
     document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();});
   }
