@@ -65,7 +65,8 @@ const homeShelf = (() => {
       !list.some(b=>b.onShelf || b.page!=null || b.shelf?.mark==="finished") ? only : null;
     const recent=room.recent(list,selected,first,!!only);
     resumeDesk.reading(list);
-    sections.library=only && recent ? [] : latest;
+    const onShelf=only && (only.group ? only.subset.some(c=>c.book.onShelf) : only.book.onShelf);
+    sections.library=only && (recent || onShelf) ? [] : latest;
     draw();
     return recent;
   }

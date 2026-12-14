@@ -176,6 +176,7 @@ function rememberSelection() {
     readingAssist.buttons();
     $("speechSelection").disabled = false;
     previewBookmark();
+    return selected;
   }
 }
 

@@ -115,6 +115,7 @@ const readingGestures = (() => {
         step(dx<0?1:-1);return;
       }
       const text=surface.id==="text" && root.dataset.readingTheme;
+      if(e.target.closest?.("[data-reading-note]"))return;
       if((!mode() && !text) || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
       const bounds=surface.nodeType===9 ? {left:0,width:win.innerWidth} : surface.getBoundingClientRect();
       const x=(t.clientX-bounds.left)/bounds.width;
@@ -142,7 +143,7 @@ const readingGestures = (() => {
       },320);
     },{passive:false});
     if(clickCenter)surface.addEventListener("click",e=>{
-      if(mode() && active() && !targetBlocked(e.target) && !selected() &&
+      if(mode() && active() && !e.target.closest?.("[data-reading-note]") && !targetBlocked(e.target) && !selected() &&
           !e.sourceCapabilities?.firesTouchEvents && e.pointerType!=="touch" && performance.now()-lastTouch>500) {
         if(surface.id==="text" && root.dataset.readingTheme)toggleTools();
         else reveal();

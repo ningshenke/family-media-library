@@ -72,7 +72,9 @@ function paintNotes(article) {
       const text = chars.slice(at-base, next-base).join("");
       if (active.size) {
         const item = active.values().next().value;
-        pieces.append(element("span", text, "ink ink-" + item.color));
+        const span=element("span",text,"ink ink-"+item.color);
+        textTools.linkNote(span,()=>editNote(item));
+        pieces.append(span);
       } else pieces.append(document.createTextNode(text));
       at = next;
     }
@@ -230,7 +232,29 @@ function editNote(item) {
   $("noteColor").value = item.color || "amber";
   $("noteTags").value = (item.tags || []).join("，");
   $("noteError").textContent = "";
+  textTools.styleEditor();
   $("noteEditor").showModal();
+}
+
+function matchingSelection(item){
+  return reading.annotations.find(n=>n.anchor==="matched" && n.page===item.page &&
+    n.offset===item.offset && n.endOffset===item.endOffset && n.quote===item.quote);
+}
+
+async function quickHighlight(item){
+  const state=reading;
+  if(!state || state.page!==item.page)return;
+  const existing=matchingSelection(item);
+  if(existing)return editNote(existing);
+  try{
+    await api("/books/"+state.book.id+"/annotations","POST",{...item,note:"",color:"amber",tags:[]});
+  }catch(e){
+    if(e.status===409 && state===reading)await refreshNotes();
+    throw e;
+  }
+  if(state!==reading || state.page!==item.page)return;
+  await refreshNotes();
+  notice("已高亮，点标记可写批注。");
 }
 
 async function saveNote() {
@@ -319,7 +343,11 @@ function clearPrivateNotes() {
 function initNotes() {
   $("showNotes").onclick = () => action(openNoteLibrary);
   $("notesBack").onclick = () => action(() => loadCollection("shelf"));
-  $("newNote").onclick = () => editNote(reading?.noteSelection);
+  textTools.bindSelection(rememberSelection,item=>action(()=>quickHighlight(item)));
+  $("newNote").onclick=()=>{
+    const item=reading?.noteSelection;
+    if(item)editNote(matchingSelection(item) || item);
+  };
   $("noteForm").onsubmit = e => {e.preventDefault(); action(saveNote);};
   $("cancelNote").onclick = () => $("noteEditor").close();
   function applyFilters(){

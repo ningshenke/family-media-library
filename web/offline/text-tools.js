@@ -12,6 +12,7 @@ const textTools=(()=>{
   const paths={
     search:"M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
     speak:"M3 16v-4a9 9 0 1 1 18 0v4M3 13h4v7H5a2 2 0 0 1-2-2Zm18 0h-4v7h2a2 2 0 0 0 2-2Z",
+    pen:"M3 21h7m1-4-6 1 1-6L16 2l5 5-10 10ZM6 12l5 5",
     notes:"M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M17 4l3 3m-1-5 3 3-11 11-4 1 1-4Z",
     mark:"M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z",
     clock:"M3 5v5h5M3.5 10A9 9 0 1 1 5 18m7-11v6l4 2",
@@ -37,7 +38,8 @@ const textTools=(()=>{
   selections.setAttribute("role","group");
   selections.setAttribute("aria-label","选中文字");
   selections.hidden=true;
-  selections.innerHTML=`<button id="selectionNote">${svg("notes")}写笔记</button>
+  selections.innerHTML=`<button id="selectionHighlight">${svg("pen")}高亮</button>
+    <button id="selectionNote">${svg("notes")}写笔记</button>
     <button id="selectionPoint">${svg("mark")}${offline?"记位置":"加书签"}</button>
     <button id="clearSelection" aria-label="取消选区">${svg("close")}</button>`;
   document.body.append(dialog);
@@ -144,7 +146,7 @@ const textTools=(()=>{
     trigger.setAttribute("aria-controls",dialog.id);
     trigger.setAttribute("aria-haspopup","dialog");
     trigger.setAttribute("aria-expanded","false");
-    dock.append(selections);
+    document.body.append(selections);
     if(offline){
       actions.append(notes);
       move(el("write").parentElement,notes);
@@ -173,37 +175,127 @@ const textTools=(()=>{
     mounted=false;
     while(undo.length)undo.pop()();
     actions.replaceChildren();
+    cancelAnimationFrame(frame);
     selections.hidden=true;selections.remove();
     if(offline)trigger.remove();
     else trigger.setAttribute("aria-controls","readingOptions");
     trigger.removeAttribute("aria-haspopup");
   }
+  let frame, hooks;
+  function bindSelection(capture,highlight){hooks={capture,highlight};}
   function offerSelection(){
-    if(!mounted || dialog.open)return;
+    selections.hidden=true;
+    if(!mounted || !hooks || document.querySelector("dialog[open]"))return;
     const selected=getSelection(), article=el("text");
-    const valid=selected && !selected.isCollapsed && article.contains(selected.anchorNode) &&
-      article.contains(selected.focusNode) && !document.querySelector("dialog[open]");
-    selections.hidden=!valid;
-    if(valid)selections.querySelector("#selectionNote").disabled=el(offline?"write":"newNote").disabled;
+    if(!selected?.rangeCount || selected.isCollapsed || !article.contains(selected.anchorNode) ||
+       !article.contains(selected.focusNode) || !article.readerProjection)return;
+    const range=selected.getRangeAt(0);
+    const anchor=range.getBoundingClientRect();
+    const view=window.visualViewport;
+    const left=view?.offsetLeft || 0, top=view?.offsetTop || 0;
+    const width=view?.width || innerWidth;
+    const dock=el("readingDock");
+    const bottom=Math.min(top+(view?.height || innerHeight),
+      dock.offsetHeight ? dock.getBoundingClientRect().top : Infinity);
+    if(!anchor.height || anchor.bottom<=top || anchor.top>=bottom || bottom-top<60)return;
+    const disabled=el(offline?"write":"newNote").disabled;
+    el("selectionNote").disabled=el("selectionHighlight").disabled=disabled;
+    selections.hidden=false;
+    selections.style.maxWidth=Math.max(1,width-12)+"px";
+    const h=selections.offsetHeight,w=selections.offsetWidth;
+    const x=anchor.left+(anchor.width-w)/2;
+    // Leave room for native selection handles and the system copy menu.
+    const below=anchor.bottom+26,above=anchor.top-18-h;
+    const y=below+h<=bottom-6 ? below : above>=top+6 ? above :
+      (anchor.top-top>bottom-anchor.bottom ? top+6 : bottom-h-6);
+    selections.style.left=Math.max(left+6,Math.min(x,left+width-w-6))+"px";
+    selections.style.top=Math.max(top+6,y)+"px";
   }
-  let frame;
-  document.addEventListener("selectionchange",()=>{
+  function schedule(){
     if(!mounted)return;
     cancelAnimationFrame(frame);
     frame=requestAnimationFrame(offerSelection);
-  });
+  }
+  document.addEventListener("selectionchange",schedule);
+  for(const target of [window,window.visualViewport]){
+    target?.addEventListener("resize",schedule);
+    target?.addEventListener("scroll",schedule,{passive:true});
+  }
+  function clearSelection(){
+    selections.hidden=true;
+    getSelection()?.removeAllRanges();
+  }
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape" && !selections.hidden && !e.isComposing){
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      clearSelection();
+    }
+  },true);
+  selections.onpointerdown=e=>e.preventDefault();
   selections.onmousedown=e=>e.preventDefault();
   selections.onclick=e=>{
-    const id=e.target.closest("button")?.id;
-    if(!id)return;
-    selections.hidden=true;
-    if(id==="selectionNote")el(offline?"write":"newNote").click();
+    const control=e.target.closest("button");
+    if(!control || control.disabled || !mounted || document.body.hasAttribute("aria-busy"))return;
+    const id=control.id;
+    if(id==="clearSelection")return clearSelection();
+    // Re-read this range before using it. A saved selection can belong to
+    // a previous paragraph or to the page before a turn.
+    const item=hooks.capture();
+    if(!item)return clearSelection();
     if(id==="selectionPoint")el(offline?"pin":"saveBookmark").click();
-    getSelection()?.removeAllRanges();
+    else if(item.endOffset-item.offset<=4096){
+      if(id==="selectionHighlight")hooks.highlight(item);
+      if(id==="selectionNote")el(offline?"write":"newNote").click();
+    }
+    clearSelection();
   };
+  function linkNote(node,open){
+    if(!mounted)return;
+    node.dataset.readingNote="";
+    node.title="查看或编辑笔记";
+    node.onclick=e=>{
+      if(!mounted || !node.isConnected || !getSelection()?.isCollapsed ||
+          document.body.hasAttribute("aria-busy") || document.querySelector("dialog[open]"))return;
+      e.stopPropagation();
+      open();
+    };
+  }
+
+  // Keep the existing select as the source of the submitted color. Native
+  // selects remain available to non-text viewers, including publication mode.
+  const color=el(offline?"color":"noteColor");
+  const editor=el(offline?"editor":"noteEditor");
+  const palette=document.createElement("div");
+  palette.className="notePalette";
+  palette.setAttribute("role","group");
+  palette.setAttribute("aria-label","高亮颜色");
+  const colors={amber:"琥珀黄",green:"草绿",blue:"浅蓝",pink:"粉红"};
+  function paintColor(){
+    editor.dataset.ink=color.value;
+    for(const button of palette.children)
+      button.setAttribute("aria-pressed",String(button.dataset.ink===color.value));
+  }
+  for(const option of color.options){
+    const button=document.createElement("button");
+    button.type="button";
+    button.dataset.ink=option.value;
+    button.textContent=option.value==="amber"?"琥珀":colors[option.value];
+    button.setAttribute("aria-label",colors[option.value]);
+    button.onclick=()=>{color.value=option.value;paintColor();};
+    palette.append(button);
+  }
+  color.closest("label").after(palette);
+  palette.hidden=true;
+  function styleEditor(){
+    editor.classList.toggle("textNote",mounted);
+    palette.hidden=!mounted;
+    color.closest("label").hidden=mounted;
+    if(mounted)paintColor();
+  }
   // A result or a jump must uncover its destination. Closing via the Android
   // Back button also restores the speech controls to the reading surface.
   for(const id of ["openEdition","speechStart","speechSelection","speechBackground","downloadSpeak","pin"])
     el(id)?.addEventListener("click",()=>{if(mounted)toggle(false);},true);
-  return {mount,reset,toggle,search,notify,active:()=>mounted,close:()=>toggle(false)};
+  return {mount,reset,toggle,search,notify,bindSelection,linkNote,styleEditor,active:()=>mounted,close:()=>toggle(false)};
 })();

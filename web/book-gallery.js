@@ -332,14 +332,29 @@ const bookGallery=(()=>{
         }
       }
     } else if (!compactView() && !same) {
-      main.classList.add("volumeName");
-      main.textContent=title;
-      heading.replaceChildren(main);
-      actions.prepend(heading);
-      description.prepend(actions);
+      const personal=collection==="shelf" && !group;
+      const name=personal ? button(title,()=>read(w)) : main;
+      name.classList.add("volumeName");
+      name.textContent=title;
+      heading.replaceChildren(name);
+      if(personal)description.append(actions);
+      else{
+        actions.prepend(heading);
+        description.prepend(actions);
+      }
       card.classList.add("galleryTile");
       cover.append(menu);
-      if (where) {
+      if(personal){
+        // Keep an explicit read action for a single book, including an
+        // unread title. Its cover and title open the same saved position.
+        main.classList.add("volumeResume");
+        main.append(room.icon("right"));
+        main.title=where || title;
+        if(where){
+          info.textContent=where;
+          description.querySelector(".volumePosition").remove();
+        }
+      }else if (where) {
         const label=recent?.number!=null ? "续读第 "+recent.number+" 话" : "续读第 "+pageOf(book)+" 页";
         const resume=button(label,()=>read(w),"volumeResume");
         resume.append(room.icon("right"));

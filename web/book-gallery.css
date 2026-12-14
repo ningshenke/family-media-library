@@ -311,7 +311,7 @@ body:has(#pickIssues[open]) { overflow:hidden; }
   #books .galleryTile .volumeResume { font-size:12px; justify-content:center; }
   #books .galleryTile .volumeResume svg { display:none; }
 }
-#books .galleryTile .volumeTools button.volumeName {
+#books .galleryTile button.volumeName {
   color:var(--ink);
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
   text-align:left; width:100%; min-height:0; margin:0; padding:0; font:inherit;
@@ -323,7 +323,7 @@ body:has(#pickIssues[open]) { overflow:hidden; }
 }
 .onMyShelf svg { width:24px; height:26px; stroke:#573c2b60; fill:currentColor; }
 .compactShelf .onMyShelf svg { width:17px; height:21px; }
-#books .galleryTile .volumeTools button.volumeName:enabled:hover { color:var(--accent); }
+#books .galleryTile button.volumeName:enabled:hover { color:var(--accent); }
 #collection.galleryMode #books .volume .bookTitle { font-size:1.1rem; }
 #collection.galleryMode #books .volumeText :is(p,small) { font-size:.88rem; }
 #collection.galleryMode #books.compactShelf .volumeText { flex:1; margin:0; }
@@ -544,6 +544,8 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
 #books.shelfGallery { grid-template-columns:repeat(var(--columns,3),minmax(0,1fr)); gap:20px clamp(12px,1.65vw,24px); }
 #books.shelfGallery .galleryTile .bookTitle { font-size:16px; }
 #books.shelfGallery .volumeFormat { display:none; }
+#books.shelfGallery .volumeTools .volumeResume { flex:none; font-weight:550; }
+#books.shelfGallery .volumeTools .volumeResume:hover { color:var(--accent); background:var(--soft); }
 #books.shelfGallery .spineTitle { font-size:clamp(16px,1.5vw,23px); }
 #books.shelfGallery .volumeMenu { right:-4px; bottom:0; }
 #expandShelf, #home .issuePageList button, .issuePageBar button {
