@@ -248,20 +248,18 @@
 #filmWork .workEpisodes>button { background:var(--tint,#f1f5f3); font-size:16px; }
 #filmWork .workEpisodes>button[aria-current] { background:var(--solid,var(--accent)); color:white; font-weight:700; }
 #filmWork .workEpisodes>button[aria-current] progress { background:#ffffff4d; color:#93eccb; }
-#filmWork .filmEpisode[aria-current] .filmEpisodePlay { color:var(--accent); background:var(--soft); }
 .episodeEmpty,.episodeChoices .filmVariant { grid-column:1/-1; overflow-wrap:anywhere; }
 .episodeEmpty { text-align:center; font-size:14px; }
 @media(hover:hover){
   #filmWork .workEpisodes>button:enabled:hover { border-color:var(--accent); }
 }
-.filmEpisode { position:relative; border-top:1px solid var(--line); padding:6px 0; }
+.filmEpisode { position:relative; border-top:1px solid var(--line); padding:3px 0; }
 .filmEpisodePlay {
   display:flex; align-items:center; gap:10px; min-height:54px; width:calc(100% - 44px);
   background:transparent; text-align:left; border:0; padding:6px;
 }
-.filmMatch .filmEpisodePlay { background:var(--soft); }
 #filmWork .episodeTools summary {
-  position:absolute; top:12px; right:0; width:44px; height:44px; display:grid; place-items:center;
+  position:absolute; top:8px; right:0; width:44px; height:44px; display:grid; place-items:center;
   border-radius:50%; list-style:none;
 }
 .episodeTools summary::-webkit-details-marker { display:none; }
@@ -329,26 +327,26 @@
 /* Keep the time together, even on a narrow phone. Technical details live
    below the play row and do not compete with the title or the timeline. */
 #filmWork .versionRow {
-  position:relative; padding:6px 0; border-top:1px solid var(--line);
+  position:relative; padding:3px 0; border-top:1px solid var(--line);
 }
 #filmWork .versionRow>button {
   display:flex; align-items:center; justify-content:center; margin:0; min-height:44px;
   border:0; background:transparent; color:var(--accent); padding:4px;
 }
-#filmWork .versionRow>button:not(.playCut)[aria-pressed] { position:absolute; top:12px; right:44px; width:44px; }
+#filmWork .versionRow>button:not(.playCut)[aria-pressed] { position:absolute; top:8px; right:44px; width:44px; }
 #filmWork .versionRow>button:not(.playCut)[aria-pressed] svg {
   flex:none; width:21px; height:21px; stroke:currentColor; fill:none; stroke-width:1.7;
 }
 #filmWork .versionRow>button:not(.playCut)[aria-pressed=true] svg { fill:currentColor; }
 #filmWork .versionRow .playCut { width:calc(100% - 88px); text-align:left; justify-content:start; }
 #filmWork :is(.versionRow .playCut,.filmEpisodePlay) {
-  gap:12px; border-radius:12px; padding:9px 12px; min-height:56px;
+  gap:12px; border-radius:12px; padding:9px 12px; min-height:54px;
 }
 #filmWork :is(.playCut,.filmEpisodePlay)>svg {
   width:32px; height:32px; padding:8px; flex:none; border-radius:50%;
   background:var(--soft); fill:var(--accent); color:var(--accent);
 }
-#filmWork :is(.suggestedCut .playCut,.filmEpisode[aria-current] .filmEpisodePlay)>svg {
+#filmWork .fileChoice.mainFile>svg {
   color:white; background:var(--solid,var(--accent)); fill:currentColor;
 }
 #filmWork :is(.playCut,.filmEpisodePlay).episodeComplete>svg {
@@ -538,9 +536,8 @@
 }
 #filmWork .workEpisodes>button.episodeComplete:not([aria-current]) { color:var(--muted); }
 #filmWork .workEpisodes>button.episodeTarget { border-color:var(--accent); color:var(--accent); font-weight:650; }
-#filmWork .workEpisodes .filmEpisode.episodeTarget .filmEpisodePlay:not([aria-pressed]) { box-shadow:inset 3px 0 var(--accent); }
 #filmWork .workEpisodes>button:disabled { opacity:.5; text-decoration:line-through; }
-#filmWorkContent:has(.workSeasons) { display:flex; flex-direction:column; }
+#filmWorkContent:has(.workEpisodes) { display:flex; flex-direction:column; }
 #filmWorkContent .workSeasons { flex:none; }
 #filmWorkContent .workEpisodes {
   overflow:auto; min-height:min(100px,22dvh); max-height:min(45dvh,435px);
@@ -646,8 +643,6 @@
 #filmWork :is(.playCut,.filmEpisodePlay)[aria-pressed=true]::before {
   border-color:var(--accent); background:radial-gradient(circle,var(--accent) 5px,transparent 5.6px);
 }
-#filmWork .filmEpisode .filmEpisodePlay[aria-pressed=false] { background:transparent; box-shadow:none; }
-#filmWork .filmEpisode .filmEpisodePlay[aria-pressed=true] { background:var(--soft); box-shadow:inset 3px 0 var(--accent); }
 #filmWork .workEpisodes>button.fileChoice[aria-pressed=false] {
   background:var(--tint,#f1f5f3); color:var(--ink); border-color:transparent;
 }
@@ -659,7 +654,6 @@
 @media(hover:hover){
   #filmWork .introHeading button:hover { color:var(--accent); text-decoration:underline; }
   #filmWork .workEpisodes>button.fileChoice[aria-pressed=false]:hover { border-color:var(--accent); }
-  #filmWork .filmEpisode .filmEpisodePlay[aria-pressed=false]:hover { background:#5986781a; }
 }
 @media(min-width:820px) and (min-height:650px){
   #filmWork { width:min(800px,94vw); }
@@ -976,3 +970,32 @@
   .filmTitles h2 { font-size:17px; }
   #filmCount { font-size:12px; margin-left:0; }
 }
+
+/* A file has one visible timeline. The banner owns the primary file's
+   position. Each alternative, including another cut, keeps its own. */
+#filmWork .fileAction:empty,
+#filmWork .mainFile :is(.fileTime,progress) { display:none; }
+#filmWork .fileCaption:not(:has(.fileTag,progress)),#filmWork .mainFile .fileCaption:not(:has(.fileTag)) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px;
+}
+#filmWork .fileCaption:not(:has(.fileTag)) small { margin-left:auto; }
+#filmWork .fileAction { font-weight:600; color:var(--accent); white-space:nowrap; }
+#filmWork .mainFile .fileCaption strong { color:var(--accent); }
+#filmWork .filmEpisode:has(.mainFile),#filmWork .filmEpisode:has(.mainFile)+.filmEpisode { border-color:transparent; }
+#filmWork .filmEpisode:has(.mainFile) { background:var(--soft); border-radius:14px; }
+#filmWork .episodeOptions,#filmWork .introHeading.shortSeries .introToggle {
+  flex:none; gap:4px; min-width:44px; justify-content:center; white-space:nowrap;
+  font-size:14px; color:var(--muted); font-weight:500;
+}
+#filmWork .episodeOptions svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; }
+#filmWork .introHeading.shortSeries button:is(.inUse,[aria-expanded=true]) { color:var(--accent); font-weight:650; }
+#filmWork .introHeading.shortSeries { gap:12px; }
+#filmWork .introHeading.shortSeries .seasonTabs { margin-right:auto; gap:4px; }
+#filmWork .introHeading.shortSeries .seasonTabs button { padding-inline:10px; font-size:15px; border-radius:12px; }
+#filmWork .introHeading.shortSeries .seasonTabs [aria-pressed=true] { background:var(--soft); }
+#filmWork .workIntro:has(.shortSeries) { border:0; padding:0; margin:0 0 6px; }
+#filmWork #shortSeriesOptions .chooseFirst {
+  display:flex; align-items:center; gap:6px; padding:0; border:0; background:none; min-height:44px; white-space:nowrap;
+}
+#filmWork #shortSeriesOptions:has(.chooseFirst) { border-top:1px solid var(--line); }
+#filmWork #shortSeriesOptions .episodeStates { margin-top:0; }

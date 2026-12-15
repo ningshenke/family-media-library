@@ -161,9 +161,11 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
   function highlight(v){
     return episodeTile(v,current,season.byNumber.get(v.series.episode).length>1,play,row);
   }
+  const termOf=()=>query.value.normalize("NFKC").trim().toLowerCase().replace(/\s/g,"");
+  const episodeNumber=term=>/^(?:第)?(\d+)(?:集)?$/.exec(term);
   function render(){
-    const term=query.value.normalize("NFKC").trim().toLowerCase().replace(/\s/g,"");
-    const number=/^(?:第)?(\d+)(?:集)?$/.exec(term);
+    const term=termOf();
+    const number=episodeNumber(term);
     const matches=v=>number?v.series.episode===Number(number[1]):
       [v.title,v.series.fileTitle,v.edition].some(s=>s?.normalize("NFKC").toLowerCase().replace(/\s/g,"").includes(term));
     const numbers=season.numbers.filter(n=>(state.filter==="all" || season.status.get(n)===state.filter) &&
@@ -252,6 +254,26 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
   };
   ranges.onchange=()=>{state.page=ranges.selectedIndex;render();};
   query.oninput=()=>{state.query=query.value;state.page=0;render();};
+  if(row){
+    query.enterKeyHint="go";
+    query.title="输入集号后按回车。同集有多个版本时可继续选择。";
+    query.setAttribute("aria-description",query.title);
+    query.onkeydown=event=>{
+      if(event.key!=="Enter" || event.isComposing || event.keyCode===229 ||
+         event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)return;
+      event.preventDefault();
+      if(event.repeat || query.hidden || query.value!==state.query)return;
+      const number=episodeNumber(termOf());
+      if(!number)return;
+      // Act only on an exact, visible episode. Never silently substitute
+      // another cut, even when one of the files has become unavailable.
+      const files=season.byNumber.get(Number(number[1]));
+      const first=tiles.querySelector(":scope > button:enabled,.filmEpisodePlay:enabled");
+      if(!files || !first)return;
+      if(files.length===1)first.click();
+      else first.focus();
+    };
+  }
   layout.onclick=()=>{state.list=!state.list;render();};
   if(seasons.has(state.season))show(state.season,state.page,state.query,state.filter);
   else locate(initial);

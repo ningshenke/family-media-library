@@ -30,6 +30,8 @@ async page=>{
   check(await rows.count()===2,"missing cuts");
   check(await rows.locator("progress").evaluateAll(b=>b.map(n=>n.value).join(",")==="6500,23000"),"cut positions");
   check(await dialog.locator(".workProgress progress").evaluate(b=>b.value===23000),"wrong main timeline");
+  check(await rows.locator("progress:visible").evaluate(b=>b.value===6500) &&
+    await rows.last().locator(".fileAction").innerText()==="续播","show the primary cut's position only once");
   const first=rows.first(),mode=dialog.getByRole("switch",{name:"先选后播"});
   const main=dialog.locator(".workButtons .primary"),info=dialog.locator(".introBody");
   const preview=info.locator(".filmStory p");
@@ -45,6 +47,8 @@ async page=>{
   await preview.getByText(/院线版简介/).waitFor({timeout:5000});
   check((await main.innerText()).includes("院线版") && await first.locator(".playCut").getAttribute("aria-pressed")==="true" &&
     await dialog.locator(".workProgress progress").evaluate(b=>b.value===6500),"selected cut");
+  check(await first.locator(".fileAction").innerText()==="已选" &&
+    await rows.locator("progress:visible").evaluate(b=>b.value===23000),"lost other cut timeline");
   const pattern="**/api/v1/videos/*/metadata";
   let unblock;
   const pending=new Promise(done=>{unblock=done;});
@@ -79,7 +83,24 @@ async page=>{
 
   await click(tile("群山来信").locator(".filmPoster"));
   const primary=dialog.locator(".workButtons .primary");
-  check(await mode.getAttribute("aria-checked")==="true","preference not retained");
+  const options=dialog.getByRole("button",{name:"选集选项"});
+  for(const [width,height] of [[320,568],[568,320],[390,844]]){
+    await page.setViewportSize({width,height});
+    await options.waitFor({timeout:3000});
+    check(await dialog.locator(".filmEpisodePlay").evaluateAll(files=>files.length===2 && files.every(b=>{
+      const r=b.getBoundingClientRect();
+      return r.top>=0 && r.bottom<=innerHeight && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })),"short series choices cut off at "+width);
+    check(await options.getAttribute("aria-expanded")==="false" &&
+      await options.innerText()==="先选后播","folded preview not labelled");
+  }
+  check(!await dialog.locator(".workSeasons").count() && !await options.getAttribute("aria-controls"),
+    "collapsed toolbar should be detached");
+  await options.focus();await page.keyboard.press("Enter");
+  check(await dialog.getByRole("group",{name:"分集筛选与播放"}).isVisible() &&
+    await options.getAttribute("aria-controls")===await dialog.locator(".workSeasons").getAttribute("id"),
+    "toolbar was not attached with its controls");
+  check(await mode.isVisible() && await mode.getAttribute("aria-checked")==="true","preference not retained");
   await click(dialog.locator(".seasonTabs button").first());
   await click(dialog.locator(".filmEpisodePlay").first());
   check((await primary.innerText()).includes("第 1 季 第 1 集") &&
@@ -88,6 +109,15 @@ async page=>{
   await click(dialog.locator(".episodeLayout"));
   const cells=dialog.locator(".workEpisodes>button");
   check(await cells.first().getAttribute("aria-pressed")==="true","lost pick switching layout");
+  const season=dialog.locator(".seasonTabs button").first();
+  await season.focus();
+  for(const [width,height] of [[1200,770],[390,844]]){
+    await page.setViewportSize({width,height});
+    await page.waitForFunction(w=>!!document.querySelector(".shortSeries")===(w<820),width,{timeout:3200});
+    check(await season.evaluate(b=>b===document.activeElement) &&
+      await cells.first().getAttribute("aria-pressed")==="true" && await mode.isVisible(),
+      "rotation lost focus, selected episode or open options");
+  }
   await click(cells.last());
   check((await primary.innerText()).includes("重新观看") && !await dialog.locator(".workProgress .filmRestart").count(),"finished episode");
   await page.keyboard.press("Escape");

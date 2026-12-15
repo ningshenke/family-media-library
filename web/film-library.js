@@ -333,7 +333,7 @@ const filmLibrary = (() => {
     caption.append(element("strong",title));
     const hint=element("small","");
     if(tag)hint.append(element("span",tag,"fileTag"));
-    hint.append(element("span",status,"fileTime"));
+    hint.append(element("span",status,"fileTime"),element("span","","fileAction"));
     caption.append(hint);
     if(canRestart(v) && v.progress.durationMs)caption.append(meter(v));
     line.append(room.icon(done?"check":"play"),caption);
@@ -453,6 +453,15 @@ const filmLibrary = (() => {
       control.setAttribute("aria-label",preview?"选择 "+hint.replace(/^播放[ ·]*/,""):hint);
       if(preview)control.setAttribute("aria-pressed",String(active));
       else control.removeAttribute("aria-pressed");
+      // The banner already shows the exact position of the play target.
+      // Other files keep their own timelines, including different cuts of
+      // the same episode. A selection must not move the last-watched mark.
+      const caption=control.querySelector(".fileAction");
+      if(caption){
+        control.classList.toggle("mainFile",active);
+        caption.textContent=!active ? "" : preview ? "已选" : finishedVideo(v) ? "重看" :
+          v.progress.positionMs ? "续播" : !work.target && work.best!==target ? "下一集" : "未看";
+      }
       const cut=control.closest(".versionRow");
       if(cut){
         cut.classList.toggle("suggestedCut",active);
@@ -497,6 +506,79 @@ const filmLibrary = (() => {
     present();
     refresh();
     return bind;
+  }
+
+  // Short series fit on one page. Keep the season tabs reachable when the
+  // secondary controls are folded. Reuse the controls across rotations so
+  // the current season, filter and selection survive changes in screen size.
+  function shortSeriesBar(content,nav,state,signal){
+    const heading=content.querySelector(".introHeading");
+    const summary=heading.querySelector(".introToggle");
+    const mode=heading.querySelector(".chooseFirst");
+    const bar=nav.querySelector(".episodeBar"),tabs=nav.querySelector(".seasonTabs");
+    const options=element("button","","episodeOptions");
+    const label=element("span","");
+    nav.id="shortSeriesOptions";
+    options.type="button";
+    // Android WebView may skip a newly revealed toolbar inside the
+    // scrolling result column after a search or a season switch. Mount
+    // it next to the button that opened it, before the results instead.
+    const parent=nav.parentNode;
+    const tiles=nav.nextElementSibling;
+    nav.setAttribute("role","group");
+    nav.setAttribute("aria-label","分集筛选与播放");
+    options.setAttribute("aria-label","选集选项");
+    summary.setAttribute("aria-label","本集简介");
+    options.append(room.icon("sliders"),label);
+    heading.append(options);
+    function update(){
+      const open=!!state.options;
+      const filter=nav.querySelector('.episodeStates [aria-pressed="true"]');
+      const filtered=filter && filter.dataset.status!=="all";
+      const picking=mode.getAttribute("aria-checked")==="true";
+      options.setAttribute("aria-expanded",String(open));
+      options.setAttribute("aria-description",[filtered && filter.getAttribute("aria-label"),
+        picking?"先选后播":"点击直接播放","切换列表或宫格"].filter(Boolean).join("，"));
+      label.textContent=open ? "收起" : filtered ? filter.firstChild.textContent : picking ? "先选后播" : "选项";
+      options.classList.toggle("inUse",!!filtered || picking);
+      if(wideDetails.matches || open){
+        if(wideDetails.matches){
+          if(nav.parentNode!==parent)parent.insertBefore(nav,tiles);
+        }else if(nav.previousElementSibling!==heading)heading.after(nav);
+        options.setAttribute("aria-controls",nav.id);
+      }else{
+        options.removeAttribute("aria-controls");
+        nav.remove();
+      }
+    }
+    function arrange(){
+      const narrow=!wideDetails.matches;
+      const focus=document.activeElement;
+      options.hidden=!narrow;
+      heading.classList.toggle("shortSeries",narrow);
+      summary.firstElementChild.textContent=narrow?"简介":"本集简介";
+      if(narrow){
+        heading.prepend(tabs);
+        bar.prepend(mode);
+      }else{
+        bar.prepend(tabs);
+        heading.insertBefore(mode,options);
+      }
+      update();
+      if(focus===options && !narrow)summary.focus({preventScroll:true});
+      else if(!nav.parentNode && nav.contains(focus))options.focus({preventScroll:true});
+      else if(focus===mode || tabs.contains(focus))focus.focus({preventScroll:true});
+      requestAnimationFrame(()=>{
+        if(!tabs.isConnected)return;
+        const tab=tabs.querySelector('[aria-pressed="true"]');
+        if(tab)tabs.scrollLeft=tab.offsetLeft-(tabs.clientWidth-tab.offsetWidth)/2;
+      });
+    }
+    options.onclick=()=>{state.options=!state.options;update();};
+    nav.addEventListener("click",update);
+    tabs.addEventListener("click",update);
+    wideDetails.addEventListener("change",arrange,{signal});
+    arrange();
   }
 
   function workHeader(work,content){
@@ -606,6 +688,7 @@ const filmLibrary = (() => {
         row:(v,variant)=>episodeRow(v,variant,limited && matches.has(v),expanded,signal),
         play:v=>action(()=>openVideo(v,true,true))
       });
+      if(work.rows.length<=8)shortSeriesBar(content,nav,episodeState,signal);
     } else if (work.versions) {
       chooser.append(versionList(work,expanded,signal,bind));
     } else {

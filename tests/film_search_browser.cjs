@@ -53,8 +53,16 @@ async page=>{
     const choose=button(group,"选集 · 群山来信");
     await click(choose);await layout();
     check((await dialog.locator(".workProgress").innerText()).includes("0:17"),"wrong series time");
+    const options=button(dialog,"选集选项");
+    await click(options);
     await click(button(dialog,"在看 1 集"));
-    check(await dialog.locator(".filmEpisode").count()===1 && (await dialog.locator(".filmEpisode").innerText()).includes("0:17"),"watching filter");
+    check(await dialog.locator(".filmEpisode").count()===1 &&
+      (await dialog.locator(".filmEpisode .fileAction").innerText())==="续播" &&
+      !(await dialog.locator(".filmEpisode").innerText()).includes("0:17") &&
+      (await dialog.locator(".workProgress").innerText()).includes("0:17"),"watching filter");
+    await click(options);
+    check(await options.innerText()==="在看" && await dialog.locator(".episodeStates").isHidden(),"filter invisible when folded");
+    await click(options);
     await click(button(dialog,"收藏剧集"));
     check(await button(dialog,"取消收藏剧集").isVisible(),"favorite not redrawn");
     check(await button(dialog,"在看 1 集").getAttribute("aria-pressed")==="true","lost filter after favorite");

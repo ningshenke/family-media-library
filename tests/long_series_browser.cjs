@@ -51,11 +51,25 @@ async page=>{
   await query.fill("第 ８０ 集");await episodes.getByText("本季没有匹配的分集").waitFor({timeout:2000});
   await click(filter(work,"未看 85 集"));
   check(await episodes.locator(".filmVariant").count()===2,"full width digits and two cuts");
+  await query.press("Enter");
+  check(await episodes.locator(".filmVariant").first().evaluate(b=>b===document.activeElement) &&
+    !await id("watch").isVisible(),"ambiguous shortcut played a cut");
+  const mode=work.getByRole("switch",{name:"先选后播"});
+  await click(mode);
+  await query.fill("第 ８１ 集");
+  await query.dispatchEvent("keydown",{key:"Enter",isComposing:true});
+  check((await work.locator(".primary").innerText()).includes("第 76 集"),"IME changed choice");
+  await query.press("Enter");
+  check((await work.locator(".primary").innerText()).includes("第 81 集") &&
+    !await id("watch").isVisible(),"Enter bypassed selection");
+  await click(mode);
   await click(work.locator(".episodeHere"));
   check(await query.inputValue()==="" && await filter(work,"全部 87 集").getAttribute("aria-pressed")==="true","locate did not reset filters");
   await work.locator(".episodeFind select").selectOption("0");
   check(await episodes.getByText("01",{exact:true}).count()===1,"first group");
   await query.fill("75");await episodes.getByText("本季没有匹配的分集").waitFor();
+  await query.press("Enter");
+  check(await work.isVisible() && await episodes.locator(".episodeEmpty").isVisible(),"missing number played another file");
   await click(filter(work,"未看 85 集"));
   await query.fill("第 80 集");await click(work.locator(".episodeLayout"));
   check(await episodes.locator(".filmEpisode").count()===2,"edition search");
@@ -115,6 +129,9 @@ async page=>{
   check(await current.innerText()==="77","new watch checkpoint not selected");
   await click(filter(work,"在看 2 集"));
   check((await episodes.locator("button").allTextContents()).join()==="76,77","lost progress on episode change");
+  await click(work.locator(".episodeLayout"));
+  await query.fill("第 ７７ 集");await query.press("Enter");await ready(77);
+  await click(id("backVideo"));
   check(!errors.length,errors.join(","));
   return {seriesOK:true};
 }
