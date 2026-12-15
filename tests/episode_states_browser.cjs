@@ -9,11 +9,12 @@ async page=>{
   await page.locator("#enter").click();
   await page.locator('button[data-view="videos"]').click();
   await page.locator('#videoList .filmDetail[aria-label*="群山来信"]').click();
+  await work.getByRole("button",{name:"选集选项"}).click();
   await state("缺失 1 集").click({timeout:4500});
   const lost=episodes.locator("button");
   check(await lost.count()===1 && await lost.isDisabled() && await lost.innerText()==="76","missing file or invented episode");
   const search=work.locator(".episodeFind input");
-  await search.fill("76");await search.press("Enter");
+  await search.fill("S2E76");await search.press("Enter");
   check(await work.isVisible() && await lost.isDisabled(),"Enter opened a missing file");
   await search.fill("");
   await state("在看 2 集").click();

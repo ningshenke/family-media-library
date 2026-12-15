@@ -489,9 +489,9 @@ const filmLibrary = (() => {
       // The banner already shows the exact position of the play target.
       // Other files keep their own timelines, including different cuts of
       // the same episode. A selection must not move the last-watched mark.
+      control.classList.toggle("mainFile",active);
       const caption=control.querySelector(".fileAction");
       if(caption){
-        control.classList.toggle("mainFile",active);
         caption.textContent=!active ? "" : preview ? "已选" : finishedVideo(v) ? "重看" :
           v.progress.positionMs ? "续播" : !work.target && work.best!==target ? "下一集" : "未看";
       }
@@ -541,10 +541,9 @@ const filmLibrary = (() => {
     return bind;
   }
 
-  // Short series fit on one page. Keep the season tabs reachable when the
-  // secondary controls are folded. Reuse the controls across rotations so
-  // the current season, filter and selection survive changes in screen size.
-  function shortSeriesBar(content,nav,state,signal){
+  // Keep season tabs and long-series search next to the results on phones.
+  // Reuse the controls across rotations to retain filters and the selection.
+  function seriesBar(content,nav,state,signal){
     const heading=content.querySelector(".introHeading");
     const summary=heading.querySelector(".introToggle");
     const mode=heading.querySelector(".chooseFirst");
@@ -558,6 +557,8 @@ const filmLibrary = (() => {
     // it next to the button that opened it, before the results instead.
     const parent=nav.parentNode;
     const tiles=nav.nextElementSibling;
+    const find=nav.querySelector(".episodeFind");
+    const search=find.querySelector("input");
     nav.setAttribute("role","group");
     nav.setAttribute("aria-label","分集筛选与播放");
     options.setAttribute("aria-label","选集选项");
@@ -571,7 +572,7 @@ const filmLibrary = (() => {
       const picking=mode.getAttribute("aria-checked")==="true";
       options.setAttribute("aria-expanded",String(open));
       options.setAttribute("aria-description",[filtered && filter.getAttribute("aria-label"),
-        picking?"先选后播":"点击直接播放","切换列表或宫格"].filter(Boolean).join("，"));
+        picking?"先选后播":"点击直接播放",search.hidden && "切换列表或宫格"].filter(Boolean).join("，"));
       label.textContent=open ? "收起" : filtered ? filter.firstChild.textContent : picking ? "先选后播" : "选项";
       options.classList.toggle("inUse",!!filtered || picking);
       if(wideDetails.matches || open){
@@ -593,14 +594,16 @@ const filmLibrary = (() => {
       if(narrow){
         heading.prepend(tabs);
         bar.prepend(mode);
+        if(!search.hidden)parent.insertBefore(find,tiles);
       }else{
         bar.prepend(tabs);
+        if(find.parentNode!==nav)bar.after(find);
         heading.insertBefore(mode,options);
       }
       update();
       if(focus===options && !narrow)summary.focus({preventScroll:true});
       else if(!nav.parentNode && nav.contains(focus))options.focus({preventScroll:true});
-      else if(focus===mode || tabs.contains(focus))focus.focus({preventScroll:true});
+      else if(focus===mode || tabs.contains(focus) || find.contains(focus))focus.focus({preventScroll:true});
       requestAnimationFrame(()=>{
         if(!tabs.isConnected)return;
         const tab=tabs.querySelector('[aria-pressed="true"]');
@@ -609,6 +612,7 @@ const filmLibrary = (() => {
     }
     options.onclick=()=>{state.options=!state.options;update();};
     nav.addEventListener("click",update);
+    search.addEventListener("input",update);
     tabs.addEventListener("click",update);
     wideDetails.addEventListener("change",arrange,{signal});
     arrange();
@@ -716,12 +720,12 @@ const filmLibrary = (() => {
       const nav=element("div","","workSeasons"),tiles=element("div","","workEpisodes");
       chooser.append(nav,tiles);
       episodeBrowser(nav,tiles,seasonsOf(work.rows),{
-        current:work.best,initial:limited?work.match[0]:playbackTarget(work)||work.rows[0],state:episodeState,
+        current:work.best,initial:limited?work.match[0]:playbackTarget(work)||work.rows[0],state:episodeState,signal,
         decorate:bind,
         row:(v,variant)=>episodeRow(v,variant,limited && matches.has(v),expanded,signal),
         play:v=>action(()=>openVideo(v,true,true))
       });
-      if(work.rows.length<=8)shortSeriesBar(content,nav,episodeState,signal);
+      seriesBar(content,nav,episodeState,signal);
     } else if (work.versions) {
       chooser.append(versionList(work,expanded,signal,bind));
     } else {

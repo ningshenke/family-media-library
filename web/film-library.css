@@ -182,6 +182,11 @@
 #filmWork .workProgress progress { background:#ffffff45; color:#9ce8c9; border-radius:4px; overflow:hidden; }
 #filmWork .workProgress progress::-webkit-progress-value { background:#9ce8c9; }
 #filmWork .workProgress progress::-moz-progress-bar { background:#9ce8c9; }
+#filmHero .workProgress { container-type:inline-size; }
+@container (min-width:260px) {
+  #filmHero .workProgress progress { position:static; width:0; min-width:0; flex:1; margin-inline:6px; }
+  #filmHero .workProgress .filmRestart { order:1; margin-block:-5px; }
+}
 #filmHero .workButtons { margin-top:16px; gap:9px; }
 #filmHero .workButtons button {
   display:flex; min-height:54px; align-items:center; justify-content:center; gap:7px;
@@ -246,8 +251,8 @@
   border:1px solid transparent; border-radius:11px; padding:6px; min-height:45px;
 }
 #filmWork .workEpisodes>button { background:var(--tint,#f1f5f3); font-size:16px; }
-#filmWork .workEpisodes>button[aria-current] { background:var(--solid,var(--accent)); color:white; font-weight:700; }
-#filmWork .workEpisodes>button[aria-current] progress { background:#ffffff4d; color:#93eccb; }
+#filmWork .workEpisodes>button.mainFile { background:var(--solid,var(--accent)); color:white; font-weight:700; }
+#filmWork .workEpisodes>button.mainFile progress { background:#ffffff4d; color:#93eccb; }
 .episodeEmpty,.episodeChoices .filmVariant { grid-column:1/-1; overflow-wrap:anywhere; }
 .episodeEmpty { text-align:center; font-size:14px; }
 @media(hover:hover){
@@ -396,8 +401,12 @@
 
 /* The crop in the gallery and the wide player are derived from one image. */
 #filmWork #editPoster {
-  position:absolute; left:14px; top:12px; z-index:2; min-height:40px; border-radius:20px;
-  background:#071a1fc9; color:white; border:1px solid #ffffff45; padding:0 14px; font-size:14px;
+  position:absolute; left:12px; top:10px; z-index:2; min-height:44px; border-radius:22px;
+  background:#08191db3; color:white; border:1px solid #ffffff38; padding:0 14px; font-size:14px;
+}
+@media(max-width:819px),(max-height:649px){
+  #filmWork #editPoster { width:44px; padding:0; }
+  #filmWork #editPoster span { display:none; }
 }
 #posterEditor {
   width:min(460px,100%); max-width:100%; max-height:94dvh; padding:14px 20px 20px;
@@ -534,8 +543,11 @@
   position:absolute; width:14px; height:14px; right:1px; bottom:1px; fill:none;
   stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round;
 }
-#filmWork .workEpisodes>button.episodeComplete:not([aria-current]) { color:var(--muted); }
-#filmWork .workEpisodes>button.episodeTarget { border-color:var(--accent); color:var(--accent); font-weight:650; }
+#filmWork .workEpisodes>button.episodeComplete:not(.mainFile) { color:var(--muted); }
+#filmWork .workEpisodes>button.mainFile:not(.episodeComplete,.episodeResult)::after {
+  content:""; position:absolute; right:5px; bottom:5px; width:7px; height:8px;
+  background:currentColor; clip-path:polygon(0 0,100% 50%,0 100%);
+}
 #filmWork .workEpisodes>button:disabled { opacity:.5; text-decoration:line-through; }
 #filmWorkContent:has(.workEpisodes) { display:flex; flex-direction:column; }
 #filmWorkContent .workSeasons { flex:none; }
@@ -1020,3 +1032,53 @@
 }
 #filmWork #shortSeriesOptions:has(.chooseFirst) { border-top:1px solid var(--line); }
 #filmWork #shortSeriesOptions .episodeStates { margin-top:0; }
+
+/* Keep finding an episode independent of the secondary options panel. */
+#filmWork .workChooser > .episodeFind {
+  flex:none; gap:6px; margin:0 0 8px;
+}
+#filmWork .workChooser > .episodeFind input {
+  font-size:16px; background:var(--soft); color:var(--ink); border:1px solid transparent; border-radius:12px;
+}
+#filmWork .workChooser > .episodeFind input:focus { border-color:var(--accent); }
+#filmWork .workChooser > .episodeFind select { font-size:14px; padding-inline:6px; max-width:40%; }
+#filmWork .workChooser > .episodeFind :is(input,select) { min-height:44px; }
+#filmWork .workChooser > .episodeFind .episodeLayout { font-size:14px; }
+#filmWork .workChooser > .episodeFind:has(select:not([hidden])) .episodeLayout svg { display:none; }
+#filmWorkContent .workEpisodes > button.episodeResult,
+#watch #episodeTiles > button.episodeResult {
+  grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:10px 14px; min-height:56px; font-size:16px; line-height:1.5; text-align:left;
+}
+.episodeResult span:first-child { font-weight:650; overflow-wrap:anywhere; }
+.episodeResult small { font-size:14px; display:block; font-weight:400; }
+.episodeResult span:nth-child(2) { font-size:14px; white-space:nowrap; }
+.episodeChoices .episodeResult.episodeComplete svg { display:none; }
+#filmWork:has(.shortSeries) #filmWorkContent .workEpisodes:not(.episodeList) {
+  grid-template-columns:repeat(auto-fill,minmax(48px,1fr)); gap:7px;
+}
+#filmWork .introHeading.shortSeries .seasonTabs { scrollbar-width:none; }
+@media(max-width:375px){
+  #filmWork .introHeading.shortSeries { gap:6px; }
+  #filmWork .introHeading.shortSeries .seasonTabs button { padding-inline:8px; font-size:14px; }
+  #filmWork .workChooser > .episodeFind input { padding-inline:7px; font-size:14px; }
+}
+@media(max-width:539px) and (max-height:680px){
+  #filmWork.hasEpisodes { max-height:97dvh; }
+  #filmWork.hasEpisodes #filmHero { min-height:0; }
+}
+
+/* A portrait WebView can lose nearly half its height to the keyboard.
+   Keep the title between the two corner actions and reserve room for cuts. */
+@media(max-width:539px) and (max-height:550px) {
+  #filmWork.hasEpisodes:has(.workChooser > .episodeFind) #filmHero {
+    padding:17px 12px 10px; min-height:0; justify-content:flex-start;
+  }
+  #filmWork.hasEpisodes:has(.workChooser > .episodeFind) #filmWorkTitle {
+    margin:0 50px 10px; font-size:21px; line-height:30px; text-align:center;
+    display:block; white-space:nowrap; text-overflow:ellipsis;
+  }
+  #filmWork.hasEpisodes:has(.workChooser > .episodeFind) #filmWorkMeta { display:none; }
+  #filmWork.hasEpisodes #filmHero .workProgress { margin-top:2px; padding-bottom:2px; }
+  #filmWork.hasEpisodes #filmHero .workButtons { margin-top:8px; }
+}

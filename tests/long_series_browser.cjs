@@ -31,14 +31,17 @@ async page=>{
   check(await current.innerText()==="74" && !await episodes.getByText("75",{exact:true}).count(),"wrong resume group");
   check(await episodes.locator(".filmVariant").count()===2,"same number editions separated");
   const filter=(root,name)=>root.locator(".episodeStates").getByRole("button",{name,exact:true});
-  check(await filter(work,"全部 87 集").isVisible() && await filter(work,"未看 85 集").isVisible(),"counted duplicate or missing number");
   check(await episodes.locator(".episodeTarget").innerText()==="76","next episode mark");
   for(const [width,height] of [[320,568],[390,816],[568,320],[710,344],[1280,850]]){
     await page.setViewportSize({width,height});
+    await page.waitForFunction(w=>!!document.querySelector(".shortSeries")===(w<820),width);
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     check(await current.evaluate(node=>{
       const rect=node.getBoundingClientRect(),dialog=node.closest("dialog");
       return rect.top>=0 && rect.bottom<=innerHeight && dialog.scrollWidth<=dialog.clientWidth &&
-        [node,dialog.querySelector(".primary"),dialog.querySelector("[data-status=finished]")].every(n=>{
+        [node,dialog.querySelector(".primary"),dialog.querySelector(".episodeTarget.mainFile"),
+         dialog.querySelector(".episodeFind input"),
+         dialog.querySelector(".shortSeries .episodeOptions") || dialog.querySelector("[data-status=finished]")].every(n=>{
           const r=n.getBoundingClientRect();
           return n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
         });
@@ -46,15 +49,50 @@ async page=>{
   }
   await page.setViewportSize({width:390,height:816});
   const query=work.locator(".episodeFind input");
+  const options=work.getByRole("button",{name:"选集选项"});
+  const selected=()=>work.locator('.seasonTabs [aria-pressed="true"]').innerText();
+  const range=work.locator(".episodeFind select");
+  const group=await range.inputValue();
+  check(await options.getAttribute("aria-expanded")==="false","tools unexpectedly expanded");
+  await query.pressSequentially("S1E2");
+  check(await selected()==="第 1 季" && (await episodes.innerText()).includes("第 1 季 第 2 集") &&
+    (await work.locator(".primary").innerText()).includes("第 76 集"),"season search changed play target");
+  await query.fill("");
+  check(await selected()==="第 2 季" && await range.inputValue()===group,"clear lost range");
+  await query.fill("S8E74");await query.press("Enter");
+  check(await work.isVisible() && (await episodes.innerText()).includes("没有找到第 8 季"),
+    "nonexistent season played local number");
+  await query.fill("第 １ 季 第 １ 集");
+  check(await selected()==="第 1 季" && await episodes.locator(".episodeResult").count()===1,"Chinese season");
+  await query.fill("");
+  await click(options);
+  check(await filter(work,"全部 87 集").isVisible() && await filter(work,"未看 85 集").isVisible(),"counted duplicate or missing number");
   await click(filter(work,"看完 2 集"));
   check((await episodes.locator(".episodeComplete").allTextContents()).join()==="73,74","wrong completed episodes");
   await query.fill("第 ８０ 集");await episodes.getByText("本季没有匹配的分集").waitFor({timeout:2000});
   await click(filter(work,"未看 85 集"));
   check(await episodes.locator(".filmVariant").count()===2,"full width digits and two cuts");
+  await click(options);
+  await page.setViewportSize({width:390,height:484});
+  await query.focus();
+  check(await episodes.locator(".filmVariant").evaluateAll(rows=>rows.every(n=>{
+    const r=n.getBoundingClientRect();
+    return n.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-4));
+  })),"keyboard viewport obscured a version");
   await query.press("Enter");
   check(await episodes.locator(".filmVariant").first().evaluate(b=>b===document.activeElement) &&
     !await id("watch").isVisible(),"ambiguous shortcut played a cut");
+  await page.setViewportSize({width:390,height:816});
+  await click(options);
   const mode=work.getByRole("switch",{name:"先选后播"});
+  await click(mode);
+  await query.fill("第 1 季第 2 集");
+  await query.press("Enter");
+  check((await work.locator(".primary").innerText()).includes("第 1 季 第 2 集") &&
+    !await id("watch").isVisible(),"season search bypassed preview");
+  await query.fill("");
+  await click(mode);
+  check((await work.locator(".primary").innerText()).includes("第 76 集"),"lost original target after preview");
   await click(mode);
   await query.fill("第 ８１ 集");
   await query.dispatchEvent("keydown",{key:"Enter",isComposing:true});
@@ -118,8 +156,11 @@ async page=>{
   await click(filter(id("watchSeasons"),"在看 1 集"));
   check(await id("episodeTiles").innerText()==="76","current episode classified as unseen");
   await click(filter(id("watchSeasons"),"未看 84 集"));
-  await id("watchSeasons").locator("input").fill("77");
-  await click(id("episodeTiles").getByText("77",{exact:true}));
+  const find=id("watchSeasons").locator("input");
+  await find.fill("S1E1");
+  check((await id("episodeTiles").innerText()).includes("第 1 季 第 1 集"),"fullscreen season lookup");
+  await find.fill("Ｓ０２Ｅ７７");
+  await find.press("Enter");
   await ready(77);
   check(await page.evaluate(()=>!!document.fullscreenElement),"lost fullscreen");
   await click(page.locator('[data-film="full"]'));
@@ -127,6 +168,7 @@ async page=>{
   await click(id("backVideo"));
   await click(card("群山来信").locator(".filmPoster"));
   check(await current.innerText()==="77","new watch checkpoint not selected");
+  await click(options);
   await click(filter(work,"在看 2 集"));
   check((await episodes.locator("button").allTextContents()).join()==="76,77","lost progress on episode change");
   await click(work.locator(".episodeLayout"));

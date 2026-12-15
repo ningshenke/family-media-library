@@ -108,7 +108,7 @@ function markEpisode(tile,{durationMs,positionMs}){
 
 // Both the detail view and the fullscreen picker use actual episode numbers.
 // Group by distinct numbers so two editions of the same episode stay together.
-function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,play,decorate}){
+function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,play,decorate,signal}){
   const choices=element("div","","episodeBar");
   const tabs=element("div","","seasonTabs");
   const here=element("button",row?"定位上次":"当前集","episodeHere");
@@ -116,8 +116,12 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
   const ranges=element("select","");
   ranges.setAttribute("aria-label","分集范围");
   const query=element("input","");
-  query.type="search";query.placeholder="本季集号或片名";
-  query.setAttribute("aria-label","查找本季分集");
+  // Searching must stay available even after jumping into a short season.
+  const searchable=[...seasons.values()].reduce((n,files)=>n+new Set(files.map(v=>v.series.episode)).size,0)>12;
+  const across=seasons.size>1;
+  query.type="search";
+  query.placeholder=across?"集号或 S2E5":"本季集号或片名";
+  query.setAttribute("aria-label",across?"按集号、片名或季集号查找":"查找本季分集");
   const layout=element("button","","episodeLayout");
   const pageSize=20;
   let season;
@@ -150,6 +154,7 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
       b.setAttribute("aria-label",label+" "+counts[key]+" 集");
       b.onclick=()=>{
         setFilter(key);
+        if(state.searchOrigin?.season===state.season)state.searchOrigin={season:state.season,page:0,filter:key};
         state.page=0;
         render();
       };
@@ -158,15 +163,53 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
     setFilter(counts[state.filter]?state.filter:"all");
   }
 
-  function highlight(v){
-    return episodeTile(v,current,season.byNumber.get(v.series.episode).length>1,play,row);
+  function highlight(v,exact){
+    const variants=season.byNumber.get(v.series.episode).length>1;
+    const tile=episodeTile(v,current,variants,play,row);
+    if(exact){
+      const label=seasonLabel(state.season)+" 第 "+v.series.episode+" 集";
+      const note=!v.available?"文件暂缺":!row && v.id===current.id?"当前集":finishedVideo(v)?"已看完":
+        v.progress.positionMs?"看到 "+clockTime(v.progress.positionMs):"未看";
+      const name=variants ? v.edition || v.series.fileTitle : v.title;
+      const detail=variants || name.replace(/[. _-]S\d+E\d+$/i,"")!==v.series.title ? name : "";
+      const title=element("span",label);
+      if(detail)title.append(element("small",detail));
+      tile.classList.add("episodeResult");
+      tile.firstChild.replaceWith(title,element("span",note));
+      tile.setAttribute("aria-label",[label,detail,note].filter(Boolean).join(" · "));
+    }
+    return tile;
   }
   const termOf=()=>query.value.normalize("NFKC").trim().toLowerCase().replace(/\s/g,"");
   const episodeNumber=term=>/^(?:第)?(\d+)(?:集)?$/.exec(term);
+  function exactEpisode(term){
+    const local=episodeNumber(term);
+    if(local)return {season:state.season,number:Number(local[1])};
+    if(!across)return null;
+    const pair=/^s(\d+)e(\d+)$/.exec(term) || /^(?:第)?(\d+)季(?:第)?(\d+)(?:集)?$/.exec(term);
+    return pair && {season:Number(pair[1]),number:Number(pair[2]),qualified:true};
+  }
+
+  // Recheck visibility only when the viewport changes. A parent can resize
+  // after the initial render (rotation, keyboard or a collapsed tool row).
+  let anchor,restingTop=0;
+  function align(){
+    if(!anchor?.isConnected || !tiles.clientHeight || tiles.scrollTop!==restingTop)return;
+    const a=anchor.getBoundingClientRect(),box=tiles.getBoundingClientRect();
+    if(a.top<box.top-1 || a.bottom>box.bottom+1){
+      tiles.scrollTop+=a.top-box.top-Math.max(0,(box.height-a.height)/2);
+      restingTop=tiles.scrollTop;
+    }
+  }
+  if(signal && typeof ResizeObserver!=="undefined"){
+    const observer=new ResizeObserver(align);
+    observer.observe(tiles);
+    signal.addEventListener("abort",()=>observer.disconnect(),{once:true});
+  }
   function render(){
     const term=termOf();
-    const number=episodeNumber(term);
-    const matches=v=>number?v.series.episode===Number(number[1]):
+    const exact=exactEpisode(term);
+    const matches=v=>exact?state.season===exact.season && v.series.episode===exact.number:
       [v.title,v.series.fileTitle,v.edition].some(s=>s?.normalize("NFKC").toLowerCase().replace(/\s/g,"").includes(term));
     const numbers=season.numbers.filter(n=>(state.filter==="all" || season.status.get(n)===state.filter) &&
       (!term || season.byNumber.get(n).some(matches)));
@@ -179,8 +222,8 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
     }
     ranges.hidden=numbers.length<=pageSize;
     ranges.selectedIndex=page;
-    tools.hidden=!row && season.numbers.length<=12;
-    query.hidden=season.numbers.length<=12;
+    tools.hidden=!row && !searchable;
+    query.hidden=!searchable;
     layout.title=state.list?"按集号排列":"显示分集资料与操作";
     layout.replaceChildren(room.icon(state.list?"grid":"list"),state.list?"宫格":"列表");
     const list=!!row && state.list;
@@ -190,14 +233,17 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
       const files=season.byNumber.get(n);
       for(const v of files){
         if(term && !matches(v))continue;
-        const cell=list?row(v,files.length>1):highlight(v);
+        const cell=list?row(v,files.length>1):highlight(v,exact);
         if(list && v.id===current?.id && v.progress.revision)cell.setAttribute("aria-current","true");
         if(row && v.id===initial?.id && initial.id!==current?.id)cell.classList.add("episodeTarget");
         decorate?.(cell,v);
         cells.push(cell);
       }
     }
-    if(!cells.length)cells.push(element("p","本季没有匹配的分集","episodeEmpty"));
+    if(!cells.length){
+      const message=exact?.qualified && !seasons.has(exact.season)?"没有找到"+seasonLabel(exact.season):"本季没有匹配的分集";
+      cells.push(element("p",message,"episodeEmpty"));
+    }
     // Keep controls in place when narrowing the results in a phone sheet.
     // A flex basis can shrink again when the keyboard or rotation takes space.
     if(row){
@@ -205,15 +251,12 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
       else if(!tiles.style.flexBasis && tiles.offsetHeight)tiles.style.flexBasis=tiles.offsetHeight+"px";
     }else tiles.style.minHeight=term ? (tiles.style.minHeight || Math.min(tiles.offsetHeight,212)+"px") : "";
     tiles.replaceChildren(...cells);
-    tiles.scrollTop=0;
-    const active=(state.locating && tiles.querySelector("[aria-current]")) ||
+    restingTop=tiles.scrollTop=0;
+    anchor=(state.locating && tiles.querySelector("[aria-current]")) ||
       tiles.querySelector("details[open]")?.closest(".filmEpisode") ||
-      tiles.querySelector(".filmMatch") || tiles.querySelector(".episodeTarget") || tiles.querySelector("[aria-current]");
-    if(active)requestAnimationFrame(()=>{
-      if(!active.isConnected || tiles.scrollHeight<=tiles.clientHeight)return;
-      const a=active.getBoundingClientRect(),box=tiles.getBoundingClientRect();
-      tiles.scrollTop+=a.top-box.top-(box.height-a.height)/2;
-    });
+      tiles.querySelector(".filmMatch") || tiles.querySelector(".mainFile") ||
+      tiles.querySelector(".episodeTarget") || tiles.querySelector("[aria-current]");
+    if(anchor)requestAnimationFrame(align);
   }
   function show(key,position=0,filter="",status="all"){
     const byNumber=new Map();
@@ -227,7 +270,9 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
     season={byNumber,numbers:[...byNumber.keys()],status:byStatus};
     state.season=key;state.page=position;state.filter=status;
     progressFilters();
-    query.value=state.query=season.numbers.length>12?filter:"";
+    state.query=searchable?filter:"";
+    if(query.value!==state.query)query.value=state.query;
+    if(!query.value || !seasons.has(state.searchOrigin?.season))state.searchOrigin=null;
     for(const tab of tabs.children)tab.setAttribute("aria-pressed",String(tab.season===key));
     const active=tabs.querySelector('[aria-pressed="true"]');
     requestAnimationFrame(()=>{tabs.scrollLeft=active.offsetLeft-(tabs.clientWidth-active.offsetWidth)/2;});
@@ -253,24 +298,37 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
     else tiles.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
   };
   ranges.onchange=()=>{state.page=ranges.selectedIndex;render();};
-  query.oninput=()=>{state.query=query.value;state.page=0;render();};
-  if(row){
+  query.oninput=()=>{
+    const exact=exactEpisode(termOf());
+    // Capture before the first keystroke, even if a complete season number
+    // only becomes known later. Clearing a search returns to the same range.
+    if(!seasons.has(state.searchOrigin?.season))
+      state.searchOrigin={season:state.season,page:state.page,filter:state.filter};
+    const origin=state.searchOrigin;
+    const destination=exact?.qualified && seasons.has(exact.season)?exact.season:origin.season;
+    if(!query.value || destination!==state.season){
+      show(destination,query.value?0:origin.page,query.value,destination===origin.season?origin.filter:"all");
+    }else{
+      state.query=query.value;state.page=0;render();
+    }
+  };
+  if(searchable){
     query.enterKeyHint="go";
-    query.title="输入集号后按回车。同集有多个版本时可继续选择。";
+    query.title="可以搜索片名。"+(across?"输入本季集号、S2E5 或第2季第5集":"输入集号")+"后按回车。同集有多个版本时可继续选择。";
     query.setAttribute("aria-description",query.title);
     query.onkeydown=event=>{
       if(event.key!=="Enter" || event.isComposing || event.keyCode===229 ||
          event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)return;
       event.preventDefault();
       if(event.repeat || query.hidden || query.value!==state.query)return;
-      const number=episodeNumber(termOf());
-      if(!number)return;
+      const exact=exactEpisode(termOf());
+      if(!exact || exact.season!==state.season)return;
       // Act only on an exact, visible episode. Never silently substitute
       // another cut, even when one of the files has become unavailable.
-      const files=season.byNumber.get(Number(number[1]));
+      const files=season.byNumber.get(exact.number);
       const first=tiles.querySelector(":scope > button:enabled,.filmEpisodePlay:enabled");
       if(!files || !first)return;
-      if(files.length===1)first.click();
+      if(files.length===1){query.blur();first.click();}
       else first.focus();
     };
   }
