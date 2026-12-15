@@ -23,8 +23,8 @@ def exercise(directory, host):
         assert {i["note"] for i in items} == {"船上的灯", "离线记下的灯"}
         for item in items:
             assert item["page"] == 0 and item["quote"] == text[item["offset"]:item["endOffset"]]
-        mark, = client.call("/me/bookmarks?book=" + key)["items"]
-        assert mark["offset"] == text.index("第1行")
+        marks = client.call("/me/bookmarks?book=" + key)["items"]
+        assert [m["offset"] for m in marks] == [text.index("第3行"), text.index("第1行")]
         print("PASS dock, sheet, focus, search, speech controls, scalar offsets, notes and bookmark")
 
 

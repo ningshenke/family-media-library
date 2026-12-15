@@ -42,7 +42,7 @@ const textTools=(()=>{
   selections.hidden=true;
   selections.innerHTML=`<button id="selectionHighlight">${svg("pen")}高亮</button>
     <button id="selectionNote">${svg("notes")}写笔记</button>
-    <button id="selectionPoint">${svg("mark")}${offline?"记位置":"加书签"}</button>
+    <button id="selectionPoint">${svg("mark")}加书签</button>
     <button id="clearSelection" aria-label="取消选区">${svg("close")}</button>`;
   document.body.append(dialog);
   const actions=el("actionList");
@@ -125,7 +125,10 @@ const textTools=(()=>{
   }
   function opened(event){
     const part=event.target;
-    if(part===el("findText"))el("toolTitle").textContent=part.open?"搜索正文":"阅读工具";
+    if(part===el("findText") || part===el("bookMarks")){
+      el("toolTitle").textContent=el("findText").open?"搜索正文":
+        el("bookMarks").open?"本书书签":"阅读工具";
+    }
     if(!part.open || part.tagName!=="DETAILS")return;
     for(const other of actions.querySelectorAll("details[open]"))if(other!==part)other.open=false;
     dialog.scrollTop=0;
@@ -141,7 +144,8 @@ const textTools=(()=>{
     }
   });
   el("returnTools").onclick=()=>{
-    const part=dialog.classList.contains("voiceSettings")?speech:el("findText");
+    const part=dialog.classList.contains("voiceSettings")?speech:
+      el("bookMarks").open?el("bookMarks"):el("findText");
     dialog.classList.remove("voiceSettings");
     el("toolTitle").textContent="阅读工具";
     part.open=false;
@@ -222,6 +226,7 @@ const textTools=(()=>{
     trigger.setAttribute("aria-expanded","false");
     document.body.append(selections);
     if(offline){
+      el("bookMarks").hidden=false;
       actions.append(notes);
       move(el("write").parentElement,notes);
       move(el("notes"),notes);
@@ -253,12 +258,15 @@ const textTools=(()=>{
     actions.replaceChildren();
     cancelAnimationFrame(frame);
     selections.hidden=true;selections.remove();
-    if(offline)trigger.remove();
+    if(offline){
+      trigger.remove();
+      el("bookMarks").hidden=true;
+    }
     else trigger.setAttribute("aria-controls","readingOptions");
     trigger.removeAttribute("aria-haspopup");
   }
   let frame, hooks;
-  function bindSelection(capture,highlight){hooks={capture,highlight};}
+  function bindSelection(capture,highlight,bookmark){hooks={capture,highlight,bookmark};}
   function offerSelection(){
     selections.hidden=true;
     if(!mounted || !hooks || document.querySelector("dialog[open]"))return;
@@ -319,7 +327,10 @@ const textTools=(()=>{
     // a previous paragraph or to the page before a turn.
     const item=hooks.capture();
     if(!item)return clearSelection();
-    if(id==="selectionPoint")el(offline?"pin":"saveBookmark").click();
+    if(id==="selectionPoint"){
+      if(offline)hooks.bookmark(item);
+      else el("saveBookmark").click();
+    }
     else if(item.endOffset-item.offset<=4096){
       if(id==="selectionHighlight")hooks.highlight(item);
       if(id==="selectionNote")el(offline?"write":"newNote").click();

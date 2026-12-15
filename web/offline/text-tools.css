@@ -514,3 +514,41 @@ html[data-reading-focus] #readingShortcuts,
 #readerActions.voiceSettings #speechStart,#readerActions.voiceSettings #downloadSpeak {
   background:var(--accent); color:var(--paper); border:0;
 }
+
+/* Bookmarks share one reading sheet in the room and on this device. */
+#readerActions:has(#bookMarks[open]) :is(.actionLinks,.toolRow:not(:has(#bookMarks)),.toolRow>svg),
+#readerActions #bookMarks[open] > summary { display:none; }
+#readerActions:has(#bookMarks[open]) #returnTools {
+  display:inline-flex; width:42px; border:none; color:var(--accent); background:transparent; margin-left:-10px;
+}
+#readerActions:has(#bookMarks[open]) #toolTitle { margin-right:auto; font-size:17px; }
+#readerActions .toolRow:has(#bookMarks[open]) { padding:0; background:transparent; }
+#readerActions #bookMarks > small { display:none; }
+#readerActions #bookmarkPreview,
+#readerActions #marks .resultButton span {
+  white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+}
+#readerActions #bookmarkPreview {
+  margin:10px 0; border-left:3px solid var(--accent); padding:2px 12px;
+  font:16px/1.65 var(--book-serif); color:var(--ink); overflow-wrap:anywhere;
+}
+#readerActions #saveBookmark { width:100%; justify-content:center; }
+#readerActions #marks { margin-top:16px; display:grid; gap:0; max-height:none; overflow:visible; }
+#readerActions #marks .bookmarkRow {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center;
+  padding:8px 0; border-top:1px solid var(--line);
+}
+#readerActions #marks .bookmarkRow button {
+  background:transparent; border:none; color:var(--muted); min-width:44px;
+}
+#readerActions #marks .bookmarkRow > button:last-child { padding-inline:5px; }
+#readerActions:has(#bookMarks[open]) #actionNotice:not(:empty) {
+  position:sticky; bottom:0; background:var(--paper); padding:10px 2px; border-top:1px solid var(--line);
+}
+#readerActions #marks .bookmarkRow .resultButton {
+  display:grid; justify-items:start; gap:4px; width:100%; padding:6px 3px;
+  text-align:left; font:16px/1.55 var(--book-serif); color:var(--ink); overflow-wrap:anywhere;
+}
+#readerActions #marks .resultButton :is(.meta,small) { font:13px/1.6 var(--book-sans); color:var(--accent); }
+#readerActions #marks .resultButton .meta { -webkit-line-clamp:1; }
+#readerActions #marks .resultButton small { font-weight:600; }

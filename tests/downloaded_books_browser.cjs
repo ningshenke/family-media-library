@@ -35,6 +35,18 @@ async page=>{
       return [activePage.number,offlineOffset,p.page,Boolean(p.dirty)];
     });
     check(preview.join()==="2,0,162,false","preview changed progress "+JSON.stringify(preview));
+    stage="bookmark outside range";
+    await press("toggleTools");await id("bookMarks").locator("summary").click();
+    const outside=id("marks").locator(".resultButton").filter({hasText:"此页未下载"});
+    await outside.waitFor({timeout:3500});
+    check(await outside.isDisabled() && (await outside.innerText()).includes("第 163 页"),"missing range hint");
+    await press("saveBookmark");
+    check(await page.evaluate(async()=>{
+      const p=await one("positions",owner,current.id);
+      const copy=await one("books",owner,current.id);
+      return p.page===162 && !p.dirty && localBookmarks.pending(copy).length===1;
+    }),"bookmark in partial preview overwrote progress");
+    await press("closeActions");
     await press("openChapters");await press("leaveBook");
     await book.locator(".outsideRange").waitFor({timeout:4000});
     stage="filter";

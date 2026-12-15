@@ -20,6 +20,7 @@
     <script src="/offline/pdf.js" defer></script>
     <script src="/offline/mark-control.js" defer></script>
     <script src="/offline/store.js" defer></script>
+    <script src="/offline/bookmarks.js" defer></script>
     <script src="/offline/sync.js" defer></script>
     <script src="/offline/edition-layout.js" defer></script>
     <script src="/offline/edition-text.js" defer></script>
@@ -325,6 +326,12 @@
           ><button id="pin" disabled>记住选区位置</button>
         </div>
         <div id="notes"></div>
+        <details id="bookMarks" hidden>
+          <summary>本书书签</summary>
+          <p id="bookmarkPreview"></p>
+          <button id="saveBookmark" class="primary">在此处添加书签</button>
+          <div id="marks" aria-live="polite"></div>
+        </details>
       </section>
       <section id="resolve" hidden>
         <button id="resolveBack">← 离线书房</button>

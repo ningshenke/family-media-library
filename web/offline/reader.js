@@ -31,7 +31,7 @@ readingGestures.init({run:run,turn:move,checkpoint:bookNavigator.checkpoint});
 
 function tell(text = "", error = false) {
   $("message").textContent = text;
-  if(error || text.startsWith("已记住") || text.includes("笔记") || text.includes("高亮"))textTools.notify(text,error);
+  if(error || text.startsWith("已记住") || text.includes("笔记") || text.includes("高亮") || text.includes("书签"))textTools.notify(text,error);
   $("message").classList.toggle("error", error);
 }
 function node(tag, text, cls) {
@@ -110,6 +110,8 @@ function lockShelf() {
     "text",
     "books",
     "notes",
+    "marks",
+    "bookmarkPreview",
     "downloads",
     "conflicts",
     "catalogBook",
@@ -237,7 +239,7 @@ async function renderShelf() {
     }
     const conflicts =
       (pos?.conflict ? 1 : 0) + ns.filter((n) => n.conflict).length + (book.shelfDraft?.conflict ? 1 : 0);
-    const pending = (pos?.dirty ? 1 : 0) + ns.filter((n) => n.dirty).length + (book.shelfDraft ? 1 : 0);
+    const pending = (pos?.dirty ? 1 : 0) + ns.filter((n) => n.dirty).length + (book.shelfDraft ? 1 : 0) + localBookmarks.pending(book).length;
     el.dataset.sync=conflicts?"conflict":pending || book.pendingOpen?"pending":"";
     el.append(
       node(
@@ -375,10 +377,10 @@ async function downloadBook(initial, signal) {
         continue;
       }
       if (job.pdfSource) await verifyPdfDownload(job, signal);
-      const epoch = (await one("books", job.owner, job.id))?.notesEpoch;
+      const snapshot = await one("books", job.owner, job.id);
       const [detail, notes] = await Promise.all([
         call(route(job.id), "GET", undefined, signal),
-        call(noteExport(job.id), "GET", undefined, signal),
+        noteExport(job.id,signal),
       ]);
       if (signal.aborted) throw Error("下载已暂停。");
       const old = await one("books", job.owner, job.id);
@@ -390,7 +392,7 @@ async function downloadBook(initial, signal) {
       }
       const corrections = await downloadCorrections(job.id,detail,old?.corrections,signal);
       if (signal.aborted || !sameLogin()) throw Error("下载已暂停。");
-      await publish(job, detail, notes.items, epoch, cover, corrections);
+      await publish(job, detail, notes, snapshot?.notesEpoch, cover, corrections, snapshot?.bookmarkState?.stamp);
       return;
     }
     const count = Math.min(
@@ -480,6 +482,9 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
     picture=await comicPicture(asset.blob);
     if(current!==book || !sameLogin() || owner!==book.owner)return;
   }
+  if(target?.bookmark && (target.bookmark.page!==number || target.bookmark.offset!==offset ||
+      localBookmarks.quoted(page.text,offset)!==target.bookmark.quote))
+    throw Error("书签附近的正文已变化，请核对下载。");
   const note=target?.noteJump;
   if(note && (note.page!==number || offset!==note.offset ||
       Array.from(page.text).slice(offset,note.endOffset).join("")!==note.quote))
@@ -501,7 +506,9 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
   offlineOffset = offset;
   bookNavigator.update(number,offset,page.text);
   offlineHit = target?.start ? target : null;
-  $("findText").open = false;
+  $("findText").open = $("bookMarks").open = false;
+  $("marks").replaceChildren();
+  $("bookmarkPreview").textContent="";
   selection = null;
   $("write").disabled = $("pin").disabled = true;
   const i = indexOfPage(current.plan, number);
@@ -637,6 +644,97 @@ async function paintPage(offset = null, resume = false, noteJump) {
     } else positionReadingStart();
   }
 }
+// A selection is independent of the resume position. Only navigating to a
+// bookmark changes the current page. Render quoted text using textContent.
+const bookmarkSheet=(()=>{
+  let request=0;
+  const visible=(book,page)=>current===book && activePage===page &&
+    sameLogin() && book.owner===owner && $("bookMarks").open;
+  async function jump(book,item){
+    await bookNavigator.finish();
+    if(book!==current || !activePage || !sameLogin())return;
+    await turnPage(item.page,item.offset,{bookmark:item,position:activePage.scrollPosition});
+  }
+  function row(book,item){
+    const inside=includesPage(book.plan,item.page);
+    const title=[chapterAt(book.toc,item.page,item.offset,book.imagePublication)?.title,
+      labelPos(item,book)].filter(Boolean).join(" · ");
+    const group=node("div","","bookmarkRow");
+    const open=button("",()=>jump(book,item));
+    open.className="resultButton";
+    open.disabled=!inside;
+    open.append(node("span",title,"meta"),node("span",item.quote || "空白页"));
+    if(!inside)open.append(node("small","此页未下载，请调整下载范围"));
+    if(item.change)open.append(node("small",item.sending?"等待服务器确认":"待同步"));
+    const remove=button(item.change?"撤销":"移除",async()=>{
+      if(current!==book || !sameLogin())return;
+      if(!item.change && !confirm("移除这条书签？同步后其他设备也会移除。"))return;
+      await localBookmarks.remove(book,item);
+      await refresh();
+      tell(item.change?"已撤销本机书签。":"已移除书签，等待同步。");
+      reconnect.request();
+    });
+    remove.disabled=!!item.sending;
+    remove.setAttribute("aria-label",remove.textContent+"书签，"+title);
+    group.append(open,remove);
+    return group;
+  }
+  async function refresh(){
+    const book=current,page=activePage,seq=++request;
+    if(!book || !page || !visible(book,page))return;
+    const latest=await one("books",owner,book.id);
+    if(seq!==request || !visible(book,page))return;
+    if(latest?.gen!==book.gen)throw Error("下载范围已更新，请重新打开这本书。");
+    const items=localBookmarks.rows(latest);
+    const changes=items.filter(item=>item.change==="remove").length;
+    const list=$("marks");
+    list.replaceChildren();
+    if(changes)list.append(node("p",changes+" 条书签待同步移除"));
+    const entries=items.filter(item=>item.change!=="remove");
+    if(!entries.length)list.append(node("p",latest.bookmarkState?"这本书还没有书签。":"联网同步后可查看其他设备的书签。"));
+    let cursor=0;
+    function more(){
+      for(const item of entries.slice(cursor,cursor+40))list.append(row(book,item));
+      cursor+=40;
+      if(cursor<entries.length){
+        const next=button("更多书签",()=>{next.remove();more();});
+        list.append(next);
+      }
+    }
+    more();
+  }
+  async function save(selected){
+    const book=current,page=activePage;
+    if(!book || !page || !sameLogin())return;
+    if(!selected)await bookNavigator.finish();
+    if(current!==book || activePage!==page || (selected && selected.page!==page.number))return;
+    const offset=selected?.offset ?? offlineOffset;
+    const added=await localBookmarks.add(book,{page:page.number,offset,
+      quote:localBookmarks.quoted(page.text,offset)});
+    if(current!==book || activePage!==page || !sameLogin())return;
+    await refresh();
+    tell(added?"书签已保存在本机，联网后同步。":"此处已有书签。");
+    if(added)reconnect.request();
+  }
+  $("bookMarks").ontoggle=async()=>{
+    const book=current,page=activePage;
+    if(!book || !page || !visible(book,page))return;
+    $("marks").replaceChildren();
+    $("bookmarkPreview").textContent="";
+    $("saveBookmark").disabled=true;
+    try{
+      await bookNavigator.finish();
+      if(!visible(book,page))return;
+      $("bookmarkPreview").textContent=labelPos({page:page.number,offset:offlineOffset})+
+        "　"+localBookmarks.quoted(page.text,offlineOffset);
+      $("saveBookmark").disabled=false;
+      await refresh();
+    }catch(error){if(visible(book,page))tell(error.message,true);}
+  };
+  $("saveBookmark").onclick=()=>run(()=>save());
+  return {save,refresh};
+})();
+
 function capture() {
   if (!current || !activePage) return;
   const selected = originalSelection($("text"),activePage.text,activePage.number);
@@ -748,6 +846,7 @@ async function synchronize(report="always") {
     throw e;
   }
   if (!sameLogin() || owner!==account) return;
+  if($("bookMarks").open)await bookmarkSheet.refresh();
   await offlineMedia.sync();
   if (!sameLogin() || owner!==account) return;
   await renderShelf();
@@ -764,7 +863,7 @@ async function synchronize(report="always") {
   const count = positions.concat(notes,points).filter((n) => n.conflict).length +
     books.filter(b=>b.shelfDraft?.conflict).length;
   const pending = media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
-    books.some(b=>b.shelfDraft || b.pendingOpen);
+    books.some(b=>b.shelfDraft || b.pendingOpen || localBookmarks.pending(b).length);
   tell(count ? "有 " + count + " 项在另一端也发生了变化，请处理冲突。" :
     pending ? "本机仍有变更等待同步。" : "已与服务器同步。");
 }
@@ -939,7 +1038,7 @@ async function selectedNote(item,highlight=false){
   await paintPage();
   tell("高亮已保存在本机，点标记可写批注。");
 }
-textTools.bindSelection(capture,item=>run(()=>selectedNote(item,true)));
+textTools.bindSelection(capture,item=>run(()=>selectedNote(item,true)),item=>run(()=>bookmarkSheet.save(item)));
 $("write").onclick=()=>run(()=>selectedNote(selection));
 $("noteForm").onsubmit = (e) => {
   e.preventDefault();

@@ -83,9 +83,20 @@ def exercise(root, args):
 
     assert current_page()[0] == 0
     forward = scroll_to(1)
+    tap("工具")
+    tap("本书书签")
+    tap("在此处添加书签")
+    wait_for(lambda: any("待同步" in node.get("text", "") for node in controls(adb)), "pending bookmark")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: visible("排版"), "back from bookmark list")
     enter_room(adb, origin, offline=True)
     tap("打开《山海夜航》")
     wait_for(lambda: current_page() == (1, forward), "offline forward progress after restart")
+    tap("工具")
+    tap("本书书签")
+    wait_for(lambda: any("待同步" in node.get("text", "") for node in controls(adb)), "recovered bookmark")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: visible("排版"), "return after restart")
     back = scroll_to(0)
     assert back != "全书进度 0%", "reverse lost the last lines of page one"
     enter_room(adb, origin, offline=True)
@@ -99,6 +110,12 @@ def exercise(root, args):
         saved = client.call(path)
         assert saved["page"] == 0 and saved["revision"] > initial["revision"]
         print("PASS automatic recovery to text offset", saved["offset"], flush=True)
+        marks = wait_for(lambda: client.call("/me/bookmarks")["items"], "offline bookmark sync")
+        mark, = marks
+        assert mark["book"] == path.split("/")[-1] and mark["page"] == 1
+        body = client.call(path + "/pages/1")["text"]
+        assert mark["quote"] == body[mark["offset"]:mark["offset"] + 40]
+        print("PASS offline bookmark on page two survived process restart and reconnect", flush=True)
 
 
 if __name__ == "__main__":

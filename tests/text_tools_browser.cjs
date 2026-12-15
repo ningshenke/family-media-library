@@ -90,6 +90,9 @@ async page=>{
     await click(read);await checkTools(true);
     stage="local selection";
     await select("第3行");await press("selectionPoint");
+    await id("readingNotice").filter({hasText:"书签已保存在本机"}).waitFor({timeout:3000});
+    await select("第3行");await open();await click(id("localPageNotes").locator("summary"));
+    await press("pin");
     await id("readingNotice").filter({hasText:"已记住"}).waitFor({timeout:3000});
     check(await page.evaluate(async()=>(await one("positions",owner,current.id)).offset===
       Array.from(activePage.text.split("第3行")[0]).length),"offline pin offset");

@@ -111,8 +111,16 @@ async function identify(offlineAllowed = false) {
 }
 
 const route = (id) => "/books/" + encodeURIComponent(id);
-const noteExport = (id) =>
-  "/me/annotations/export?" + new URLSearchParams({ book: id });
+async function noteExport(id,signal){
+  const query=new URLSearchParams({book:id});
+  try{
+    return await call("/me/notebook/export?"+query,"GET",undefined,signal);
+  }catch(error){
+    // Older libraries only provided highlights and notes.
+    if(error.status!==404)throw error;
+    return call("/me/annotations/export?"+query,"GET",undefined,signal);
+  }
+}
 const samePos = (a, b) => a.page === b.page && a.offset === b.offset &&
   (a.imageY ?? null) === (b.imageY ?? null);
 const sameRange = (a, b) =>
@@ -311,29 +319,35 @@ async function syncBook(book) {
   const drafts = (await list("notes", book.owner, book.id)).filter(
     (n) => n.dirty && !n.localOnly,
   );
-  let epoch = (await one("books", book.owner, book.id))?.notesEpoch;
-  let { items } = await call(noteExport(book.id));
+  let snapshot = await one("books", book.owner, book.id);
+  if(snapshot?.gen!==book.gen)return;
+  let { items, bookmarks } = await noteExport(book.id);
   for (const draft of drafts) {
     try {
       await pushNote(draft, items);
     } catch (e) {
       if (e.status !== 409 && e.status !== 404) throw e;
-      items = (await call(noteExport(book.id))).items;
+      items = (await noteExport(book.id)).items;
       const now = matching(items, draft);
       if (draft.dirty === "delete" && !now) await finishNote(draft, null);
       else await finishNote(draft, now, true);
     }
   }
-  if (drafts.length) {
-    epoch = (await one("books", book.owner, book.id))?.notesEpoch;
-    items = (await call(noteExport(book.id))).items;
+  if (drafts.length || localBookmarks.pending(snapshot).length) {
+    await localBookmarks.sync(snapshot,bookmarks);
+    snapshot=await one("books", book.owner, book.id);
+    if(snapshot?.gen!==book.gen)return;
+    ({items,bookmarks}=await noteExport(book.id));
   }
   await transaction(["notes", "books"], "readwrite", async (s) => {
     const latest = await read(s.books.get([book.owner, book.id]));
-    if (latest && latest.notesEpoch === epoch) {
+    if(latest?.gen!==book.gen || !sameLogin() || owner!==book.owner)return;
+    if (latest.notesEpoch === snapshot.notesEpoch) {
       await mergeNotes(s.notes, book.owner, book.id, items);
-      await read(s.books.put({ ...latest, notesEpoch: uid() }));
+      latest.notesEpoch=uid();
     }
+    latest.bookmarkState=localBookmarks.refreshed(latest,bookmarks,snapshot.bookmarkState?.stamp);
+    await read(s.books.put(latest));
   });
   if (detail.shelf) {
     if (book.pendingOpen) {

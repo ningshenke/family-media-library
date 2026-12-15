@@ -208,7 +208,7 @@ function coverUpdate(stored, remote, fetched) {
   if (fetched === undefined && (remote.pending || remote.image !== (stored?.cover?.id ?? null))) return {};
   return {cover: fetched === undefined ? stored?.cover : fetched, coverRevision: remote.revision};
 }
-async function publish(job, remote, notes, epoch, cover, corrections) {
+async function publish(job, remote, notes, epoch, cover, corrections, bookmarkStamp) {
   await transaction(
     ["jobs", "books", "pages", "assets", "notes", "positions"],
     "readwrite",
@@ -235,6 +235,7 @@ async function publish(job, remote, notes, epoch, cover, corrections) {
           ...live, series: live.series ?? previous?.series,
           navigation:bookNavigation(remote), title: remote.title || live.title, notesEpoch: uid(), downloaded: Date.now(),
           openedAt:previous?.openedAt,
+          bookmarkState:localBookmarks.refreshed(previous,notes.bookmarks,bookmarkStamp),
           ...(remote.txtLayout ? {toc:downloadedToc(remote,live.plan),layoutRevision:remote.txtLayout.revision} : {}),
           corrections:(previous?.corrections?.revision ?? -1) > (corrections?.revision ?? -1) ? previous.corrections : corrections,
           cover:previous?.cover, coverRevision:previous?.coverRevision,
@@ -254,7 +255,7 @@ async function publish(job, remote, notes, epoch, cover, corrections) {
           }),
         );
       if (previous?.notesEpoch === epoch)
-        await mergeNotes(s.notes, ...key, notes);
+        await mergeNotes(s.notes, ...key, notes.items);
       await read(s.jobs.delete(key));
     },
   );
@@ -277,7 +278,7 @@ async function discardJob(account, id, gen, snapshot=null) {
 function bookProtection(book,pos,notes,job) {
   if (job) return "有下载任务";
   if (pos?.conflict || book.shelfDraft?.conflict || notes.some(n=>n.conflict)) return "有冲突";
-  if (pos?.dirty || book.pendingOpen || book.shelfDraft || notes.some(n=>n.dirty)) return "待同步";
+  if (pos?.dirty || book.pendingOpen || localBookmarks.pending(book).length || book.shelfDraft || notes.some(n=>n.dirty)) return "待同步";
   if (pos?.kept || notes.some(n=>n.localOnly)) return "有本机保留记录";
   return "";
 }

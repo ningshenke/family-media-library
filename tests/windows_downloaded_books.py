@@ -19,12 +19,15 @@ def exercise(root, host):
         other = client.call("/books?" + urlencode({"name": name}), "POST", data.encode())["id"]
         client.call("/books/" + other + "/shelf", "PUT", dict(on=True), 204)
         initial = client.call(path)
+        client.call(path + "/bookmarks", "POST", dict(page=162, offset=0))
         with browser_session(guest.base, root, login["password"]) as run:
             report = run(Path(__file__).with_name("downloaded_books_browser.cjs"))
             assert "bookCardsOK" in report.split("### Ran Playwright code")[0]
         saved = client.call(path)
         assert saved["page"] == 3 and saved["offset"] == 0
         assert saved["revision"] == initial["revision"] + 1
+        marks = client.call("/me/bookmarks")["items"]
+        assert sorted((m["page"],m["offset"]) for m in marks) == [(2,0),(162,0)]
         print("PASS offline covers, partial preview, sync filters, book progress and server revision")
 
 

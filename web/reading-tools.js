@@ -231,7 +231,9 @@ async function loadBookmarks(book, before = null) {
   list.querySelector(".loadMore")?.remove();
   for (const item of batch.items) {
     const row = element("div", "", "bookmarkRow");
-    const title = positionLabel(item.page, item.offset, item.displayPage ?? item.page);
+    const location = positionLabel(item.page, item.offset, item.displayPage ?? item.page);
+    const chapter = book && textTools.active() && currentChapter(reading,item.page,item.offset)?.title;
+    const title = chapter ? chapter + " · " + location : location;
     const open = button("", () => visitBookmark(item, !book), "resultButton");
     open.disabled = !item.available;
     open.append(
@@ -279,11 +281,19 @@ function initReadingTools() {
   document.addEventListener("selectionchange", rememberSelection);
   $("bookMarks").ontoggle = async () => {
     if (!$("bookMarks").open || !reading) return;
-    previewBookmark();
+    const state=reading;
+    $("saveBookmark").disabled=true;
+    $("marks").replaceChildren();
     try {
-      await loadBookmarks(reading.book.id);
+      await bookNavigator.finish();
+      if(state!==reading || !$("bookMarks").open)return;
+      previewBookmark();
+      $("saveBookmark").disabled=false;
+      await loadBookmarks(state.book.id);
     } catch (error) {
-      $("marks").textContent = error.message;
+      if(state===reading)$("marks").textContent = error.message;
+    } finally {
+      $("saveBookmark").disabled=false;
     }
   };
   $("saveBookmark").onclick = () =>

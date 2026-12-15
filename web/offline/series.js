@@ -364,7 +364,7 @@ const offlineSeries=(()=>{
     }
     const state=comicReadingState({mark,effective},page);
     const conflict=!!(point?.conflict || edited?.conflict || notes?.conflict);
-    const pending=!!(conflict || point?.dirty || edited || notes?.pending || book.pendingOpen);
+    const pending=!!(conflict || point?.dirty || edited || notes?.pending || book.pendingOpen || localBookmarks.pending(book).length);
     const partial=!comicCopyComplete(book,{format:book.format,pages:book.series.pages});
     const range=partial ? "仅第 "+(book.plan.first+1)+"–"+(book.plan.first+book.plan.count)+" 页" : "";
     return {point,page,inside,state,conflict,pending,range};

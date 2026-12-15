@@ -1,6 +1,6 @@
 use crate::{
     auth::{session, user},
-    db::{Result, Store},
+    db::{Error, Result, Store},
     library::available,
     locator::Locator,
 };
@@ -17,11 +17,19 @@ pub struct Saved {
     id: i64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveRequest {
+    #[serde(flatten)]
+    at: Locator,
+    expected_quote: Option<String>,
+}
+
 pub async fn save(
     State(store): State<Store>,
     Path(book): Path<String>,
     headers: HeaderMap,
-    Json(at): Json<Locator>,
+    Json(SaveRequest { at, expected_quote }): Json<SaveRequest>,
 ) -> Result<Json<Saved>> {
     let key = session(&headers)?;
     store
@@ -31,6 +39,12 @@ pub async fn save(
             available(&tx, uid, &book)?;
             let body = at.checked_body(&tx, &book)?;
             let quote: String = body.chars().skip(at.offset as usize).take(40).collect();
+            if expected_quote.is_some_and(|expected| expected != quote) {
+                return Err(Error(
+                    StatusCode::CONFLICT,
+                    "书签附近的原文已变化，请核对下载。".into(),
+                ));
+            }
             tx.execute(
                 "INSERT INTO bookmarks(user_id,book,page,offset,quote) VALUES(?,?,?,?,?)
              ON CONFLICT(user_id,book,page,offset) DO NOTHING",
