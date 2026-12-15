@@ -15,17 +15,17 @@ async page=>{
   try {
     await page.setViewportSize({width:390,height:844});
     await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);await click(id("enter"));
-    check(await cards.count()===2 && await page.locator("#books .seriesVolume").count()===1,"wrong grouping");
-    check(await work(group).locator(".jacket").count()===1,"shelf cover missing or duplicated");
+    check(await id("shelfCount").innerText()==="2 部" && !await work(group).count(),
+      "the continue card should not appear twice on the home page");
     const location=id("lastReading").locator(".currentIssue");
     check(await id("seriesPageCount").isHidden() && await location.getAttribute("aria-expanded")==="false","extra position details");
     await click(location);
     check((await id("seriesPageCount").innerText()).includes("全套第 13 / 119 页"),"position or cover");
     await click(location);
-    await click(page.locator("#shelfOptions summary"));
+    await click(id("jumpShelf"));
+    check(await cards.count()===2 && await page.locator("#books .seriesVolume").count()===1,"wrong grouping");
+    check(await work(group).locator(".jacket").count()===1,"shelf cover missing or duplicated");
     await click(page.locator('#shelfFilter [data-status="finished"]'));
-    await id("familyQuery").click();
-    await click(id("findOnShelf"));
     await id("search").fill("云海");
     await click(work(group).locator(".issuePicker"));
     const tiles=directory.locator(".issueTiles button");
@@ -34,7 +34,8 @@ async page=>{
     check(await tiles.count()===24,"lost full set");
     await click(button(directory,"关闭选话"));
     stage="library";
-    await click(page.locator('#navigation [data-view="library"]'));
+    await id("search").fill("");
+    await click(id("sharedBooks"));
     check(await cards.count()===11 && await id("search").inputValue()==="","book count");
     await id("libraryOrder").selectOption("read");
     check((await cards.first().innerText()).includes(group),"last read order");

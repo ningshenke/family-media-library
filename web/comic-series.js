@@ -242,6 +242,19 @@ const comicSeries = (() => {
     return {completed:finished.size,count:numbers.size,missed,furthest};
   }
 
+  // Determine gaps from the entire work, then restrict the action to the
+  // visible copies. A read copy outside a filter still counts as read.
+  function missedWithin(summary,chapters) {
+    const numbers=new Set();
+    let first;
+    for(const c of chapters){
+      if(!summary.missed.has(c.number))continue;
+      first??=c.index;
+      numbers.add(c.number);
+    }
+    return {count:numbers.size,first};
+  }
+
   // This is a position, not a count of pages read. A jump to episode 60
   // must never mark the preceding 59 episodes as completed.
   function location(group,index) {
@@ -315,5 +328,5 @@ const comicSeries = (() => {
     }
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,groupFor,locate,works,latest,readingSummary,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
+  return {reset,load,context,groupFor,locate,works,latest,readingSummary,missedWithin,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
 })();

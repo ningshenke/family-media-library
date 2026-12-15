@@ -606,6 +606,8 @@ const familySearch = (() => {
     for(const [id,view,label] of [["sharedBooks","library","家庭书库"],["personalBooks","shelf","我的书架"]]){
       const tab=button(label,()=>switchSpace(view));
       tab.id=id;
+      tab.setAttribute("aria-label",label);
+      tab.replaceChildren(element("span",label.slice(0,2)),label.slice(2));
       tab.setAttribute("aria-controls","books");
       spaces.append(tab);
     }

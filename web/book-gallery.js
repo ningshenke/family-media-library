@@ -201,11 +201,11 @@ const bookGallery=(()=>{
     bar.hidden=fraction==null;
     return bar;
   }
-  function caption(w) {
+  function caption(w,series) {
     if (w.group) {
-      const count=w.group.chapters.filter(c=>c.number!==null).length;
-      const subset=w.subset.filter(c=>c.number!==null).length;
+      const {count}=series;
       const limited=w.group.chapters.length!==w.subset.length;
+      const subset=limited ? new Set(w.subset.filter(c=>c.number!=null).map(c=>c.number)).size : count;
       const label=collection==="shelf" && !$("search").value && !personalShelf.filtered() ? "在架 " :
         collection==="library" && filters.status==="reading" && !$("search").value ? "在读 " : "匹配 ";
       return limited ? (subset ? label+subset+" / "+count+" 话" : "封面") : "漫画合集 · "+count+" 话";
@@ -311,15 +311,31 @@ const bookGallery=(()=>{
     return section;
   }
 
+  function gapButton(w,summary){
+    const {count,first}=comicSeries.missedWithin(summary,w.subset);
+    if(!count)return null;
+    const label="漏读 "+count+" 话";
+    const gaps=button(label,()=>comicSeries.choose(w.group,w.recent.index,{
+      subset:w.subset,direct:false,initialFilter:"missed",focusIndex:first
+    }),"missedIssues");
+    gaps.append(room.icon("right"));
+    gaps.title="查看第 "+summary.furthest+" 话前"+(w.subset.length===w.group.chapters.length?"":"当前范围内")+"尚未读过的分话";
+    gaps.setAttribute("aria-label",w.title+"，"+label);
+    gaps.setAttribute("aria-haspopup","dialog");
+    return gaps;
+  }
+
   function tile(w,same,solo,singleBook=false) {
     const {title,book,group,recent,subset}=w;
     const row=same || singleBook;
     const card=element("article","","book volume"+(group?" seriesVolume":"")+(row?" shelfCurrent":""));
-    if(familySearch.fullShelf() || collection==="library")card.workKey=group ? "series/"+group.folder : "book/"+book.id;
+    const browsing=familySearch.fullShelf() || collection==="library";
+    if(browsing)card.workKey=group ? "series/"+group.folder : "book/"+book.id;
     const description=element("div","","volumeText");
     const heading=element("h2",title,"bookTitle");
     heading.title=title;
-    const summary=caption(w);
+    const series=group && comicSeries.readingSummary(group);
+    const summary=caption(w,series);
     const info=element("p",summary,"meta");
     info.title=summary;
     description.append(heading,info);
@@ -339,6 +355,8 @@ const bookGallery=(()=>{
       shelfSelection.card(w,cover,actions);
       return card;
     }
+    const inline=solo || row || compactView();
+    const gaps=group && (browsing || inline) && gapButton(w,series);
     const menu=button("",()=>details(w),"volumeMenu");
     menu.setAttribute("aria-label",title+"的更多操作");
     menu.title="详情与整理";
@@ -350,6 +368,7 @@ const bookGallery=(()=>{
       main.replaceChildren(room.icon("grid"),element("span","选话"));
     }
     actions.append(main,menu);
+    if(gaps && inline)description.append(gaps);
     if (solo) {
       const resume=button(book.page==null?"开始阅读":"继续阅读",()=>read(w),"primary");
       actions.prepend(resume);
@@ -373,7 +392,6 @@ const bookGallery=(()=>{
         description.prepend(actions);
       }
       card.classList.add("galleryTile");
-      const browsing=collection==="library" || familySearch.fullShelf();
       if(personal){
         // Keep an explicit read action for a single book, including an
         // unread title. Its cover and title open the same saved position.
@@ -388,7 +406,8 @@ const bookGallery=(()=>{
           const status=book.shelf?.effective;
           const label=status==="finished" ? "已读" : where ? "续读" : readingMarkLabels[status] || "未读";
           const progressLabel=where && percent==="0%" ? "第 "+pageOf(book)+" 页" : place;
-          main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+progressLabel);
+          const location=where && progressLabel===percent ? where+"，"+percent : progressLabel;
+          main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+location);
           main.replaceChildren(element("span",label,"readStatus"));
           stat.textContent=progressLabel;
           main.classList.toggle("unstarted",!where || status==="finished");
@@ -411,17 +430,19 @@ const bookGallery=(()=>{
           info.hidden=true;
       }
       if (group && !info.hidden && subset.length===group.chapters.length)
-        info.textContent="共 "+group.chapters.filter(c=>c.number!=null).length+" 话";
+        info.textContent="共 "+series.count+" 话";
       if(browsing){
         const byline=element("div","","volumeByline");
         info.before(byline);
         byline.append(info,menu);
-        if(group && subset.length===group.chapters.length){
-          const {completed,count}=comicSeries.readingSummary(group);
-          info.textContent=completed===count ? "整套已读" : where || completed ? "读完 "+completed+" 话" : "漫画合集";
+        if(gaps){
+          byline.prepend(gaps);
+        }else if(group && subset.length===group.chapters.length){
+          const {completed,count}=series;
+          info.textContent=completed===count ? "整套已读" : completed ? "读完 "+completed+" 话" : where ? "在读" : "漫画合集";
           info.title="读完 "+completed+" / "+count+" 话";
         }else if(group){
-          const count=group.chapters.filter(c=>c.number!=null).length;
+          const {count}=series;
           if(count>=100 || collection==="shelf")
             info.textContent=summary.replace(" / "+count+" 话"," 话");
         }else{
@@ -431,7 +452,7 @@ const bookGallery=(()=>{
             !where && status && status!=="new" ? readingMarkLabels[status] : author || book.pages+" 页";
           info.title=info.textContent;
         }
-        info.hidden=false;
+        info.hidden=!!gaps;
       }else{
         // Leave the whole cover available for reading on touch screens.
         const row=element("div","","volumeByline previewLine");
@@ -442,7 +463,11 @@ const bookGallery=(()=>{
     card.releaseCover=bookCovers.mount(cover,w.cover,title,main,group?.previewPdf);
     if (!row) {
       if (!solo) cover.append(meter(w));
-      const type=element("span",group ? group.chapters.filter(c=>c.number!=null).length+" 话" : format(book),"volumeFormat");
+      const type=element("span",group ? series.count+" 话" : format(book),"volumeFormat");
+      if(gaps && !inline && subset.length!==group.chapters.length){
+        type.textContent=summary;
+        type.classList.add("partialCount");
+      }
       cover.append(type);
       if (collection==="library" && (group ? subset.some(c=>c.book.onShelf) : book.onShelf)) {
         const badge=element("span","","onMyShelf");
@@ -1138,7 +1163,7 @@ const shelfSelection=(()=>{
     if(home===(menu.parentElement===actions))return;
     const inside=menu.contains(document.activeElement);
     menu.open=false;
-    $("pickMore").title=home ? "选书入架" : "";
+    $("pickMore").title="选书入架";
     $("pickMore").setAttribute("aria-label","选书入架");
     if(home){
       menu.querySelector(":scope > div").prepend($("shelfFilter"),$("shelfView"));

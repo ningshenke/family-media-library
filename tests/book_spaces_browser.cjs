@@ -21,7 +21,8 @@ async page=>{
       await rows.count()===n,"unexpected "+id+" count "+await rows.count());
   };
   async function sizes(){
-    for(const [width,height] of [[320,568],[360,740],[375,667],[390,844],[568,320],[721,800],[1024,768],[1280,800],[390,844]]){
+    for(const [width,height] of [[320,568],[340,740],[360,740],[375,667],[390,844],[415,860],[428,900],
+                                [450,900],[480,900],[481,900],[550,920],[551,920],[568,320],[721,800],[1024,768],[1280,800],[390,844]]){
       await page.setViewportSize({width,height});
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
       check(await page.evaluate(()=>{
@@ -29,7 +30,7 @@ async page=>{
         const actions=document.querySelector("#collectionActions").getBoundingClientRect();
         return document.documentElement.scrollWidth<=innerWidth+1 && tabs.right<=actions.left+1 &&
           Math.abs(tabs.y+tabs.height/2-actions.y-actions.height/2)<4 &&
-          [...document.querySelectorAll("#bookSpaces button,#bookUploadEntry,#bookActions>summary,#pickMore")].every(n=>{
+          [...document.querySelectorAll("#bookSpaces button,#bookUploadEntry,#bookActions>summary,#pickMore,#collectionActions>#showNotes")].every(n=>{
             const r=n.getBoundingClientRect();
             return !r.width || (r.height>=38 && n.scrollWidth<=r.width+1 &&
               n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)));

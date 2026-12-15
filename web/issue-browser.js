@@ -126,7 +126,7 @@ const issueBrowser = (() => {
       const info = element("div","","issueInfo");
       const size=numbered.length===summary.count ? numbered.reduce((sum,c)=>sum+c.book.pages,0)+" 页" : numbered.length+" 份";
       const count=summary.count+" 话 · "+size;
-      const done = summary.furthest==null ? "" : " · 读完 "+summary.completed+" 话";
+      const done = summary.completed ? " · 读完 "+summary.completed+" 话" : "";
       const where = at==null ? current.label : current.label+" · 第 "+(at+1)+" / "+current.book.pages+" 页";
       resume=button(resumeLabel,()=>open(index),"primary");
       resume.prepend(room.icon("library"));
@@ -449,7 +449,7 @@ const issueBrowser = (() => {
     device.disabled=true;
     function refreshCounts(items){
       const partial=subset.length!==chapters.length;
-      const missed=partial ? new Set(items.filter(c=>summary.missed.has(c.number)).map(c=>c.number)).size : summary.missed.size;
+      const missed=partial ? comicSeries.missedWithin(summary,items).count : summary.missed.size;
       const hint=missed ? "第 "+summary.furthest+" 话之前未读的 "+missed+" 话"+(partial ? "（当前范围）" : "") : "";
       if(gaps){
         gaps.hidden=!missed;

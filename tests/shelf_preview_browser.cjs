@@ -30,7 +30,7 @@ async page=>{
     await returnFrom("灯影");
     await click(link);
     await $("#download").waitFor({timeout:5000});
-    check(new URL(page.url()).searchParams.has("book"),"book not selected");
+    check(await page.evaluate(()=>new URL(location.href).searchParams.has("book")),"book not selected");
     check(!errors.length,errors.join());
     return "singleBookOK";
   }

@@ -71,6 +71,11 @@ async page=>{
   await click("#pickIssues .primary");await $("#issueBrowser").waitFor({state:"hidden"});
   check(writes.length===1 && writes[0].endsWith("/shelf"),"unexpected write");
   await click('#navigation [data-view="library"]');
+  const jump=$("#books .seriesVolume").filter({hasText:"江上行"}).locator(".missedIssues");
+  check(await jump.innerText()==="漏读 66 话","gap includes missing 71 or a finished copy of 72");
+  await jump.click();await selected(3);
+  check(await $(".issueDownload").getAttribute("href")===href && writes.length===1,"jump replaced saved position");
+  await escape();
   await open("下卷");await click(map);
   check(await states()==="0,1,1","mixed groups");
   await click('#directoryMap .issueCounts [data-kind="reading"]');

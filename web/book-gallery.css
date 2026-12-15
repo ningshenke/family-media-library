@@ -1766,7 +1766,6 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #collection.browsingShelf #collectionActions #pickMore { font-size:14px; }
 }
 @media(max-width:415px) {
-  #collection.browsingShelf #collectionActions #pickMore svg { display:none; }
   #bookSpaces button { padding:0 7px; }
 }
 @media(max-width:374px) {
@@ -2296,7 +2295,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 /* Keep the cover a single reading target. The menu shares the byline,
    leaving the full card width for titles and saved positions. */
 #books .galleryTile .volumeByline {
-  display:flex; align-items:center; margin:-4px -5px -5px 0; min-height:38px;
+  display:flex; align-items:center; margin:0 -5px 0 0; min-height:38px; container-type:inline-size;
 }
 #collection #books .volumeByline p.meta {
   margin:0; font-size:13px; flex:1; min-width:0;
@@ -2339,4 +2338,61 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 @media(max-width:379px) {
   #collection #books .volumeByline p.meta { font-size:12px; }
   #issueBrowser .issueGaps { padding:3px 6px; font-size:12px; }
+}
+
+/* One shelf header on a phone, with the same actions as on the desktop.
+   The abbreviated labels keep their full accessible names. */
+@media(max-width:550px) {
+  #collection.browsingShelf .collectionHeading { margin-bottom:6px; }
+  #collection.browsingShelf #collectionActions { gap:0; }
+  #collection.browsingShelf #collectionActions :is(#showNotes,#bookUploadEntry,#bookActions>summary) {
+    width:42px; min-width:42px; padding:0; color:var(--accent);
+  }
+  #collection.browsingShelf #collectionActions #pickMore { white-space:nowrap; }
+  #collection.browsingShelf #collectionActions #pickMore:hover { background:var(--soft); }
+}
+@media(max-width:480px){
+  #collection.browsingShelf #collectionActions #pickMore { width:42px; font-size:0; gap:0; padding:0; }
+  #collection.browsingShelf #collectionActions #pickMore svg { display:block; width:22px; height:22px; }
+  #collection.browsingShelf .bookHeading:has(#bookSpaces:not([hidden])) {
+    flex:1 1 0; container:shelfTitle / inline-size;
+  }
+}
+@container shelfTitle (max-width:216px) {
+  #collection #bookSpaces button { font-size:14px; padding-inline:4px; }
+  #collection #shelfCount { overflow:hidden; text-overflow:ellipsis; }
+}
+@container shelfTitle (max-width:178px) {
+  #collection #shelfCount { display:none; }
+}
+@container shelfTitle (max-width:134px) {
+  #collection #bookSpaces button span { display:none; }
+  #collection #bookSpaces button { padding-inline:8px; }
+}
+
+/* A work's position belongs to the resume link. Missing earlier episodes
+   open a filtered directory and never replace that link. */
+#books .missedIssues {
+  display:inline-flex; align-items:center; justify-content:flex-start; gap:2px;
+  padding:0; margin:0; min-width:0; min-height:38px; background:none; border:none;
+  color:var(--accent); font-size:13px; line-height:1.35; font-weight:600; white-space:nowrap;
+  font-variant-numeric:tabular-nums; text-align:left;
+}
+#books .missedIssues svg {
+  width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round;
+}
+#books .missedIssues:hover { text-decoration:underline; text-underline-offset:4px; }
+#books .galleryTile .volumeFormat.partialCount {
+  max-width:calc(100% - 12px); font-size:11px; line-height:1.5;
+  left:6px; padding-inline:5px; text-align:left; background:#102623db;
+}
+#books .galleryTile .volumeByline .volumeMenu:not(:hover) svg {
+  background:transparent; stroke:var(--muted); box-shadow:none;
+}
+#books .galleryTile .volumeByline .volumeMenu { justify-content:end; padding-right:0; }
+#books .galleryTile .volumeByline button:focus-visible { outline-offset:-2px; }
+#books .galleryTile .volumeStat { font-variant-numeric:tabular-nums; }
+@container(max-width:126px){
+  #books .volumeByline .missedIssues { font-size:12px; overflow:hidden; }
+  #books .volumeByline .missedIssues svg { display:none; }
 }

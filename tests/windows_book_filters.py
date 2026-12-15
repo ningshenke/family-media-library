@@ -62,7 +62,12 @@ def exercise(root, host):
             report = run(Path(__file__).with_name("book_filters_browser.cjs"))
             assert "filtersOK" in report.split("### Ran Playwright code")[0]
         assert shelved() == before | {chapters[i] for i in (2, 9, 28)}
-        assert admin.call("/books/"+chapters[18])["imageY"] == 3400
+        saved = admin.call("/books/"+chapters[18])
+        assert saved["imageY"] == 3400 and saved["revision"] == 1
+        assert admin.call("/books/"+chapters[3])["revision"] == 1
+        assert {b["id"] for b in admin.call("/books") if b["page"] is not None} & set(chapters.values()) == {
+            chapters[3], chapters[18]
+        }
         assert admin.call("/books/"+books["海风与小岛"]["id"])["revision"] == 0
         member = Client(guest.base, guest.call("/auth/login","POST",dict(login, name="家人"))["token"])
         assert not any(book["onShelf"] or book["page"] is not None for book in member.call("/books"))
