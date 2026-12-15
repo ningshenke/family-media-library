@@ -41,10 +41,12 @@ def exercise(root, args):
                 assert 9000 <= after[key]["positionMs"] <= 10000
             elif key == shows[2]["id"]:
                 assert 20000 <= after[key]["positionMs"] <= 21000
+            elif key == shows[3]["id"]:
+                assert 7000 <= after[key]["positionMs"] <= 8000
             else:
                 assert after[key] == old, key
         assert all(v["progress"]["revision"] == 0 for v in member.call("/videos"))
-        print("PASS details, cross-season continue, explicit restart, blocked autoplay, persisted per-file and per-user positions")
+        print("PASS previews, delayed synopsis, selection after favorite, cross-season continue, explicit restart, blocked autoplay, persisted per-file and per-user positions")
 
 
 if __name__ == "__main__":

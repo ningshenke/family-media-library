@@ -108,7 +108,7 @@ function markEpisode(tile,{durationMs,positionMs}){
 
 // Both the detail view and the fullscreen picker use actual episode numbers.
 // Group by distinct numbers so two editions of the same episode stay together.
-function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,play}){
+function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,play,decorate}){
   const choices=element("div","","episodeBar");
   const tabs=element("div","","seasonTabs");
   const here=element("button",row?"定位上次":"当前集","episodeHere");
@@ -191,6 +191,7 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
         const cell=list?row(v,files.length>1):highlight(v);
         if(list && v.id===current?.id && v.progress.revision)cell.setAttribute("aria-current","true");
         if(row && v.id===initial?.id && initial.id!==current?.id)cell.classList.add("episodeTarget");
+        decorate?.(cell,v);
         cells.push(cell);
       }
     }

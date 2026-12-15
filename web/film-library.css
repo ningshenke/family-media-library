@@ -335,11 +335,11 @@
   display:flex; align-items:center; justify-content:center; margin:0; min-height:44px;
   border:0; background:transparent; color:var(--accent); padding:4px;
 }
-#filmWork .versionRow>button[aria-pressed] { position:absolute; top:12px; right:44px; width:44px; }
-#filmWork .versionRow>button[aria-pressed] svg {
+#filmWork .versionRow>button:not(.playCut)[aria-pressed] { position:absolute; top:12px; right:44px; width:44px; }
+#filmWork .versionRow>button:not(.playCut)[aria-pressed] svg {
   flex:none; width:21px; height:21px; stroke:currentColor; fill:none; stroke-width:1.7;
 }
-#filmWork .versionRow>button[aria-pressed=true] svg { fill:currentColor; }
+#filmWork .versionRow>button:not(.playCut)[aria-pressed=true] svg { fill:currentColor; }
 #filmWork .versionRow .playCut { width:calc(100% - 88px); text-align:left; justify-content:start; }
 #filmWork :is(.versionRow .playCut,.filmEpisodePlay) {
   gap:12px; border-radius:12px; padding:9px 12px; min-height:56px;
@@ -538,7 +538,7 @@
 }
 #filmWork .workEpisodes>button.episodeComplete:not([aria-current]) { color:var(--muted); }
 #filmWork .workEpisodes>button.episodeTarget { border-color:var(--accent); color:var(--accent); font-weight:650; }
-#filmWork .workEpisodes .filmEpisode.episodeTarget .filmEpisodePlay { box-shadow:inset 3px 0 var(--accent); }
+#filmWork .workEpisodes .filmEpisode.episodeTarget .filmEpisodePlay:not([aria-pressed]) { box-shadow:inset 3px 0 var(--accent); }
 #filmWork .workEpisodes>button:disabled { opacity:.5; text-decoration:line-through; }
 #filmWorkContent:has(.workSeasons) { display:flex; flex-direction:column; }
 #filmWorkContent .workSeasons { flex:none; }
@@ -549,7 +549,6 @@
 #filmWorkContent .workEpisodes:has(> :only-child) { min-height:0; }
 #filmWorkContent .workEpisodes:not(.episodeList) { grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); grid-auto-rows:max-content; }
 #filmWorkContent .workEpisodes .filmVariant { min-height:44px; font-size:14px; }
-#filmWorkContent > .meta { margin:0 0 5px; font-size:13px; }
 @media(max-width:720px){
   #filmWork { width:100%; max-width:100%; margin:auto 0 0; border-radius:22px 22px 0 0; }
   #filmHero { padding:64px 16px 15px; }
@@ -612,6 +611,89 @@
   #filmWork[open] { display:block; overflow:auto; max-height:98dvh; }
   #filmWork #closeFilmWork { position:sticky; float:right; margin:10px 12px -54px 0; }
   #filmWorkContent .workEpisodes { max-height:none; }
+}
+
+/* The main action follows the preview. Only playback changes watch history. */
+.workChooser,.workIntro { min-width:0; }
+.workChooser { display:flex; flex-direction:column; min-height:0; }
+.workChooser > .meta { margin:0 0 5px; font-size:13px; }
+.workIntro { flex:none; border-bottom:1px solid var(--line); padding-bottom:6px; margin-bottom:7px; }
+.introHeading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#filmWork .introHeading button {
+  display:flex; align-items:center; gap:7px; min-height:44px; background:transparent; padding:0; border:none;
+}
+#filmWork .introToggle { font-weight:650; color:var(--ink); }
+.introToggle svg { stroke:currentColor; stroke-width:2; width:16px; height:16px; fill:none; transform:rotate(90deg); }
+.showInfo .introToggle svg { transform:rotate(-90deg); }
+#filmWork .chooseFirst { color:var(--muted); font-size:14px; }
+#filmWork .chooseFirst[aria-checked=true] { color:var(--accent); font-weight:600; }
+.chooseFirst::after {
+  content:""; width:34px; height:20px; border-radius:16px;
+  background:radial-gradient(circle at 10px center,white 7px,transparent 7.6px),#829492;
+}
+.chooseFirst[aria-checked=true]::after {
+  background:radial-gradient(circle at 24px center,white 7px,transparent 7.6px),var(--solid,var(--accent));
+}
+.workIntro:not(.showInfo) .introBody { display:none; }
+.introBody { display:grid; gap:5px; margin:6px 0 8px; overflow-wrap:anywhere; }
+.introBody .meta,.introNotice { font-size:13px; color:var(--muted); }
+.introBody .filmStory p { margin-top:5px; line-height:1.7; }
+#filmWork .introBody .filmStory button { padding:0; font-size:14px; }
+#filmWork :is(.playCut,.filmEpisodePlay)[aria-pressed]>svg { display:none; }
+#filmWork :is(.playCut,.filmEpisodePlay)[aria-pressed]::before {
+  content:""; width:19px; height:19px; border-radius:50%; border:2px solid var(--muted); flex:none;
+}
+#filmWork :is(.playCut,.filmEpisodePlay)[aria-pressed=true]::before {
+  border-color:var(--accent); background:radial-gradient(circle,var(--accent) 5px,transparent 5.6px);
+}
+#filmWork .filmEpisode .filmEpisodePlay[aria-pressed=false] { background:transparent; box-shadow:none; }
+#filmWork .filmEpisode .filmEpisodePlay[aria-pressed=true] { background:var(--soft); box-shadow:inset 3px 0 var(--accent); }
+#filmWork .workEpisodes>button.fileChoice[aria-pressed=false] {
+  background:var(--tint,#f1f5f3); color:var(--ink); border-color:transparent;
+}
+#filmWork .workEpisodes>button.fileChoice[aria-pressed=false] progress { background:var(--line); color:var(--accent); }
+#filmWork .workEpisodes>button.fileChoice[aria-pressed=true] {
+  background:var(--solid,var(--accent)); color:white; font-weight:700;
+}
+#filmWork .workEpisodes>button.fileChoice[aria-pressed=true] progress { background:#ffffff4d; color:#93eccb; }
+@media(hover:hover){
+  #filmWork .introHeading button:hover { color:var(--accent); text-decoration:underline; }
+  #filmWork .workEpisodes>button.fileChoice[aria-pressed=false]:hover { border-color:var(--accent); }
+  #filmWork .filmEpisode .filmEpisodePlay[aria-pressed=false]:hover { background:#5986781a; }
+}
+@media(min-width:820px) and (min-height:650px){
+  #filmWork { width:min(800px,94vw); }
+  #filmWork:is(.hasEpisodes,.hasCuts) {
+    grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); width:min(980px,94vw);
+  }
+  #filmWork:is(.hasEpisodes,.hasCuts) #closeFilmWork { right:14px; left:auto; }
+  #filmWork #filmHero,#filmWork:is(.hasEpisodes,.hasCuts) #filmHero {
+    min-height:clamp(265px,34dvh,350px); padding:64px 32px 26px; overflow:hidden;
+  }
+  #filmHero::after {
+    background:linear-gradient(96deg,#041b23ee,#09212b9c 40%,transparent 86%),
+               linear-gradient(0deg,#06191f96,transparent 74%);
+  }
+  #filmWorkTitle { max-width:72%; }
+  #filmHero :is(.workProgress,.workButtons) { width:min(100%,390px); }
+  #filmWork #filmWorkContent { padding:22px 32px; }
+  #filmWork:is(.hasEpisodes,.hasCuts) #filmWorkContent {
+    display:grid; grid-template-columns:minmax(0,36%) minmax(0,1fr); gap:24px; align-items:start;
+    padding:18px 28px 24px; grid-template-rows:minmax(0,1fr);
+  }
+  .workIntro { border:none; margin:0; padding:0 24px 0 0; border-right:1px solid var(--line); align-self:stretch; }
+  .workChooser { max-height:100%; }
+  .introBody { margin:10px 0 0; gap:7px; }
+  .introBody strong { font-size:20px; font-family:var(--serif); }
+  .introBody .filmStory p { -webkit-line-clamp:4; }
+  #filmHero .portrait::before {
+    content:""; position:absolute; inset:-28px; background:var(--portrait) center 37% / cover;
+    filter:blur(22px) saturate(1.25);
+  }
+  #filmHero .portrait img {
+    inset:8% 12% auto auto; width:auto; height:84%; max-width:29%; object-fit:contain;
+    border-radius:9px; box-shadow:0 8px 22px #02101773;
+  }
 }
 
 /* Browse without starting playback. Keep the chronological log as rows. */

@@ -5,11 +5,15 @@ async page=>{
   page.on("pageerror",e=>errors.push(e.message));
   const click=async s=>{await page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));await $(s).click({timeout:6500});};
   const pick=$("#filmPick"),items=$("#fpItems button"),selected=$("#fpItems [aria-pressed=true]");
-  const detail=async title=>{
+  const detail=async (title,choose=false)=>{
     await page.goto(base+"/");
     await click('button[data-view="videos"]');
     await $("#videoList .filmTile").filter({hasText:title}).locator(".filmDetail").click({timeout:7000});
     await $("#filmWork .workDownload").waitFor({timeout:5000});
+    if(choose){
+      await click("#filmWork .chooseFirst");
+      await $("#filmWork .playCut").filter({hasText:"院线版"}).click();
+    }
     await click(".workDownload");
     await pick.waitFor({timeout:7500});
     await items.first().waitFor({timeout:4500});
@@ -91,7 +95,8 @@ async page=>{
     stage="versions";
     await detail("群山回响");
     check(await items.count()===2 && (await selected.innerText()).includes("导演版"),"edition selection");
-    await selected.click();await items.filter({hasText:"院线版"}).click();
+    await detail("群山回响",true);
+    check(await selected.count()===1 && (await selected.innerText()).includes("院线版"),"download ignored preview");
     const theatrical=await selected.getAttribute("data-id");
     await confirmed(4);
     check((await local()).some(([id])=>id===theatrical),"selected cut missing");

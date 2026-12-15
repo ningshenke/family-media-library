@@ -34,6 +34,13 @@ def exercise(root, args):
         sign_in(adb, login)
         tap("版本 · 群山回响")
         wait_for(lambda: find("继续观看 · 导演版"), "home edition details")
+        tap("先选后播")
+        tap("选择 院线版")
+        wait_for(lambda: find("播放 · 院线版"), "preview other cut")
+        assert client.call("/videos?id=" + cuts[0])[0]["progress"]["revision"] == 0
+        tap("先选后播")
+        wait_for(lambda: find("继续观看 · 导演版"), "restore default cut")
+        print("PASS edition preview without playback and return to suggested cut", flush=True)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap("继续观看《群山回响》")
 
