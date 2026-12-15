@@ -302,6 +302,7 @@ async function openBook(book, target = null) {
   panel("reader");
   const resume=target?.page==null && offset>0 && document.documentElement.dataset.readingTheme;
   await drawPage(result, offset, resume ? {...target,resume:true} : target);
+  if(reading===state)bookNavigator.startReading(target?.page==null);
   if(state.imagePublication) await openEdition({page,offset});
   if (state.shelf) {
     // The page is already interactive. A slow recent-history update must not

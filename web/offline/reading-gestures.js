@@ -124,6 +124,7 @@ const readingGestures = (() => {
     const doc=surface.ownerDocument || surface;
     const win=doc.defaultView;
     const targetBlocked=t=>t?.closest?.(blockedTarget);
+    const prose=["text","flowText","flowPrevious"].includes(surface.id);
     const selected=()=>doc.getSelection()?.isCollapsed===false;
     let start=null, timer=0, pending=null, lastTouch=-1000;
     function clear(){start=null;pending=null;win.clearTimeout(timer);}
@@ -141,7 +142,7 @@ const readingGestures = (() => {
       const dx=(e.touches[0].clientX-start.x)*scale(),dy=(e.touches[0].clientY-start.y)*scale();
       // Cancel once a vertical scroll or a long press has started.
       if((Math.abs(dy)>14 && Math.abs(dy)>Math.abs(dx)) ||
-          (!start.moved && surface.id==="text" && performance.now()-start.at>420)){
+          (!start.moved && prose && performance.now()-start.at>420)){
         clear();
         return;
       }
@@ -158,14 +159,14 @@ const readingGestures = (() => {
           targetBlocked(e.target) || (win.visualViewport?.scale || 1)>1.02) return;
       const dx=(t.clientX-from.x)*scale(),dy=(t.clientY-from.y)*scale(),now=performance.now();
       if(Math.abs(dx)>=48 && Math.abs(dx)>1.7*Math.abs(dy)){
-        if(!from.moved && surface.id==="text" && now-from.at>420)return;
+        if(!from.moved && prose && now-from.at>420)return;
         if(e.cancelable)e.preventDefault();
         step(dx<0?1:-1);return;
       }
       // Comic taps are resolved by the same pointer handler as double tap
       // magnification. This recognizer still owns PDF horizontal swipes.
       if(comicPdf(surface))return;
-      const text=surface.id==="text" && root.dataset.readingTheme;
+      const text=prose && root.dataset.readingTheme;
       if(e.target.closest?.("[data-reading-note]"))return;
       if((!mode() && !text) || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
       const bounds=surface.nodeType===9 ? {left:0,width:win.innerWidth} : surface.getBoundingClientRect();
@@ -196,7 +197,7 @@ const readingGestures = (() => {
     if(clickCenter)surface.addEventListener("click",e=>{
       if(!comicPdf(surface) && mode() && active() && !e.target.closest?.("[data-reading-note]") && !targetBlocked(e.target) && !selected() &&
           !e.sourceCapabilities?.firesTouchEvents && e.pointerType!=="touch" && performance.now()-lastTouch>500) {
-        if(surface.id==="text" && root.dataset.readingTheme)toggleTools();
+        if(prose && root.dataset.readingTheme)toggleTools();
         else reveal();
       }
     });
@@ -350,13 +351,17 @@ const readingGestures = (() => {
       if(mode()==="page" && root.dataset.readingTheme)toggleTools();
       else reveal();
     });
-    for(const id of ["text","pdfScroll"]){
+    // The centre of a phone can fall on the previous/next chapter preview.
+    // Turn the active article, never the clipped, read-only preview itself.
+    for(const id of ["text","pdfScroll","flowText","flowPrevious"]){
       const surface=byId(id);
+      const preview=id==="flowText" || id==="flowPrevious";
       bind(surface,{
         active:()=>!byId("reader").hidden && !surface.hidden && !document.querySelector("dialog[open]") &&
+          (!preview || (root.dataset.readingTheme && surface.getClientRects().length)) &&
           !document.body.hasAttribute("aria-busy") && (id!=="pdfScroll" || surface.scrollWidth<=surface.clientWidth+2),
         blockedTarget:"a,button,input,select,textarea,summary,mark[data-id],figure",
-        step:dir=>config.run(()=>pageStep(surface,dir)),clickCenter:true
+        step:dir=>config.run(()=>pageStep(preview?byId("text"):surface,dir)),clickCenter:true
       });
     }
   }

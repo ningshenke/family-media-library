@@ -481,7 +481,8 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     units[2].title=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();menu.mount(toc);
   }
-  return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,locateMatch:menu.locateMatch,decorate:menu.decorate};
+  return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,
+    startReading:menu.startReading,locateMatch:menu.locateMatch,decorate:menu.decorate};
 }
 
 // The modal prevents hit testing the page underneath. Locate the first visible
@@ -684,6 +685,11 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   dock.setAttribute("aria-label","正文阅读");
   const icon=path=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
   dock.innerHTML=`
+    <div id="focusBar">
+      <button id="focusBack">${icon("M10 5l-7 7 7 7M3 12h18")}<span></span></button>
+      <strong id="focusTitle"></strong>
+      <button id="focusSearch" aria-label="搜索正文" aria-haspopup="dialog">${icon("M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5")}搜正文</button>
+    </div>
     <div id="focusQuick">
       <div class="focusHeading">
         <button id="focusLocation" aria-haspopup="dialog">
@@ -755,6 +761,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
           <button data-tap="both">两侧前进</button>
           <button data-tap="off">关闭</button>
         </div>
+        <label>打开小说时自动专注<input type="checkbox" role="switch" id="startInFocus"></label>
         <label>普通阅读也能点按两侧翻页<input type="checkbox" role="switch" id="tapOutsideFocus"></label>
         <label>滚动连读<input type="checkbox" role="switch" id="scrollReading" aria-describedby="flowHint"></label>
         <p id="flowHint">往下读或往上回看都能接页，也可点页码切换。左右滑动翻屏，长按选字。</p>
@@ -815,6 +822,17 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   theme.parentElement.hidden=true;
   let toc=[],current=-1;
   const key="reader.text.layout", dayPaper="reader.text.lastLight";
+  const focusKey="reader.text.startInFocus";
+  const autoFocus=el("startInFocus");
+  autoFocus.onchange=()=>saveTextChoice(focusKey,autoFocus.checked?"on":"off");
+  el("focusBack").onclick=()=>el("back").click();
+  el("focusSearch").onclick=()=>textTools.search();
+  function startReading(allowFocus){
+    if(!root.dataset.readingTheme)return;
+    el("focusTitle").textContent=(el("readBook") || el("title")).textContent;
+    el("focusBack").querySelector("span").textContent=el("back").textContent.replace(/^←\s*/,"");
+    if(allowFocus && textChoice(focusKey)==="on")el("enterReadingFocus").click();
+  }
   const exitFocus=el("exitReadingFocus"), exitHome=document.createComment("exit text focus");
   const quickPaper=el("quickPaper"), location=el("focusLocation");
   const fontControls=[
@@ -876,6 +894,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
         if(root.dataset.readingTheme){applyTheme();renderType();}
       };
       refresh();
+      const startKey=readingPresets.key(focusKey);
+      if(startKey)restoreReadingTheme(startKey,refreshFocusChoice);
       for(const pref of [key,"reader.text.theme",dayPaper]){
         const scoped=readingPresets.key(pref);
         if(scoped)restoreReadingTheme(scoped,()=>{if(scoped===readingPresets.key(pref))refresh();});
@@ -993,7 +1013,6 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   el("leaveBook").onclick=()=>{dismiss();el("back").click();};
   el("lookInBook").onclick=()=>{
     dismiss();
-    if(root.dataset.readingFocus)el("exitReadingFocus").click();
     const query=el("queryText");
     if(filter.value.trim() && query.value!==filter.value.trim()){
       query.value=filter.value.trim();
@@ -1001,7 +1020,14 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     }
     textTools.search();
   };
+  function refreshFocusChoice(){
+    autoFocus.checked=textChoice(focusKey)==="on";
+  }
+  window.addEventListener("storage",e=>{
+    if(e.key===readingPresets.key(focusKey))refreshFocusChoice();
+  });
   function renderTaps(){
+    refreshFocusChoice();
     const {action,left,right,normal}=textTapSettings();
     function region(id,dir){
       const arrow=dir>0?"M5 12h14m-6-6 6 6-6 6":"M19 12H5m6-6-6 6 6 6";
@@ -1133,7 +1159,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     if(!rect)return;
     // Account for the results strip as well as the ordinary dock. Reflow
     // around this exact match until the reader scrolls away from it.
-    shiftReadingSurface(article,rect.top-Math.round(readingHeight()*.36));
+    const height=dock.offsetHeight ? dock.getBoundingClientRect().top : innerHeight;
+    shiftReadingSurface(article,rect.top-Math.round(height*.36));
     line=null;alignedY=scrollY;
     captureLine();
     trackLine();
@@ -1187,6 +1214,9 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     frame=requestAnimationFrame(rememberLine);
   }
   window.addEventListener("scroll",trackLine,{passive:true});
+  window.addEventListener("resize",()=>{
+    if(match && article.contains(match) && !el("findJumps").hidden)locateMatch();
+  });
   new ResizeObserver(()=>{
     if(!root.dataset.readingTheme || !article.clientWidth)return;
     if(width!==article.clientWidth)alignLine();
@@ -1222,6 +1252,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     dismiss();
     textTools.reset();
     if(exitHome.parentNode)exitHome.replaceWith(exitFocus);
+    el("focusTitle").textContent=el("focusBack").querySelector("span").textContent="";
     location.firstElementChild.textContent=location.lastElementChild.textContent=location.title="";
     el("openProgress").title="";
     el("openProgress").removeAttribute("aria-description");
@@ -1235,5 +1266,5 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     article.classList.remove("leadLine");
   }
   const titleAt=(page,offset)=>chapterAt(toc,page,offset)?.title;
-  return {mount,reset,dismiss,anchor,titleAt,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
+  return {mount,reset,dismiss,anchor,titleAt,startReading,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
 }

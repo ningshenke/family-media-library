@@ -457,6 +457,7 @@ async function openBook(book, edge, paged=false) {
     anchor?.page ?? (edge ? numberAt(current.plan,edge>0 ? 0 : current.plan.count-1) : inside ? pos.page : numberAt(current.plan,0)),
     offset,{previewRange:preview,position:pos,resume:!!offset && !!document.documentElement.dataset.readingTheme},
   );
+  if(current?.id===book.id && sameLogin())bookNavigator.startReading(!preview);
   await rememberOpen(book);
 }
 async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {

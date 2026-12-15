@@ -33,7 +33,7 @@ async page=>{
   await hit(323);
   check((await saved()).revision===start.revision,"normal mode must opt into edge taps");
   await prefs();
-  for(const [width,height] of [[320,568],[650,300],[390,844]]){
+  for(const [width,height] of [[320,568],[568,320],[650,300],[390,844]]){
     await page.setViewportSize({width,height});
     check(await $("#readingSheet").evaluate(n=>n.scrollWidth<=n.clientWidth &&
       document.getElementById("tapFocus").getBoundingClientRect().bottom<=innerHeight+1),"tap controls clipped "+width);

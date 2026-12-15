@@ -51,6 +51,17 @@ def exercise(root, args):
         assert client.call(path)["revision"] == 1
         print("PASS Android clear text, center tap, night, size, system Back and unchanged progress", flush=True)
 
+        for label in ("排版", "翻页", "打开小说时自动专注"):
+            tap_control(adb, "text", label)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap_control(adb, "text", "返回书房")
+        tap_control(adb, "text", "继续阅读")
+        wait_for(clear_text, "reopen directly in focus")
+        adb("shell", "input", "tap", str(width//2), str(height//2))
+        wait_for(lambda: {"退出专注", "返回书房"}.issubset(labels()), "focus navigation")
+        assert client.call(path)["revision"] == 1
+        print("PASS Android direct resume in focus without changing the saved line", flush=True)
+
         # Start from the focus tray. A native volume key bypasses DOM keydown.
         for label in ("排版", "翻页", "自动翻屏", "开始翻屏"):
             tap_control(adb, "text", label)
