@@ -127,16 +127,11 @@ const comicStrip = (() => {
     function bounds(s,cross){
       let index=s.at.index;
       while(index<s.chapters.length-1){
-        const here=s.chapters[index],next=s.chapters[index+1];
         if(!cross)return {index,note:"已到本话末尾"};
-        if(!stripSource.adjacent(here.book,next.book,1))break;
-        const expected=here.number==null?1:here.number+1;
-        if(next.number!==expected || s.chapters[index+2]?.number===expected ||
-            (stripSource.local && next.book.series?.unique!==true))
-          return {index,note:"下一话缺失或有多个版本，请手动选话"};
+        if(!stripSource.adjacent(s.chapters,index,1))break;
         index++;
       }
-      return {index,note:stripSource.tail(s.chapters[index].book)};
+      return {index,note:stripSource.tail(s.chapters,index)};
     }
     function rateText(index){
       return rates[index]+" 秒 / 屏";
@@ -451,7 +446,7 @@ const comicStrip = (() => {
     if (page < (book.firstPage ?? 0) || page >= book.pages) {
       index += dir;
       const other=s.chapters[index]?.book;
-      if (!other || !stripSource.adjacent(book,other,dir)) return null;
+      if (!other || !stripSource.adjacent(s.chapters,item.index,dir)) return null;
       page = dir > 0 ? (other.firstPage ?? 0) : other.pages - 1;
     }
     return locationOf(s,index,page);
@@ -962,7 +957,7 @@ const comicStrip = (() => {
       while (active(s) && !s.pinch && s.run===run) {
         prune(s);
         const last=s.items.at(-1);
-        $("stripTail").textContent = neighbor(s,last,1) ? "" : stripSource.tail(last.book);
+        $("stripTail").textContent = neighbor(s,last,1) ? "" : stripSource.tail(s.chapters,last.index);
         const [target,dir] = s.loadError ? [] : pending(s);
         if (!target) {
           if (await sharpen(s,run)) continue;
@@ -1000,7 +995,7 @@ const comicStrip = (() => {
     steps.update(s.group && (step=>{
       const next=s.chapters[index+step];
       if (!next || (next.number ?? next.book.series?.number)==null ||
-          !stripSource.adjacent(s.chapters[index].book,next.book,step)) return;
+          !stripSource.adjacent(s.chapters,index,step)) return;
       return {label:next.label,select:()=>stripSource.run(async()=>{
         if (!active(s) || s.at?.index!==index || s.leaving || s.jumping) return;
         steps.lock();

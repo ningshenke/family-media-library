@@ -1,11 +1,25 @@
 "use strict";
+// A missing number or an alternative edition needs a deliberate choice
+// in either reading direction. The directory always retains every file.
+function issueBreak(chapters,index){
+  const a=chapters[index],b=chapters[index+1];
+  if(!a || !b)return "";
+  const expected=a.number==null ? 1 : a.number+1;
+  if(a.number!=null && (chapters[index-1]?.number===a.number || b.number===a.number))
+    return "本话有多个版本，请手动选话";
+  if(b.number!==expected)return "目录缺第 "+expected+" 话，请手动选话";
+  if(chapters[index+2]?.number===b.number)return "第 "+b.number+" 话有多份，请手动选话";
+  if(a.book.id===b.book.id)return "相邻话使用同一文件，请手动选话";
+  return "";
+}
+
 const stripSource = {
   account:()=>token,
   recovery:stripRecovery,
   deviceOwner:()=>user?.id,
   supports:book=>book.format==="pdf" || comicFormat(book.format),
-  adjacent:()=>true,
-  tail:()=>"已读到最后一页",
+  adjacent:(chapters,index,dir)=>!issueBreak(chapters,dir>0 ? index : index-1),
+  tail:(chapters,index)=>issueBreak(chapters,index) || "已读到最后一页",
   position:(book,signal)=>api("/books/"+book.id,"GET",undefined,signal),
   pdf:doc=>openOnlinePdf(doc),
   async thumbnail(book,page,signal,account){
@@ -226,14 +240,18 @@ const comicSeries = (() => {
     $("readBook").textContent = title(issue.group)+" · "+issue.group.chapters[issue.index].label;
     picker.append(room.icon("grid"),element("span",issue.group.chapters[issue.index].label));
     picker.value=String(issue.index);
-    picker.onclick=()=>action(()=>issueBrowser.show({
-      ...issue, page:state.page,
+    picker.onclick=()=>action(()=>readerDirectory(state));
+  }
+  function readerDirectory(state,number){
+    const issue=state.issue;
+    return issueBrowser.show({
+      ...issue, page:state.page,number,
       select:async i=>{
         if (i===issue.index) return;
         await state.progressWrite;
         if (state === reading) await open(issue.group,i,undefined,state.returnToSearch);
       }
-    }));
+    });
   }
   function position(state) {
     const issue=state.issue;
@@ -243,7 +261,7 @@ const comicSeries = (() => {
       go:page=>action(()=>turn(page)),
       adjacent:issue && (step=>{
         const next=neighbor(state,step);
-        if(!next || next.number==null)return;
+        if(!next || next.number==null || blocked(state,step))return;
         return {label:next.label,select:()=>action(async()=>{
           await state.progressWrite;
           if(state!==reading)return;
@@ -257,9 +275,20 @@ const comicSeries = (() => {
     const issue=state?.issue;
     return issue?.group.chapters[issue.index+step];
   }
+  function blocked(state,step){
+    const issue=state?.issue;
+    return issue && issueBreak(issue.group.chapters,step>0 ? issue.index : issue.index-1);
+  }
   function cross(state, step) {
     const next=neighbor(state,step);
+    if(next && blocked(state,step)){
+      const {group,index}=state.issue;
+      const number=group.chapters[index].number;
+      const wanted=number==null ? 1 : Math.max(0,number+step);
+      const matches=group.chapters.filter(c=>c.number===wanted);
+      return readerDirectory(state,matches.length===1 ? undefined : wanted);
+    }
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,groupFor,locate,works,latest,location,show,position,neighbor,cross,outside,addToShelf,choose,picker,alternate};
+  return {reset,load,context,groupFor,locate,works,latest,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
 })();

@@ -407,3 +407,29 @@ body:has(#shelf:not([hidden])) #account:empty { display:none; }
 #books .localTrail .attention :is(small,b) { color:var(--warning); }
 #books .localTrail .trailMore { text-align:center; color:var(--action); }
 #books .localTrail button:hover { color:var(--action); background:var(--wash); }
+
+#books .seriesExtent {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  column-gap:8px; row-gap:3px; line-height:1.45;
+}
+#books .seriesExtent > span { flex:1 1 124px; }
+#books .seriesExtent button.fillIssue {
+  font-size:13px; font-weight:600; color:var(--action); min-height:42px;
+  border:0; padding:6px 10px; border-radius:12px;
+  background:color-mix(in srgb,var(--action) 10%,var(--surface)); white-space:nowrap;
+}
+#books .seriesCard > .seriesExtent:has(.fillIssue) {
+  grid-column:1/-1; align-self:end; padding-top:7px;
+  border-top:1px solid var(--line); margin-top:5px;
+}
+#books .seriesCard:has(.fillIssue) > button.downloadArt { grid-row:1 / 5; }
+#books .seriesCard:has(.fillIssue):not(:has(.seriesPoint)) > button.downloadArt { grid-row:1 / 3; }
+#seriesDialog .localReach { font-size:13px; line-height:1.45; color:var(--shade); margin-top:3px; overflow-wrap:anywhere; }
+#seriesDialog.readerSheet .localReach { color:var(--sheet-text); }
+@media(max-height:530px){
+  .localDirectory .localIssueInfo:has(.localReach) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:6px;
+  }
+  .localIssueInfo .directoryStart { grid-column:2; grid-row:1/3; }
+  #seriesDialog .localReach { font-size:12px; margin-top:0; }
+}

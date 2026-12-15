@@ -1,5 +1,37 @@
 "use strict";
 
+// File adjacency is not necessarily reading order. Only advance over matching
+// snapshots, consecutive unique numbers and a locally continuous page range.
+function localComicLink(before,after) {
+  const a=before?.series,b=after?.series;
+  return !!a && !!b && before.owner===after.owner && a.key===b.key &&
+    a.next===after.id && b.prev===before.id && b.order===a.order+1 &&
+    (a.number==null || a.unique===true) && b.unique===true &&
+    b.number===(a.number==null ? 1 : a.number+1) &&
+    (a.nextNumber==null || a.nextNumber===b.number) && a.nextUnique!==false &&
+    before.plan.first+before.plan.count===a.pages && after.plan.first===0;
+}
+
+function localComicEnd(book,after) {
+  const s=book.series;
+  if(!s)return {text:"已读到下载末尾"};
+  const last=book.plan.first+book.plan.count;
+  if(last<s.pages)return {text:"本话仅到第 "+last+" 页",number:s.number,id:book.id};
+  if(!s.next)return {text:"已到目录末尾"};
+  const expected=s.number==null ? 1 : s.number+1;
+  const next=after?.id===s.next ? after : null;
+  const number=s.nextNumber ?? next?.series.number;
+  if(s.number!=null && !s.unique)return {text:"本话版本需确认，请手动选话"};
+  if(number==null)return {text:"下一话待核对，请查看下载目录"};
+  if(number!==expected)return {text:"目录缺第 "+expected+" 话"};
+  if(s.nextUnique===false || next?.series.unique===false)
+    return {text:"第 "+number+" 话有多份，请手动选话"};
+  if(s.nextUnique!==true && !next)return {text:"下一话待核对，请查看下载目录"};
+  if(next && (next.plan.first===0 || next.series.prev!==book.id || next.series.order!==s.order+1))
+    return {text:"分话记录已变化，请核对目录"};
+  return {text:"第 "+number+" 话"+(next?"缺开头":"未下载"),number,id:s.next};
+}
+
 const offlineSeries=(()=>{
   const dialog=()=>document.getElementById("seriesDialog");
   let posterTask,posterURL,clearGallery;
@@ -33,6 +65,7 @@ const offlineSeries=(()=>{
         if(seen.has(c.number))duplicate.add(c.number);
         seen.add(c.number);
       }
+      const distinct=seen.size-Number(seen.has(null));
       const copies=new Map();
       function copyNumber(number){
         if(!duplicate.has(number))return;
@@ -42,11 +75,12 @@ const offlineSeries=(()=>{
       }
       const items=row.chapters.map((c,i)=>({
         id:c.book,format:c.format,pages:c.pages,bytes:c.originalBytes,
-        series:{title,key,total,number:c.number,label:c.label,order:i,pages:c.pages,unique:!duplicate.has(c.number),
+        series:{title,key,total,distinct,number:c.number,label:c.label,order:i,pages:c.pages,unique:!duplicate.has(c.number),
           copy:copyNumber(c.number),
+          nextNumber:row.chapters[i+1]?.number,nextUnique:row.chapters[i+1] && !duplicate.has(row.chapters[i+1].number),
           prev:row.chapters[i-1]?.book,next:row.chapters[i+1]?.book}
       }));
-      return {title,folder:row.folder,items,total};
+      return {title,folder:row.folder,items,total,distinct};
     });
   }
   // Store membership with each completed download. Losing connection or
@@ -120,7 +154,7 @@ const offlineSeries=(()=>{
     });
     return {section,showGroup};
   }
-  async function choose(wanted,groupKey,aheadKey) {
+  async function choose(wanted,groupKey,aheadKey,repair) {
     await identify();
     const account=owner;
     const [rows,cached,batch,estimate]=await Promise.all([
@@ -148,7 +182,7 @@ const offlineSeries=(()=>{
     select.setAttribute("aria-label","选择漫画合集");
     for (const [i,g] of catalog.entries()) {
       const name=catalog.some(other=>other!==g && other.title===g.title) ? g.folder : g.title;
-      select.add(new Option(name+" · "+g.total+" 话",i));
+      select.add(new Option(name+" · "+g.distinct+" 话"+(g.total>g.distinct?" · "+g.total+" 份":""),i));
     }
     const matching=catalog.filter(g=>g.items.some(c=>c.id===wanted));
     if(wanted && matching.length>1 && !groupKey)
@@ -169,6 +203,23 @@ const offlineSeries=(()=>{
       // A quick selection from the home screen is only a suggestion. Match
       // the actual files again after identifying the active offline account.
       let suggested=[],changed=false;
+      // Re-read the server catalog before offering a single missing issue.
+      // A stale shelf must never silently substitute a replacement file.
+      if(initial && repair){
+        const {end,stop}=repair;
+        const matches=group.items.filter(x=>x.id===stop.id);
+        const item=matches[0],anchor=group.items.find(x=>x.id===initial);
+        const live=byId.get(initial);
+        if(account===end.owner && live?.gen===end.gen && matches.length===1 &&
+           item.series.unique && item.series.number===stop.number && available.has(stop.id) &&
+           anchor.series.number===end.series.number && anchor.series.unique &&
+           (item.id===initial || (anchor.series.next===item.id && item.series.prev===initial &&
+             stop.number===(anchor.series.number==null?1:anchor.series.number+1)))){
+          suggested=[{id:stop.id,number:stop.number}];
+          selected.add(stop.id);
+        }else changed=true;
+        repair=null;
+      }
       if(initial && aheadKey && groupKey){
         const entries=group.items.map(item=>({
           id:item.id,number:item.series.number,available:available.has(item.id),
@@ -338,6 +389,17 @@ const offlineSeries=(()=>{
     if(!asset || asset.blob.size>4*1024*1024 || sha256(await asset.blob.arrayBuffer())!==asset.checksum)return null;
     return asset.blob;
   }
+  function issueCount(items,series,compact=false){
+    const issues=items.filter(b=>b.series.number!=null);
+    const count=new Set(issues.map(b=>b.series.number)).size;
+    // Older saved catalogs counted files and may not know the number of
+    // distinct issues. Never compare a count of files with a count of numbers.
+    const total=series.distinct;
+    const title=count+(compact || !total || count>total ? "" : " / "+total)+" 话";
+    const versions=issues.length>count ? " · "+issues.length+" 份" : "";
+    const cover=items.length>issues.length && !compact ? " · 含封面" : "";
+    return title+versions+cover;
+  }
   async function show(book,select=openBook,livePage){
     const account=owner;
     if(!book?.series || account!==book.owner || !sameLogin())return;
@@ -368,7 +430,7 @@ const offlineSeries=(()=>{
     const page=livePage ?? (at.inside ? at.page : null);
     if(reader){
       comicTravel.drawer(panel,header,title,{
-        label:here.series.label,page,pages:here.series.pages,count:"本机 "+numbered.length+" 话",
+        label:here.series.label,page,pages:here.series.pages,count:"本机 "+issueCount(items,here.series,true),
         exit,cover:cover && (()=>run(()=>pick(cover))),close
       });
     }else{
@@ -389,7 +451,7 @@ const offlineSeries=(()=>{
       }).catch(()=>{}); // A missing optional cover must not block reading.
       const info=node("div",null,"localIssueInfo");
       const pageLabel=page==null ? "" : " · 第 "+(page+1)+" / "+here.series.pages+" 页";
-      const overview=node("p","本机 "+numbered.length+" / "+here.series.total+" 话"+(cover?" · 含封面":""));
+      const overview=node("p","本机 "+issueCount(items,here.series));
       const main=button(page==null?"开始阅读":"继续阅读",()=>pick(here));
       main.className="primary";
       const tools=node("div",null,"directoryStart");
@@ -406,6 +468,11 @@ const offlineSeries=(()=>{
       }
       info.append(title,overview,node("strong",here.series.label+pageLabel),tools);
       header.replaceChildren(thumb,info,exit);
+    }
+    if(stripSource.supports(here)){
+      const reach=node("div",localExtent(items,here).text,"localReach");
+      if(reader)header.firstElementChild.append(reach);
+      else header.querySelector(".directoryStart").before(reach);
     }
     const bar=node("div",null,"directoryNav");
     const caption=node("h3","离线选话");
@@ -570,17 +637,35 @@ const offlineSeries=(()=>{
     return {...b,firstPage:b.plan.first,pages:b.plan.first+b.plan.count};
   }
   function localExtent(items,book){
-    let end=stripPart(book);
-    for(let i=items.indexOf(book)+1;i<items.length;i++){
-      const next=stripPart(items[i]);
-      if(!stripSource.supports(next) || !stripSource.adjacent(end,next,1))break;
-      end=next;
+    let i=items.indexOf(book);
+    while(i+1<items.length && stripSource.supports(items[i+1]) && localComicLink(items[i],items[i+1]))i++;
+    const end=items[i],last=end.plan.first+end.plan.count;
+    const stop=localComicEnd(end,items[i+1]);
+    const reach=end.id!==book.id ? "可连读至"+end.series.label :
+      last<end.series.pages ? "" : "本机可读到"+end.series.label;
+    const text=reach && !end.series.next && last===end.series.pages ? reach :
+      [reach,stop.text].filter(Boolean).join(" · ");
+    return {text,end,stop};
+  }
+  function extentRow(items,book){
+    const {text,end,stop}=localExtent(items,book);
+    const row=node("div",null,"seriesExtent");
+    row.append(node("span",text));
+    if(stop.number!=null && stop.id){
+      const fill=button("补第 "+stop.number+" 话",async()=>{
+        if(owner!==book.owner || !sameLogin())return;
+        try{
+          await choose(end.id,end.series.key,null,{end,stop});
+        }catch(e){
+          if(!temporaryConnectionError(e))throw e;
+          tell("连接家庭库后，可补第 "+stop.number+" 话。已下载的内容可继续阅读。",true);
+        }
+      });
+      fill.className="fillIssue";
+      fill.setAttribute("aria-haspopup","dialog");
+      row.append(fill);
     }
-    const stop=end.series.label+(end.pages<end.series.pages?" 第 "+end.pages+" 页":"");
-    if(end.id!==book.id)return "可连读至"+stop;
-    if(end.pages<end.series.pages)return "已下载至"+stop;
-    if(end.series.next)return "下一话未完整下载";
-    return "已到最后一话";
+    return row;
   }
   // Only finished downloads are indexed here. Missing pages and conflicting
   // points have distinct actions: neither may jump to the first cached page.
@@ -682,10 +767,9 @@ const offlineSeries=(()=>{
       items.sort((a,b)=>a.series.order-b.series.order);
       const book=recent(items);
       const conflict=items.some(b=>states.get(b.id).conflict);
-      const count=items.filter(b=>b.series.number!=null).length;
       const box=card(book.series.title);
       box.classList.add("seriesCard");
-      box.append(node("p","已下载 "+count+" / "+book.series.total+" 话"+(count!==items.length?" · 含封面":"")));
+      box.append(node("p","已下载 "+issueCount(items,book.series)));
       const {point:pos,inside,page}=states.get(book.id);
       if (inside && (pos.dirty || pos.revision)) {
         const sub=pos.imageY==null ? "" : " · 图内 "+Math.floor(pos.imageY/100)+"%";
@@ -698,7 +782,7 @@ const offlineSeries=(()=>{
       }
       const outside=page!=null && !inside;
       if(outside)box.append(node("div",book.series.label+" · 第 "+(page+1)+" 页未下载","seriesPoint outsideRange"));
-      if(stripSource.supports(book))box.append(node("div",localExtent(items,book),"seriesExtent"));
+      if(stripSource.supports(book))box.append(extentRow(items,book));
       const read=button((outside?"试读 · ":"阅读 · ")+book.series.label,()=>openBook(book));
       read.className="primary";
       const directory=button("离线选话",()=>show(book));
@@ -742,8 +826,7 @@ const offlineSeries=(()=>{
       const key=step>0 ? book.series.next : book.series.prev;
       if(!key)return;
       const other=await one("books",book.owner,key);
-      if(other?.series?.key===book.series.key && other.series.number!=null &&
-         (step>0 ? other.series.prev : other.series.next)===book.id &&
+      if(other && (step>0 ? localComicLink(book,other) : localComicLink(other,book)) &&
          other.plan.first===0 && other.plan.count===other.series.pages)
         links.set(step,other);
     }));
@@ -759,7 +842,7 @@ const offlineSeries=(()=>{
         return {label:other.series.label,select:()=>run(async()=>{
           const copy=await one("books",book.owner,other.id);
           if (!sameLogin() || book.owner!==owner || book!==current)return;
-          if (!copy || copy.gen!==other.gen || copy.series?.key!==book.series.key)
+          if (!copy || copy.gen!==other.gen || !(step>0 ? localComicLink(book,copy) : localComicLink(copy,book)))
             throw Error("此话的下载已变化，请返回书房重新打开。");
           await openBook(copy,null,true);
         })};
@@ -773,18 +856,19 @@ const offlineSeries=(()=>{
     const next=last && full && book.series.next;
     $("prev").disabled=first && !prev;
     $("next").disabled=last && !next;
-    $("prev").textContent=prev ? "上一话" : "上一页";
-    $("next").textContent=next ? "下一话" : "下一页";
+    $("prev").textContent=prev ? (neighbours?.has(-1)?"上一话":"选话") : "上一页";
+    $("next").textContent=next ? (neighbours?.has(1)?"下一话":"选话") : "下一页";
   }
   async function cross(book,step) {
     const id=step>0 ? book.series?.next : book.series?.prev;
     if (!id || $(step>0?"next":"prev").disabled) return;
-    const other=await one("books",owner,id);
-    if (!other || other.series?.key!==book.series.key || other.plan.count!==other.series.pages) {
-      tell("相邻话未完整下载，请点「离线选话」查看已保存内容。");
-      return;
-    }
-    if (book===current && sameLogin() && book.owner===owner) await openBook(other,step);
+    const expected=neighbours?.get(step);
+    const other=expected && await one("books",book.owner,id);
+    if(book!==current || !sameLogin() || owner!==book.owner)return;
+    if(!other || other.gen!==expected.gen || other.plan.first!==0 || other.plan.count!==other.series?.pages ||
+       !(step>0 ? localComicLink(book,other) : localComicLink(other,book)))
+      return show(book,openBook,activePage.number);
+    await openBook(other,step);
   }
   async function strip(book,start) {
     const account=owner;
@@ -793,9 +877,9 @@ const offlineSeries=(()=>{
       .filter(b=>b.series?.key===book.series.key && stripSource.supports(b))
       .sort((a,b)=>a.series.order-b.series.order) : [book];
     if (account!==owner || !sameLogin()) return;
-    const chapters=rows.map(b=>({
+    const chapters=rows.map((b,i)=>({
       label:b.series?.label ?? b.title,number:b.series?.number,
-      book:stripPart(b)
+      book:{...stripPart(b),localEnd:localComicEnd(b,rows[i+1])}
     }));
     const index=rows.findIndex(b=>b.id===book.id && b.gen===book.gen);
     if (index<0) throw Error("下载已更新，请返回书房重新打开。");
@@ -814,13 +898,14 @@ const stripSource = {
   account:()=>sameLogin() && owner,
   deviceOwner:()=>owner,
   supports:b=>!!b.pdfSource || comicFormat(b.format),
-  adjacent(book,other,dir){
-    const [before,after]=dir>0 ? [book,other] : [other,book];
-    return before.series?.next===after.id && after.series?.prev===before.id &&
-      before.pages===before.series.pages && after.firstPage===0;
+  adjacent(chapters,index,dir){
+    const start=dir>0 ? index : index-1;
+    return localComicLink(chapters[start]?.book,chapters[start+1]?.book);
   },
-  tail:book=>book.series?.next || (book.series && book.pages<book.series.pages)
-    ? "已读到下载末尾，联网后可补充下载" : "已读到下载末尾",
+  tail(chapters,index){
+    const end=chapters[index].book.localEnd;
+    return end.text+(end.id?"，回书房可补充下载":"");
+  },
   async position(book){
     const [current,pos]=await Promise.all(["books","positions"].map(n=>one(n,book.owner,book.id)));
     if (!pos || current?.gen!==book.gen) throw Error("下载已更新，请返回书房重新打开。");

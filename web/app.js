@@ -346,6 +346,8 @@ async function drawPage(result, offset, target) {
   $("position").textContent = index < 0 ? "未找到此页" : (index + 1) + " / " + count;
   $("prev").disabled = index <= 0 && !comicSeries.neighbor(reading, -1);
   $("next").disabled = index < 0 || (index + 1 >= count && !comicSeries.neighbor(reading, 1));
+  $("prev").textContent=index<=0 && comicSeries.blocked(reading,-1) ? "选话" : "上一页";
+  $("next").textContent=index+1>=count && comicSeries.blocked(reading,1) ? "选话" : "下一页";
   // The previous title may have left the article hidden (PDF or comics).
   // Restore the saved text line only after switching to its actual surface.
   const prose=!!document.documentElement.dataset.readingTheme;

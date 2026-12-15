@@ -62,6 +62,14 @@ async page=>{
   await page.setViewportSize({width:390,height:844});
   await jump(70);
   await first.waitFor();
+  check(await id("comicNextIssue").isDisabled(),"skip button crossed a missing issue");
+  await click(id("next"));await click(id("next"));
+  check(await id("next").innerText()==="选话","no prompt at gap");
+  await click(id("next"));
+  check((await dialog.innerText()).includes("没有第 71 话") &&
+    await dialog.locator(".issueMatches button").count()===3,"missing issue did not offer neighbors");
+  await page.keyboard.press("Escape");
+  check((await id("comicIssue").innerText()).includes("070"),"cancel changed the issue");
   await click(id("back"));
   check(await next.isVisible() && (await next.innerText()).includes("缺第 71 话"),
     "Nearby grid suppressed the gap warning");
@@ -71,6 +79,10 @@ async page=>{
   await page.keyboard.press("Escape");
   await jump(73);
   await first.waitFor();
+  check(await id("comicPrevIssue").isDisabled(),"previous jumped to arbitrary copy");
+  await click(id("prev"));
+  check(await dialog.locator(".issueMatches button").count()===2,"previous did not offer both files");
+  await page.keyboard.press("Escape");
   await click(id("back"));
   check(await page.locator(".nearbyIssues [data-direction=prev][aria-haspopup=dialog]").isVisible(),
     "Nearby grid suppressed duplicate choices");

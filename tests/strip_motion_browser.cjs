@@ -100,10 +100,14 @@ async page=>{
     await start(true);await stopped();
     check((await info(1)).imageY>1000 && (await info(2)).revision===0,"jumped over gap");
     check((await el("stripMessage").innerText()).includes("手动选话"),"missing gap decision");
+    check(await el("stripNextIssue").isDisabled() && !await el("stripPages").locator('[data-issue="2"]').count() &&
+      (await el("stripTail").textContent()).includes("缺第 3 话"),"scroll or prefetch crossed a gap");
     await click("stripBack");await open(4);
     stage="duplicate";
     await start(true);await stopped();
     check((await info(3)).revision===0 && (await info(4)).revision===0,"ambiguous successor");
+    check(await el("stripNextIssue").isDisabled() && await el("stripPrevIssue").isDisabled() &&
+      (await el("stripTail").textContent()).includes("第 5 话有多份"),"manual strip crossed an ambiguous edge");
     stage="stale reader";
     await move(2,1,0);
     await page.evaluate(async id=>{
@@ -128,7 +132,7 @@ async page=>{
     await el("seriesDialog").locator('button[data-number="1"]').click({timeout:4000});
     await surface(0,5).waitFor({timeout:6500});
     await move(0,5,.1);await start(true);await stopped();
-    check((await el("stripMessage").innerText()).includes("下载末尾"),"download boundary");
+    check((await el("stripMessage").innerText()).includes("第 2 话未下载"),"download boundary");
     const local=await page.evaluate(async ids=>Promise.all(ids.map(id=>one("positions",owner,id))),ids);
     check(local[0].dirty && local[0].page===4 && local[0].imageY>2000 && !local[2].dirty,"offline progress");
     stage="timer";
