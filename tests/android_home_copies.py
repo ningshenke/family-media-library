@@ -51,7 +51,9 @@ def exercise(directory, args):
         enter_room(adb, origin)
         sign_in(adb, account)
         if args.ffmpeg:
+            wait_tap("接着读，切换续读和续播")
             wait_tap("切换到音乐")
+            wait_tap("听音乐，切换续读和续播")
             wait_tap("切换到阅读")
         wait_tap("下载 46–50 话，确认后下载" if args.ffmpeg else "预选 46–50 话")
         wait_for(lambda: any("已选 5 项 · 第 46–50 话" in n.get("text", "") for n in controls(adb)), "preview")

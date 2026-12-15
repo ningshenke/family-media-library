@@ -10,6 +10,10 @@ async page=>{
   const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   const click=async s=>{await idle();await $(s).click();await idle();};
   const toggle="#resumeStrip .resumeDensity";
+  const switchTo=async kind=>{
+    if(await $(".resumePicker summary").isVisible())await click(".resumePicker summary");
+    await click('[data-resume="'+kind+'"]');
+  };
   const compact=async()=>await $(toggle).getAttribute("aria-expanded")==="false";
   const size=async (width,height)=>{
     await page.setViewportSize({width,height});
@@ -33,7 +37,7 @@ async page=>{
     await size(width,height);
     check(await compact(),"wrong mode "+width);
     for(const kind of ["headset","videos","books","music"]){
-      await click('[data-resume="'+kind+'"]');
+      await switchTo(kind);
       const problem=await page.evaluate(()=>{
         const active=document.querySelector("#homeResume");
         if(document.documentElement.scrollWidth>innerWidth+1)return "page scrolls sideways";
@@ -47,7 +51,7 @@ async page=>{
           const art=document.elementFromPoint(b.left+b.width*.35,b.top+34);
           if(!items[i].contains(art))return "art not clickable "+i;
         }
-        for(const n of document.querySelectorAll("#resumeStrip button,.resumeVideoRow .resumeChoice")){
+        for(const n of document.querySelectorAll("#resumeStrip button,#resumeStrip summary,.resumeVideoRow .resumeChoice")){
           if(!n.offsetWidth)continue;
           const r=n.getBoundingClientRect();
           if(r.width<42 || r.height<40 || !n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))
@@ -66,15 +70,15 @@ async page=>{
   await click(".quickRead");await $("#pdfScroll canvas").first().waitFor();
   check(await $("#comicIssue").evaluate(b=>b.value)==="2","wrong issue");
   await click("#back");await $(toggle).waitFor();
-  await click('[data-resume="books"]');
+  await switchTo("books");
   await click('.resumeLine[data-kind="videos"]');
   await page.waitForFunction(()=>{const m=document.querySelector("#movie");return !m.paused && m.currentTime>7 && m.currentTime<11;});
   await click("#backVideo");await $(toggle).waitFor();
-  await click('[data-resume="music"]');
+  await switchTo("music");
   await click('.resumeLine[data-kind="headset"]');
   await page.waitForFunction(()=>{const a=document.querySelector("#audioSurface audio");return a && !a.paused && a.currentTime>11 && a.currentTime<15;});
   await click("#audioClose");await $("#miniPlayer").waitFor();
-  await click('[data-resume="videos"]');
+  await switchTo("videos");
   const audio=await $("#audioSurface audio").elementHandle();
   await click(toggle);await click(toggle);
   const status=$('.resumeLine[data-kind="headset"] .mediaContext');

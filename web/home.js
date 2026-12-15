@@ -412,7 +412,9 @@ const resumeDesk = (() => {
     if(index<0)return;
     const next=choices[(index+step+choices.length)%choices.length];
     choose(next.dataset.resume);
-    if(keyboard)next.focus({preventScroll:true});
+    const summary=strip.querySelector(".resumePicker summary");
+    if(summary)summary.parentElement.open=false;
+    if(keyboard)(summary || next).focus({preventScroll:true});
   }
 
   // Keep the same resume controls and authenticated artwork when changing
@@ -451,25 +453,103 @@ const resumeDesk = (() => {
   }
   wideScreen.addEventListener("change",loadDensity);
   shortScreen.addEventListener("change",loadDensity);
+  const narrowStrip=matchMedia("(max-width:720px)");
+  const labels={books:"接着读",videos:"接着看",music:"听音乐",headset:"听书"};
+  function refreshMenu(){
+    const picker=strip.querySelector(".resumePicker");
+    const name=labels[active];
+    if(picker){
+      if(strip.hidden || !name){
+        picker.open=false;
+        return;
+      }
+      const summary=picker.querySelector("summary");
+      summary.querySelector("span").textContent=name;
+      summary.setAttribute("aria-label",name+"，切换续读和续播");
+    }
+    for(const option of options()){
+      const kind=option.dataset.resume;
+      if(!picker){
+        option.removeAttribute("aria-describedby");
+        continue;
+      }
+      const entry=available.find(e=>e.kind===kind);
+      const title=kind==="books" ? $("lastReading").querySelector("h2")?.title :
+        entry?.card?.querySelector(".mediaInfo strong")?.textContent ||
+        (kind==="headset" ? entry?.item.album :
+          entry?.item.series?.title || entry?.item.versionGroup?.title || entry?.item.title);
+      const work=option.querySelector("small");
+      work.textContent=title || "";
+      work.title=work.textContent;
+      option.setAttribute("aria-describedby",work.id);
+    }
+  }
+  function placeChoices(){
+    if(!strip)return;
+    const group=strip.querySelector(".resumeKinds");
+    const choices=group.querySelector(".resumeChoices");
+    const focused=group.contains(document.activeElement);
+    if(narrowStrip.matches){
+      const picker=element("details","","flyout resumePicker");
+      const summary=element("summary");
+      summary.append(element("span"),room.icon("right"));
+      picker.append(summary,choices);
+      picker.ontoggle=()=>{if(picker.open)refreshMenu();};
+      picker.onfocusout=e=>{
+        if(e.relatedTarget && !picker.contains(e.relatedTarget))picker.open=false;
+      };
+      group.replaceChildren(picker);
+      refreshMenu();
+      if(focused)summary.focus({preventScroll:true});
+    }else{
+      group.replaceChildren(choices);
+      refreshMenu();
+      if(focused)choices.querySelector("[aria-pressed=true]")?.focus({preventScroll:true});
+    }
+  }
+  narrowStrip.addEventListener("change",placeChoices);
   function mountStrip(){
     strip=element("div");
     strip.id="resumeStrip";
     const group=element("div","","resumeKinds");
-    group.setAttribute("role","group");
-    group.setAttribute("aria-label","切换续读和续播");
+    const choices=element("div","","resumeChoices");
+    choices.setAttribute("role","group");
+    choices.setAttribute("aria-label","切换续读和续播");
     for(const kind of ["books","videos","music","headset"]){
-      const tab=element("button",kinds[kind]);
+      const tab=element("button");
       tab.dataset.resume=kind;
       tab.setAttribute("aria-label","切换到"+kinds[kind]);
-      tab.prepend(room.icon(kind==="books"?"library":kind));
+      const text=element("span",kinds[kind]);
+      const work=element("small");
+      work.id="resumeWork-"+kind;
+      tab.append(room.icon(kind==="books"?"library":kind),text,work,room.icon("check"));
       tab.setAttribute("aria-controls","homeResume");
-      tab.onclick=()=>choose(kind);
-      group.append(tab);
+      tab.onclick=()=>{
+        const picker=tab.closest("details");
+        if(picker){
+          picker.open=false;
+          picker.querySelector("summary").focus({preventScroll:true});
+        }
+        choose(kind);
+      };
+      choices.append(tab);
     }
+    group.append(choices);
     group.onkeydown=e=>{
-      if(e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft","ArrowRight"].includes(e.key))return;
-      e.preventDefault();
-      cycle(e.key==="ArrowRight"?1:-1,true);
+      if(e.altKey || e.ctrlKey || e.metaKey)return;
+      const picker=group.querySelector("details");
+      if(picker && ["ArrowDown","ArrowUp"].includes(e.key)){
+        e.preventDefault();
+        const items=options();
+        const i=items.indexOf(e.target);
+        picker.open=true;
+        const next=i<0 ? items.find(b=>b.dataset.resume===active) :
+          items[(i+(e.key==="ArrowDown"?1:-1)+items.length)%items.length];
+        next?.focus();
+      }else if(["ArrowLeft","ArrowRight"].includes(e.key)){
+        e.preventDefault();
+        cycle(e.key==="ArrowRight"?1:-1,true);
+      }
     };
     density=element("button");
     density.className="resumeDensity";
@@ -482,7 +562,8 @@ const resumeDesk = (() => {
     };
     strip.append(group,density);
     $("homeResume").before(strip);
-    room.swipe(group,cycle);
+    placeChoices();
+    room.swipe(group,cycle,()=>!group.querySelector("details[open]") && !busy);
     loadDensity();
   }
   function updateStrip(){
@@ -496,6 +577,7 @@ const resumeDesk = (() => {
       tab.hidden=!present.has(tab.dataset.resume);
       tab.setAttribute("aria-pressed",String(tab.dataset.resume===active));
     }
+    refreshMenu();
   }
 
   function hasHistory(){

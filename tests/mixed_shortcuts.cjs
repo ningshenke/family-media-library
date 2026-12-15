@@ -40,8 +40,38 @@ async page=>{
     check(!status,width+" "+status);
   }
   await page.setViewportSize({width:390,height:844});
+  const summary=".resumePicker summary";
+  const total=$("#seriesPageCount");
+  check(!await total.isVisible(),"total should be collapsed");
+  await click(".currentIssue");
+  check(await total.isVisible() && (await total.innerText()).includes("35 / 96"),"wrong overall page");
+  await click(".currentIssue");
+  await click(summary);
+  check((await $(".resumeChoices small").allInnerTexts()).join("/")===
+    "渡过群山/山河纪行/林间/山居笔记","wrong work previews");
+  await page.setViewportSize({width:320,height:668});
+  const boundaries=await page.evaluate(()=>{
+    const controls=[...document.querySelectorAll("#resumeStrip button:not([hidden]),.resumePicker summary,.currentIssue,.homeJump button,.homeBatch")];
+    // Exaggerate measured type sizes without multiplying inherited scaling.
+    const sizes=[...document.querySelectorAll("#roomBar *,#homeResume *,#resumeStrip *")].filter(n=>n instanceof HTMLElement)
+      .map(n=>[n,parseFloat(getComputedStyle(n).fontSize)]);
+    for(const [n,size] of sizes)n.style.fontSize=(size*1.35)+"px";
+    const ok=document.documentElement.scrollWidth<=innerWidth && controls.every(n=>{
+      const b=n.getBoundingClientRect();
+      return b.width>=42 && b.height>=40 && b.right<=innerWidth && b.left>=0 && n.scrollWidth<=n.clientWidth+1;
+    }) && [...document.querySelectorAll(".resumeChoices small")].every(n=>n.clientHeight>10);
+    for(const [n] of sizes)n.style.removeProperty("font-size");
+    return ok;
+  });
+  check(boundaries,"large text overflows or hides work names");
+  await page.setViewportSize({width:960,height:720});
+  await $('[data-resume="music"]').waitFor();
+  check(!await $(summary).count(),"mobile picker left on desktop");
+  await page.setViewportSize({width:390,height:844});
+  await click(summary);
   await click('[data-resume="music"]');
   check(await input.isHidden() && await $(".quickRead").isVisible(),"expanded controls leaked into tile");
+  await click(summary);
   await click('[data-resume="books"]');
   for(const kind of ["videos","headset","music"]){
     check(await $('.resumeLine[data-kind="'+kind+'"]').evaluate(n=>
@@ -50,6 +80,9 @@ async page=>{
   await input.fill("19");
   await click(next);
   const second=await waitRange("2–6 话");
+  await click(summary);
+  check(await $("#resumeWork-books").innerText()==="云海行舟","picker kept old series");
+  await page.keyboard.press("Escape");
   check(primary!==second && !await input.inputValue(),"range or number leaked to second series");
   await click(next);
   check(await $("#homeIssues").isHidden() && !await batch.count(),"previous comic tools left on novel");

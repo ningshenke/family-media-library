@@ -45,14 +45,22 @@ def exercise(directory, args):
         tap("精简续读和续播")
         wait_for(lambda: any("继续阅读《云海行舟》" in n.get("text", "") for n in controls(adb)),
                  "compact issue shortcut")
+        menu = "听音乐，切换续读和续播"
+        tap(menu)
+        wait_for(lambda: any(n.get("text") == "切换到阅读" for n in controls(adb)), "open picker")
+        adb("shell", "input", "keyevent", "4")
+        wait_for(lambda: not any(n.get("text") == "切换到阅读" for n in controls(adb)), "Back closes picker")
+        tap(menu)
         tap("切换到阅读")
         wait_for(lambda: first("继续阅读"), "reading first")
+        tap("接着读，切换续读和续播")
         tap("切换到影视")
         box = wait_for(lambda: first("继续观看《山河纪行"), "movie first")
         left, top, right, bottom = map(int, re.findall(r"\d+", box))
         y = str((top + bottom)//2)
         adb("shell", "input", "swipe", str(right-85), y, str(left+85), y, "300")
         wait_for(lambda: first("继续收听《林间"), "queue first after swipe")
+        tap(menu)
         tap("切换到有声书")
         wait_for(lambda: first("继续收听《山居笔记"), "audiobook first")
         assert client.call("/home?extended=true&works=true") == before

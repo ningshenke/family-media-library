@@ -60,6 +60,6 @@ async page=>{
     release();
   }
   await $("#lastReading").waitFor();
-  check((await $("#lastReading").innerText()).includes("第001话"),"selected old chapter did not resume");
+  check((await $("#lastReading .currentIssue").innerText()).includes("第 1 话"),"selected old chapter did not resume");
   return "longHistoryOK";
 }

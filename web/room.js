@@ -879,6 +879,13 @@ const room = (() => {
       total.hidden=!total.hidden;
       reveal.setAttribute("aria-expanded",String(!total.hidden));
     },"currentIssue");
+    const separator=detail.lastIndexOf(" · ");
+    if(separator>=0){
+      const location=element("span","");
+      location.append(element("span",detail.slice(0,separator)), " · ", element("span",detail.slice(separator+3)));
+      reveal.replaceChildren(location);
+      reveal.setAttribute("aria-label",detail+"，全套进度");
+    }
     reveal.append(icon("right"));
     reveal.setAttribute("aria-expanded","false");
     reveal.setAttribute("aria-controls",total.id);
@@ -940,7 +947,7 @@ const room = (() => {
     const cover = group?.chapters.find(c => c.number === null);
     const title = group ? group.folder.split("/").at(-1) : last.title;
     const page = (last.displayPage ?? last.page) + 1;
-    const labelForIssue=issue && (single ? issueName(group.chapters[issue.index]) : group.chapters[issue.index].label);
+    const labelForIssue=issue && issueName(group.chapters[issue.index]);
     const detail = (issue ? labelForIssue + " · " : shared ? "共用进度 · " : "") + "第 " + page + " / " + last.pages + " 页";
     host.classList.toggle("readingSeries",!!group);
     const solo=single && !shared && group?.chapters.some(c=>c.number!==null);
@@ -1031,8 +1038,8 @@ const room = (() => {
       const summary=element("div","","homeProgress");
       const percent=Math.round(meter.value*100)+"%";
       summary.append(meter);
-      if(solo && total){
-        summary.append(element("span","全套位置 "+percent,"overallPercent"));
+      if(total){
+        summary.append(element("span",(solo?"全套位置 ":"全套 ")+percent,"overallPercent"));
         position.append(currentIssue(detail,total));
       }else{
         position.append(element("p",detail));

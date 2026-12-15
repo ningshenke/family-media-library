@@ -44,6 +44,7 @@ async page=>{
   }
   check(await visible.count()===3 && await search.isHidden(),"Shelf preview or duplicate search");
   // In compact mode the reading carousel is on the main card.
+  await click(page.locator(".resumePicker summary"));
   await click(page.locator('#resumeStrip [data-resume="books"]'));
   await click(id("lastReading").getByRole("button",{name:"下一本"}));
   const chosen=await id("lastReading").locator("h2").innerText();

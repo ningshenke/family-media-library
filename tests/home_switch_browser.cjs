@@ -11,7 +11,12 @@ async page=>{
   const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   const click=async s=>{await idle();await $(s).click({timeout:5000});await idle();};
   const tab=kind=>'[data-resume="'+kind+'"]';
-  const strip=$("#resumeStrip");
+  const strip=$("#resumeStrip"),selector=".resumePicker summary";
+  const switchTo=async kind=>{
+    if(await $(selector).isVisible())await click(selector);
+    await click(tab(kind));
+    check(!await $(".resumePicker[open]").count(),"picker left open");
+  };
   const history=()=>page.evaluate(async()=>JSON.stringify(await Promise.all([
     api("/me/home-layout"),api("/home?extended=true&works=true&chapters=true")
   ])));
@@ -48,8 +53,15 @@ async page=>{
   await swipe(".resumeKinds",1);await selected("books");
   await swipe("#lastReading",1);await selected("books");
   check((await $("#lastReading h2").innerText()).includes("青鸟"),"book swipe displaced by category swipe");
-  await $(tab("books")).press("ArrowRight");await selected("videos");
-  check(await $(tab("videos")).evaluate(b=>b===document.activeElement),"lost focus after keyboard switch");
+  await $(selector).press("ArrowDown");
+  check(await $(tab("books")).evaluate(n=>n===document.activeElement) &&
+    (await $(tab("books")+" small").innerText())==="青鸟","stale menu after reading swipe");
+  await page.keyboard.press("ArrowDown");
+  check(await $(tab("videos")).evaluate(n=>n===document.activeElement),"no keyboard choice");
+  await selected("books");
+  await page.keyboard.press("Escape");
+  await $(selector).press("ArrowRight");await selected("videos");
+  check(await $(selector).evaluate(b=>b===document.activeElement),"lost focus after keyboard switch");
   await click("#watchShelfCards .spotlight .resumeChoice");
   await $("#filmWork").waitFor();await page.keyboard.press("Escape");await selected("videos");
   await click(".recentListLink");await $("#recentActivity").waitFor();await page.keyboard.press("Escape");
@@ -57,16 +69,21 @@ async page=>{
   for(const [width,height] of [[320,568],[380,710],[568,320],[844,390],[1120,800],[390,844]]){
     await page.setViewportSize({width,height});
     for(const kind of ["music","headset","videos","books"]){
-      await click(tab(kind));await selected(kind);
+      await switchTo(kind);await selected(kind);
+      if(width<=720)await click(selector);
       check(await strip.evaluate(s=>{
         const rail=document.getElementById("rail").getBoundingClientRect();
         return document.documentElement.scrollWidth<=innerWidth && s.scrollWidth<=s.clientWidth+1 &&
-          [...s.querySelectorAll("button:not([hidden])")].every(b=>{
+          [...s.querySelectorAll("button:not([hidden]),summary")].every(b=>{
             const r=b.getBoundingClientRect();
             return r.width>=43 && r.height>=40 && r.left>=0 && r.right<=innerWidth+1 &&
               (innerWidth>900 || r.bottom<=rail.top) && b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
           });
       }),"unreachable switch "+kind+" at "+width);
+      if(width<=720){
+        await page.keyboard.press("Escape");
+        check(await $(selector).evaluate(n=>document.activeElement===n && !n.parentElement.open),"no focus on close");
+      }
     }
   }
   check((await $("#lastReading h2").innerText()).includes("青鸟"),"selected book lost");
@@ -81,7 +98,7 @@ async page=>{
   const audio=await $("#audioSurface audio").elementHandle();
   const start=await audio.evaluate(a=>a.currentTime);
   await click("#audioClose");await $("#miniPlayer").waitFor();
-  await click(tab("videos"));await click(tab("books"));await click(tab("music"));
+  await switchTo("videos");await switchTo("books");await switchTo("music");
   await selected("music");
   check((await $(".spotlight .resumeAction").innerText()).includes("打开播放器"),"live queue action lost");
   await click(".spotlight .resumeAction");await $("#audioPlayer").waitFor();

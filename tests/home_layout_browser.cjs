@@ -103,6 +103,7 @@ async page=>{
   await commit();
   check(await $("#homeResume > :first-child").getAttribute("id")==="homeReading","pinned work order");
   const pinned=await current();
+  if(await $(".resumePicker summary").isVisible())await click($(".resumePicker summary"));
   await click($('[data-resume="music"]'));
   check(await $("#watchShelfCards .spotlight [data-kind=music]").isVisible() &&
     (await current()).revision===pinned.revision,"temporary switch modified save");
@@ -152,7 +153,7 @@ async page=>{
   await commit();await page.reload();await $("#watchShelfCards .mediaResume").first().waitFor();
   check((await $("#lastReading h2").innerText()).includes("青鸟") &&
     !await $("#watchShelfCards [data-kind=videos]").count() &&
-    await $('[data-resume="videos"]').isHidden(),"pin and hide did not survive restart");
+    await $('[data-resume="videos"]').evaluate(b=>b.hidden),"pin and hide did not survive restart");
   check(!errors.length,errors.join("; "));
   return {layoutSaved:true};
 }

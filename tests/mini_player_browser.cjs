@@ -24,7 +24,10 @@ async page => {
       return r.left>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1 &&
         el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth;
     });
-    if (!ok) throw Error("Overflow in "+key+" at width "+page.viewportSize().width);
+    if (!ok) {
+      const bounds=await id(key).evaluate(el=>[el.clientWidth,el.scrollWidth,document.documentElement.scrollWidth]);
+      throw Error(key+" bounds [client, scroll, page] "+bounds+" at width "+page.viewportSize().width);
+    }
   };
   await page.setViewportSize({width:390,height:844});
   await id("name").fill("馆员");
@@ -43,7 +46,9 @@ async page => {
   await id("audioPlayer").waitFor();
   await id("audioClose").click();
   await idle();
-  for(const width of [1280,820,390,320]) {
+  // Check the first layout too. The category row can outlive the wide
+  // viewport until the media query listener runs on the next frame.
+  for(const width of [1280,820,390,320,820,320,820,320,820,320]) {
     await page.setViewportSize({width,height:800});
     await fits("miniPlayer");
     if (width<900 && !await id("miniPlayer").evaluate(el=>el.getBoundingClientRect().bottom<=

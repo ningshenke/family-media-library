@@ -37,6 +37,7 @@ async page => {
       const rail=box("#rail").top, landscape=innerWidth>innerHeight;
       if(landscape && box("#lastReading").left<box("#watchShelfCards").right)return "not paired";
       const controls=["#lastReading .primary","#lastReading .homePick","#watchShelfCards .resumeAction"];
+      if(document.querySelector("#lastReading .homeAdd"))controls.push("#lastReading .homeAdd");
       if(!landscape)controls.push("#watchShelfCards .resumeChoice");
       for(const sel of controls){
         const r=box(sel), hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
