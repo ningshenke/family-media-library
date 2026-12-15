@@ -181,14 +181,7 @@ function episodeBrowser(nav,tiles,seasons,{current,initial=current,state={},row,
     return tile;
   }
   const termOf=()=>query.value.normalize("NFKC").trim().toLowerCase().replace(/\s/g,"");
-  const episodeNumber=term=>/^(?:第)?(\d+)(?:集)?$/.exec(term);
-  function exactEpisode(term){
-    const local=episodeNumber(term);
-    if(local)return {season:state.season,number:Number(local[1])};
-    if(!across)return null;
-    const pair=/^s(\d+)e(\d+)$/.exec(term) || /^(?:第)?(\d+)季(?:第)?(\d+)(?:集)?$/.exec(term);
-    return pair && {season:Number(pair[1]),number:Number(pair[2]),qualified:true};
-  }
+  const exactEpisode=term=>cinema.episodeQuery(term,state.season,across);
 
   // Recheck visibility only when the viewport changes. A parent can resize
   // after the initial render (rotation, keyboard or a collapsed tool row).

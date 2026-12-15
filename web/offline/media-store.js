@@ -141,10 +141,12 @@ const mediaStore=(()=>{
     return tx(["items","parts","points"],false,async(items,parts,points)=>{
       const m=await read(items.get([owner,k]));
       if(!m || m.unavailable || m.bytes!==m.size)throw Error("请先完成下载。");
+      const p=await read(points.get([owner,work(m)]));
+      if(m.kind==="video" && p?.conflict)throw Error("请先核对这部影片的播放位置。");
       const chunks=await read(parts.getAll(prefix(owner,k)));
       const blob=new Blob(chunks.map(c=>c.blob),{type:m.type});
       if(blob.size!==m.size)throw Error("本机下载不完整，请重新下载。");
-      const p=await read(points.get([owner,work(m)]));
+      if(m.kind==="video")m.playbackBase=p?.playbackBase;
       return {m,blob,ms:p?.chapter===m.id?(finished(p)?0:p.positionMs):(m.positionMs || 0)};
     });
   }
@@ -156,6 +158,8 @@ const mediaStore=(()=>{
         return;
       }
       const p=await read(points.get([m.owner,work(m)]));
+      if(m.kind==="video" && (p?.conflict || m.playbackBase!==p?.playbackBase))
+        throw Error("播放位置已变化，请重新打开影片或核对进度。");
       if(expected && (p.conflict || p.chapter!==expected.chapter || p.positionMs!==expected.positionMs || p.durationMs!==expected.durationMs))
         throw Error("收听位置已经变更，请返回离线影音核对");
       if(p.chapter===m.id && p.positionMs===positionMs && p.durationMs===durationMs && Boolean(p.finished)===finished)return;
@@ -221,6 +225,8 @@ const mediaStore=(()=>{
         }
       }
       const same=p.stamp===sent.stamp;
+      // Invalidate old players only when a new position is adopted or explicitly chosen.
+      if(p.kind==="video" && (requireCurrent || (choice==="pull" && !p.dirty)))p.playbackBase=uid();
       if(choice==="pull"){
         if(p.dirty){p.conflict=remote;}else Object.assign(p,remote);
       }else if(choice==="conflict"){if(p.dirty)p.conflict=remote;}

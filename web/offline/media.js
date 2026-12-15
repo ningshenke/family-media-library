@@ -37,15 +37,15 @@ const offlineMedia=(()=>{
     }).catch(()=>{});
     return row;
   }
-  function playerStop(save=true){
+  function playerStop(save=true,keepScreen=null){
     const player=playing;
     if(!player)return;
     if(save)storePosition();
     playing=null;
-    player.view?.destroy();
+    player.view?.destroy(!!keepScreen);
     player.el.pause();player.el.removeAttribute("src");player.el.load();URL.revokeObjectURL(player.url);
     for(const url of player.subtitleUrls)URL.revokeObjectURL(url);
-    $("mediaNow").replaceChildren();
+    for(const child of [...$("mediaNow").children])if(child!==keepScreen)child.remove();
   }
   const probes=new Set();
   function cancelProbes(){for(const probe of probes)probe.abort();}
@@ -84,12 +84,18 @@ const offlineMedia=(()=>{
     if(!live(m.owner))return;
     if(nativeFor(m))return background(m);
     nativePort?.postMessage('{"type":"stop"}');
-    const who=owner,ticket=++generation;playerStop();await lastSave;
+    const who=owner,ticket=++generation,previous=playing;
+    previous?.el.pause();
+    await storePosition();
     const data=await mediaStore.playback(who,m.key);
     if(data.m.generation!==m.generation)throw Error("这份下载已更换，请重新选择。");
     m=data.m;
     const {prev,next:following}=mediaSets.neighbors(await mediaStore.rows("items",who),m);
-    if(!live(who) || generation!==ticket || viewName!=="media")return;
+    const guide=await mediaStore.guide(m).catch(()=>null);
+    if(!live(who) || generation!==ticket || viewName!=="media" || playing!==previous)return;
+    // Keep the fullscreen element attached across both manual and automatic episode changes.
+    const keepScreen=m.kind==="video" && previous?.screen;
+    playerStop(false,keepScreen);
     const el=document.createElement(m.kind==="video"?"video":"audio"),url=URL.createObjectURL(data.blob);
     const p={m:data.m,el,url,subtitleUrls:[],last:0,ready:false,finished:false,lastPosition:null};playing=p;
     activityMeter.attach(el,m.kind,m.library?"nas/"+m.collectionId:m.work);
@@ -121,45 +127,71 @@ const offlineMedia=(()=>{
       }
     };
     el.onerror=()=>{if(playing===p)status(m.library?"设备无法解码家庭存储中的这个原件。":m.kind==="video"?"设备无法解码此下载。可移除后勾选「下载兼容影片」重新下载。":"设备无法解码此音频。");};
-    $("mediaNow").replaceChildren(m.kind==="video"?node("h2",m.title):audioHeading(p),el,control("关闭播放",async()=>{playerStop();await lastSave;await render();}));
-    if(m.series)$("mediaNow").prepend(node("p",m.series.title+" · "+mediaSets.label(m)));
-    if(prev)$("mediaNow").append(control(m.series?"上一集":"上一首或章",()=>play(prev)));
-    if(following)$("mediaNow").append(control(m.series?"下一集":"下一首或章",()=>play(following)));
-    $("mediaBack").scrollIntoView({block:"start"});
-    {
-      const guide=await mediaStore.guide(m).catch(()=>null);
-      if(playing!==p)return;
-      if(guide && m.kind!=="video")$("mediaNow").append(audioGuide(el,guide));
+    const now=$("mediaNow");
+    const stop=control("关闭播放",async()=>{playerStop();await lastSave;await render();});
+    if(m.kind==="video"){
+      const screen=p.screen=keepScreen || node("div","");
+      if(!transfer)status("");
+      const title=m.series?.title || m.title;
+      const where=mediaSets.label(m);
+      now.prepend(node("h2",title),stop);
+      const cut=m.series?.fileTitle || m.title;
+      if(m.series)stop.after(node("p",where+(cut && cut!==title && !/[. _-]S\d+E\d+$/i.test(cut)?" · "+cut:"")));
+      if(!screen.isConnected)now.append(screen);
+      const tools=node("div",null,"savedControls"),holder=node("div");
+      holder.hidden=true;now.append(tools,holder);
+      const panes={jump:mediaTimeControl(el)};
+      const switchTo=async item=>{
+        if(playing!==p || !live(who))return;
+        p.view.dismiss();
+        if(item.key===m.key)return;
+        try{await play(item);}
+        catch(e){
+          if(playing!==p || !live(who))return;
+          status(e.message);p.view.flash(e.message,2800);
+          await render();
+        }
+      };
+      if(m.series){
+        panes.episodes=mediaSets.player(m,r=>switchTo(r.item));
+        tools.append(control("选集",()=>p.view.open("episodes")));
+      }
+      tools.append(control("指定时间",()=>p.view.open("jump")));
       for(const sub of guide?.subtitles || []){
         const track=document.createElement("track");
         track.kind="subtitles";track.label=sub.name;track.srclang="und";
         track.src=URL.createObjectURL(new Blob([sub.vtt],{type:"text/vtt"}));p.subtitleUrls.push(track.src);el.append(track);
       }
-      if(m.kind==="video"){
-        const screen=node("div",""),jump=mediaTimeControl(el);
-        el.replaceWith(screen,jump);
-        const panes={jump};
-        if(el.textTracks.length){
-          const field=node("label","字幕 "),select=document.createElement("select");
-          select.add(new Option("关闭","-1"));
-          for(const [i,t] of Array.from(el.textTracks).entries())select.add(new Option(t.label,i));
-          select.value=String(guide.selected??0);
-          // Mounting the player moves the video element. A browser may
-          // reselect a language when the source is loaded after that move.
-          // Apply the download's selection to the final track list.
-          const apply=()=>{
-            for(const [i,t] of Array.from(el.textTracks).entries()){
-              const mode=i===Number(select.value)?"showing":"disabled";
-              if(t.mode!==mode)t.mode=mode;
-            }
-          };
-          select.onchange=apply;
-          el.addEventListener("loadedmetadata",apply,{once:true});
-          field.append(select);jump.after(field);panes.tracks=field;
-        }
-        p.view=cinema.mount(screen,el,{title:m.title,panes,profile:m.owner});
-        if(screen.getBoundingClientRect().bottom>innerHeight)screen.scrollIntoView({block:"nearest"});
+      if(el.textTracks.length){
+        const field=node("label","字幕 "),select=document.createElement("select");
+        select.add(new Option("关闭","-1"));
+        for(const [i,t] of Array.from(el.textTracks).entries())select.add(new Option(t.label,i));
+        select.value=String(guide.selected??0);
+        // Browsers can reselect the language after mounting the video.
+        const apply=()=>{
+          for(const [i,t] of Array.from(el.textTracks).entries()){
+            const mode=i===Number(select.value)?"showing":"disabled";
+            if(t.mode!==mode)t.mode=mode;
+          }
+        };
+        select.onchange=apply;
+        el.addEventListener("loadedmetadata",apply,{once:true});
+        field.append(select);panes.tracks=field;
+        tools.append(control("字幕",()=>p.view.open("tracks")));
       }
+      if(prev)tools.append(control("上一集",()=>switchTo(prev)));
+      if(following)tools.append(control("下一集",()=>switchTo(following)));
+      holder.append(...Object.values(panes));
+      p.view=cinema.mount(screen,el,{title:[title,where].filter(Boolean).join(" · "),panes,profile:m.owner});
+    }else{
+      now.replaceChildren(audioHeading(p),el,stop);
+      if(prev)now.append(control("上一首或章",()=>play(prev)));
+      if(following)now.append(control("下一首或章",()=>play(following)));
+      if(guide)now.append(audioGuide(el,guide));
+    }
+    if(!p.view?.full()){
+      $("mediaBack").scrollIntoView({block:"start"});
+      if(p.screen?.getBoundingClientRect().bottom>innerHeight)p.screen.scrollIntoView({block:"nearest"});
     }
     el.src=url;
   }
@@ -376,7 +408,8 @@ const offlineMedia=(()=>{
     const who=owner;
     if(!live(who))return;
     async function pass(){
-      await lastSave;
+      if(playing?.m.kind==="video")await storePosition();
+      else await lastSave;
       const points=await mediaStore.rows("points",who);
       points.sort((a,b)=>Number(a.dirty)-Number(b.dirty) || (a.changedAt || 0)-(b.changedAt || 0));
       let issue="";
@@ -393,22 +426,34 @@ const offlineMedia=(()=>{
           remotePoints.set(entry.key,entry.progress);
         }
       }
+      async function reconcile(p,remote,choice){
+        const affected=playing?.m.kind==="video" && playing.m.owner===who && mediaStore.work(playing.m)===p.key;
+        if(affected){
+          playerStop();
+          await lastSave;
+        }
+        await mediaStore.acknowledge(p,remote,choice);
+        if(affected && live(who)){
+          const saved=await mediaStore.point(who,p.key);
+          status(saved?.conflict?"其他设备也看过这部影片，已停止播放，请核对两个位置。":"播放位置已更新，请重新打开影片。");
+        }
+      }
       for(const initial of points){
         let p=initial;
         if(!live(who))break;
         const remote=remotePoints.get(p.key);
         if(!remote || p.conflict)continue;
         if(!p.dirty){
-          if(remote.revision!==p.revision || remote.workRevision!==p.workRevision || remote.collectionId!==p.collectionId)await mediaStore.acknowledge(p,remote,"pull");
+          if(remote.revision!==p.revision || remote.workRevision!==p.workRevision || remote.collectionId!==p.collectionId)await reconcile(p,remote,"pull");
           continue;
         }
         try{
           if(!live(who))return;
           if(p.library && (remote.workRevision!==p.workRevision || remote.collectionId!==p.collectionId)){
-            await mediaStore.acknowledge(p,remote,"conflict");continue;
+            await reconcile(p,remote,"conflict");continue;
           }
           if(samePoint(p,remote)){await mediaStore.acknowledge(p,remote,"saved");continue;}
-          if(remote.revision!==p.revision){await mediaStore.acknowledge(p,remote,"conflict");continue;}
+          if(remote.revision!==p.revision){await reconcile(p,remote,"conflict");continue;}
           if(p.library){
             p=await mediaStore.point(who,p.key);
             if(!p || p.conflict || !p.dirty || p.stamp!==initial.stamp)continue;
@@ -421,11 +466,19 @@ const offlineMedia=(()=>{
           await mediaStore.acknowledge(p,{...saved,chapter:saved.chapter ?? p.chapter},"saved");
         }catch(e){
           if(!live(who))return;
-          if(e.status===409){const remote=await currentRemote(p);await mediaStore.acknowledge(p,remote,!p.library && samePoint(p,remote)?"saved":"conflict");}
+          if(e.status===409){
+            const remote=await currentRemote(p);
+            if(!p.library && samePoint(p,remote))await mediaStore.acknowledge(p,remote,"saved");
+            else await reconcile(p,remote,"conflict");
+          }
           else issue=e.message;
         }
       }
-      if(live(who)){await render();if(issue)status("部分进度等待同步："+issue);}
+      if(live(who)){
+        if(viewName==="media" && $("message").textContent===offlineNotice)tell();
+        await render();
+        if(issue)status("部分进度等待同步："+issue);
+      }
     }
     syncingMedia=(async()=>{do{syncAgain=false;await pass();}while(syncAgain && live(who));})().finally(()=>{syncingMedia=null;});
     return syncingMedia;
@@ -465,11 +518,26 @@ const offlineMedia=(()=>{
     const conflicts=$("mediaConflicts");conflicts.replaceChildren();
     for(const p of dirty.filter(r=>r.conflict)){
       const box=node("div"),r=p.conflict;
+      box.dataset.key=p.key;
+      async function resolve(choice){
+        if(!live(who))return;
+        try{await mediaStore.acknowledge(p,r,choice,true);}
+        finally{await render();}
+        if(!live(who))return;
+        if(choice==="saved")status("已采用服务器位置 · "+stamp(r.positionMs));
+        else{
+          status("已保留本机位置 · "+stamp(p.positionMs)+"，等待同步");
+          if(navigator.onLine){
+            await sync();
+            if(live(who) && !(await mediaStore.point(who,p.key))?.dirty)status("本机位置已同步 · "+stamp(p.positionMs));
+          }
+        }
+      }
       const remoteItem=rows.find(m=>m.kind===p.kind && m.id===r.chapter);
       const where=remoteItem?.title || (r.chapter===p.chapter?p.title:"另一章节或曲目");
       box.append(node("p",(p.library && p.workRevision!==r.workRevision?"作品在其他设备上有新进度 · 本机":"进度冲突 · 本机")+"「"+p.title+"」"+stamp(p.positionMs)+"，服务器「"+where+"」"+stamp(r.positionMs)),
-        control("采用服务器位置",async()=>{await mediaStore.acknowledge(p,r,"saved");await render();}),
-        control("保留本机位置",async()=>{await mediaStore.acknowledge(p,r,"device");await sync();}));
+        control("采用服务器位置",()=>resolve("saved")),
+        control("保留本机位置",()=>resolve("device")));
       conflicts.append(box);
     }
   }
@@ -510,6 +578,7 @@ const offlineMedia=(()=>{
     $("mediaPause").onclick=()=>transfer?.controller.abort();
     $("mediaSync").onclick=async()=>{
       try{
+        if(!navigator.onLine){status("当前离线，播放位置保留在本机，联网后再同步。");return;}
         activityMeter.sample(true);
         await Promise.all([sync(),activityMeter.flush(true)]);
         if(activityMeter.message())status(activityMeter.message());

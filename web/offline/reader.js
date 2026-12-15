@@ -82,7 +82,7 @@ function panel(name) {
   for (const id of ["shelf", "choose", "reader", "resolve","media"])
     $(id).hidden = id !== name;
   document.title =
-    name === "reader" ? "阅读 · Reader RS" : "离线书房 · Reader RS";
+    name === "reader" ? "离线阅读" : name === "media" ? "离线影音" : "离线书房";
 }
 function lockShelf() {
   reconnect.reset();
@@ -989,7 +989,7 @@ const reconnect = (() => {
   document.addEventListener("visibilitychange",()=>schedule(0));
   return {request,reset};
 })();
-const offlineNotice="已离线，可阅读已下载的内容。重新连接后会自动同步。";
+const offlineNotice="已离线，重连后自动同步进度。";
 window.addEventListener("storage", (event) => {
   if (
     event.key === "reader.session" ||

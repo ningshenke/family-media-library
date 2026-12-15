@@ -52,16 +52,20 @@ def exercise(root, args):
     enter_room(adb, "", offline=True)
     wait_for(lambda: find("群山来信"), "downloaded series")
     tap("选集")
-    wait_for(lambda: find("2 群山来信.S01E02 第 1 季"), "first downloaded episode")
-    tap("2 群山来信.S02E02 第 2 季")
-    wait_for(lambda: find("群山来信 · 第 2 季 · 第 2 集"), "correct episode playing")
+    wait_for(lambda: find("2 第 1 季 · 第 2 集"), "first downloaded episode")
+    tap("2 第 2 季 · 第 2 集")
+    wait_for(lambda: find("第 2 季 · 第 2 集"), "correct episode playing")
 
     def advancing():
         return any(re.search(r"0:(?!00)\d\d / 0:48", n.get("text") or n.get("content-desc") or "")
                    for n in controls(adb))
 
     wait_for(advancing, "offline video time")
-    print("PASS two chosen episodes and cold playback after process and server shutdown")
+    tap_control(adb, "text", "选集")
+    tap("2 第 1 季 · 第 2 集")
+    wait_for(lambda: find("第 1 季 · 第 2 集"), "offline player changed seasons")
+    wait_for(advancing, "second offline episode advancing")
+    print("PASS cold offline playback and switching seasons after process and server shutdown")
 
 
 if __name__ == "__main__":

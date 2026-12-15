@@ -507,3 +507,52 @@ body:has(#shelf:not([hidden])) #account:empty { display:none; }
   .quickTiles { gap:9px; }
   .quickHeading { margin-bottom:12px; }
 }
+
+/* Keep the picture and primary playback actions together on small screens. */
+body:has(#media:not([hidden]) #mediaNow .cinema) > header,
+body:has(#mediaNow .cinema) #message:empty { display:none; }
+body:has(#mediaNow .cinema) > main { max-width:68rem; padding-top:8px; }
+body:has(#mediaNow .cinema) #message { font-size:14px; margin:4px 0 8px; min-height:0; }
+#mediaNow:has(.cinema) ~ #mediaSpace { display:inline-block; margin:14px 12px 0 0; }
+#mediaNow:has(.cinema) ~ #mediaConflicts:empty { display:none; }
+#mediaNow:has(.cinema) ~ #mediaSync { margin-top:10px; }
+#mediaConflicts > div { padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--surface); margin-block:12px; }
+#mediaConflicts p { margin:0 0 10px; line-height:1.6; overflow-wrap:anywhere; }
+#mediaConflicts button { margin:3px; border-radius:10px; min-height:44px; background:var(--wash); color:var(--action); border:0; }
+#mediaNow:has(.cinema) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px 8px; padding:10px 14px 12px; }
+#mediaNow:has(.cinema) > h2 { font-size:clamp(19px,4vw,24px); margin:0; }
+#mediaNow:has(.cinema) > p { grid-column:1/-1; margin:0 0 8px; }
+#mediaNow > :is(.cinema,.savedControls) { grid-column:1/-1; }
+#mediaNow .savedControls { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+#mediaNow .savedControls button {
+  flex:1 0 auto; padding:6px 9px; min-height:44px; border:0; border-radius:10px;
+  color:var(--action); background:var(--wash); font-size:14px;
+}
+#mediaNow .savedControls button:first-child { color:var(--base); background:var(--action); font-weight:600; }
+#mediaNow .savedEpisodes .setTools { gap:6px; }
+#mediaNow .savedEpisodes .setTools > * { width:auto; min-width:0; margin:0; padding-inline:8px; }
+#mediaNow .savedEpisodes .setTools input { flex:1; font-size:16px; }
+#mediaNow .savedEpisodes input::placeholder { color:var(--filmMuted); }
+#mediaNow .savedEpisodes :focus-visible { outline:2px solid var(--filmMint); outline-offset:-2px; }
+#mediaNow .savedEpisodes .setTools select { max-width:32%; }
+#mediaNow .savedEpisodes .setInfo { margin:9px 0; color:var(--filmMuted); font-size:13px; }
+#mediaNow .savedEpisodes .setRows { max-height:min(56dvh,530px); overflow:auto; overscroll-behavior:contain; }
+#mediaNow .savedEpisodes .setRow { border-color:var(--filmLine); }
+#mediaNow .savedEpisodes .setRow button {
+  display:flex; align-items:center; gap:12px; width:100%; min-height:56px; margin:0;
+  padding:8px; text-align:left; background:none; border:0;
+}
+#mediaNow .savedEpisodes .setRow :is(small,button > span:first-child) { color:var(--filmMuted); font-size:13px; }
+#mediaNow .savedEpisodes .setRow:is([aria-current],:focus-within,:hover) { background:#253d36; border-radius:11px; }
+#mediaNow .savedEpisodes .setRow[aria-current] strong { color:var(--filmMint); }
+#mediaNow .savedEpisodes .setRow .setFile { color:var(--filmInk); }
+#shelf #setRows .setFile { color:var(--ink); }
+@media(max-width:600px){
+  #mediaNow:has(.cinema) { margin-inline:-14px; margin-top:4px; border-radius:0; }
+  #mediaNow .cinema:not(.filmFull) { margin-inline:-14px; width:calc(100% + 28px); border-radius:0; }
+  #mediaNow .cinema:not(.filmFull) :is([data-film=episodes],[data-film=tracks]) { display:none; }
+  #mediaNow .savedControls button { padding-inline:6px; }
+}
+@media(max-height:540px){
+  #mediaNow .savedEpisodes .setRows { max-height:max(110px,calc(100dvh - 182px)); }
+}

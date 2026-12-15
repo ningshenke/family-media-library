@@ -3,6 +3,16 @@
 // The video element owns playback and track state. This layer handles display,
 // input and transient controls, without writing its own playback checkpoints.
 const cinema=(()=>{
+  // Shared by the online catalog, player and the on-device directory.
+  // A numeric season must not accidentally select a custom named season.
+  function episodeQuery(term,season,across=true){
+    const value=term.normalize("NFKC").toLowerCase().replace(/\s/g,"");
+    const local=/^(?:第)?(\d+)(?:集)?$/.exec(value);
+    if(local)return {season,number:Number(local[1])};
+    if(!across)return null;
+    const pair=/^s(\d+)e(\d+)$/.exec(value) || /^(?:第)?(\d+)季(?:第)?(\d+)(?:集)?$/.exec(value);
+    return pair && {season:Number(pair[1]),number:Number(pair[2]),qualified:true};
+  }
   const paths={
     locked:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2",
     unlocked:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0m-4 8v2",
@@ -445,7 +455,10 @@ const cinema=(()=>{
       }
       panel.showModal();
       if(name==="jump")body.querySelector("input")?.focus();
-      if(name==="episodes")body.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
+      if(name==="episodes"){
+        panes.episodes.dispatchEvent(new Event("showepisodes"));
+        body.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
+      }
     }
     listen(panel,"close",()=>{if(!panel.open)restore();});
     listen(panel,"timejump",dismiss);
@@ -670,5 +683,5 @@ const cinema=(()=>{
     }};
     active=view;return view;
   }
-  return {mount,back,clock,setViewer};
+  return {mount,back,clock,setViewer,episodeQuery};
 })();

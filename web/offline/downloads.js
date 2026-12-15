@@ -219,8 +219,8 @@ const downloadShelf=(()=>{
     play.className="primary";play.disabled=!!m.unavailable;
     const manage=button(point?.conflict?"处理影音冲突":"管理影音",async()=>{
       await offlineMedia.open();
-      const target=point?.conflict ? $("mediaConflicts") :
-        [...$("mediaSaved").children].find(el=>el.dataset.key===m.key);
+      const group=point?.conflict?$("mediaConflicts"):$("mediaSaved");
+      const target=[...group.children].find(el=>el.dataset.key===(point?.conflict?point.key:m.key));
       target?.scrollIntoView({block:"center"});
     });
     play.setAttribute("aria-label",play.textContent);
@@ -340,6 +340,7 @@ const downloadShelf=(()=>{
         const {item,point}=set.best;
         set.title=item.title;
         set.words=fold([item.title,item.collection,item.series?.title,mediaSets.label(item),item.detail].join(" "));
+        if(item.series)set.filter=q=>mediaSets.find(set,q).length>0;
         set.el=mediaCard(item,point);
       }
       const picture=[set.best,...set.rows].find(r=>!r.item.unavailable && r.item.artBytes);
