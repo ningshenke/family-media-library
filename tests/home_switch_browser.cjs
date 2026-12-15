@@ -21,7 +21,7 @@ async page=>{
     api("/me/home-layout"),api("/home?extended=true&works=true&chapters=true")
   ])));
   async function selected(kind){
-    const current=strip.locator('[aria-pressed=true]');
+    const current=strip.locator('[data-resume][aria-pressed=true]');
     check(await current.count()===1 && await current.getAttribute("data-resume")===kind,"wrong selection "+kind);
     const main=kind==="books"?"#homeReading":"#watchShelf";
     check(await $("#homeResume > :first-child").evaluate((n,id)=>n.matches(id),main),"wrong first panel");
@@ -68,13 +68,22 @@ async page=>{
   check(await $(".recentListLink").evaluate(b=>b===document.activeElement),"history did not return focus");
   for(const [width,height] of [[320,568],[380,710],[568,320],[844,390],[1120,800],[390,844]]){
     await page.setViewportSize({width,height});
+    if(width<=720){
+      for(const kind of ["music","headset","videos","books"]){
+        await click('[data-jump="'+kind+'"]');
+        await selected(kind);
+        check(await $(".resumeJump:visible").count()===3 && !await $(".resumePicker[open]").count(),
+          "direct switch lost neighbours or opened a menu");
+        check(await $(selector).evaluate(n=>n===document.activeElement),"direct switch lost focus");
+      }
+    }
     for(const kind of ["music","headset","videos","books"]){
       await switchTo(kind);await selected(kind);
       if(width<=720)await click(selector);
       check(await strip.evaluate(s=>{
         const rail=document.getElementById("rail").getBoundingClientRect();
         return document.documentElement.scrollWidth<=innerWidth && s.scrollWidth<=s.clientWidth+1 &&
-          [...s.querySelectorAll("button:not([hidden]),summary")].every(b=>{
+          [...s.querySelectorAll(".resumeKinds button:not([hidden]),.resumePicker summary,.resumeLayout:not([hidden]) summary,.recentListLink")].every(b=>{
             const r=b.getBoundingClientRect();
             return r.width>=43 && r.height>=40 && r.left>=0 && r.right<=innerWidth+1 &&
               (innerWidth>900 || r.bottom<=rail.top) && b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));

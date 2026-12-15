@@ -372,9 +372,9 @@ const bookGallery=(()=>{
         // unread title. Its cover and title open the same saved position.
         main.classList.add("volumeResume");
         main.title=where || title;
-        main.setAttribute("aria-label",main.textContent);
         const percent=percentage(w);
         const place=where ? percent : book.pages+" 页";
+        main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+place);
         const stat=element("span",place,"volumeStat");
         stat.title=where || place;
         if(familySearch.fullShelf()){

@@ -1,6 +1,7 @@
 param(
     [string]$ToolCache = (Join-Path $PSScriptRoot '../../.runtime/windows-tools'),
-    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.224.0')
+    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.225.0'),
+    [string]$CargoTargetDir = (Join-Path $PSScriptRoot '../../.runtime/win-native-target')
 )
 $ErrorActionPreference = 'Stop'
 $ToolCache = [IO.Path]::GetFullPath($ToolCache)
@@ -31,8 +32,8 @@ $app = Join-Path $payload 'FamilyMediaLibrary.exe'
 $native = Join-Path $payload 'Host'
 [IO.Directory]::CreateDirectory($native) | Out-Null
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$env:CARGO_TARGET_DIR = Join-Path $repo '.runtime/win-native-target'
-$env:CARGO_ENCODED_RUSTFLAGS = ('--remap-path-prefix='+$repo+'=/src'+[char]31+'--remap-path-prefix='+$env:USERPROFILE+'=/build-user'+[char]31+'-Ctarget-feature=+crt-static')
+$env:CARGO_TARGET_DIR = [IO.Path]::GetFullPath($CargoTargetDir)
+$env:CARGO_ENCODED_RUSTFLAGS = ('--remap-path-prefix='+$repo+'=/src'+[char]31+'--remap-path-prefix='+$env:USERPROFILE+'=/build-user'+[char]31+'--remap-path-prefix='+$env:CARGO_TARGET_DIR+'=/cargo-target'+[char]31+'-Ctarget-feature=+crt-static')
 Push-Location $repo
 try {
     cargo build --release --locked -p reader-rs-server
@@ -63,7 +64,7 @@ if ($LASTEXITCODE) { throw 'Desktop compilation failed' }
 $obj = Join-Path $ToolCache 'family-desktop.wixobj'
 & (Join-Path $wix 'candle.exe') -nologo "-dPayload=$payload" -out $obj (Join-Path $PSScriptRoot 'installer.wxs')
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.224.0-windows-x64.msi'
+$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.225.0-windows-x64.msi'
 & (Join-Path $wix 'light.exe') -nologo -spdb -out $msi $obj
 if ($LASTEXITCODE) { throw 'MSI linking failed' }
 Get-FileHash -LiteralPath $msi

@@ -7,11 +7,12 @@ async page => {
   await id("enter").click();
   await id("watchShelfCards").locator(".mediaResume").first().waitFor();
   const hero=id("lastReading"),resume=id("watchShelf"),open=id("resumeStrip").getByRole("button",{name:"最近使用"});
-  const density=id("resumeStrip").locator(".resumeDensity");
+  const density=id("resumeStrip").locator(".resumeLayout");
   check(await hero.locator(".quickRead").isVisible(),"missing compact issue");
-  await density.click();
+  await density.locator("summary").click();
+  await density.locator('[data-mode="full"]').click();
   await hero.locator(".primary").waitFor();
-  check((await hero.innerText()).includes("第002话"),"unexpected initial issue");
+  check((await hero.locator(".currentIssue").innerText()).includes("第 2 话 · 第 2 / 2 页"),"unexpected initial issue");
   check((await resume.innerText()).includes("第 2 集"),"latest episode missing");
   const lead=resume.locator(".spotlight");
   check((await lead.innerText()).includes("第 2 季 第 2 集"),"last watched work not featured");

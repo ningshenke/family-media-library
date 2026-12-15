@@ -10,10 +10,10 @@ async page => {
   await id("enter").click();
   await media("music").waitFor();
   // This scenario exercises the detailed rows and the full issue toolbar.
-  const density=page.locator("#resumeStrip .resumeDensity");
-  await page.locator('#resumeStrip .resumeDensity[aria-expanded="false"]').waitFor({timeout:5500});
-  await idle();await density.click();
-  await page.locator('#resumeStrip .resumeDensity[aria-expanded="true"]').waitFor({timeout:5500});
+  await page.locator('#homeResume.quickResume').waitFor({timeout:5500});
+  await idle();await page.locator(".resumeLayout summary").click();
+  await page.locator('.resumeLayout [data-mode="full"]').click();
+  await page.locator('#homeResume:not(.quickResume)').waitFor({timeout:5500});
   await id("lastReading").waitFor();
   if (!await id("lastReading").innerText().then(s=>s.includes("云海行舟") && s.includes("2 / 2"))) {
     throw Error("Shelf addition hid the reading position");

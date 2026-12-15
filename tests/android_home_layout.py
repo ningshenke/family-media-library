@@ -40,19 +40,19 @@ def exercise(directory, args):
             if items and items[0].get("text", "").startswith(prefix):
                 return items[0].get("bounds")
 
+        tap("首页布局")
         tap("只看当前作品")
-        wait_for(lambda: any(n.get("text") == "恢复其他续读和续播卡片" for n in controls(adb)), "one card")
-        tap("听音乐，切换续读和续播")
-        tap("切换到阅读")
+        tap("首页阅读")
         wait_for(lambda: any(n.get("text") == "继续阅读" for n in controls(adb)), "book on its own")
         enter_room(adb, origin)
-        tap("恢复其他续读和续播卡片")
-        tap("展开续读和续播")
+        tap("首页布局")
+        tap("完整排列")
         wait_for(lambda: any(n.get("text") == "继续阅读" for n in controls(adb)), "expanded book actions")
-        tap("精简续读和续播")
+        tap("首页布局")
+        tap("紧凑排列")
         wait_for(lambda: any("继续阅读《云海行舟》" in n.get("text", "") for n in controls(adb)),
                  "compact issue shortcut")
-        menu = "听音乐，切换续读和续播"
+        menu = "音乐，切换续读和续播"
         tap(menu)
         wait_for(lambda: any(n.get("text") == "切换到阅读" for n in controls(adb)), "open picker")
         adb("shell", "input", "keyevent", "4")
@@ -60,7 +60,7 @@ def exercise(directory, args):
         tap(menu)
         tap("切换到阅读")
         wait_for(lambda: first("继续阅读"), "reading first")
-        tap("接着读，切换续读和续播")
+        tap("阅读，切换续读和续播")
         tap("切换到影视")
         box = wait_for(lambda: first("继续观看《山河纪行"), "movie first")
         left, top, right, bottom = map(int, re.findall(r"\d+", box))

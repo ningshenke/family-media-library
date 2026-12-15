@@ -9,12 +9,17 @@ async page=>{
   });
   const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   const click=async s=>{await idle();await $(s).click();await idle();};
-  const toggle="#resumeStrip .resumeDensity";
+  const toggle=".resumeLayout summary";
   const switchTo=async kind=>{
     if(await $(".resumePicker summary").isVisible())await click(".resumePicker summary");
     await click('[data-resume="'+kind+'"]');
   };
-  const compact=async()=>await $(toggle).getAttribute("aria-expanded")==="false";
+  const compact=async()=>await $("#homeResume.quickResume").count()===1;
+  const setMode=async mode=>{
+    await click(toggle);
+    await click('.resumeLayout [data-mode="'+mode+'"]');
+    check(await $(toggle).evaluate(n=>n===document.activeElement && !n.parentElement.open),"layout focus");
+  };
   const size=async (width,height)=>{
     await page.setViewportSize({width,height});
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -25,14 +30,14 @@ async page=>{
   check(await compact() && await $(".quickRead").isVisible(),"phone default");
   const top=async()=>(await $(".collectionHeading").boundingBox()).y;
   const small=await top();
-  await click(toggle);
+  await setMode("full");
   check(await top()-small>135 && await $("#lastReading .primary").isVisible(),"no space saved or full controls lost");
   await page.reload();await $(toggle).waitFor();
   check(!await compact(),"lost full preference");
-  await click(toggle);
+  await setMode("compact");
   await size(1366,890);
   check(!await compact(),"phone affected desktop");
-  await click(toggle);
+  await setMode("compact");
   for(const [width,height] of [[320,568],[390,844],[600,920],[768,960],[960,800],[1120,800],[1366,890],[390,844]]){
     await size(width,height);
     check(await compact(),"wrong mode "+width);
@@ -80,7 +85,7 @@ async page=>{
   await click("#audioClose");await $("#miniPlayer").waitFor();
   await switchTo("videos");
   const audio=await $("#audioSurface audio").elementHandle();
-  await click(toggle);await click(toggle);
+  await setMode("full");await setMode("compact");
   const status=$('.resumeLine[data-kind="headset"] .mediaContext');
   check(await status.isVisible() && (await status.innerText()).includes("正在播放"),"missing live status");
   await click('.resumeLine[data-kind="headset"]');await $("#audioPlayer").waitFor();

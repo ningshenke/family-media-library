@@ -12,11 +12,15 @@ async page=>{
   };
   const login=async name=>{
     await find("#name").fill(name);await find("#password").fill(FIXTURE_PASSWORD);
-    await click("#enter");await find(".resumeSingle").waitFor();
+    await click("#enter");await find(".resumeLayout summary").waitFor();
   };
   await size(390);
   await login("馆员");
   const main=find("#homeResume");
+  const mode=async name=>{
+    await click(".resumeLayout summary");
+    await click('.resumeLayout [data-mode="'+name+'"]');
+  };
   for(const width of [320,360,375,376,390,430,446,500,620,719,721,760,960,1280]){
     await size(width);
     for(const menu of ["shelfOptions","bookActions"]){
@@ -41,13 +45,13 @@ async page=>{
   await size(390);await click("#browseShelf");
   check(await find("#books .volume").count()===8 && await find("#shelfControls").isVisible(),"incomplete shelf");
   await click("#closeShelfSearch");
-  await click(".resumeSingle");await page.reload();
+  await mode("single");await page.reload();
   await find("#homeResume.singleResume").waitFor();
   for(const width of [390,320,365,710,765,970,1366,390]){
     await size(width);
     if(width===970){
       check(!await find("#homeResume.singleResume").count(),"narrow mode changed wide mode");
-      await click(".resumeSingle");
+      await mode("single");
     }
     for(const kind of ["videos","books","headset","music"]){
       if(await find(".resumePicker summary").isVisible())await click(".resumePicker summary");
@@ -59,12 +63,12 @@ async page=>{
     }
   }
   await size(844,390);
-  check(await find(".resumeSingle").isHidden() && await find("#lastReading").isVisible(),"landscape");
-  await size(390);await click(".resumeSingle");
+  check(await find(".resumeLayout summary").isHidden() && await find("#lastReading").isVisible(),"landscape");
+  await size(390);await mode("compact");
   check(await find("#homeResume.quickResume").count()===1,"did not restore multi-card choice");
-  await click(".resumeSingle");await click("#profileMenu summary");await click("#logout");
+  await mode("single");await click("#profileMenu summary");await click("#logout");
   await login("家人");
-  check(await find(".resumeSingle").getAttribute("aria-pressed")==="false" &&
+  check(await find('.resumeLayout [data-mode="single"]').getAttribute("aria-pressed")==="false" &&
     await find("#lastReading").isVisible() && await find(".mediaResume").isVisible(),"another member inherited mode");
   check(!failures.length,failures.join("\n"));
   return "focusedOK";

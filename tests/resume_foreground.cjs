@@ -2,7 +2,7 @@ async page => {
   const id=s=>page.locator("#"+s);
   const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
-  await page.waitForFunction(()=>document.getElementById("lastReading").innerText.includes("第004话"),null,{timeout:8000});
+  await page.waitForFunction(()=>document.querySelector("#lastReading .currentIssue")?.innerText.includes("第 4 话"),null,{timeout:8000});
   await idle();
   if(!await id("homeResume").evaluate(n=>n.firstElementChild.id==="homeReading"))throw Error("reading not promoted");
   await page.setViewportSize({width:1280,height:820});

@@ -51,7 +51,7 @@ async page=>{
     "渡过群山/山河纪行/林间/山居笔记","wrong work previews");
   await page.setViewportSize({width:320,height:668});
   const boundaries=await page.evaluate(()=>{
-    const controls=[...document.querySelectorAll("#resumeStrip button:not([hidden]),.resumePicker summary,.currentIssue,.homeJump button,.homeBatch")];
+    const controls=[...document.querySelectorAll("#resumeStrip .resumeKinds button:not([hidden]),#resumeStrip summary,#resumeStrip .recentListLink,.currentIssue,.homeJump button,.homeBatch")];
     // Exaggerate measured type sizes without multiplying inherited scaling.
     const sizes=[...document.querySelectorAll("#roomBar *,#homeResume *,#resumeStrip *")].filter(n=>n instanceof HTMLElement)
       .map(n=>[n,parseFloat(getComputedStyle(n).fontSize)]);

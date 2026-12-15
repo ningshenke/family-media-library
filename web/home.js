@@ -424,7 +424,7 @@ const resumeDesk = (() => {
   // density. A phone in landscape keeps the two original panels side by side.
   const shortScreen=matchMedia("(orientation:landscape) and (max-width:900px) and (max-height:500px)");
   const wideScreen=matchMedia("(min-width:960px)");
-  let density=null,compactChoice,single=null,singleChoice=false;
+  let density=null,compactChoice,singleChoice=false;
   function densityKey(){
     return "reader.home.resume."+user.id+(wideScreen.matches?".wide":".narrow");
   }
@@ -433,29 +433,61 @@ const resumeDesk = (() => {
     const count=cards.childElementCount+Number(!reading.hidden)-1;
     const switchable=!!strip && !strip.hidden && count>0 && !shortScreen.matches;
     const focused=switchable && singleChoice;
-    if(single){
-      single.hidden=!switchable;
-      single.setAttribute("aria-pressed",String(focused));
-      single.textContent=focused?"多卡":"单卡";
-      single.title=focused?"恢复其他续读和续播卡片":"只看当前作品";
-      single.setAttribute("aria-label",single.title);
+    const compact=switchable && !focused && count>=2 && (compactChoice ?? !wideScreen.matches);
+    if(density){
+      density.hidden=!switchable;
+      if(!switchable)density.open=false;
+      const mode=focused?"single":compact?"compact":"full";
+      for(const option of density.querySelectorAll("[data-mode]")){
+        option.hidden=option.dataset.mode==="compact" && count<2;
+        option.setAttribute("aria-pressed",String(option.dataset.mode===mode));
+      }
     }
     parent.classList.toggle("singleResume",focused);
     parent.classList.toggle("hasBoth",!focused && !reading.hidden && !$("watchShelf").hidden &&
       !!cards.querySelector(".mediaResume"));
-    const can=switchable && !focused && count>=2;
-    if(density)density.hidden=!can;
-    const compact=can && (compactChoice ?? !wideScreen.matches);
     parent.classList.toggle("quickResume",compact);
     parent.style.setProperty("--others",String(Math.max(1,count)));
     const jacket=$("lastReading").querySelector(":scope > .jacket");
     if(jacket)jacket.inert=compact && parent.classList.contains("mediaFirst");
-    if(!can)return;
-    const label=compact?"展开":"精简";
-    density.setAttribute("aria-expanded",String(!compact));
-    density.setAttribute("aria-label",label+"续读和续播");
-    density.title=density.getAttribute("aria-label");
-    density.replaceChildren(element("span",label),room.icon(compact?"down":"up"));
+  }
+  function densityMenu(){
+    const menu=element("details","","flyout resumeLayout");
+    const summary=element("summary");
+    summary.title="首页布局";
+    summary.setAttribute("aria-label",summary.title);
+    summary.append(room.icon("grid"),element("span","布局"));
+    const panel=element("div");
+    panel.setAttribute("role","group");
+    panel.setAttribute("aria-label","首页布局");
+    for(const [mode,title] of [["single","只看当前作品"],["compact","紧凑排列"],["full","完整排列"]]){
+      const option=element("button");
+      option.dataset.mode=mode;
+      option.setAttribute("aria-controls","homeResume");
+      const preview=element("span","","layoutSample");
+      preview.setAttribute("aria-hidden","true");
+      option.append(preview,element("span",title),room.icon("check"));
+      option.onclick=()=>{
+        if(!busy && user && !option.hidden){
+          singleChoice=mode==="single";
+          const multiple=!singleChoice && !panel.querySelector('[data-mode="compact"]').hidden;
+          if(multiple)compactChoice=mode==="compact";
+          try{
+            localStorage.setItem(densityKey()+".single",singleChoice?"1":"0");
+            if(multiple)localStorage.setItem(densityKey(),mode);
+          }catch{}
+          updateDensity();
+        }
+        menu.open=false;
+        summary.focus({preventScroll:true});
+      };
+      panel.append(option);
+    }
+    menu.append(summary,panel);
+    menu.onfocusout=e=>{
+      if(e.relatedTarget && !menu.contains(e.relatedTarget))menu.open=false;
+    };
+    return menu;
   }
   function loadDensity(){
     compactChoice=undefined;
@@ -471,16 +503,28 @@ const resumeDesk = (() => {
   wideScreen.addEventListener("change",loadDensity);
   shortScreen.addEventListener("change",loadDensity);
   const narrowStrip=matchMedia("(max-width:720px)");
-  const labels={books:"接着读",videos:"接着看",music:"听音乐",headset:"听书"};
+  const shortLabel=kind=>kind==="headset"?"听书":kinds[kind];
   function refreshMenu(){
     const picker=strip.querySelector(".resumePicker");
-    const name=labels[active];
+    const name=shortLabel(active);
     if(picker){
       if(strip.hidden || !name){
         picker.open=false;
         return;
       }
       const summary=picker.querySelector("summary");
+      const group=picker.parentElement;
+      // Keep the active menu in the same tab order as its visible neighbours.
+      for(const jump of group.querySelectorAll("[data-jump]")){
+        const kind=jump.dataset.jump;
+        const tab=picker.querySelector('[data-resume="'+kind+'"]');
+        jump.hidden=tab.hidden || kind===active;
+        if(kind===active && picker.nextElementSibling!==jump){
+          const restore=picker.contains(document.activeElement);
+          group.insertBefore(picker,jump);
+          if(restore)summary.focus({preventScroll:true});
+        }
+      }
       summary.querySelector("span").textContent=name;
       summary.setAttribute("aria-label",name+"，切换续读和续播");
     }
@@ -516,6 +560,20 @@ const resumeDesk = (() => {
         if(e.relatedTarget && !picker.contains(e.relatedTarget))picker.open=false;
       };
       group.replaceChildren(picker);
+      for(const tab of choices.children){
+        const kind=tab.dataset.resume;
+        const jump=element("button",shortLabel(kind),"resumeJump");
+        jump.dataset.jump=kind;
+        jump.setAttribute("aria-label","首页"+shortLabel(kind));
+        jump.setAttribute("aria-controls","homeResume");
+        jump.setAttribute("aria-describedby","resumeWork-"+kind);
+        jump.onclick=()=>{
+          picker.open=false;
+          choose(kind);
+          summary.focus({preventScroll:true});
+        };
+        group.append(jump);
+      }
       refreshMenu();
       if(focused)summary.focus({preventScroll:true});
     }else{
@@ -568,27 +626,8 @@ const resumeDesk = (() => {
         cycle(e.key==="ArrowRight"?1:-1,true);
       }
     };
-    density=element("button");
-    density.className="resumeDensity";
-    density.setAttribute("aria-controls","homeResume");
-    density.onclick=()=>{
-      if(busy || !user || density.hidden)return;
-      compactChoice=!$("homeResume").classList.contains("quickResume");
-      try{localStorage.setItem(densityKey(),compactChoice?"compact":"full");}catch{}
-      updateDensity();
-    };
-    // Changing the number of cards never starts a player or changes a pin.
-    // Keep the previous multi-card layout so switching back is reversible.
-    single=element("button");
-    single.className="resumeSingle";
-    single.setAttribute("aria-controls","homeResume");
-    single.onclick=()=>{
-      if(busy || !user || single.hidden)return;
-      singleChoice=!singleChoice;
-      try{localStorage.setItem(densityKey()+".single",singleChoice?"1":"0");}catch{}
-      updateDensity();
-    };
-    strip.append(group,single,density);
+    density=densityMenu();
+    strip.append(group,density);
     $("homeResume").before(strip);
     placeChoices();
     room.swipe(group,cycle,()=>!group.querySelector("details[open]") && !busy);
@@ -668,7 +707,7 @@ const resumeDesk = (() => {
     books=[];media=[];chapters={};earlier=false;placed=false;readCount=0;
     available=[];preferred=active=null;
     strip?.remove();
-    strip=density=single=null;
+    strip=density=null;
     $("watchShelf").querySelector(".resumeHeading").hidden=false;
     close();
     release();

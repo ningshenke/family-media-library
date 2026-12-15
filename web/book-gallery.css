@@ -1574,15 +1574,15 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #roomBar.browsingShelf #search { font-size:16px; }
 }
 @media(max-width:460px){
-  #roomBar #jumpShelf { padding:0 9px; min-width:46px; font-size:14px; }
-  #roomBar #jumpShelf svg { display:none; }
+  #roomBar #jumpShelf { padding:0; width:44px; min-width:44px; }
+  #roomBar #jumpShelf span { display:none; }
+  #roomBar #jumpShelf svg { width:22px; height:22px; }
   #roomBar.browsingShelf #findFamily { padding-inline:10px; }
   #roomBar.browsingShelf #closeShelfSearch { padding-right:4px; }
 }
 @media(max-width:365px){
   #roomBar:has(#jumpShelf:not([hidden])) { gap:5px; }
   #roomBar:has(#jumpShelf:not([hidden])) #homeMark svg { display:none; }
-  #roomBar #jumpShelf { padding:0 6px; font-size:13px; }
   #roomBar.browsingShelf #closeShelfSearch { min-width:40px; padding:0; margin-right:2px; }
   #roomBar.browsingShelf .backHome span { display:none; }
 }
