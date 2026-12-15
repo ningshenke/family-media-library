@@ -472,7 +472,7 @@ const room = (() => {
     host.append(counts,panel);
     return host;
   }
-  function homeJump(group,index,numbered) {
+  function homeJump(group,index,numbered,compact=false) {
     const form=element("form","","homeJump");
     const input=element("input","");
     input.type="text";
@@ -481,7 +481,8 @@ const room = (() => {
     input.maxLength=18;
     input.autocomplete="off";
     input.setAttribute("aria-label","指定话号");
-    input.placeholder=numbered.length===1?"输入话号":"输入话号，"+numbered[0].number+" 至 "+numbered.at(-1).number;
+    input.title=numbered.length===1?"输入话号":"输入话号，"+numbered[0].number+" 至 "+numbered.at(-1).number;
+    input.placeholder=compact?"话号":input.title;
     const go=element("button","跳转");
     go.type="submit";
     form.append(icon("number"),input,go);
@@ -506,29 +507,40 @@ const room = (() => {
     return form;
   }
   let stopCopies;
-  function homeCopies(group,index,numbered,mark) {
+  function homeCopies(group,index,numbered,mark,compact=false) {
     const current=group.chapters[index];
     const link=issueDownload(group,current.book.id);
     const host=element("div","","homeCopies");
-    const manual=element("a","","homeDownload");
-    manual.href=link;
-    manual.setAttribute("aria-label","下载漫画");
-    manual.title="打开下载目录，自选分话";
-    const text=element("span","");
-    const hint=element("small","正在查看本机下载…");
+    const manualTitle="打开下载目录，自选分话";
+    const hint=element("small",compact?"核对本机下载…":"正在查看本机下载…");
     hint.id="homeCopyHint";
     hint.setAttribute("role","status");
-    manual.setAttribute("aria-describedby",hint.id);
-    text.append(element("strong","本机离线"),hint);
-    manual.append(icon("download"),text);
     // Keep this control in the original accessibility tree. Some Android
     // WebViews miss a new sibling added during the initial library load.
-    const select=element("button","选择分话","homeBatch");
+    const select=element("button","","homeBatch");
+    const label=element("span","选择分话");
     select.value=link;
     select.type="button";
     select.onclick=()=>location.assign(select.value);
-    manual.append(icon("right"));
-    host.append(manual,select);
+    if(compact){
+      const info=element("span","","copyInfo");
+      info.append(label,hint);
+      select.append(icon("download"),info);
+      select.setAttribute("aria-describedby",hint.id);
+      select.setAttribute("aria-label","下载漫画，选择分话");
+    }else{
+      const manual=element("a","","homeDownload");
+      manual.href=link;
+      manual.setAttribute("aria-label","下载漫画");
+      manual.setAttribute("aria-describedby",hint.id);
+      manual.title=manualTitle;
+      const text=element("span","");
+      text.append(element("strong","本机离线"),hint);
+      manual.append(icon("download"),text,icon("right"));
+      host.append(manual);
+      select.append(label);
+    }
+    host.append(select);
     const session=token,life=new AbortController();
     let loading;
     stopCopies=()=>{life.abort();loading?.abort();};
@@ -546,17 +558,18 @@ const room = (() => {
       }));
       const {ahead,hint:message}=copies ? comicLocalWindow(rows,current.book.id) :
         {ahead:[],hint:"暂时无法读取下载记录"};
-      hint.textContent=message;
+      hint.textContent=compact && copies?.size===0 && ahead.length ? "本机暂无下载" : message;
       mark(copies);
       if(ahead.length && typeof sha256==="function"){
         select.value=link+"&ahead="+comicWindowKey(owner,sha256(group.folder),ahead);
-        select.textContent="预选 "+comicWindowLabel(ahead);
+        label.textContent=(compact?"下载 ":"预选 ")+comicWindowLabel(ahead);
         select.title="核对分话和大小后开始下载";
       }else{
         select.value=link;
-        select.textContent="选择分话";
-        select.title=manual.title;
+        label.textContent="选择分话";
+        select.title=manualTitle;
       }
+      if(compact)select.setAttribute("aria-label",ahead.length ? label.textContent+"，确认后下载" : "下载漫画，选择分话");
     }
     document.addEventListener("visibilitychange",refresh,{signal:life.signal});
     window.addEventListener("pageshow",event=>{
@@ -782,13 +795,25 @@ const room = (() => {
       const go = button(chapter.label,()=>jump(i));
       go.setAttribute("aria-label",chapter.label);
       go.title=chapter.label;
+      go.dataset.index=i;
       go.replaceChildren(element("span",chapter.label,"fullIssue"),element("span",chapter.number+"话","shortIssue"));
       if (i===index) go.setAttribute("aria-current","step");
       row.append(go);
     }
     host.append(element("h2","选话"),row);
+    if(numbered.length && at>=0){
+      host.classList.add("mixedIssues");
+      host.append(homeJump(group,index,numbered,true),homeCopies(group,index,numbered,copies=>{
+        for(const tile of row.children){
+          const chapter=chapters[Number(tile.dataset.index)];
+          const saved=copies?.has(chapter.book.id);
+          tile.classList.toggle("onDevice",!!saved);
+          if(saved)tile.setAttribute("aria-description","本机已下载");
+          else tile.removeAttribute("aria-description");
+        }
+      },true));
+    }else if(numbered.length>4)host.append(jumpControl(group,index));
     if(numbered.length>4){
-      host.append(jumpControl(group,index));
       requestAnimationFrame(()=>{
         const here=row.querySelector("[aria-current]");
         if(here && row.isConnected && row.scrollWidth>row.clientWidth)
@@ -889,6 +914,7 @@ const room = (() => {
     stopCopies=null;
     $("collectionTitle").parentElement.querySelector(".homeDownload,.chooseShelf")?.remove();
     $("homeIssues").hidden = true;
+    $("homeIssues").classList.remove("mixedIssues");
     $("homeIssues").replaceChildren();
     $("otherReading").replaceChildren();
     $("otherReading").hidden=true;

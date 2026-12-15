@@ -308,6 +308,7 @@ const resumeDesk = (() => {
     // queue position. Switching focus must not create a new playback session.
     const play=entry.card ||= mediaCard(item,kind);
     play.classList.toggle("resumeLine",!lead);
+    play.dataset.shortKind=kind==="videos" ? (item.series?"剧集":"电影") : kind==="music"?"音乐":"有声书";
     play.querySelector(".resumeAction")?.remove();
     if(!lead && kind!=="videos")return play;
     if(item.next)play.querySelector(".mediaTime").textContent=!lead && withReading?"下一集":"上一集已看完";

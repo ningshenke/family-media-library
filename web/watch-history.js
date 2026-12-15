@@ -34,8 +34,11 @@ function mediaCard(item, kind) {
   homeShelf.artwork(art,kind,item.id);
   const info = element("span","","mediaInfo");
   const meta = element("span","","mediaContext");
-  if (context) meta.append(element("span",label+" · ","mediaType"),context);
-  else meta.textContent=label;
+  function describe(detail){
+    if(detail)meta.replaceChildren(element("span",label+" · ","mediaType"),detail);
+    else meta.textContent=label;
+  }
+  describe(context);
   const time = item.durationMs ? clockTime(item.positionMs)+" / "+clockTime(item.durationMs) : video ? "下一集" : "下一章";
   info.append(meta,element("strong",title),element("span",time,"mediaTime"));
   if (item.durationMs) {
@@ -62,7 +65,7 @@ function mediaCard(item, kind) {
         if (!live) {
           const name=info.querySelector("strong").textContent;
           card.title=[name,lastDetail].filter(Boolean).join(" · ");
-          meta.textContent=[label,lastDetail].filter(Boolean).join(" · ");
+          describe(lastDetail);
           card.setAttribute("aria-label","继续收听《"+name+"》 "+lastDetail+" "+info.querySelector(".mediaTime").textContent);
         }
       }

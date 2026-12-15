@@ -7,6 +7,7 @@ use axum::{Json, extract::State, http::HeaderMap};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
     path::Path,
 };
@@ -180,6 +181,31 @@ fn retain_moved_tracks(db: &Connection, catalog: Catalog, old: &History) -> Resu
     Ok(result)
 }
 
+// Use the logical path only for ordering. Paths, fingerprints and saved chapter
+// IDs must not change when a library is scanned again.
+fn chapter_sort_path(path: &str) -> Cow<'_, str> {
+    static PART: std::sync::LazyLock<regex_lite::Regex> = std::sync::LazyLock::new(|| {
+        regex_lite::Regex::new(
+            r"第\s*([0-9０-９零〇一二两兩三四五六七八九十百千]+)\s*([部季卷篇章回集话話节節])",
+        )
+        .unwrap()
+    });
+    PART.replace_all(path, |m: &regex_lite::Captures<'_>| {
+        let digits: String = m[1]
+            .chars()
+            .map(|c| match c {
+                '０'..='９' => (b'0' + (c as u32 - '０' as u32) as u8) as char,
+                '兩' => '两',
+                _ => c,
+            })
+            .collect();
+        match crate::episode_names::number(&digits) {
+            Some(n) => format!("第{n}{}", &m[2]),
+            None => m[0].to_owned(),
+        }
+    })
+}
+
 fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Result<usize> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     user(&tx, key)?.require_admin()?;
@@ -204,7 +230,7 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
         [music],
     )?;
     let mut total = 0;
-    for (folder, mut tracks) in catalog {
+    for (folder, tracks) in catalog {
         let book = books.remove(&folder).unwrap_or_else(token);
         let title = if let Some(tags) = &tracks[0].music {
             tags.album_title(&tracks[0].logical).to_owned()
@@ -228,10 +254,22 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
             };
             tx.execute("INSERT INTO music_albums VALUES(?,?) ON CONFLICT(book) DO UPDATE SET artist=excluded.artist",params![book,artist])?;
         }
-        tracks.sort_by(|a, b| {
+        let mut ordered: Vec<_> = tracks
+            .iter()
+            .map(|track| {
+                let key = if music {
+                    Cow::Borrowed(track.logical.as_str())
+                } else {
+                    chapter_sort_path(&track.logical)
+                };
+                (track, key)
+            })
+            .collect();
+        ordered.sort_by(|(a, x), (b, y)| {
             a.order()
                 .cmp(&b.order())
-                .then_with(|| crate::comic::natural(&a.logical, &b.logical))
+                .then_with(|| crate::comic::natural(x, y))
+                .then_with(|| a.logical.cmp(&b.logical))
         });
         let mut exact = HashMap::new();
         let mut repeats = HashMap::new();
@@ -247,7 +285,7 @@ fn publish(db: &mut Connection, catalog: Catalog, music: bool, key: &str) -> Res
             }
         }
         let mut taken: HashSet<_> = exact.values().cloned().collect();
-        for (ordinal, track) in tracks.iter().enumerate() {
+        for (ordinal, (track, _)) in ordered.into_iter().enumerate() {
             let id = exact
                 .remove(&track.file.path)
                 .or_else(|| {
@@ -404,4 +442,35 @@ async fn scan_library(store: Store, key: String, music: bool) -> Result<Json<Val
             }))
         })
         .await
+}
+
+#[test]
+fn spoken_chapter_numbers_are_local_to_their_volume() {
+    assert_eq!(
+        chapter_sort_path("一生/第兩卷/第 十二 章 归来.wav"),
+        "一生/第2卷/第12章 归来.wav"
+    );
+    assert_eq!(chapter_sort_path("第０２季第〇三集.m4b"), "第2季第3集.m4b");
+    assert_eq!(chapter_sort_path("第一千零五回.mp3"), "第1005回.mp3");
+    assert_eq!(chapter_sort_path("第999999集.wav"), "第999999集.wav");
+    assert_eq!(
+        chapter_sort_path("第十天/三生有幸.wav"),
+        "第十天/三生有幸.wav"
+    );
+    let mut paths = [
+        "第二卷/第一章",
+        "第一卷/第十章",
+        "第一卷/第３章",
+        "第一卷/第二章",
+    ];
+    paths.sort_by(|a, b| crate::comic::natural(&chapter_sort_path(a), &chapter_sort_path(b)));
+    assert_eq!(
+        paths,
+        [
+            "第一卷/第二章",
+            "第一卷/第３章",
+            "第一卷/第十章",
+            "第二卷/第一章"
+        ]
+    );
 }

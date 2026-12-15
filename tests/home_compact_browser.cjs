@@ -82,6 +82,9 @@ async page=>{
   await click('.resumeLine[data-kind="headset"]');await $("#audioPlayer").waitFor();
   check(await audio.evaluate(a=>a.isConnected && !a.paused && a.currentTime>11),"audio replaced");
   await click("#audioClose");await click("#miniStop");
+  const restored=$('.resumeLine[data-kind="headset"]:not(.inPlayer) .mediaContext');
+  await restored.waitFor();
+  check((await restored.innerText()).includes("第二章"),"audiobook chapter missing after stop");
   check(!errors.length,errors.join("\n"));
   return "compactOK";
 }

@@ -15,7 +15,12 @@ from windows_offline_series import prepare
 
 def exercise(directory, args):
     adb = install_emulator_apk(args)
-    prepare(directory, count=60)
+    if args.ffmpeg:
+        from windows_home import prepare as mixed_library, seed
+        from windows_mixed_shortcuts import add_second
+        film = mixed_library(directory, args.ffmpeg.resolve(), illustrated=True)
+    else:
+        prepare(directory, count=60)
 
     def visible(value):
         return any(value in (n.get("text"), n.get("content-desc")) for n in controls(adb))
@@ -34,14 +39,21 @@ def exercise(directory, args):
     with windows_host(directory, args.host, setup=True) as (guest, code):
         account = dict(name="mobile", password=secrets.token_hex(12))
         client = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
-        assert not client.call("/books/scan", "POST", timeout=90)["failed"]
-        group, = client.call("/comic-series")
-        path = {c["number"]: "/books/" + c["book"] for c in group["chapters"]}
-        client.call(path[46]+"/progress", "PUT", dict(page=1, revision=0))
+        if args.ffmpeg:
+            seed(client, film)
+            path = add_second(directory, client, count=60, current=46)
+        else:
+            assert not client.call("/books/scan", "POST", timeout=90)["failed"]
+            group, = client.call("/comic-series")
+            path = {c["number"]: "/books/" + c["book"] for c in group["chapters"]}
+            client.call(path[46]+"/progress", "PUT", dict(page=1, revision=0))
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, account)
-        wait_tap("预选 46–50 话")
+        if args.ffmpeg:
+            wait_tap("切换到音乐")
+            wait_tap("切换到阅读")
+        wait_tap("下载 46–50 话，确认后下载" if args.ffmpeg else "预选 46–50 话")
         wait_for(lambda: any("已选 5 项 · 第 46–50 话" in n.get("text", "") for n in controls(adb)), "preview")
         tap_control(adb, "text", "下载所选")
         wait_for(lambda: visible("漫画已下载 5 项。"), "five comics", 60)
@@ -50,7 +62,7 @@ def exercise(directory, args):
         tap_control(adb, "text", "下载所选")
         wait_for(lambda: visible("漫画已下载 1 项。"), "fill one issue", 60)
         enter_room(adb, origin)
-        wait_for(lambda: visible("预选 52–56 话"), "next batch")
+        wait_for(lambda: visible("下载 52–56 话，确认后下载" if args.ffmpeg else "预选 52–56 话"), "next batch")
         assert client.call(path[46])["revision"] == 1
         assert all(client.call(path[n])["revision"] == 0 for n in range(47, 56))
         print("PASS APK preview across groups, download and next range after restart", flush=True)
@@ -82,6 +94,7 @@ def exercise(directory, args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--ffmpeg", type=Path, help="Add a second series and media to the home page")
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")

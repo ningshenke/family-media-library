@@ -115,6 +115,13 @@ def exercise(args, root):
         member = Client(guest.base, guest.call("/auth/login", "POST", second)["token"])
         assert admin.call("/home/arrivals") == dict(music=[], audioBooks=[], videos=[])
         scoped = seed(admin, film)
+        player = scoped.call("/listen")
+        assert [c["title"] for c in player["chapters"]] == ["第一章", "第二章", "第三章"]
+        assert player["progress"]["chapter"] == player["chapters"][1]["id"]
+        assert player["progress"]["positionMs"] == 11000
+        admin.call("/audiobooks/scan", "POST")
+        again = scoped.call("/listen")
+        assert again["chapters"] == player["chapters"] and again["progress"] == player["progress"]
         arrivals = admin.call("/home/arrivals")
         assert arrivals == member.call("/home/arrivals")
         assert [v["id"] for v in arrivals["videos"]] == [film]
