@@ -93,53 +93,141 @@ struct Song {
     disc: u32,
     track: u32,
     artist: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original: Option<String>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Sort {
+    #[default]
+    Title,
+    Album,
+    Artist,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Library {
+    q: String,
+    offset: u32,
+    sort: Sort,
+}
+
+impl Library {
+    fn songs(&self, db: &Connection) -> Result<(Vec<Song>, u32)> {
+        page(db, None, "", &self.q, self.offset, self.sort)
+    }
 }
 
 impl Filter {
     fn songs(&self, db: &Connection) -> Result<(Vec<Song>, u32)> {
-        if self.name.len() > 2000
-            || self.book.len() > 128
-            || self.q.len() > 600
-            || !(self.offset as usize).is_multiple_of(LIMIT)
-        {
-            return Err(Error::bad("艺人或筛选条件无效"));
+        page(
+            db,
+            Some(&self.name),
+            &self.book,
+            &self.q,
+            self.offset,
+            Sort::Album,
+        )
+    }
+}
+
+// An empty credit is a real artist filter. Only the songs tab spans all artists.
+fn page(
+    db: &Connection,
+    credit: Option<&str>,
+    book: &str,
+    term: &str,
+    offset: u32,
+    sort: Sort,
+) -> Result<(Vec<Song>, u32)> {
+    if credit.is_some_and(|s| s.len() > 2000)
+        || book.len() > 128
+        || term.len() > 600
+        || !(offset as usize).is_multiple_of(LIMIT)
+    {
+        return Err(Error::bad("歌曲筛选条件无效"));
+    }
+    let order = match sort {
+        Sort::Title => "title COLLATE NOCASE,credit COLLATE NOCASE,",
+        Sort::Artist => "credit='',credit COLLATE NOCASE,",
+        Sort::Album => "",
+    };
+    let mut q=db.prepare(&format!(
+        "{CREDITS}
+        SELECT id,book,title,album,date,disc,track,credit,count(*) OVER(),original
+        FROM credits WHERE available AND (?1 IS NULL OR credit=?1 COLLATE NOCASE) AND (?2='' OR book=?2)
+        AND (?3='' OR instr(lower(title||' '||album||' '||original||' '||date),lower(?3))>0
+            OR (?1 IS NULL AND instr(lower(coalesce(nullif(credit,''),'未标注艺人')),lower(?3))>0))
+        ORDER BY {order}original COLLATE NOCASE,book,ordinal,id LIMIT ?4 OFFSET ?5"
+    ))?;
+    let mut total = 0;
+    let songs = q
+        .query_map(
+            params![credit, book, term.trim(), LIMIT as i64, offset],
+            |r| {
+                total = r.get(8)?;
+                Ok(Song {
+                    id: r.get(0)?,
+                    book: r.get(1)?,
+                    title: r.get(2)?,
+                    album: r.get(3)?,
+                    date: r.get(4)?,
+                    disc: r.get(5)?,
+                    track: r.get(6)?,
+                    artist: r.get(7)?,
+                    original: if credit.is_none() {
+                        Some(r.get(9)?)
+                    } else {
+                        None
+                    },
+                })
+            },
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if songs.is_empty() && offset != 0 {
+        return Err(if credit.is_none() {
+            changed_songs()
+        } else {
+            changed()
+        });
+    }
+    Ok((songs, total))
+}
+
+fn changed_songs() -> Error {
+    Error::conflict("歌曲列表已变化，请刷新后重新选择")
+}
+
+pub async fn songs(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Query(filter): Query<Library>,
+) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    let configured = store.music.is_some();
+    store.work(move|db|{
+        user(db,&key)?;
+        let (tracks,total)=filter.songs(db)?;
+        let version=snapshot(&tracks)?;
+        Ok(Json(json!({"configured":configured,"tracks":tracks,"total":total,"limit":LIMIT,"snapshot":version})))
+    }).await
+}
+
+#[derive(Deserialize)]
+pub struct SongSelection {
+    #[serde(flatten)]
+    filter: Library,
+    snapshot: String,
+}
+impl SongSelection {
+    pub fn ids(&self, db: &Connection) -> Result<Vec<String>> {
+        let (tracks, _) = self.filter.songs(db)?;
+        if tracks.is_empty() || snapshot(&tracks)? != self.snapshot {
+            return Err(changed_songs());
         }
-        let mut q = db.prepare(&format!(
-            "{CREDITS}
-            SELECT id,book,title,album,date,disc,track,credit,count(*) OVER()
-            FROM credits WHERE available AND credit=?1 COLLATE NOCASE AND (?2='' OR book=?2)
-            AND (?3='' OR instr(lower(title||' '||album||' '||original||' '||date),lower(?3))>0)
-            ORDER BY original COLLATE NOCASE,book,ordinal,id LIMIT ?4 OFFSET ?5"
-        ))?;
-        let mut total = 0;
-        let songs = q
-            .query_map(
-                params![
-                    self.name,
-                    self.book,
-                    self.q.trim(),
-                    LIMIT as i64,
-                    self.offset
-                ],
-                |r| {
-                    total = r.get(8)?;
-                    Ok(Song {
-                        id: r.get(0)?,
-                        book: r.get(1)?,
-                        title: r.get(2)?,
-                        album: r.get(3)?,
-                        date: r.get(4)?,
-                        disc: r.get(5)?,
-                        track: r.get(6)?,
-                        artist: r.get(7)?,
-                    })
-                },
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        if songs.is_empty() && self.offset != 0 {
-            return Err(changed());
-        }
-        Ok((songs, total))
+        Ok(tracks.into_iter().map(|s| s.id).collect())
     }
 }
 

@@ -314,3 +314,135 @@ button.soundJump { text-align:left; flex:1; border:none; min-height:48px; paddin
   .artistTile .portrait { width:56px; }
   .artistBrowse { gap:12px; }
 }
+
+/* Library header, album sleeves and audiobook jackets */
+#soundTabs { border-bottom:1px solid var(--line); }
+.soundHead #addSound { border-radius:13px; min-height:44px; padding:0 15px; }
+.soundHead #soundOptions summary { border:0; background:none; }
+#audioBooks[data-view=audioBooks] #soundTabs { justify-content:flex-start; gap:clamp(20px,7vw,36px); }
+@media(max-width:375px){
+  #audioBrowsing #soundTabs { gap:1px; }
+  #soundTabs button { font-size:15px; }
+}
+.recordName { display:none; }
+#soundRecent .soundResume {
+  isolation:isolate; position:relative; overflow:hidden; gap:24px; border-radius:18px;
+  background:radial-gradient(ellipse at 104% 0%,#766f56,transparent 58%),linear-gradient(120deg,#123e3d,#1e4946 60%,#395758);
+  box-shadow:0 5px 13px -7px #08272055;
+}
+#audioBooks[data-view=audioBooks] #soundRecent .soundResume {
+  background:radial-gradient(ellipse at 94% 108%,#af784c,transparent 58%),linear-gradient(130deg,#3c2b29,#754737);
+}
+#soundRecent .soundResume::after {
+  content:""; position:absolute; width:430px; height:430px; right:-5%; top:-34%; border-radius:50%; z-index:-1;
+  background:repeating-radial-gradient(transparent 0 13px,#fff1 14px,transparent 15px);
+}
+.resumeCover { flex:none; position:relative; padding:0; }
+#audioBooks[data-view=music] .resumeCover { padding-right:29px; }
+#audioBooks[data-view=music] .resumeCover::before {
+  content:""; position:absolute; z-index:-1; border-radius:50%; right:0; top:4%; height:92%; aspect-ratio:1;
+  box-shadow:0 2px 8px #10181150;
+  background:repeating-radial-gradient(#13181cb0 0 1px,#16181be0 1px 3px),conic-gradient(#111,#ccc,#222,#aaa,#111);
+}
+.resumeCover .soundArt { border-radius:8px; box-shadow:0 6px 16px -3px #0b111780; }
+.resumeCover .soundArt[data-story] { border-radius:3px 10px 10px 3px; }
+#soundRecent .resumeCopy strong { font-family:var(--serif); letter-spacing:.03em; }
+#soundRecent .resumeCopy span { color:#f6f7f3; font-size:14px; }
+#soundRecent .resumeIcon { box-shadow:0 4px 12px #10221630; }
+#soundRecent .soundResume:hover .resumeIcon { background:#f9e4be; }
+#soundRecent .soundResume .resumeCopy { text-shadow:0 1px 5px #00181888; }
+#soundRecent .soundResume .resumeCopy small { color:#ffe9bd; font-variant-numeric:tabular-nums; }
+.soundEntry .soundArt:not([data-story]):not(:has(img)) {
+  background:radial-gradient(ellipse at right bottom,var(--paper),transparent 72%),var(--base);
+}
+.soundEntry .soundArt:not(:has(img)) .grooves { top:47%; right:-22%; width:108%; }
+.soundEntry .soundArt:not(:has(img)) .recordName {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  position:absolute; left:11%; top:10%; max-width:80%; color:#fffdf3; text-align:left;
+  font:700 clamp(16px,1.55vw,22px)/1.22 var(--serif); text-shadow:0 2px 5px #0006;
+  overflow-wrap:anywhere; text-wrap:balance;
+}
+.soundEntry .storyName { inset:16% 6% 26% 12%; font-size:13px; text-wrap:balance; }
+@media(max-width:760px){
+  #soundRecent .soundResume { padding:14px; gap:14px; }
+  #audioBooks[data-view=music] .resumeCover { padding-right:17px; }
+  #soundRecent .soundResume::after { width:270px; height:270px; right:-30%; top:-50%; }
+  .soundResume .soundArt[data-story] { width:72px; }
+  .soundEntry .soundArt:not(:has(img)) .recordName { font-size:16px; }
+}
+@media(max-width:370px){
+  #soundRecent .soundResume { padding:12px; gap:11px; }
+  .soundResume .soundArt[data-story] { width:61px; }
+  #soundRecent .resumeCopy small { font-size:12px; }
+  .soundEntry .storyName { font-size:12px; }
+}
+
+/* Play order follows row order, even when the library spans two columns. */
+#audioList.songList { grid-template-columns:repeat(auto-fit,minmax(min(100%,395px),1fr)); gap:0 30px; align-items:start; }
+.songTools,.songGroup,.songNotice {
+  display:flex; align-items:center; gap:14px; grid-column:1/-1; font-size:14px; color:var(--muted);
+}
+.songTools { padding-bottom:12px; }
+.songTools button,.chapterView {
+  display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; border-radius:12px;
+}
+.songTools button svg { width:19px; height:19px; fill:currentColor; }
+.songTools select { margin-left:auto; border:0; width:auto; background-color:transparent; color:var(--accent); padding:0 4px; }
+.songGroup { justify-content:center; margin:4px 0; }
+.songNotice { flex-wrap:wrap; color:var(--accent); margin:0 0 10px; }
+.songNotice:empty { display:none; }
+.songLine { position:relative; padding:6px 0; min-width:0; border-bottom:1px solid var(--line); }
+.songLine button.soundJump { padding:5px 6px 5px 1px; width:calc(100% - 88px); gap:12px; border-radius:10px; }
+.songLine .soundJump strong { font-weight:600; font-size:16px; }
+.songLine .soundJump .soundArt,#musicListTracks .soundJump .soundArt { flex:none; width:48px; border-radius:9px; }
+.songLine .soundJump:is(:hover,:focus-visible) { background:var(--soft); }
+.songLine .soundJump[aria-current] .soundArt::after {
+  content:""; position:absolute; inset:0; background:
+    linear-gradient(white,white) 36% 50%/3px 12px no-repeat,
+    linear-gradient(white,white) 50% 50%/3px 21px no-repeat,
+    linear-gradient(white,white) 64% 50%/3px 16px no-repeat,#09251f73;
+}
+.songLine .songHeart,.songLine .songOptions summary {
+  display:grid; place-items:center; width:44px; height:44px; padding:0; position:absolute;
+  top:13px; right:0; border:0; background:transparent; border-radius:50%; color:var(--muted);
+}
+.songLine .songHeart { right:44px; }
+.songLine .songHeart svg,.songLine summary svg,.chapterView svg {
+  width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round;
+}
+.songLine summary svg { stroke-width:3.4; }
+.songLine .songHeart[aria-pressed=true] svg { fill:#ca5349; stroke:#ca5349; }
+.songLine .songHeart:hover,.songLine .songOptions[open] summary,.songLine summary:hover { color:var(--accent); background:var(--soft); }
+.songLine .rowButtons { padding:4px; }
+#musicListTracks .soundJump { padding-left:0; }
+#musicListTracks .trackNo { min-width:18px; }
+#musicListTracks .soundJump .soundArt { width:42px; }
+@media(max-width:610px){
+  #musicListTracks .soundJump { flex-basis:100%; }
+  #musicListTracks .rowButtons { margin:0 0 0 27px; }
+  #musicListTracks .rowButtons button { background:transparent; border:none; color:var(--accent); }
+  .songTools { gap:9px; padding-bottom:4px; }
+  .songTools button { padding:0 11px; }
+  .songLine button.soundJump { gap:9px; }
+  .songLine .rowButtons { display:grid; grid-template-columns:1fr 1fr; }
+}
+
+/* Directory numbers follow the server's volume/chapter order. */
+.chapterIndex {
+  display:flex; align-items:center; justify-content:space-between; padding:4px 0; gap:8px;
+  color:var(--muted); font-size:14px; border-bottom:1px solid var(--line);
+}
+.chapterIndex select { width:auto; min-width:0; max-width:60%; border:0; color:var(--accent); padding-left:4px; background-color:transparent; }
+.chapterView { border:0; color:var(--accent); background:none; padding:0 3px; font-size:14px; }
+#soundTracks.chapterGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(54px,1fr)); gap:8px; }
+.chapterGuide { grid-column:1/-1; color:var(--muted); font-size:14px; overflow-wrap:anywhere; padding-bottom:4px; }
+.chapterCell {
+  width:100%; padding:3px; background:var(--soft); border:1px solid transparent; border-radius:11px; min-height:52px;
+  font-weight:600; font-variant-numeric:tabular-nums; display:grid; place-content:center;
+}
+.chapterCell:hover,.chapterCell:focus-visible { border-color:var(--accent); }
+.chapterCell[aria-current=true] { background:var(--solid,var(--accent)); color:white; }
+.chapterCell small { display:block; color:inherit; font-size:11px; font-weight:500; }
+.chapterPeek { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.songFeedback { padding:0 4px 7px; font-size:14px; color:var(--accent); }
+.songFeedback:empty { display:none; }

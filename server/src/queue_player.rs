@@ -46,6 +46,7 @@ fn grant(db: &Connection, key: &str, revision: i64) -> Result<Value> {
 #[derive(Deserialize, Default)]
 pub struct Start {
     artist: Option<crate::music_artists::Selection>,
+    songs: Option<crate::music_artists::SongSelection>,
     album: Option<String>,
     list: Option<String>,
     track: Option<String>,
@@ -62,8 +63,13 @@ pub async fn open(
         music_lists::defaults(&tx,uid)?;let mut list=music_lists::get(&tx,uid,"queue")?;
         let old=position(&tx,uid)?;
         let mut wanted=v.track.clone();let mut offset=0;let mut duration=0;
-        if let Some(artist)=v.artist{
-            if v.album.is_some() || v.list.is_some(){return Err(Error::bad("只能选择一种队列来源"))}
+        if [v.songs.is_some(),v.artist.is_some(),v.album.is_some(),v.list.is_some()].into_iter().filter(|x| *x).count()>1{
+            return Err(Error::bad("只能选择一种队列来源"))
+        }
+        if let Some(songs)=v.songs{
+            let ids=songs.ids(&tx)?;
+            list.replace(&tx,ids,wanted.as_deref())?;list.store(&tx,uid)?;
+        }else if let Some(artist)=v.artist{
             let ids=artist.ids(&tx)?;
             list.replace(&tx,ids,wanted.as_deref())?;list.store(&tx,uid)?;
         }else if let Some(album)=v.album{

@@ -242,6 +242,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/music/player/mode",put(queue_player::mode))
         .route("/api/v1/music/player/rate",put(queue_player::rate))
         .route("/api/v1/music/player/activity",put(queue_player::activity))
+        .route("/api/v1/music/songs",get(music_artists::songs))
         .route("/api/v1/music/artists",get(music_artists::list))
         .route("/api/v1/music/artists/tracks",get(music_artists::detail))
         .route("/api/v1/audio-works/{id}/resume",get(audiobooks::resume))
