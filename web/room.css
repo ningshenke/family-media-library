@@ -1176,7 +1176,6 @@ body:has(#recentActivity[open]) { overflow:hidden; }
 #roomBar:has(#searchScope:not([hidden])) input { width:100%; min-width:0; }
 #roomBar #familySearchForm button { flex:none; }
 #roomBar #closeShelfSearch { flex:none; }
-#books .noWorks button + button { margin-inline-start:8px; }
 #familyResults { max-width:1180px; }
 #familyResults svg {
   flex:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round;

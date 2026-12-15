@@ -452,9 +452,18 @@
             <h2 id="bookFiltersTitle">筛选书库</h2>
             <button id="cancelFilters" data-icon="close" aria-label="取消筛选"></button>
           </div>
-          <div id="filterChoices"></div>
-          <label for="libraryAuthor">作者</label>
-          <select id="libraryAuthor"></select>
+          <div id="filterBody">
+            <div id="filterQuery">
+              <span>关键词</span>
+              <button id="filterKeyword" aria-pressed="false" hidden></button>
+            </div>
+            <div id="filterChoices"></div>
+            <div class="authorChoice">
+              <label for="libraryAuthor">作者</label>
+              <select id="libraryAuthor"></select>
+            </div>
+          </div>
+          <p id="filterHint" hidden role="status"></p>
           <div class="filterActions">
             <button id="resetFilters" class="quiet">重置</button>
             <button id="applyFilters" class="primary" aria-live="polite"></button>

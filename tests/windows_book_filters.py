@@ -43,6 +43,8 @@ def seed(guest,code,login):
     for title in ("初夏的信","白云深处","远山拾遗"):
         admin.call("/books/"+books[title]["id"]+"/metadata","PATCH",
                    dict(revision=0,changes=dict(author="沈云",tags=["山水"])))
+    admin.call("/books/"+books["林中回响"]["id"]+"/metadata","PATCH",
+               dict(revision=0,changes=dict(author="明月与远山"*18,series="群山深处的日记"*12)))
     for title,mark in [("长风万里","want"),("雾都来客","finished")]:
         admin.call("/books/"+books[title]["id"]+"/reading-status","PUT",dict(mark=mark,revision=0))
     admin.call("/users","POST",dict(login,name="家人"))

@@ -33,14 +33,23 @@ const bookGallery=(()=>{
     allKinds();
     $("bookFilters").close();
     $("appliedFilters").replaceChildren();
-    $("libraryAuthor").replaceChildren();
+    clearDraft();
     $("refineBooks").classList.remove("refined");
-    $("applyFilters").textContent="";
-    $("applyFilters").onclick=$("resetFilters").onclick=$("libraryAuthor").onchange=null;
-    $("filterChoices").replaceChildren();
     $("libraryOrder").value="title";
     $("libraryCount").textContent="";
     $("search").value="";
+  }
+  function clearDraft(){
+    $("filterKeyword").replaceChildren();
+    $("filterKeyword").title="";
+    $("filterKeyword").removeAttribute("aria-label");
+    $("filterKeyword").onclick=null;
+    $("filterHint").textContent="";
+    $("resetFilters").textContent="重置";
+    $("libraryAuthor").replaceChildren();
+    $("applyFilters").textContent="";
+    $("applyFilters").onclick=$("resetFilters").onclick=$("libraryAuthor").onchange=null;
+    $("filterChoices").replaceChildren();
   }
   function visibility() {
     const hidden=collection!=="library" || $("books").hidden;
@@ -75,6 +84,7 @@ const bookGallery=(()=>{
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
     $("closeBookPanel").onclick=close;
     $("refineBooks").onclick=refine;
+    $("bookFilters").onclose=()=>{if(!$("bookFilters").open)clearDraft();};
     $("libraryOrder").onchange=drawBooks;
     $("bookDensity").onclick=()=>{
       compact=!compact;
@@ -736,13 +746,6 @@ const bookGallery=(()=>{
     }
     layoutShelf(true);
     if (shelfSelection.active) shelfSelection.update();
-    if (!works.length && !shelf && Object.values(filters).some(Boolean)) {
-      const box=element("div","","empty");
-      const emptyReading=filters.status==="reading" && !filters.kind && !filters.member && !filters.author && !$("search").value.trim();
-      box.append(element("p",emptyReading?"还没有在读的作品。开始阅读后可以在这里找到它，无需加入书架。":"没有符合这些条件的作品。"),
-        button("查看全部分类",()=>{allKinds();drawBooks();}));
-      grid.append(box);
-    }
   }
 
   function issues(w,host) {
@@ -935,11 +938,30 @@ const bookGallery=(()=>{
     const draft={...filters};
     authors(author,library,draft.author);
     options.replaceChildren();
+    const term=$("search").value.trim();
+    const query=term.toLocaleLowerCase();
+    let includeTerm=!!term;
+    const keyword=$("filterKeyword");
+    keyword.hidden=!term;
+    keyword.title=term;
+    keyword.onclick=()=>{includeTerm=!includeTerm;update();};
+    const available=query ? comicSeries.works(library,query).length : 0;
     function update(){
       draft.author=author.value;
       for(const option of options.querySelectorAll("button"))
         option.setAttribute("aria-pressed",String(draft[option.name]===option.value));
-      const count=matching(library,$("search").value.trim().toLocaleLowerCase(),draft).length;
+      keyword.setAttribute("aria-pressed",String(includeTerm));
+      keyword.replaceChildren(room.icon(includeTerm?"close":"plus"),element("span",term));
+      keyword.setAttribute("aria-label",(includeTerm?"移除关键词，":"恢复关键词，")+term);
+      const count=matching(library,includeTerm?query:"",draft).length;
+      const total=Object.values(draft).filter(Boolean).length;
+      $("resetFilters").textContent=total?"清除 "+total+" 项":"重置";
+      $("resetFilters").disabled=!total;
+      const hint=$("filterHint");
+      hint.hidden=!!count;
+      hint.textContent=count ? "" : includeTerm && available ?
+        "清除筛选后可查看 "+available+" 部匹配的作品。" : includeTerm ?
+        "书库里没有匹配的作品，试试移除关键词。" : "试试减少筛选条件。";
       apply.textContent=count ? "查看 "+count+" 部作品" : "没有匹配的作品";
       apply.disabled=!count;
     }
@@ -954,7 +976,9 @@ const bookGallery=(()=>{
         item.onclick=()=>{draft[key]=value;update();};
         row.append(item);
       }
-      options.append(element("h3",label),row);
+      const section=element("div","");
+      section.append(element("h3",label),row);
+      options.append(section);
     }
     author.onchange=update;
     $("resetFilters").onclick=()=>{
@@ -964,33 +988,55 @@ const bookGallery=(()=>{
     };
     $("cancelFilters").onclick=()=>dialog.close();
     apply.onclick=()=>{
-      filters=draft;
+      if(!includeTerm)$("search").value="";
+      filters={...draft};
       dialog.close();
       drawBooks();
     };
     update();
     dialog.showModal();
+    $("filterBody").scrollTop=0;
+  }
+  function resetConditions(shelf) {
+    if(shelf)personalShelf.clearFilters();
+    else allKinds();
+    drawBooks();
+    focusFilters(shelf);
+  }
+  function focusFilters(shelf,index=0){
+    // Rebuilding the row detaches the clicked button. Keep keyboard users
+    // on the next condition, or on the original toolbar after the last one.
+    const chips=$("appliedFilters").querySelectorAll(".filterChip");
+    const fallback=shelf ? $("shelfOptions").querySelector("summary") : $("refineBooks");
+    const target=chips[Math.min(index,chips.length-1)] || fallback;
+    if(target.getClientRects().length)target.focus({preventScroll:true});
+    else $("jumpShelf").focus({preventScroll:true});
   }
   function showFilters(shelf){
     const bar=$("appliedFilters");
     bar.replaceChildren();
+    const tags=element("div","","filterTags");
     function chip(label,remove){
-      const clear=element("button","");
+      const clear=element("button","","filterChip");
+      const index=tags.childElementCount;
       clear.setAttribute("aria-label","取消筛选，"+label);
+      clear.title=label;
       clear.append(element("span",label),room.icon("close"));
-      clear.onclick=()=>{remove();drawBooks();};
-      bar.append(clear);
+      clear.onclick=()=>{remove();drawBooks();focusFilters(shelf,index);};
+      tags.append(clear);
     }
+    let total;
     if(shelf){
       for(const field of ["shelfKind","shelfAuthor","shelfGroup"]){
         const control=$(field);
         if(control.value)chip(control.selectedOptions[0].text,()=>{control.value="";});
       }
+      total=tags.childElementCount+Number(!!personalShelf.status());
     }else{
-      const active=Object.values(filters).some(Boolean);
+      total=Object.values(filters).filter(Boolean).length;
       for (const tab of $("libraryKinds").children){
         const key=tab.dataset.kind;
-        const pressed=key==="all" ? !active : key==="reading" ? filters.status==="reading" : filters.kind===key;
+        const pressed=key==="all" ? !total : key==="reading" ? filters.status==="reading" : filters.kind===key;
         tab.setAttribute("aria-pressed",String(pressed));
       }
       for(const [key,,values] of choices){
@@ -998,9 +1044,70 @@ const bookGallery=(()=>{
         chip(values[filters[key]],()=>{filters[key]="";});
       }
       if(filters.author)chip(filters.author,()=>{filters.author="";});
-      $("refineBooks").classList.toggle("refined",!!bar.childElementCount);
+      $("refineBooks").classList.toggle("refined",!!tags.childElementCount);
+    }
+    // Type and reading state already have toggle buttons on the toolbar.
+    // Avoid adding another row for quick filters alone.
+    if(tags.childElementCount){
+      bar.append(tags);
+      if(total>1){
+        const reset=element("button","清除 "+total+" 项","clearConditions");
+        reset.setAttribute("aria-label","清除 "+total+" 项筛选"+($("search").value.trim()?"，保留关键词":""));
+        reset.onclick=()=>resetConditions(shelf);
+        bar.append(reset);
+      }
     }
     bar.hidden=!bar.childElementCount || $("books").hidden;
+  }
+  function noResults(grid,shelf,eligible,query){
+    const filtered=shelf ? personalShelf.filtered() : Object.values(filters).some(Boolean);
+    if(!filtered && !query)return;
+    const box=element("div","","empty noWorks");
+    const actions=element("div","","searchActions");
+    const add=(label,run,primary=false)=>actions.append(button(label,run,primary?"primary":""));
+    const reset=()=>resetConditions(shelf);
+    const clearTerm=()=>{
+      $("search").value="";
+      drawBooks();
+      if(!$("bookFind").hidden)$("search").focus();
+      else focusFilters(shelf);
+    };
+    let title,detail;
+    if(!query){
+      const reading=!shelf && filters.status==="reading" && !filters.kind && !filters.member && !filters.author;
+      title=reading?"还没有在读的作品":"没有符合条件的作品";
+      detail=reading?"开始阅读后就会显示在这里，无需加入书架。":"试试去掉部分筛选条件。";
+      add(shelf?"清除筛选":"查看全部分类",reset,true);
+    }else{
+      // A result is a work, not a file. A keyword may identify several issues
+      // of one series, and another shelf or account must never affect counts.
+      const scope=shelf?"我的书架":"家庭书库";
+      const available=filtered ? comicSeries.works(shelf?library.filter(b=>b.onShelf):library,query).length : 0;
+      if(available){
+        title=scope+"里找到了 "+available+" 部作品";
+        detail="当前筛选条件隐藏了搜索结果。";
+        add("清除筛选并查看",reset,true);
+      }else{
+        const kept=filtered ? works(eligible,"").length : 0;
+        title=scope+"中没有匹配的作品";
+        detail=kept?"去掉关键词，当前筛选下有 "+kept+" 部作品。":"试试更短的书名、作者或标签。";
+        add("清除关键词",clearTerm);
+      }
+      if(!shelfSelection.active){
+        if(shelf && familySearch.fullShelf())add("在家庭书库查找",()=>familySearch.switchSpace("library"),!available);
+        else{
+          // Global search submits its own action and ignores nested busy calls.
+          const wider=element("button","搜全库",available?"":"primary");
+          wider.onclick=familySearch.widen;
+          actions.append(wider);
+        }
+      }
+    }
+    const copy=element("div","","resultHint");
+    copy.setAttribute("role","status");
+    copy.append(element("strong",title),element("p",detail));
+    box.append(room.icon(filtered&&!query?"sliders":"search"),copy,actions);
+    grid.append(box);
   }
   function works(eligible,query) {
     if(collection==="library")return matching(eligible,query,filters);
@@ -1008,7 +1115,7 @@ const bookGallery=(()=>{
     const found=comicSeries.works(eligible,query);
     return selected ? found.filter(w=>w.kind===selected) : found;
   }
-  return {draw,works,init,reset,close,visibility,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
+  return {draw,works,noResults,init,reset,close,visibility,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
     fold(){expanded=false;anchor=shelfSpot=null;}};
 })();
 

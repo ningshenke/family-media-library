@@ -1466,26 +1466,9 @@ const room = (() => {
     if(dialog)omit([]);
     return {panel,omit,preview};
   }
-  function empty(grid, query, onShelf, recent) {
+  function empty(grid, onShelf, recent) {
     const box=element("div","","empty");
-    if (query || onShelf && personalShelf.filtered()) {
-      box.classList.add("noWorks");
-      box.append(element("p",query ? "没有匹配的书籍。" : "当前筛选条件下没有书。"),
-        button("清除筛选",()=>{
-          $("search").value="";
-          if (onShelf) personalShelf.clearFilters();
-          else bookGallery.allKinds();
-          drawBooks();
-        }));
-      if(query && familySearch.fullShelf() && !shelfSelection.active){
-        box.append(button("在家庭书库查找",()=>familySearch.switchSpace("library"),"primary"));
-      }
-      if(query && !shelfSelection.active && !familySearch.fullShelf()){
-        const wider=element("button","搜全库","primary");
-        wider.onclick=()=>familySearch.widen();
-        box.append(wider);
-      }
-    } else if (onShelf && library.length) {
+    if (onShelf && library.length) {
       box.classList.add("startShelf");
       const mark=element("div","","shelfMark");
       mark.append(icon("bookmark"));

@@ -173,7 +173,7 @@ async page=>{
   check(await volume("青鸟").getAttribute("aria-pressed")==="false","unchecked selection still present");
   await click(volume("青鸟"));
   await search("不存在的标题");
-  await click(button(id("books"),"清除筛选"));
+  await click(button(id("books"),"清除关键词"));
   check(await volume("云海行舟").getAttribute("aria-pressed")==="mixed","selection lost on reset");
   await page.route("**/api/v1/library/browse/shelf",r=>r.fulfill({status:503,json:{error:{message:"稍后再试"}}}),{times:1});
   await click(id("pickApply"));
@@ -190,7 +190,7 @@ async page=>{
   check(await id("pickApply").isEnabled() && await page.evaluate(()=>window.removing.includes("1 项")),"cancel or scope");
   await page.evaluate(()=>{window.confirm=message=>message.includes("阅读位置会保留");});
   await click(id("pickApply"));
-  await click(button(id("books"),"清除筛选"));
+  await click(button(id("books"),"清除关键词"));
   await pickMore();
   check(await volume("青鸟").isDisabled(),"existing book selectable");
   await click(id("pickAll"));

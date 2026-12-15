@@ -198,8 +198,7 @@ body:has(#bookPanel[open]) { overflow:hidden; }
 #books .shelfCopy p { margin:4px 0 0; color:var(--muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .firstPicks { display:flex; gap:9px; flex-wrap:wrap; }
 .firstPicks button { min-height:44px; padding:8px 16px; }
-#books .noWorks { padding:30px 0; text-align:center; }
-#books .noWorks p { margin:0 0 12px; font-size:15px; }
+#books .noWorks { text-align:center; }
 #pickRow { display:flex; align-items:center; gap:8px; margin:-12px 0 10px; }
 #shelfCount { color:var(--muted); font-size:14px; margin-right:auto; }
 #pickRow button { border:0; background:transparent; min-height:42px; color:var(--accent); padding:0 7px; }
@@ -2245,18 +2244,79 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 .filterRow button[aria-pressed=true] { background:var(--soft); color:var(--accent); border-color:currentColor; font-weight:700; }
 #libraryAuthor { width:100%; max-width:100%; height:44px; }
 #bookFilters .filterActions {
-  display:flex; gap:12px; padding:18px 0 max(18px,env(safe-area-inset-bottom));
-  position:sticky; bottom:0; background:var(--surface);
+  display:flex; gap:12px; padding:10px 0 max(18px,env(safe-area-inset-bottom));
+  background:var(--surface);
 }
 #applyFilters { flex:1; min-height:46px; }
-#appliedFilters { display:flex; flex-wrap:wrap; gap:6px; margin:-6px 0 14px; }
-#appliedFilters button {
-  min-width:0; max-width:100%; border:0; border-radius:10px; background:var(--soft); color:var(--accent);
-  display:flex; align-items:center; padding:4px 10px; min-height:36px; gap:6px; font-size:14px;
+#bookFilters[open] { display:flex; flex-direction:column; overflow:hidden; }
+#filterBody {
+  min-height:0; overflow:auto; overscroll-behavior:contain; padding:2px 4px 8px; margin-inline:-4px;
 }
-#appliedFilters span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-#appliedFilters svg {
-  width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round;
+#bookFilters :is(.bookPanelHead,.filterActions) { flex:none; position:static; }
+#filterBody { scrollbar-width:thin; }
+#filterBody:focus-within { scroll-padding-block:6px; }
+#filterQuery {
+  display:flex; align-items:center; gap:10px; margin-top:12px; min-width:0; font-size:14px; color:var(--muted);
+}
+#filterQuery:has([hidden]) { display:none; }
+#filterQuery > span { flex:none; }
+#filterHint { color:var(--muted); font-size:14px; margin:0; padding-top:8px; line-height:1.45; }
+#filterKeyword[aria-pressed="false"] { background:transparent; outline:1px dashed var(--line); }
+#filterKeyword[aria-pressed="false"] span { text-decoration:line-through; }
+#bookFilters #resetFilters { padding-inline:10px; color:var(--accent); }
+#bookFilters #resetFilters:disabled { color:var(--muted); }
+#appliedFilters {
+  display:flex; gap:8px; align-items:flex-start; margin:-7px 0 12px;
+}
+#appliedFilters .filterTags { min-width:0; display:flex; flex-wrap:wrap; gap:4px; }
+#appliedFilters button,#filterKeyword {
+  min-width:0; max-width:100%; border:0; border-radius:10px; background:var(--soft); color:var(--accent);
+  display:flex; align-items:center; padding:4px 9px; min-height:40px; gap:5px; font-size:14px;
+}
+#appliedFilters .clearConditions {
+  flex:none; margin-left:auto; background:transparent; padding-inline:4px; font-weight:600;
+}
+#appliedFilters span,#filterKeyword span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#appliedFilters svg,#filterKeyword svg {
+  width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round;
+}
+#books .noWorks {
+  display:flex; align-items:center; flex-direction:column; padding:clamp(18px,7vh,74px) 0; gap:14px;
+}
+#books .noWorks > svg {
+  box-sizing:border-box; width:54px; height:54px; background:var(--soft); color:var(--accent); border-radius:50%;
+  fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; padding:14px;
+}
+#books .noWorks strong { display:block; font-size:18px; font-weight:650; color:var(--ink); }
+#books .noWorks p { margin:4px 0; color:var(--muted); font-size:14px; line-height:1.5; text-wrap:balance; }
+.searchActions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; }
+#books .searchActions button { min-height:44px; padding-inline:14px; }
+@media(max-width:390px) {
+  #appliedFilters { gap:4px; }
+  #appliedFilters button { font-size:13px; gap:3px; padding-inline:6px; }
+  #appliedFilters .clearConditions { padding-inline:2px; }
+  #books .searchActions button { padding-inline:10px; font-size:14px; }
+}
+@media(max-height:520px) {
+  #bookFilters { max-height:98dvh; }
+  #bookFilters .bookPanelHead { padding:0; }
+  #bookFilters :is(h3,label) { margin:8px 0 5px; }
+  #bookFilters .filterActions { padding:6px 0 max(6px,env(safe-area-inset-bottom)); }
+  #filterHint { font-size:13px; padding-top:4px; }
+  #books .noWorks { padding:6px 0; gap:4px; }
+  #books .noWorks > svg { display:none; }
+}
+@media(min-width:555px) and (max-height:520px) {
+  #bookFilters { width:min(94vw,720px); padding-inline:16px; }
+  #filterBody { display:grid; grid-template-columns:1fr 1.15fr; column-gap:18px; align-content:start; }
+  #filterQuery { grid-column:1/-1; margin-top:4px; }
+  #filterChoices { display:contents; }
+  #filterChoices > div,.authorChoice { min-width:0; }
+  .filterRow { gap:4px; }
+  #bookFilters :is(h3,label) { margin:5px 0 3px; font-size:13px; }
+  #bookFilters .bookPanelHead h2 { font-size:18px; }
+  #filterHint { margin:0 auto; }
+  #bookFilters .filterActions { padding-top:5px; }
 }
 #libraryView #refineBooks.refined { background:var(--soft); }
 #books .galleryTile .volumeResume.readAt {

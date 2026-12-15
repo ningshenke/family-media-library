@@ -70,8 +70,15 @@ async page=>{
     check((await results.innerText()).includes("第002话 · 第 2 页"),"not personal issue");
     await click(series);await pdf();
     check(await id("comicIssue").evaluate(b=>b.value)==="2","wrong issue");
-    await press("next");await pdf();
-    check(await id("comicIssue").evaluate(b=>b.value)==="3","wrong neighbor");
+    // Two files share the next number. Never choose the first copy implicitly.
+    await press("next");await visible(id("issueBrowser"));
+    const versions=id("issueBrowser").getByRole("button").filter({hasText:"第003话"});
+    check(await versions.count()===2 && await id("comicIssue").evaluate(b=>b.value)==="2","ambiguous neighbor");
+    const first=versions.filter({hasNotText:"下"});
+    check(await first.count()===1 && await versions.filter({hasText:"第003话 下"}).count()===1,
+      "cannot distinguish copies");
+    await click(first);await pdf();
+    check(await id("comicIssue").evaluate(b=>b.value)==="3","wrong chosen neighbor");
     await press("back");await visible(series);
     check((await results.innerText()).includes("第003话 · 第 1 页"),"stale series position");
     await click(series);await pdf();

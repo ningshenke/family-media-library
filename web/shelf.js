@@ -12,7 +12,7 @@ const personalShelf = (() => {
   }
   function init() {
     for (const btn of $("shelfFilter").querySelectorAll("button"))
-      btn.onclick = () => selectFilter(btn.dataset.status);
+      btn.onclick = () => selectFilter(filter === btn.dataset.status ? "" : btn.dataset.status);
     let touch = null;
     const strip = $("shelfFilter");
     strip.addEventListener(
@@ -211,6 +211,7 @@ const personalShelf = (() => {
     control,
     describe,
     percent,
+    status: () => filter,
     filtered: () => Boolean(filter || $("shelfGroup").value || $("shelfKind").value || $("shelfAuthor").value),
   };
 })();

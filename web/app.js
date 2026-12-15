@@ -242,7 +242,8 @@ function drawBooks(selected) {
   const eligible = personalShelf.arrange(library.filter(b => collection === "library" || b.onShelf));
   bookGallery.draw(grid,bookGallery.works(eligible,query),recent);
   if (!grid.childElementCount) {
-    room.empty(grid, query, collection === "shelf", recent);
+    bookGallery.noResults(grid,collection==="shelf",eligible,query);
+    if(!grid.childElementCount)room.empty(grid,collection==="shelf",recent);
   }
 }
 async function openBook(book, target = null) {
