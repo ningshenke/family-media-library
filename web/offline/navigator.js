@@ -429,10 +429,12 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     position={page,offset,length};
     display(page,offset,length);
     const next=page+1;
-    const end=available && !available(next) && (map.partial || next<map.count) ?
-      "已到下载范围末尾" : !map.partial && next>=map.count ? "已读至全书末尾" : "";
+    const heading=menu.soleHeading(page,raw);
+    const missing=available && !available(next) && (map.partial || next<map.count);
+    const end=missing ? (heading && !map.partial ? "已到下载范围末尾，联网后可下载后续" : "已到下载范围末尾") :
+      !map.partial && next>=map.count ? "已读至全书末尾" : "";
     const start=page>0 && available && !available(page-1)?"已到下载范围开头":"";
-    flow.update(page,raw,start,end,menu.titleAt);
+    flow.update(page,raw,start,end,menu.titleAt,heading);
   }
   function display(page,offset,length){
     const fraction=fractionAt(page,offset,length);
@@ -556,7 +558,7 @@ function positionReadingStart(){
 
 // Keep a line of context when there is also room for new text. When going
 // back across a server page boundary, show the last screen of that page.
-function stepReadingScreen(article,dir,entering=false){
+function stepReadingScreen(article,dir,entering=false,shown=0){
   const bounds=article.getBoundingClientRect(), height=readingHeight();
   const lines=readingLines(article);
   if(!lines.length)return false;
@@ -573,6 +575,12 @@ function stepReadingScreen(article,dir,entering=false){
   let target;
   if(entering){
     target=dir>0 ? 0 : endingAt(lines.length-1);
+    if(shown>0){
+      const next=lines.findIndex(line=>line.bottom-bounds.top>shown);
+      // The heading preview already showed the page start. Keep one
+      // familiar line even when only a short passage remains.
+      if(next>1)target=next-1;
+    }
   }else if(dir>0){
     const next=lines.findIndex(line=>line.bottom>height);
     if(next<0)return false;
@@ -1111,7 +1119,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     el("nextScreen").disabled=el("next").disabled &&
       (rect.bottom<=bottom || !readingLines(article).some(line=>line.bottom>bottom));
   }
-  new ResizeObserver(trackLine).observe(dock);
+  const chromeSize=new ResizeObserver(trackLine);
+  chromeSize.observe(dock);
   function preview(page,offset) {
     const chapter=chapterAt(toc,page,offset);
     const label=el("chapterPreview");
@@ -1238,6 +1247,9 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   function mount(chapters){
     toc=chapters;current=-1;reverse=false;
     textTools.mount();
+    // A late preview can put half a line under the dock without resizing
+    // either the article or dock. Measure again when it becomes visible.
+    chromeSize.observe(el("flowText"));
     if(!exitHome.parentNode){
       exitFocus.before(exitHome);
       dock.querySelector(".focusHeading").append(exitFocus);
@@ -1267,5 +1279,10 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     article.classList.remove("leadLine");
   }
   const titleAt=(page,offset)=>chapterAt(toc,page,offset)?.title;
-  return {mount,reset,dismiss,anchor,titleAt,startReading,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
+  function soleHeading(page,raw){
+    const chapter=chapterAt(toc,page);
+    return chapter?.page===page && !chapter.offset && !!raw.trim() &&
+      raw.trim()===chapter.title?.trim() && chapterAt(toc,page+1,Infinity)===chapter;
+  }
+  return {mount,reset,dismiss,anchor,titleAt,soleHeading,startReading,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
 }

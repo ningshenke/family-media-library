@@ -328,7 +328,15 @@ const readingGestures = (() => {
       }
     }
     const text=surface.id==="text" && root.dataset.readingTheme;
+    let shown;
     if(text){
+      const opening=dir>0 && document.querySelector(".chapterOpening #flowText:not([hidden])");
+      if(opening){
+        const dock=byId("readingDock");
+        const edge=dock.offsetHeight ? dock.getBoundingClientRect().top : innerHeight;
+        const rect=opening.getBoundingClientRect();
+        shown={text:opening.textContent,width:opening.clientWidth,height:Math.min(edge,rect.bottom)-rect.top};
+      }
       if(mode())hideTools();
       if(stepReadingScreen(surface,dir))return controls.checkpoint();
     }else{
@@ -345,7 +353,10 @@ const readingGestures = (() => {
     if(signal?.aborted)return;
     if(byId("reader").hidden || byId("editionDialog")?.open || !surface.getClientRects().length)return;
     if(text){
-      stepReadingScreen(surface,dir,true);
+      // Don't repeat a screenful of the chapter opening. If the layout
+      // or contents changed during the turn, err on the side of overlap.
+      const same=shown && surface.clientWidth===shown.width && surface.textContent===shown.text;
+      stepReadingScreen(surface,dir,true,same ? shown.height : 0);
       await controls.checkpoint();
     }else surface.scrollIntoView({block:dir>0?"start":"end"});
   }

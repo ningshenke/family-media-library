@@ -51,7 +51,7 @@ function mountTextFlow({run,go,peek,finish,continued}){
       side.item?.request.abort();
       side.item=null;
       side.box.hidden=side.preview.hidden=true;
-      side.box.classList.remove("boundary");
+      side.box.classList.remove("boundary","chapterOpening");
       side.preview.replaceChildren();
       side.jump.textContent=side.jump.title="";
       side.jump.disabled=true;
@@ -78,15 +78,19 @@ function mountTextFlow({run,go,peek,finish,continued}){
   }
   function display(known){
     clear();
-    if(!source || !toggle.checked)return;
-    const {page,start,end}=source;
-    prepare(before,page-1,start,known);
+    if(!source)return;
+    const {page,start,end,heading}=source;
+    if(toggle.checked)prepare(before,page-1,start,known);
+    else if(!heading)return;
+    // A storage page can contain just the chapter heading. Keep that page
+    // active until an actual turn, just like the opt-in scrolling preview.
+    after.box.classList.toggle("chapterOpening",heading && !end);
     prepare(after,page+1,end,known);
   }
-  function update(page,raw,start,end,titleAt){
+  function update(page,raw,start,end,titleAt,heading){
     const from=source;
     const item=[before.item,after.item].find(i=>i?.phase==="opening" && i.page===page);
-    source={page,raw,start,end,titleAt};
+    source={page,raw,start,end,titleAt,heading};
     // Reuse the outgoing page for a seamless reversal. A later turn still
     // reads the real page and checks it against the displayed copy.
     let known;
@@ -132,7 +136,7 @@ function mountTextFlow({run,go,peek,finish,continued}){
     typeset(preview);
     item.phase="ready";
     jump.disabled=false;
-    jump.textContent=(back?"回到第 ":"第 ")+(item.page+1)+" 页";
+    jump.textContent=!back && source.heading ? "进入正文" : (back?"回到第 ":"第 ")+(item.page+1)+" 页";
     jump.title=back?"回到上一页末段":"从这一页开始阅读";
   }
   async function load(item){

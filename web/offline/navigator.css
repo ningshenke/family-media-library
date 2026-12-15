@@ -82,6 +82,10 @@ html[data-reading-theme] #reader #readingFlow #flowText {
   white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); touch-action:pan-y pinch-zoom;
 }
 html[data-reading-theme] #reader:has(#flowText:not([hidden])) { padding-bottom:0; }
+html[data-reading-theme] #reader #text:has(+ .chapterOpening) { margin-bottom:0; }
+html[data-reading-theme] #reader .chapterOpening #flowText { margin-top:0; }
+#reader .chapterOpening #flowJump { gap:12px; font-size:13px; }
+#reader .chapterOpening #flowJump:enabled:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:4px; }
 html[data-reading-theme][data-reading-focus=page] #reader:has(#readingFlow:not([hidden])) #text {
   min-height:0; padding-bottom:0;
 }
