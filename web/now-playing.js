@@ -80,7 +80,9 @@ const nowPlaying = (() => {
       $("miniPlayer").querySelector(".soundBadge img[data-chapter]")?.remove();
     if(state?.source && state.source===old?.source && !state.failed)state.lyric=old.lyric;
     current = state;
-    $("miniQueue").hidden=!state?.music || !!state.native || !!state.failed;
+    listeningChapters.sync(state);
+    $("miniQueue").hidden=!state || !!state.failed || !!(state.native && !state.catalog);
+    if(state)control("miniQueue",state.music?"打开播放队列":"打开章节目录",false);
     soundLibrary.playback(state);
     familySearch.playback(state);
     if (!state) {
@@ -164,9 +166,10 @@ const nowPlaying = (() => {
   }
   function init(command) {
     musicStage.init();
+    listeningChapters.init();
     for(const [id,delta] of [["musicBack",-15000],["musicForward",15000]]) {
       $(id).onclick=()=>action(()=>{
-        if(current?.music && current.duration>0)
+        if(current && !current.native && current.duration>0)
           return command("seek",Math.max(0,Math.min(current.duration,current.position+delta)));
       });
     }
@@ -204,16 +207,158 @@ const nowPlaying = (() => {
       }
     }
     $("miniExpand").onclick = () => action(()=>command("expand"));
-    $("miniQueue").onclick = ()=>action(async()=>{
-      if(!current?.music || current.native || current.failed)return;
-      await command("expand");
-      $("musicStage").querySelector('[data-pane="tracks"]').click();
-      $("queueLocate").focus({preventScroll:true});
-    });
+    $("miniQueue").onclick = ()=>{
+      if(!current || current.failed || busy)return;
+      if(current.native)return command("catalog");
+      if(!current.music)return listeningChapters.open();
+      action(async()=>{
+        await command("expand");
+        $("musicStage").querySelector('[data-pane="tracks"]').click();
+        $("queueLocate").focus({preventScroll:true});
+      });
+    };
     $("audioClose").onclick = minimize;
     $("audioPlayer").addEventListener("close",sync);
   }
   return {init, render, expand, minimize, inStrip, matches, matchesTrack, updateHome, previewId, lyric};
+})();
+
+
+// The playback plan already owns the chapter order. Browse it without
+// asking for another grant or changing the live audio element on open.
+const listeningChapters=(()=>{
+  const limit=50;
+  let panel, trigger, rows, query, locate, count, prev, next, pageLabel;
+  let entries=[], matches=[], start=0, book=null, playing=-1;
+  function init(){
+    trigger=element("button");
+    trigger.id="listenChapters";
+    trigger.setAttribute("aria-haspopup","dialog");
+    trigger.onclick=open;
+    $("audioChapter").closest("label").after(trigger);
+    panel=element("dialog");
+    panel.id="chapterPicker";
+    panel.setAttribute("aria-labelledby","chapterPickName");
+    panel.innerHTML=`
+      <div class="chapterPickHead"><h2 id="chapterPickName">章节目录</h2>
+        <button type="button" aria-label="关闭目录"></button></div>
+      <div class="chapterPickFind">
+        <input type="search" aria-label="输入章名或序号" placeholder="章名或目录序号" autocomplete="off">
+        <button type="button">当前播放</button>
+      </div>
+      <p role="status"></p><div class="chapterPickRows"></div>
+      <div class="chapterPickPages"><button type="button">上一组</button><span></span>
+        <button type="button">下一组</button></div>`;
+    // On an older Android host the first open dialog receives Back.
+    $("audioPlayer").before(panel);
+    const close=panel.querySelector(".chapterPickHead button");
+    close.append(room.icon("close"));close.onclick=()=>panel.close();
+    close.autofocus=true;
+    query=panel.querySelector("input");
+    locate=panel.querySelector(".chapterPickFind button");
+    rows=panel.querySelector(".chapterPickRows");
+    count=panel.querySelector("[role=status]");
+    [prev,next]=panel.querySelectorAll(".chapterPickPages button");
+    pageLabel=panel.querySelector(".chapterPickPages span");
+    prev.onclick=()=>{start-=limit;draw();};
+    next.onclick=()=>{start+=limit;draw();};
+    locate.onclick=()=>{atCurrent();rows.querySelector("[aria-current]")?.focus({preventScroll:true});};
+    query.oninput=filter;
+    query.onkeydown=e=>{
+      if(e.key!=="Enter" || e.isComposing || e.keyCode===229)return;
+      e.preventDefault();
+      if(matches.length===1)pick(matches[0]);
+    };
+    panel.onclose=()=>{if(!panel.open)clear();};
+  }
+  function clear(){
+    book=null;entries=[];matches=[];start=0;
+    query.value="";rows.replaceChildren();count.textContent=pageLabel.textContent="";
+  }
+  function pick(index){
+    if(!panel.open || busy)return;
+    const select=$("audioChapter");
+    if(!book || entries[index]!==select.options[index])return;
+    panel.close();
+    if(index===playing)return;
+    select.selectedIndex=index;
+    select.dispatchEvent(new Event("change"));
+  }
+  function normalize(text){return text.normalize("NFKC").trim().toLocaleLowerCase();}
+  function filter(){
+    const term=normalize(query.value);
+    if(!term)return atCurrent();
+    const n=/^\d+$/.test(term)?Number(term):0;
+    matches=n>0 && n<=entries.length?[n-1]:entries.flatMap((option,i)=>
+      normalize(option.text).includes(term)?[i]:[]);
+    start=0;
+    draw();
+  }
+  function atCurrent(){
+    query.value="";
+    matches=entries.map((_,i)=>i);
+    start=Math.floor(playing/limit)*limit;
+    draw(true);
+  }
+  function mark(){
+    for(const button of rows.children){
+      if(Number(button.dataset.at)===playing){
+        button.setAttribute("aria-current","true");
+        button.lastElementChild.textContent="当前";
+      }else{
+        button.removeAttribute("aria-current");
+        button.lastElementChild.textContent="";
+      }
+    }
+  }
+  function draw(center=false){
+    const total=matches.length;
+    const page=matches.slice(start,start+limit);
+    rows.replaceChildren(...page.map(index=>{
+      const item=element("button");
+      item.dataset.at=String(index);
+      item.append(element("span",String(index+1)),element("strong",entries[index].text),element("small"));
+      item.onclick=()=>pick(index);
+      return item;
+    }));
+    count.textContent=!total?"没有匹配的章节":normalize(query.value)?"找到 "+total+" 章":"共 "+total+" 章";
+    prev.parentElement.hidden=total<=limit;
+    prev.disabled=start===0;next.disabled=start+limit>=total;
+    pageLabel.textContent=total?(start+1)+" – "+(start+page.length):"";
+    mark();
+    rows.scrollTop=0;
+    if(center)rows.querySelector("[aria-current]")?.scrollIntoView({block:"center"});
+  }
+  function open(){
+    if(trigger.hidden || trigger.disabled || panel.open || busy)return;
+    entries=Array.from($("audioChapter").options);
+    if(!entries[playing])return clear();
+    book=entries[0];
+    panel.showModal();
+    atCurrent();
+  }
+  function sync(state){
+    const visible=!!state && !state.music && !state.native;
+    trigger.hidden=!visible;
+    trigger.disabled=!visible || !!state.failed || !state.parts;
+    const index=visible?state.part-1:-1;
+    if(visible && (index!==playing || trigger.dataset.total!==String(state.parts))){
+      trigger.dataset.total=String(state.parts);
+      trigger.replaceChildren(element("span","目录"),element("span",state.part+"/"+state.parts));
+      trigger.classList.toggle("manyChapters",state.parts>999);
+      trigger.setAttribute("aria-label","打开章节目录，第 "+state.part+" 项，共 "+state.parts+" 项");
+    }
+    if(panel.open){
+      if(trigger.disabled || book!==$("audioChapter").options[0]){
+        panel.close();clear();
+      }else if(index!==playing){
+        playing=index;
+        mark();
+      }
+    }
+    playing=index;
+  }
+  return {init,open,sync};
 })();
 
 // Only the active track owns artwork and lyrics. Changing tabs never reloads it.

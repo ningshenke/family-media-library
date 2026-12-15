@@ -173,6 +173,9 @@ class ReadingActivity : Activity() {
                         val snapshot = ListeningService.mini(grant, action, artFor)
                         if (action == "expand" && snapshot != null) {
                             startActivity(Intent(this@ReadingActivity, ListeningActivity::class.java))
+                        } else if (action == "catalog" && snapshot?.optBoolean("catalog") == true) {
+                            startActivity(Intent(this@ReadingActivity, ListeningActivity::class.java)
+                                .putExtra("catalogItem", snapshot.getString("chapter")))
                         }
                         val reply = org.json.JSONObject().put("type", "mini")
                             .put("generation", command.optLong("generation"))

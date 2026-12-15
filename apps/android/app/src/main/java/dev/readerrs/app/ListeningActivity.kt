@@ -141,6 +141,12 @@ class ListeningActivity : Activity() {
             // Return to the authenticated room when Android recreates a dead player's activity.
             if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java))
             finish()
+        } else {
+            // Only open the list for the live item that the mini player saw.
+            // Rotation and a later ordinary expand must not reopen the dialog.
+            val item = source.getStringExtra("catalogItem") ?: return
+            source.removeExtra("catalogItem")
+            if (controller?.currentMediaItem?.mediaId == item) chooseItem()
         }
     }
 

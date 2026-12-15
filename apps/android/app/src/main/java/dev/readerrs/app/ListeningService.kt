@@ -506,6 +506,7 @@ class ListeningService : MediaSessionService() {
                 .put("art", preview)
                 .put("part", player.currentMediaItemIndex + 1)
                 .put("parts", player.mediaItemCount)
+                .put("catalog", true)
                 .put("queue", grant.queue)
                 .put("work", player.currentMediaItem?.localConfiguration?.tag as? String)
                 .put("music", meta.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC)

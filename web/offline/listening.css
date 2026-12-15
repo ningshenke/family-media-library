@@ -2,7 +2,7 @@
 .soundBadge:has(img) { overflow:hidden; border-radius:10px; }
 .soundBadge:has(img) svg,.musicCover:has(img) .recordSleeve { display:none; }
 .soundBadge img,.musicCover img { width:100%; height:100%; object-fit:cover; position:absolute; inset:0; }
-#audioPlayer:not([data-kind=music]) :is(#musicBack,#musicForward) { display:none; }
+#audioPlayer:not([data-kind]) :is(#musicBack,#musicForward) { display:none; }
 #audioPlayer[data-kind=music] {
   max-width:100vw; container-type:inline-size;
   padding:14px clamp(24px,4vw,42px) 18px; border-radius:26px; overscroll-behavior:contain;
@@ -151,8 +151,7 @@ listening-lyrics button.resumeLyrics {
   #musicQuick { gap:0; }
 }
 
-#audioPlayer:not([data-kind=music]) #audioOptions,
-#audioPlayer[data-kind=music]:has(#audioOptions[aria-expanded=false]) :is(#audioJump,.soundVolume) { display:none; }
+#audioPlayer:has(#audioOptions[aria-expanded=false]) :is(#audioJump,.soundVolume) { display:none; }
 #audioPlayer[data-kind=music] .soundChoices { align-items:end; padding-bottom:12px; }
 #audioPlayer[data-kind=music] .soundChoices > label {
   display:grid; flex:1; gap:0;
@@ -214,7 +213,18 @@ listening-lyrics button.resumeLyrics {
 #miniPlayer #miniOrder { flex:none; color:#c4ddd8; font-size:12px; font-variant-numeric:tabular-nums; }
 #miniOrder:empty { display:none; }
 #miniPlayer #miniQueue svg { width:24px; height:24px; stroke:currentColor; fill:none; stroke-width:1.9; stroke-linecap:round; }
-@media(max-width:570px) { #miniQueue { display:none; } }
+@media(max-width:570px) {
+  #miniPlayer #miniQueue { width:40px; }
+  #miniPlayer #miniQueue svg { width:22px; height:22px; }
+}
+@media(max-width:410px) {
+  #miniPlayer:has(#miniQueue:not([hidden])) #miniExpand { gap:6px; }
+  #miniPlayer:has(#miniQueue:not([hidden])) .soundBadge { width:32px; height:32px; }
+  #miniPlayer:has(#miniQueue:not([hidden])) :is(#miniNext,#miniPrev) { width:38px; }
+}
+@media(max-width:353px) {
+  #miniPlayer:has(#miniQueue:not([hidden])) #miniOrder { display:none; }
+}
 #audioPlayer[data-kind=music] {
   background:radial-gradient(ellipse at 5% 0%,var(--albumTone,#accfc366),transparent 71%),
     radial-gradient(ellipse at 100% 56%,var(--albumGlow,#edc7912e),transparent 65%),var(--faint,#fbfaf5);
@@ -340,4 +350,94 @@ listening-lyrics button.resumeLyrics {
   #audioPlayer[data-kind=music] .soundTransport { justify-content:space-between; gap:0; }
   #musicWords .lyricLines button { grid-template-columns:33px minmax(0,1fr); }
   #musicStage #queuePane { min-height:130px; }
+}
+
+/* Spoken books use a compact transport both in the library and in a dialog. */
+#audioPlayer[data-kind=book] {
+  container-type:inline-size; background:linear-gradient(150deg,var(--fog) 0%,var(--surface) 44%);
+  padding:20px; border-radius:22px; overscroll-behavior:contain;
+}
+#audioPlayer[data-kind=book] .soundHeading { align-items:center; gap:14px; }
+#audioPlayer[data-kind=book] .soundHeading .soundBadge {
+  width:56px; height:72px; border-radius:5px 10px 10px 5px; box-shadow:0 5px 10px #0a201828;
+}
+#audioPlayer[data-kind=book] .soundInfo { min-width:0; }
+#audioPlayer[data-kind=book] :is(#audioTitle,#audioArtist,#audioTrack) {
+  overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+}
+#audioPlayer[data-kind=book] .soundHeading p:empty { display:none; }
+#audioPlayer[data-kind=book] #audioTrack { font:700 clamp(19px,5.6cqw,24px)/1.35 var(--serif); }
+#audioPlayer[data-kind=book] #audioTitle { font-size:14px; margin-bottom:3px; }
+#audioPlayer[data-kind=book] #audioClose { background:transparent; padding-inline:5px; min-height:44px; }
+#audioPlayer[data-kind=book] .soundTimeline { margin:9px 0 0; gap:9px; }
+#audioPlayer[data-kind=book] .soundTransport { gap:clamp(1px,4.4cqw,28px); margin:0 0 13px; }
+#audioPlayer[data-kind=book] .soundTransport button:not(#audioToggle) { background:transparent; }
+#audioPlayer[data-kind=book] .soundTransport #audioToggle { width:58px; height:58px; box-shadow:0 4px 12px #17413028; }
+#audioPlayer[data-kind=book] .soundTransport :is(#musicBack,#musicForward) svg { width:30px; height:30px; }
+#audioPlayer[data-kind=book] .soundChoices { display:grid; grid-template-columns:1.1fr .9fr 1.15fr; gap:8px; }
+#audioPlayer[data-kind=book] .soundChoices label:first-child { display:none; }
+#audioPlayer[data-kind=book] .soundChoices label span { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+#audioPlayer[data-kind=book] .soundChoices :is(button,select) {
+  padding:5px; min-height:44px; min-width:0; font-size:14px; border:0; border-radius:12px;
+  color:var(--accent); background:var(--tint,#e8efeb); text-align:center;
+}
+#audioPlayer[data-kind=book] #audioOptions[aria-expanded=true] { color:white; background:var(--solid,var(--studio)); }
+#listenChapters { display:flex; align-items:center; justify-content:center; gap:6px; font-variant-numeric:tabular-nums; }
+#listenChapters span { white-space:nowrap; }
+#listenChapters span+span { font-size:12px; }
+#listenChapters.manyChapters { flex-direction:column; line-height:1.15; gap:3px; }
+#audioPlayer[data-kind=book] .soundActions { padding:7px 0 0; margin-top:14px; }
+#audioPlayer[data-kind=book] .soundActions :is(summary,#audioStop) { min-height:44px; font-size:14px; }
+#audioPlayer[data-kind=book] #audioMessage:empty { display:none; }
+@media(max-width:550px),(max-height:470px) {
+  #audioPlayer[data-kind=book] { padding:15px 14px 9px; }
+}
+@container (max-width:330px) {
+  #audioPlayer[data-kind=book] .soundTransport { gap:5px; }
+  #audioPlayer[data-kind=book] .soundChoices { gap:5px; }
+  #audioPlayer[data-kind=book] .soundChoices :is(button,select) { font-size:13px; padding-inline:2px; }
+  #listenChapters { gap:3px; }
+  #listenChapters span+span { font-size:11px; }
+  #audioPlayer[data-kind=book] .soundHeading { gap:9px; }
+  #audioPlayer[data-kind=book] .soundHeading .soundBadge { width:44px; height:58px; }
+}
+@media(max-height:470px) {
+  #audioPlayer[data-kind=book] .soundHeading .soundBadge { width:41px; height:52px; }
+  #audioPlayer[data-kind=book] .soundTimeline { margin-top:0; }
+  #audioPlayer[data-kind=book] .soundTransport { margin-bottom:7px; }
+  #audioPlayer[data-kind=book] .soundTransport #audioToggle { width:46px; height:46px; }
+  #audioPlayer[data-kind=book] .soundActions { margin-top:8px; padding-top:0; }
+}
+#chapterPicker {
+  width:min(480px,96vw); max-height:90dvh; border:none; border-radius:22px;
+  color:var(--ink); background:var(--surface); padding:16px 18px;
+}
+#chapterPicker::backdrop { background:#0615139e; }
+body:has(#chapterPicker[open]) { overflow:hidden; }
+#chapterPicker[open] { display:flex; flex-direction:column; gap:8px; }
+#chapterPicker :is(.chapterPickHead,.chapterPickFind,.chapterPickPages) {
+  display:flex; flex:none; gap:8px; justify-content:space-between; align-items:center;
+}
+#chapterPicker h2 { font:650 21px/1.3 var(--serif); margin:0; }
+#chapterPicker button { flex:none; min-height:44px; background:var(--soft); color:var(--accent); border:none; }
+#chapterPicker .chapterPickHead button { width:44px; background:none; padding:0; }
+#chapterPicker button svg { width:20px; height:20px; stroke:currentColor; stroke-width:2; fill:none; stroke-linecap:round; }
+#chapterPicker input { width:0; flex:1; min-width:0; font-size:16px; min-height:44px; }
+#chapterPicker p { margin:0; font-size:13px; color:var(--muted); }
+.chapterPickRows { overflow-y:auto; overscroll-behavior:contain; min-height:0; flex:1 1 auto; max-height:52dvh; }
+#chapterPicker .chapterPickRows button {
+  width:100%; display:grid; grid-template-columns:minmax(30px,auto) 1fr auto; gap:10px;
+  min-height:50px; text-align:left; margin:0; padding:9px; color:var(--ink); background:none;
+}
+.chapterPickRows button span { font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted); text-align:center; }
+.chapterPickRows strong { font-size:15px; line-height:1.5; font-weight:500; overflow-wrap:anywhere; }
+#chapterPicker .chapterPickRows button[aria-current],#chapterPicker .chapterPickRows button:hover { color:var(--accent); background:var(--soft); }
+#chapterPicker .chapterPickRows button[aria-current] strong { font-weight:700; }
+.chapterPickRows button:focus-visible { outline-offset:-3px; }
+.chapterPickPages span { font-size:13px; color:var(--muted); }
+@media(max-width:550px) {
+  #chapterPicker { margin:auto auto 0; height:min(75dvh,620px); width:100%; max-width:100%; border-radius:22px 22px 0 0; padding:12px 16px max(14px,env(safe-area-inset-bottom)); }
+}
+@media(max-height:430px) {
+  #chapterPicker[open] { height:98dvh; max-height:98dvh; gap:4px; padding-block:6px; }
 }
