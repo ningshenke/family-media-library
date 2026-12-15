@@ -80,7 +80,8 @@ async page=>{
   await click(el("closeBookPanel"));
   await click(work.locator(".volumeResume"));
   await page.locator('#stripPages [data-issue="7"][data-page="2"]').waitFor({timeout:5000});
-  await click(el("stripBack"));await library();await click(filter("reading"));
+  await click(el("stripBack"));await library();
+  check(await filter("reading").getAttribute("aria-pressed")==="true","lost reading filter on return");
   await el("search").fill("第008话");
   check(await el("books").locator(".empty").count()===1,"unread search match");
   await el("search").fill("第007话");

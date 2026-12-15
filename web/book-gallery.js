@@ -4,7 +4,7 @@
 // the underlying book IDs, including when the query matches just one issue.
 const bookGallery=(()=>{
   const names=new Intl.Collator("zh-CN",{numeric:true,sensitivity:"base"});
-  let kind="all",compact=localStorage.getItem("reader.libraryView")==="list";
+  let compact=localStorage.getItem("reader.libraryView")==="list";
   let releaseCover, pending, preview=null, expanded=false;
   const pageOf=b=>(b.displayPage ?? b.page ?? 0)+1;
   const issueOf=w=>w.group ? {group:w.group,index:w.recent.index} : null;
@@ -30,7 +30,14 @@ const bookGallery=(()=>{
     $("shelfPage").replaceChildren();
     $("shelfPage").removeAttribute("aria-label");
     $("expandShelf").replaceChildren();
-    kind="all";
+    allKinds();
+    $("bookFilters").close();
+    $("appliedFilters").replaceChildren();
+    $("libraryAuthor").replaceChildren();
+    $("refineBooks").classList.remove("refined");
+    $("applyFilters").textContent="";
+    $("applyFilters").onclick=$("resetFilters").onclick=$("libraryAuthor").onchange=null;
+    $("filterChoices").replaceChildren();
     $("libraryOrder").value="title";
     $("libraryCount").textContent="";
     $("search").value="";
@@ -38,6 +45,7 @@ const bookGallery=(()=>{
   function visibility() {
     const hidden=collection!=="library" || $("books").hidden;
     $("libraryCount").hidden=$("libraryKinds").hidden=$("libraryView").hidden=hidden;
+    $("appliedFilters").hidden=$("books").hidden || !$("appliedFilters").childElementCount;
     $("collection").classList.toggle("galleryMode",!hidden);
     $("collection").classList.toggle("personal",collection==="shelf");
     familySearch.bookScope();
@@ -66,6 +74,7 @@ const bookGallery=(()=>{
     };
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
     $("closeBookPanel").onclick=close;
+    $("refineBooks").onclick=refine;
     $("libraryOrder").onchange=drawBooks;
     $("bookDensity").onclick=()=>{
       compact=!compact;
@@ -73,7 +82,10 @@ const bookGallery=(()=>{
       drawBooks();
     };
     for (const tab of $("libraryKinds").children) tab.onclick=()=>{
-      kind=tab.dataset.kind;
+      const key=tab.dataset.kind;
+      if(key==="all")allKinds();
+      else if(key==="reading")filters.status=filters.status==="reading" ? "" : "reading";
+      else filters.kind=filters.kind===key ? "" : key;
       drawBooks();
     };
   }
@@ -170,6 +182,11 @@ const bookGallery=(()=>{
     return book.imageY==null ? (book.shelf?.progress ?? (pageOf(book)-1)/book.pages) :
       (book.page+book.imageY/10000)/book.pages;
   }
+  function percentage(w) {
+    const p=progress(w);
+    if(p==null || w.group && w.recent.number==null)return "";
+    return p>0 && p<0.01 ? "<1%" : Math.floor(p*100)+"%";
+  }
   function position(w) {
     if (w.book.page==null) return "";
     if (w.group) return w.recent.label+" · 第 "+pageOf(w.book)+" 页";
@@ -190,7 +207,7 @@ const bookGallery=(()=>{
       const subset=w.subset.filter(c=>c.number!==null).length;
       const limited=w.group.chapters.length!==w.subset.length;
       const label=collection==="shelf" && !$("search").value && !personalShelf.filtered() ? "在架 " :
-        collection==="library" && kind==="reading" && !$("search").value ? "在读 " : "匹配 ";
+        collection==="library" && filters.status==="reading" && !$("search").value ? "在读 " : "匹配 ";
       return limited ? (subset ? label+subset+" / "+count+" 话" : "封面") : "漫画合集 · "+count+" 话";
     }
     const {book}=w;
@@ -302,7 +319,8 @@ const bookGallery=(()=>{
     if (w.duplicate) description.append(element("small",group.folder,"volumePath"));
     const where=position(w);
     if (where) {
-      const state=element("p",where,"volumePosition");
+      const percent=percentage(w);
+      const state=element("p",where+(compactView() && percent && !solo ? " · "+percent : ""),"volumePosition");
       state.title=where;
       description.append(state);
     }
@@ -332,7 +350,7 @@ const bookGallery=(()=>{
         const p=progress(w);
         if (p!=null) {
           const summary=element("div","","seriesProgress");
-          summary.append(meter(w),element("span",Math.round(p*100)+"%"));
+          summary.append(meter(w),element("span",percentage(w)));
           description.append(summary);
         }
       }
@@ -355,14 +373,14 @@ const bookGallery=(()=>{
         main.classList.add("volumeResume");
         main.title=where || title;
         main.setAttribute("aria-label",main.textContent);
-        const percent=Math.round(progress(w)*100);
-        const place=where ? percent+"%" : book.pages+" 页";
+        const percent=percentage(w);
+        const place=where ? percent : book.pages+" 页";
         const stat=element("span",place,"volumeStat");
         stat.title=where || place;
         if(familySearch.fullShelf()){
           const status=book.shelf?.effective;
           const label=status==="finished" ? "已读" : where ? "续读" : readingMarkLabels[status] || format(book);
-          const progressLabel=where && !percent ? "第 "+pageOf(book)+" 页" : place;
+          const progressLabel=where && percent==="0%" ? "第 "+pageOf(book)+" 页" : place;
           main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+progressLabel);
           main.textContent=label;
           stat.textContent=progressLabel;
@@ -375,13 +393,15 @@ const bookGallery=(()=>{
           info.hidden=familySearch.fullShelf() || !info.textContent || book.shelf?.effective==="reading" && !!where;
         }
       }else if (where) {
-        const label=recent?.number!=null ? "续读第 "+recent.number+" 话" : "续读第 "+pageOf(book)+" 页";
-        const resume=button(label,()=>read(w),"volumeResume");
-        resume.append(room.icon("right"));
-        resume.title=where;
-        resume.setAttribute("aria-label",title+"，"+label);
+        const label=group ? recent.number!=null ? "第 "+recent.number+" 话" : "封面" : "第 "+pageOf(book)+" 页";
+        const resume=button("",()=>read(w),"volumeResume readAt");
+        const percent=percentage(w);
+        resume.append(element("span",label),element("span",percent,"readPercent"),room.icon("right"));
+        resume.title="续读 · "+where+(percent ? " · "+percent : "");
+        resume.setAttribute("aria-label",title+"，"+resume.title);
         description.querySelector(".volumePosition").replaceWith(resume);
-        if (group && subset.length===group.chapters.length) info.hidden=true;
+        if (group ? subset.length===group.chapters.length : !book.metadata?.author && !["finished","want"].includes(book.shelf?.effective))
+          info.hidden=true;
       }
       if (group && !info.hidden && subset.length===group.chapters.length)
         info.textContent="共 "+group.chapters.filter(c=>c.number!=null).length+" 话";
@@ -389,7 +409,7 @@ const bookGallery=(()=>{
     if (!same) {
       card.releaseCover=bookCovers.mount(cover,w.cover,title,main,group?.previewPdf);
       if (!solo) cover.append(meter(w));
-      const type=element("span",group ? "合集" : format(book),"volumeFormat");
+      const type=element("span",group ? group.chapters.filter(c=>c.number!=null).length+" 话" : format(book),"volumeFormat");
       cover.append(type);
       if (collection==="library" && (group ? subset.some(c=>c.book.onShelf) : book.onShelf)) {
         const badge=element("span","","onMyShelf");
@@ -398,6 +418,8 @@ const bookGallery=(()=>{
         cover.append(badge);
       } else if(collection==="library" && !compactView()){
         const save=button("",async()=>{
+          if(group && subset.length!==group.chapters.length)
+            return shelfSelection.issues(title,subset,recent);
           if(group)return room.saveSeries(group,recent);
           const account=token;
           await api("/books/"+book.id+"/shelf","PUT",{on:true});
@@ -509,13 +531,12 @@ const bookGallery=(()=>{
     visibility();
     const shelf=collection==="shelf";
     const sort=shelf ? $("shelfSort").value : $("libraryOrder").value;
-    for (const tab of $("libraryKinds").children) tab.setAttribute("aria-pressed",String(tab.dataset.kind===kind));
+    showFilters(shelf);
     if (!shelf) {
       grid.classList.toggle("compactShelf",compact);
       const label=compact ? "封面" : "列表";
       $("bookDensity").replaceChildren(room.icon(compact?"grid":"list"),element("span",label));
       $("bookDensity").setAttribute("aria-label","切换到"+label);
-      if (kind!=="all" && kind!=="reading") works=works.filter(w=>w.kind===kind);
     }
     const byTitle=(a,b)=>names.compare(a.title,b.title) || a.position-b.position;
     const author=w=>w.book.metadata?.author || "";
@@ -545,18 +566,19 @@ const bookGallery=(()=>{
       const solo=!shelf && works.length===1 && work.group && work.subset.some(c=>c.number!=null);
       // On the reading tab the shortcut should open the current chapter,
       // but the directory should also let readers advance to unread ones.
-      const browse=work.group && !shelf && kind==="reading" && !shelfSelection.active && !$("search").value.trim()
+      const browse=work.group && !shelf && filters.status==="reading" && !filters.author && !filters.member &&
+        !shelfSelection.active && !$("search").value.trim()
         ? {...work,subset:work.group.chapters} : work;
       grid.append(tile(browse,current && (works.length===1 || compactView()),solo));
       if (solo) grid.append(issueIndex(browse));
     }
     layoutShelf(true);
     if (shelfSelection.active) shelfSelection.update();
-    if (!works.length && !shelf && kind!=="all") {
+    if (!works.length && !shelf && Object.values(filters).some(Boolean)) {
       const box=element("div","","empty");
-      const emptyReading=kind==="reading" && !$("search").value.trim();
-      box.append(element("p",emptyReading?"还没有在读的作品。开始阅读后可以在这里找到它，无需加入书架。":"此分类中没有匹配的作品。"),
-        button("查看全部分类",()=>{kind="all";drawBooks();}));
+      const emptyReading=filters.status==="reading" && !filters.kind && !filters.member && !filters.author && !$("search").value.trim();
+      box.append(element("p",emptyReading?"还没有在读的作品。开始阅读后可以在这里找到它，无需加入书架。":"没有符合这些条件的作品。"),
+        button("查看全部分类",()=>{allKinds();drawBooks();}));
       grid.append(box);
     }
   }
@@ -712,16 +734,115 @@ const bookGallery=(()=>{
     panel.scrollTop=0;
   }
 
-  function works(eligible,query) {
-    // Filter before grouping, so a later finished chapter cannot win over
-    // the most recent one still in progress, or be selected in a batch.
-    if (collection==="library" && kind==="reading") {
-      eligible=eligible.filter(b=>b.shelf?.mark==="reading" ||
-        b.page!=null && b.shelf?.mark!=="finished" && b.shelf?.effective!=="finished");
-    }
-    return comicSeries.works(eligible,query);
+  const choices=[
+    ["kind","作品类型",{"":"不限",text:"文字",comic:"漫画",pdf:"PDF"}],
+    ["status","阅读状态",{"":"不限",reading:"在读",new:"未读",want:"想读",finished:"已读"}],
+    ["member","我的书架",{"":"不限",on:"已在架",off:"未入架"}],
+  ];
+  const defaults=()=>({kind:"",status:"",member:"",author:""});
+  let filters=defaults();
+  function allKinds(){filters=defaults();}
+  function authors(select,books,current) {
+    const list=new Set(books.map(b=>b.metadata?.author).filter(Boolean));
+    const options=document.createDocumentFragment();
+    options.append(new Option("全部作者",""));
+    for(const name of [...list].sort(names.compare)) options.append(new Option(name,name));
+    select.replaceChildren(options);
+    select.value=list.has(current) ? current : "";
   }
-  return {draw,works,init,reset,close,visibility,batch,details,rememberShelf,restoreShelf,fold(){expanded=false;anchor=shelfSpot=null;},allKinds(){kind="all";}};
+  function matching(books,query,{kind,status,member,author}){
+    // Match actual files before forming series. A PDF grouped into a comic
+    // belongs in the comic category, so only type is tested on the work.
+    const candidates=!member && !author && !status ? books : books.filter(b=>{
+      if(member && (member==="on")!==b.onShelf)return false;
+      if(author && b.metadata?.author!==author)return false;
+      if(status==="want")return b.shelf?.effective==="want";
+      return !status || comicReadingState(b.shelf,b.page)===status;
+    });
+    const found=comicSeries.works(candidates,query);
+    return kind ? found.filter(w=>w.kind===kind) : found;
+  }
+  function refine(){
+    const dialog=$("bookFilters"),options=$("filterChoices"),author=$("libraryAuthor");
+    const apply=$("applyFilters");
+    const draft={...filters};
+    authors(author,library,draft.author);
+    options.replaceChildren();
+    function update(){
+      draft.author=author.value;
+      for(const option of options.querySelectorAll("button"))
+        option.setAttribute("aria-pressed",String(draft[option.name]===option.value));
+      const count=matching(library,$("search").value.trim().toLocaleLowerCase(),draft).length;
+      apply.textContent=count ? "查看 "+count+" 部作品" : "没有匹配的作品";
+      apply.disabled=!count;
+    }
+    for(const [key,label,values] of choices){
+      const row=element("div","","filterRow");
+      row.setAttribute("role","group");
+      row.setAttribute("aria-label",label);
+      for(const [value,name] of Object.entries(values)){
+        const item=element("button",name);
+        item.name=key;
+        item.value=value;
+        item.onclick=()=>{draft[key]=value;update();};
+        row.append(item);
+      }
+      options.append(element("h3",label),row);
+    }
+    author.onchange=update;
+    $("resetFilters").onclick=()=>{
+      Object.assign(draft,defaults());
+      author.value="";
+      update();
+    };
+    $("cancelFilters").onclick=()=>dialog.close();
+    apply.onclick=()=>{
+      filters=draft;
+      dialog.close();
+      drawBooks();
+    };
+    update();
+    dialog.showModal();
+  }
+  function showFilters(shelf){
+    const bar=$("appliedFilters");
+    bar.replaceChildren();
+    function chip(label,remove){
+      const clear=element("button","");
+      clear.setAttribute("aria-label","取消筛选，"+label);
+      clear.append(element("span",label),room.icon("close"));
+      clear.onclick=()=>{remove();drawBooks();};
+      bar.append(clear);
+    }
+    if(shelf){
+      for(const field of ["shelfKind","shelfAuthor","shelfGroup"]){
+        const control=$(field);
+        if(control.value)chip(control.selectedOptions[0].text,()=>{control.value="";});
+      }
+    }else{
+      const active=Object.values(filters).some(Boolean);
+      for (const tab of $("libraryKinds").children){
+        const key=tab.dataset.kind;
+        const pressed=key==="all" ? !active : key==="reading" ? filters.status==="reading" : filters.kind===key;
+        tab.setAttribute("aria-pressed",String(pressed));
+      }
+      for(const [key,,values] of choices){
+        if(!filters[key] || key==="kind" || filters[key]==="reading")continue;
+        chip(values[filters[key]],()=>{filters[key]="";});
+      }
+      if(filters.author)chip(filters.author,()=>{filters.author="";});
+      $("refineBooks").classList.toggle("refined",!!bar.childElementCount);
+    }
+    bar.hidden=!bar.childElementCount || $("books").hidden;
+  }
+  function works(eligible,query) {
+    if(collection==="library")return matching(eligible,query,filters);
+    const selected=$("shelfKind").value;
+    const found=comicSeries.works(eligible,query);
+    return selected ? found.filter(w=>w.kind===selected) : found;
+  }
+  return {draw,works,init,reset,close,visibility,batch,details,rememberShelf,restoreShelf,authors,allKinds,
+    fold(){expanded=false;anchor=shelfSpot=null;}};
 })();
 
 // Selection belongs to this account and collection. Filters only change

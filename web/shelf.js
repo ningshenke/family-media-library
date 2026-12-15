@@ -47,7 +47,8 @@ const personalShelf = (() => {
       },
       { passive: true },
     );
-    $("shelfGroup").onchange = drawBooks;
+    for (const field of ["shelfGroup", "shelfKind", "shelfAuthor"])
+      $(field).onchange = () => drawBooks();
     $("shelfSort").onchange = $("shelfOrder").onchange = () => {
       bookGallery.fold();
       drawBooks(library.find(b => b.id === $("lastReading").dataset.book));
@@ -83,13 +84,14 @@ const personalShelf = (() => {
   }
   function clearFilters() {
     filter = "";
-    $("shelfGroup").value = "";
+    $("shelfGroup").value = $("shelfKind").value = $("shelfAuthor").value = "";
     for (const btn of $("shelfFilter").querySelectorAll("button"))
       btn.setAttribute("aria-pressed", String(!btn.dataset.status));
   }
   function reset() {
     clearFilters();
     groupedLibrary = null;
+    $("shelfAuthor").replaceChildren(new Option("全部作者", ""));
     $("shelfGroup").replaceChildren(new Option("全部分组", ""));
     $("shelfSort").value = "added";
     $("shelfOrder").value = "default";
@@ -105,6 +107,7 @@ const personalShelf = (() => {
     const group = $("shelfGroup");
     if (groupedLibrary !== library) {
       groupedLibrary = library;
+      bookGallery.authors($("shelfAuthor"), books, $("shelfAuthor").value);
       const selected = group.value;
       const series = new Set(),
         tags = new Set();
@@ -133,6 +136,7 @@ const personalShelf = (() => {
       collator.compare(a.title, b.title) || a.id.localeCompare(b.id);
     return books
       .filter((b) => !filter || b.shelf?.effective === filter)
+      .filter((b) => !$("shelfAuthor").value || b.metadata?.author === $("shelfAuthor").value)
       .filter(
         (b) =>
           !group.value ||
@@ -195,6 +199,6 @@ const personalShelf = (() => {
     arrange,
     control,
     describe,
-    filtered: () => Boolean(filter || $("shelfGroup").value),
+    filtered: () => Boolean(filter || $("shelfGroup").value || $("shelfKind").value || $("shelfAuthor").value),
   };
 })();

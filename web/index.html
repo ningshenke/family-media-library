@@ -412,6 +412,7 @@
               <option value="added">最近入库</option><option value="author">按作者</option>
             </select>
           </label>
+          <button id="refineBooks" data-icon="sliders" aria-label="筛选书库" title="筛选书库" aria-haspopup="dialog">筛选</button>
           <button id="bookDensity" data-icon="grid" aria-label="切换到列表">列表</button>
         </div>
         <section id="shelfControls" hidden aria-label="书架筛选与排序">
@@ -423,11 +424,27 @@
           <div>
           <label>排序 <select id="shelfSort"><option value="added">加入书架时间</option><option value="read">最近阅读</option><option value="title">书名</option><option value="author">作者</option></select></label>
           <label>顺序 <select id="shelfOrder"><option value="default">默认顺序</option><option value="desc">降序</option><option value="asc">升序</option></select></label>
+          <label>类型 <select id="shelfKind"><option value="">全部类型</option><option value="text">文字</option><option value="comic">漫画</option><option value="pdf">PDF</option></select></label>
+          <label>作者 <select id="shelfAuthor"><option value="">全部作者</option></select></label>
           <label>分组 <select id="shelfGroup"><option value="">全部分组</option></select></label>
           <label>显示 <select id="shelfDensity"><option value="normal">标准封面</option><option value="large">大封面</option><option value="compact">紧凑列表</option></select></label>
           </div></details>
         </section>
         </div>
+        <div id="appliedFilters" aria-label="已选条件" role="group" hidden></div>
+        <dialog id="bookFilters" aria-labelledby="bookFiltersTitle">
+          <div class="bookPanelHead">
+            <h2 id="bookFiltersTitle">筛选书库</h2>
+            <button id="cancelFilters" data-icon="close" aria-label="取消筛选"></button>
+          </div>
+          <div id="filterChoices"></div>
+          <label for="libraryAuthor">作者</label>
+          <select id="libraryAuthor"></select>
+          <div class="filterActions">
+            <button id="resetFilters" class="quiet">重置</button>
+            <button id="applyFilters" class="primary" aria-live="polite"></button>
+          </div>
+        </dialog>
         <section id="folderPanel" hidden>
           <div class="folderHead"><h2 id="folderPath">书库根目录</h2><button id="folderParent" hidden>上一级</button></div>
           <div class="folderTools">
