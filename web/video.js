@@ -618,7 +618,7 @@ async function openVideo(video, autoplay = false, replay = false,
   if (preparing) {notice();previous?.view?.flash("");}
   if(account!==token || previous!==watching)return;
   const brightness=previous?.view?.brightness();
-  const speed=previous?.player.playbackRate || 1;
+  const speed=previous?.view?.speed?.() ?? previous?.player.playbackRate ?? 1;
   if(previous){
     player.volume=previous.player.volume;player.muted=previous.player.muted;
     await leaveVideo(true);
@@ -682,7 +682,7 @@ async function openVideo(video, autoplay = false, replay = false,
     next:nextEpisode?()=>$("watchNext").click():null,
     panes:{jump:$("watchJump"),tracks:$("watchTracks"),episodes:video.series?$("watchSeries"):null}
   });
-  player.onratechange=()=>{if(s.ready)s.speed=player.playbackRate;};
+  player.onratechange=()=>{if(s.ready)s.speed=s.view.speed?.() ?? player.playbackRate;};
   showWatchInfo(s,video);
   player.onloadedmetadata = () => {
     if (watching !== s || !Number.isFinite(player.duration)) return;
@@ -785,7 +785,7 @@ function attachAudioChoices(s, audio) {
         queuePosition(s).catch(() => {});
         s.resumeAt = s.player.currentTime;
         s.autoplay = !s.player.paused && !s.player.ended;
-        s.speed = s.player.playbackRate;
+        s.speed = s.view.speed?.() ?? s.player.playbackRate;
       }
       s.ready = false;
       s.streamSrc = data.src;

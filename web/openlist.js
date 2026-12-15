@@ -67,7 +67,7 @@ const nasLibrary = (() => {
     function switchSubtitleVideo(id) {
       const url = id ? grant.url + "/styled/" + encodeURIComponent(id) : grant.url;
       if (currentSource === url) return;
-      if (p.ready) resume = {time:media.currentTime, playing:!media.paused && !media.ended, speed:media.playbackRate};
+      if (p.ready) resume = {time:media.currentTime, playing:!media.paused && !media.ended, speed:p.view?.speed?.() ?? media.playbackRate};
       p.ready = false;
       currentSource = url;
       $("nasPlayStatus").textContent = "";

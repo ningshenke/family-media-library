@@ -376,3 +376,49 @@ body[data-panel=watch] #status:not(:empty) { background:#273b35; color:#fff; }
   .cinema .filmPreview span { font-size:10px; }
   .cinema.filmFull .filmFoot { padding-inline:8px; }
 }
+
+/* Keep one reachable exit in lock mode, and use the same feedback for
+   touch and pointer input on the inline, full-screen and offline players. */
+.cinema .filmTop button[data-film=lock] {
+  width:auto; gap:6px; padding-inline:15px; border-radius:24px;
+  background:#0a1519ad; border:1px solid #ffffff38;
+}
+.cinema .filmTop button[data-film=lock] svg { width:18px; height:18px; }
+.cinema.filmLocked :is(.filmFoot,.filmTransport,.filmTop span) { display:none; }
+.cinema.filmFull .filmHint:not(:empty) { top:max(calc(66px + env(safe-area-inset-top)),14%); }
+.cinema.filmLocked .filmTop { justify-content:flex-end; background:none; }
+.cinema.filmLocked .filmTop button[data-film=lock] { background:#102523ed; color:var(--filmMint); }
+.cinema.filmAdjusting :is(.filmTop,.filmTransport,.filmFoot,.filmHint) { opacity:0; }
+.cinema.filmAdjusting :is(button[data-film],.filmFoot input[type=range]),
+.cinema.filmSeeking .filmTop button { pointer-events:none; }
+.cinema.filmFull.filmLocked video::-webkit-media-text-track-container { transform:none; }
+.cinema .filmGesture {
+  position:absolute; top:23%; left:50%; transform:translate(-50%,-50%);
+  z-index:2; display:flex; align-items:center; gap:10px; white-space:nowrap;
+  background:#071312e8; color:#fff; border:1px solid #ffffff25; border-radius:32px;
+  padding:10px 16px; font:14px/1.4 var(--filmFont); pointer-events:none; user-select:none;
+}
+.cinema .filmGesture[hidden],.cinema .filmGesture [hidden] { display:none; }
+.cinema .filmGesture span { display:flex; color:var(--filmMint); }
+.cinema .filmGesture svg {
+  width:20px; height:20px; stroke:currentColor; fill:none;
+  stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8;
+}
+.cinema .filmGesture i {
+  width:clamp(66px,18cqw,130px); height:5px; border-radius:5px;
+  background:linear-gradient(to right,var(--filmMint) var(--level),#ffffff42 var(--level));
+}
+.cinema .filmGesture b { min-width:3em; text-align:right; font-variant-numeric:tabular-nums; }
+.cinema .filmGesture[data-mode=hold] b { color:#c4d8d0; font-size:13px; font-weight:400; }
+.filmSheet .filmHoldLabel {
+  display:block; margin:20px 0 12px; padding-top:18px; border-top:1px solid var(--filmLine);
+}
+.filmSheet .filmBody .filmSpeeds button,#watch .filmSpeeds button:not([data-film]) {
+  padding-inline:3px; min-width:0; font-variant-numeric:tabular-nums;
+}
+.filmSheet .filmBody .filmHoldNote { color:var(--filmMuted); margin:12px 0 0; font-size:13px; }
+@media (max-height:400px) and (orientation:landscape) {
+  .filmSheet .filmHeading { padding-block:3px; margin-bottom:6px; }
+  .filmSheet .filmHoldLabel { margin:12px 0 8px; padding-top:10px; }
+  .filmSheet .filmBody .filmHoldNote { margin-top:8px; }
+}

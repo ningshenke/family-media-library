@@ -51,27 +51,79 @@ async page=>{
     const play=await el(cmd("play")).boundingBox();
     await tap(play.x+play.width/2,play.y+play.height/2);
     await page.waitForFunction(()=>document.querySelector("video").paused,null,{timeout:2200});
+    stage="hold to speed up";
+    const hold=async (rate=2)=>{
+      await touch("touchStart",45,top+42);
+      await page.waitForFunction(r=>document.querySelector("video").playbackRate===r &&
+        !document.querySelector(".filmGesture").hidden,rate,{timeout:2300});
+      check(await page.evaluate(()=>watching.speed===1.5 && watching.view.speed()===1.5),"stored a temporary rate");
+    };
+    const normal=async()=>{
+      await page.waitForFunction(()=>document.querySelector("video").playbackRate===1.5 &&
+        document.querySelector(".filmGesture").hidden,null,{timeout:2000});
+    };
+    await touch("touchStart",45,top+42);await page.waitForTimeout(580);await normal();await touch("touchEnd");
+    await movie().evaluate(v=>v.play());
+    await hold();await touch("touchMove",160,top+42);
+    check(await el(".filmPreview").isHidden(),"hold also sought");
+    await touch("touchEnd");await normal();
+    await click(cmd("speed"));await click(".filmHoldChoices button:last-child");
+    await hold(3);await touch("touchCancel");await normal();
+    await hold(3);await page.evaluate(()=>window.dispatchEvent(new Event("blur")));await normal();await touch("touchEnd");
+    await hold(3);await paused();await normal();await touch("touchEnd");
+    await click(cmd("speed"));await click(".filmHoldChoices button:first-child");
+    await movie().evaluate(v=>v.play());
+    await touch("touchStart",45,top+42);await page.waitForTimeout(625);await normal();
+    await touch("touchEnd");await paused();
+    await click(cmd("speed"));await click(".filmHoldChoices button:last-child");
+    stage="gesture separation";
     await jump("12");
     await tap(355,top+42);await tap(355,top+42);await position(22);
     await swipe(30,top+45,100,0,true);await position(22);
     await swipe(30,top+45,130,0);await position(38);
-    await swipe(24,top+44,0,70);await swipe(365,top+40,0,94);
+    await swipe(24,top+44,0,70);
+    check(await el('.filmGesture[data-mode="light"]').isVisible(),"no brightness feedback");
+    await swipe(365,top+40,0,94);
+    check(await el('.filmGesture[data-mode="sound"]').isVisible(),"no volume feedback");
     check(await movie().evaluate(v=>v.volume<.65 && v.style.filter.startsWith("brightness(0.")),"volume and image");
-    await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:false});
     await jump("15");await position(15);
     stage="fullscreen";
     await click(cmd("full"));await page.waitForFunction(()=>document.fullscreenElement?.id==="screen");
     await page.setViewportSize({width:844,height:390});
+    stage="lock touch input";
+    const settings=()=>movie().evaluate(v=>[v.currentTime,v.paused,v.volume,v.style.filter,v.playbackRate].join("|"));
+    const original=await settings();
+    await click(cmd("lock"));
+    check(await el(".filmFoot").isHidden() && await el(".filmTransport").isHidden(),"locked controls still visible");
+    await tap(50,120);await tap(50,120);await swipe(70,124,192,0);
+    await swipe(720,120,0,105);await swipe(70,120,0,105);
+    await page.keyboard.press("ArrowRight");
+    check(await settings()===original,"locked player changed");
+    await page.waitForSelector("#screen.filmIdle",{timeout:5300});
+    await tap(442,155);
+    await page.waitForSelector("#screen:not(.filmIdle)",{timeout:1600});
+    await click(cmd("lock"));
+    check(await settings()===original && await el(".filmFoot").isVisible(),"could not unlock");
+    await click(cmd("lock"));
+    check(await page.evaluate(()=>cinema.back() && document.fullscreenElement?.id==="screen" &&
+      !document.querySelector("#screen").classList.contains("filmLocked")),"back didn't unlock first");
+    await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:false});
     await click(cmd("episodes"));
     await el("#watchAutoNext").check();
     await click("#episodeTiles button:nth-child(2)");await ready();
     check(await page.evaluate(()=>watching.player.playbackRate===1.5 && document.fullscreenElement?.id==="screen" &&
       document.querySelector("#episodeTitle").textContent.includes("第 2 集")),"fullscreen lost during switch");
-    await movie().evaluate(async v=>{v.currentTime=v.duration-.45;await v.play();});
-    stage="automatic next season";
+    stage="hold across automatic next season";
+    await movie().evaluate(async v=>{v.currentTime=v.duration-3.2;await v.play();});
+    await ready();
+    await page.mouse.move(110,125);await page.mouse.down();
+    await page.waitForFunction(()=>watching.player.playbackRate===3 && watching.speed===1.5,null,{timeout:2200});
     await page.waitForFunction(()=>document.querySelector("#episodeTitle").textContent.includes("第 2 季 第 1 集") &&
       document.querySelector("#movie").currentTime>.15,null,{timeout:8000});
-    await paused();await jump("11");await position(11);
+    await page.mouse.up();
+    await paused();await normal();
+    check(await page.evaluate(()=>watching.speed===1.5),"long press changed next episode speed");
+    await jump("11");await position(11);
     stage="failed switch";
     await page.route("**/api/v1/videos/*/play?*",r=>r.fulfill({status:503,json:{error:{message:"模拟暂不可用"}}}),{times:1});
     await click(cmd("next"));await el("#videoError").waitFor({state:"attached"});
@@ -96,6 +148,11 @@ async page=>{
     check(await movie().evaluate(v=>v.currentSrc.startsWith("blob:") && v.currentTime>=14.9 && v.currentTime<18),"offline resume");
     await click(cmd("full"));await page.waitForFunction(()=>document.fullscreenElement);
     await page.setViewportSize({width:844,height:390});
+    await click(cmd("lock"));
+    check(await el(".filmFoot").isHidden(),"offline lock");
+    await click(cmd("lock"));await click(cmd("speed"));
+    check(await el(".filmHoldChoices button:last-child").getAttribute("aria-pressed")==="true","lost preference across reload");
+    await click(cmd("close"));
     const initial=await movie().evaluate(v=>v.currentTime);
     const seek=el(".filmFoot input");await seek.scrollIntoViewIfNeeded();
     const bar=await seek.boundingBox();

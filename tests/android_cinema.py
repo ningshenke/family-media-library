@@ -121,6 +121,14 @@ def exercise(root, args):
 
             x, y, right, bottom = wait_for(timeline, "landscape progress slider")
             original = progress(0)
+            tap("锁定触控")
+            wait_for(lambda: bounds("解锁触控"), "locked player")
+            assert not timeline()
+            adb("shell", "input", "swipe", str(x + 90), str(y // 2), str(right - 90), str(y // 2), "360")
+            back()
+            wait_for(timeline, "Back unlocks without leaving the movie")
+            assert progress(0) == original
+            print("PASS locked swipe, Back to unlock and unchanged progress", flush=True)
 
             def pointer(kind, ratio):
                 adb("shell", "input", "motionevent", kind,

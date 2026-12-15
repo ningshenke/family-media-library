@@ -4,6 +4,10 @@
 // input and transient controls, without writing its own playback checkpoints.
 const cinema=(()=>{
   const paths={
+    locked:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2",
+    unlocked:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0m-4 8v2",
+    fast:"M3 5v14l9-7Zm10 0v14l9-7Z",
+    sun:"M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
     play:"M7 4v16l13-8Z",pause:"M8 5v14m8-14v14",
     sound:"M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q7 7 0 14",
     mute:"M3 9h4l5-4v14l-5-4H3Zm13 0 6 6m0-6-6 6",
@@ -131,7 +135,7 @@ const cinema=(()=>{
   let active;
   function back(){
     if(!active)return false;
-    if(active.cancelSeek())return true;
+    if(active.cancelInput())return true;
     if(active.panel.open){active.dismiss();return true;}
     if(active.full()){active.expand(false);return true;}
     return false;
@@ -146,7 +150,8 @@ const cinema=(()=>{
     host.tabIndex=0;
     host.innerHTML=`
       <div class="filmTouch" aria-hidden="true"></div>
-      <div class="filmTop"><span></span></div>
+      <div class="filmTop"><span></span>${button("lock","锁定触控","unlocked")}</div>
+      <div class="filmGesture" hidden aria-hidden="true"><span></span><strong></strong><i></i><b></b></div>
       <div class="filmTransport">
         ${button("rewind","后退 10 秒")}${button("play","播放")}${button("forward","前进 10 秒")}
       </div>
@@ -178,6 +183,77 @@ const cinema=(()=>{
     const duration=()=>Number.isFinite(video.duration)&&video.duration>0?video.duration:0;
     const preview=pick(".filmPreview"),frames=framePreview(video,preview.querySelector("canvas"));
     let marker,idle,feedback,tapTimer,gesture,previousTap,dragging,slider;
+    const holdOptions=[0,2,2.5,3],holdKey="reader.cinema.holdRate";
+    let holdRate=2,holdTimer,locked=false;
+    try{
+      const saved=localStorage.getItem(holdKey);
+      if(saved!==null && holdOptions.includes(Number(saved)))holdRate=Number(saved);
+    }catch{}
+    const meter=pick(".filmGesture");
+    let meterTimer;
+    function clearMeter(delay=0){
+      clearTimeout(meterTimer);
+      host.classList.remove("filmAdjusting");
+      if(delay)meterTimer=setTimeout(()=>meter.hidden=true,delay);
+      else meter.hidden=true;
+    }
+    function showMeter(type,value){
+      clearTimeout(meterTimer);
+      const light=type==="light",faster=type==="hold";
+      const bar=meter.querySelector("i");
+      const percent=Math.round(value*100);
+      const icon=faster?"fast":light?"sun":value?"sound":"mute";
+      if(meter.dataset.icon!==icon){
+        meter.dataset.mode=type;meter.dataset.icon=icon;
+        meter.querySelector("span").innerHTML=svg(icon);
+      }
+      meter.querySelector("strong").textContent=faster?value+"× 加速中":light?"亮度":"音量";
+      meter.querySelector("b").textContent=faster?"松手恢复":percent+"%";
+      bar.style.setProperty("--level",clamp(light?(value-.25)/1.25:value,0,1)*100+"%");
+      bar.hidden=faster;
+      meter.hidden=false;
+      host.classList.add("filmAdjusting");
+    }
+    // A source change or an episode hand-off must see the chosen speed,
+    // even when its metadata loads while a finger is still down.
+    function speed(){return gesture?.normalRate ?? video.playbackRate;}
+    function finishHold(g){
+      clearTimeout(holdTimer);
+      if(g?.normalRate==null)return;
+      const normal=g.normalRate;
+      delete g.normalRate;
+      if(video.playbackRate===g.fastRate)video.playbackRate=normal;
+      clearMeter();
+    }
+    function scheduleHold(g){
+      if(holdRate<=video.playbackRate || video.paused || video.ended)return;
+      holdTimer=setTimeout(()=>{
+        if(gesture!==g || g.axis || locked || panel.open || document.hidden ||
+          video.paused || video.ended || video.error || video.playbackRate>=holdRate)return;
+        g.normalRate=video.playbackRate;
+        g.fastRate=holdRate;
+        try{video.playbackRate=holdRate;}catch{delete g.normalRate;return;}
+        previousTap=null;g.axis="hold";
+        showMeter("hold",holdRate);
+      },450);
+    }
+    function setLock(value){
+      if(value===locked || (value && (!full() || panel.open)))return;
+      cancel();
+      locked=value;
+      host.classList.toggle("filmLocked",locked);
+      const lock=btn("lock");
+      label(lock,locked?"解锁触控":"锁定触控",locked?"locked":"unlocked");
+      lock.append(locked?"解锁":"锁定");
+      flash(locked?"触控已锁定 · 轻触显示解锁按钮":"触控已解锁",1750);
+      reveal();
+    }
+    function cancelInput(){
+      if(locked){setLock(false);return true;}
+      if(!dragging && !gesture)return false;
+      cancel();
+      return true;
+    }
     function flash(message,ms=1150){
       clearTimeout(feedback);hint.textContent=message;
       if(ms)feedback=setTimeout(()=>hint.textContent="",ms);
@@ -185,8 +261,8 @@ const cinema=(()=>{
     function reveal(){
       host.classList.remove("filmIdle");
       clearTimeout(idle);
-      if(!video.paused && !panel.open)idle=setTimeout(()=>{
-        if(!video.paused && !dragging && !gesture && !panel.open)host.classList.add("filmIdle");
+      if((locked || !video.paused) && !panel.open)idle=setTimeout(()=>{
+        if((locked || !video.paused) && !dragging && !gesture && !panel.open)host.classList.add("filmIdle");
       },2850);
     }
     function redraw(){
@@ -233,6 +309,7 @@ const cinema=(()=>{
     }
     function paintFull(){
       const expanded=full();
+      if(!expanded && locked)setLock(false);
       document.documentElement.classList.toggle("filmExpanded",expanded);
       label(btn("full"),expanded?"退出全屏":"全屏",expanded?"shrink":"full");
       reveal();
@@ -252,6 +329,8 @@ const cinema=(()=>{
       restore();
     }
     function open(name){
+      if(locked)return;
+      if(gesture || dragging || previousTap)cancel();
       const titles={jump:"指定时间",speed:"播放速度",sound:"音量与画面",tracks:"字幕与音轨",episodes:"选集"};
       pick(".filmHeading strong").textContent=titles[name];
       if(name==="speed"){
@@ -261,7 +340,25 @@ const cinema=(()=>{
           b.textContent=value+"×";b.setAttribute("aria-pressed",String(video.playbackRate===value));
           b.onclick=()=>{video.playbackRate=value;dismiss();};speeds.append(b);
         }
-        body.append(speeds);
+        const holdLabel=document.createElement("strong");
+        holdLabel.className="filmHoldLabel";holdLabel.textContent="长按画面加速";
+        const holds=document.createElement("div");holds.className="filmSpeeds filmHoldChoices";
+        holds.setAttribute("role","group");holds.setAttribute("aria-label","长按画面加速");
+        const note=document.createElement("p");note.className="filmHoldNote";
+        note.textContent="播放时按住画面，松手恢复。当前倍速更高时保持不变。";
+        for(const value of holdOptions){
+          const b=document.createElement("button");
+          b.textContent=value?value+"×":"关闭";
+          b.setAttribute("aria-pressed",String(holdRate===value));
+          b.onclick=()=>{
+            holdRate=value;
+            try{localStorage.setItem(holdKey,String(value));}catch{}
+            dismiss();
+            flash(value?"长按加速 "+value+"×":"长按加速已关闭");
+          };
+          holds.append(b);
+        }
+        body.append(speeds,holdLabel,holds,note);
       }else if(name==="sound"){
         const adjust=(text,start,min,max,fn)=>{
           const row=document.createElement("label"),input=document.createElement("input"),o=document.createElement("output");
@@ -291,6 +388,8 @@ const cinema=(()=>{
       const b=panel.getBoundingClientRect();
       if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dismiss();
     });
+    btn("lock").append("锁定");
+    btn("lock").onclick=()=>setLock(!locked);
     btn("close").onclick=dismiss;
     btn("play").onclick=toggle;
     btn("rewind").onclick=()=>skip(-10);
@@ -307,7 +406,7 @@ const cinema=(()=>{
     }
     pick(".filmTop span").textContent=title;
     for(const key of ["rewind","forward"])btn(key).append("10");
-    listen(window,"resize",()=>{if(dragging)cancel();});
+    listen(window,"resize",()=>{if(gesture || dragging || previousTap)cancel();});
     function previewAt(time,start,swipe){
       const d=duration();
       if(!d)return;
@@ -359,6 +458,7 @@ const cinema=(()=>{
       if(!e.isPrimary || e.button!==0 || gesture || !duration())return;
       e.preventDefault();
       clearTimeout(tapTimer);previousTap=null;
+      clearMeter();
       slider={id:e.pointerId,start:video.currentTime};
       if(e.pointerType==="mouse")range.focus({preventScroll:true});
       range.setPointerCapture(e.pointerId);
@@ -376,14 +476,27 @@ const cinema=(()=>{
     listen(host,"pointerdown",e=>{if(!e.isPrimary)cancel();});
     listen(window,"blur",()=>{if(gesture || dragging || previousTap)cancel();});
     listen(document,"visibilitychange",()=>{if(document.hidden)cancel();});
-    for(const name of ["emptied","error","ended"])listen(video,name,()=>{if(gesture || dragging)cancel();});
+    listen(video,"pause",()=>{
+      if(gesture?.axis==="hold")cancel();
+      else clearTimeout(holdTimer);
+    });
+    for(const name of ["emptied","error","ended"])listen(video,name,()=>{
+      if(locked)setLock(false);
+      if(gesture || dragging || previousTap)cancel();
+    });
     listen(document,"fullscreenchange",()=>{
       if(gesture || dragging)cancel();
       host.classList.toggle("filmFull",document.fullscreenElement===host);paintFull();
     });
     listen(document,"keydown",e=>{
       if(panel.open || e.altKey || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]"))return;
-      if(dragging){
+      if(locked){
+        reveal();
+        if(e.key==="Escape"){e.preventDefault();setLock(false);}
+        else if(e.key!=="Tab" && e.target!==btn("lock"))e.preventDefault();
+        return;
+      }
+      if(dragging || gesture?.axis==="hold"){
         if(e.key==="Escape" || e.key==="Tab")cancel();
         e.preventDefault();return;
       }
@@ -400,50 +513,55 @@ const cinema=(()=>{
     for(const event of ["timeupdate","durationchange","loadedmetadata","seeked"])listen(video,event,redraw);
     for(const event of ["play","pause","ended"])listen(video,event,showPlayback);
     listen(video,"ratechange",refreshSpeed);listen(video,"volumechange",refreshSound);
-    function cancelSeek(){
-      if(!dragging)return false;
-      cancel();
-      return true;
-    }
     function cancel(){
+      finishHold(gesture);
+      clearMeter();
       finish(false);
       gesture=null;previousTap=null;clearTimeout(tapTimer);flash("");reveal();
     }
     // Seek on release only. An interrupted swipe must not write a position.
+    touch.oncontextmenu=e=>e.preventDefault();
     touch.onpointerdown=e=>{
+      if(locked){reveal();return;}
       if(!e.isPrimary || e.button!==0 || slider){cancel();return;}
       clearTimeout(tapTimer);
       const rect=touch.getBoundingClientRect();
       gesture={id:e.pointerId,x:e.clientX,y:e.clientY,w:rect.width,h:rect.height,at:performance.now(),idle:host.classList.contains("filmIdle"),
         ratio:(e.clientX-rect.left)/rect.width,t:video.currentTime,light:brightness,volume:video.muted?0:video.volume};
+      clearMeter();
       touch.setPointerCapture(e.pointerId);
+      scheduleHold(gesture);
     };
     touch.onpointermove=e=>{
       const g=gesture;
-      if(!g||!e.isPrimary)return;
+      if(!g || g.id!==e.pointerId || !e.isPrimary || g.axis==="hold")return;
       const dx=e.clientX-g.x,dy=g.y-e.clientY;
       if(!g.axis && Math.max(Math.abs(dx),Math.abs(dy))>12){
+        clearTimeout(holdTimer);
         g.axis=Math.abs(dx)>Math.abs(dy)?"seek":g.ratio<.5?"light":"sound";previousTap=null;
       }
       if(g.axis==="seek" && duration()){
         previewAt(g.t+dx/g.w*Math.min(duration(),180),g.t,true);
       }else if(g.axis==="light"){
-        setBrightness(g.light+dy/g.h);flash("画面亮度 "+Math.round(brightness*100)+"%",0);
+        setBrightness(g.light+dy/g.h);showMeter("light",brightness);
       }else if(g.axis==="sound"){
-        setVolume(g.volume+dy/g.h);flash("音量 "+Math.round(video.volume*100)+"%",0);
+        setVolume(g.volume+dy/g.h);showMeter("sound",video.volume);
       }
     };
     touch.onpointercancel=cancel;
     touch.onlostpointercapture=e=>{if(gesture?.id===e.pointerId)cancel();};
     touch.onpointerup=e=>{
-      const g=gesture;gesture=null;if(!g||!e.isPrimary)return;
+      const g=gesture;
+      if(!g || g.id!==e.pointerId || !e.isPrimary)return;
+      finishHold(g);
+      gesture=null;
       const now=performance.now();
       if(g.axis){
         if(g.axis==="seek")finish(true);
-        else flash(hint.textContent,700);
+        else if(g.axis!=="hold")clearMeter(650);
         reveal();return;
       }
-      if(now-g.at>330)return;
+      if(now-g.at>330){previousTap=null;reveal();return;}
       if(previousTap && now-previousTap.at<320 && Math.abs(previousTap.x-g.x)<45 && Math.abs(previousTap.y-g.y)<45){
         previousTap=null;
         if(g.ratio<.35)skip(-10);else if(g.ratio>.65)skip(10);else toggle();
@@ -460,10 +578,11 @@ const cinema=(()=>{
       },295);
     };
     setBrightness(brightness);paintFull();refreshSpeed();refreshSound();redraw();showPlayback();
-    const view={panel,open,dismiss,expand,full,flash,cancelSeek,brightness:()=>brightness,destroy(keepFull=false){
+    const view={panel,open,dismiss,expand,full,flash,cancelInput,speed,brightness:()=>brightness,destroy(keepFull=false){
       cancel();dismiss();
       if(!keepFull && full())expand(false);
       abort.abort();clearTimeout(idle);clearTimeout(feedback);clearTimeout(tapTimer);
+      host.classList.remove("filmLocked","filmIdle","filmAdjusting");
       if(active===view)active=null;
       host.replaceChildren();
     }};
