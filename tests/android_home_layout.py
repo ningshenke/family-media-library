@@ -40,6 +40,13 @@ def exercise(directory, args):
             if items and items[0].get("text", "").startswith(prefix):
                 return items[0].get("bounds")
 
+        tap("只看当前作品")
+        wait_for(lambda: any(n.get("text") == "恢复其他续读和续播卡片" for n in controls(adb)), "one card")
+        tap("听音乐，切换续读和续播")
+        tap("切换到阅读")
+        wait_for(lambda: any(n.get("text") == "继续阅读" for n in controls(adb)), "book on its own")
+        enter_room(adb, origin)
+        tap("恢复其他续读和续播卡片")
         tap("展开续读和续播")
         wait_for(lambda: any(n.get("text") == "继续阅读" for n in controls(adb)), "expanded book actions")
         tap("精简续读和续播")

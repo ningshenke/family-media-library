@@ -185,7 +185,7 @@ const bookGallery=(()=>{
   function percentage(w) {
     const p=progress(w);
     if(p==null || w.group && w.recent.number==null)return "";
-    return p>0 && p<0.01 ? "<1%" : Math.floor(p*100)+"%";
+    return personalShelf.percent(p);
   }
   function position(w) {
     if (w.book.page==null) return "";
@@ -972,6 +972,24 @@ const shelfSelection=(()=>{
       else summary.replaceChildren(room.icon("dots"));
     }
   }
+  // The home shelf is a preview. Move the live controls so opening the full
+  // shelf keeps the user's view, sort order, options and keyboard bindings.
+  function previewTools(home){
+    const menu=$("shelfOptions"),actions=$("collectionActions"),controls=$("shelfControls");
+    $("collection").classList.toggle("previewShelf",home);
+    if(home===(menu.parentElement===actions))return;
+    const inside=menu.contains(document.activeElement);
+    menu.open=false;
+    $("pickMore").title=home ? "选书入架" : "";
+    $("pickMore").setAttribute("aria-label","选书入架");
+    if(home){
+      menu.querySelector(":scope > div").prepend($("shelfFilter"),$("shelfView"));
+      actions.append(menu);
+    }else{
+      controls.append($("shelfFilter"),$("shelfView"),menu);
+    }
+    if(inside)menu.querySelector("summary").focus({preventScroll:true});
+  }
   function controls(shelf,hasBooks) {
     const off=$("books").hidden || !hasBooks;
     $("shelfCount").hidden=$("pickRow").hidden=off || active || !shelf;
@@ -980,7 +998,20 @@ const shelfSelection=(()=>{
     placeActions(shelf);
     $("pickApply").textContent=shelf?"移出书架":"加入书架";
     $("collection").classList.toggle("picking",active);
-    $("collectionTitle").textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":$("books").hidden?"书籍目录":"家庭书库");
+    const home=!off && !active && shelf && !$("home").hidden;
+    previewTools(home);
+    const heading=$("collectionTitle");
+    if(home){
+      const open=element("button","我的书架");
+      open.id="browseShelf";
+      open.setAttribute("aria-label","查看完整书架");
+      open.setAttribute("aria-controls","books");
+      open.append(room.icon("right"));
+      open.onclick=()=>$("jumpShelf").click();
+      heading.replaceChildren(open);
+    }else{
+      heading.textContent=active ? (shelf?"从书架移出":"选书入架") : (shelf?"我的书架":$("books").hidden?"书籍目录":"家庭书库");
+    }
   }
 
   function card(w,cover,actions) {

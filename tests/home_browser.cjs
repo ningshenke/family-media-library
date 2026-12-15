@@ -150,6 +150,7 @@ async page => {
   if (await id("home").isVisible()) throw Error("Home interfered with filtering");
   await id("search").press("Escape");
   if(!await id("familyQuery").isVisible() || await id("search").inputValue())throw Error("Search not cleared");
+  await page.locator("#shelfOptions summary").click();
   await page.locator('#shelfFilter [data-status="want"]').click();
   if (await id("home").isVisible()) throw Error("Home interfered with shelf status filter");
   await page.locator('[data-view="shelf"]').click();

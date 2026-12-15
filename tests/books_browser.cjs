@@ -22,6 +22,7 @@ async page=>{
     await click(location);
     check((await id("seriesPageCount").innerText()).includes("全套第 13 / 119 页"),"position or cover");
     await click(location);
+    await click(page.locator("#shelfOptions summary"));
     await click(page.locator('#shelfFilter [data-status="finished"]'));
     await id("familyQuery").click();
     await click(id("findOnShelf"));

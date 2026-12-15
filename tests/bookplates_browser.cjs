@@ -12,6 +12,11 @@ async page=>{
   const count=()=>id("books").locator(".volume:visible").count();
   const label=()=>id("lastReading").locator("h2").innerText();
   const view=id("shelfView"),options=id("shelfOptions").locator("summary");
+  const changeView=async()=>{
+    await click(options);await click(view);
+    check(await view.isHidden() && await options.evaluate(el=>el===document.activeElement),
+      "view change did not return to the shelf toolbar");
+  };
   const choose=async mode=>{
     await click(options);
     await id("shelfDensity").selectOption(mode);
@@ -26,17 +31,17 @@ async page=>{
   });
   await screen(390);
   await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);await click(id("enter"));
-  await view.waitFor({timeout:7000});
+  await options.waitFor({timeout:7000});
   await click(id("lastReading").getByRole("button",{name:"下一本"}));
   const chosen=await label();
   await choose("large");
   check(await count()===2 && await label()===chosen,"large covers changed the active work");
-  await view.evaluate(el=>el.scrollIntoView({block:"center"}));
-  const top=(await view.boundingBox()).y;
-  await click(view);
-  check(await count()===8 && await label()===chosen && Math.abs((await view.boundingBox()).y-top)<2,
+  await options.evaluate(el=>el.scrollIntoView({block:"center"}));
+  const top=(await options.boundingBox()).y;
+  await changeView();
+  check(await count()===8 && await label()===chosen && Math.abs((await options.boundingBox()).y-top)<2,
     "layout switch reset shelf position");
-  await click(view);await settle();
+  await changeView();await settle();
   check(await count()===2 && await id("shelfDensity").inputValue()==="large","lost preferred size");
   await click(id("expandShelf"));
   const card=book("青鸟");
@@ -45,7 +50,7 @@ async page=>{
     img=>img.src && img.complete && img.hidden && !img.naturalWidth),null,{timeout:6000});
   check(requests>0 && await card.locator(".spineTitle").isVisible(),"missing fallback on decode error");
   corrupt=false;
-  await click(view);await click(view);
+  await changeView();await changeView();
   await card.scrollIntoViewIfNeeded();
   await card.locator("img.bookCover:visible").waitFor({timeout:5500});
   check(await card.locator("img").evaluate(n=>n.naturalWidth>0) &&
@@ -95,13 +100,13 @@ async page=>{
   check(await id("bookPanelTitle").innerText()===title &&
     await signature(id("bookOverview").locator(".jacket"))===stamp,"details lost identity");
   await click(id("closeBookPanel"));
-  await choose("large");await click(view);
+  await choose("large");await changeView();
   await click(page.locator('#navigation [data-view="library"]'));
   check(await page.locator("#books.compactShelf").count()===0,"shelf changed shared library view");
   await click(id("bookDensity"));
-  await page.reload();await view.waitFor({timeout:6000});await settle();
+  await page.reload();await options.waitFor({timeout:6000});await settle();
   check(await id("shelfDensity").inputValue()==="compact","list setting not retained");
-  await click(view);await settle();
+  await changeView();await settle();
   check(await count()===2 && await id("shelfDensity").inputValue()==="large","large setting not retained");
   await click(page.locator('#navigation [data-view="library"]'));
   check(await page.locator("#books.compactShelf").count()===1,"library preference not retained");

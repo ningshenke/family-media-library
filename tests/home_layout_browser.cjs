@@ -65,6 +65,9 @@ async page=>{
     check(ok,"menu overlaps navigation or player: "+name+" "+nearBottom);
     await page.keyboard.press("Escape");
   }
+  // The one-row shelf heading now leaves enough room below it on tall
+  // phones. Exercise the upward fallback on a shorter portrait viewport.
+  await page.setViewportSize({width:390,height:720});
   await menuCheck("bookActions",true);
   await menuCheck("shelfOptions",true);
   await page.setViewportSize({width:844,height:390});

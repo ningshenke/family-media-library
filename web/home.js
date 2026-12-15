@@ -8,9 +8,12 @@ const homeShelf = (() => {
   function backdrop(node,img) {
     if (!img) {
       node.style.removeProperty("--cover-image");
+      node.closest(".mediaResume")?.style.removeProperty("--album-art");
       delete node.dataset.framed;
     } else if (node.closest(".spotlight") && (node.classList.contains("homeAlbum") || img.naturalHeight>img.naturalWidth)) {
-      node.style.setProperty("--cover-image",'url("'+img.src+'")');
+      const cover='url("'+img.src+'")';
+      node.style.setProperty("--cover-image",cover);
+      if(node.classList.contains("homeAlbum"))node.closest(".mediaResume").style.setProperty("--album-art",cover);
       node.dataset.framed="";
     }
   }
@@ -421,14 +424,26 @@ const resumeDesk = (() => {
   // density. A phone in landscape keeps the two original panels side by side.
   const shortScreen=matchMedia("(orientation:landscape) and (max-width:900px) and (max-height:500px)");
   const wideScreen=matchMedia("(min-width:960px)");
-  let density=null,compactChoice;
+  let density=null,compactChoice,single=null,singleChoice=false;
   function densityKey(){
     return "reader.home.resume."+user.id+(wideScreen.matches?".wide":".narrow");
   }
   function updateDensity(){
     const parent=$("homeResume"), reading=$("homeReading"), cards=$("watchShelfCards");
     const count=cards.childElementCount+Number(!reading.hidden)-1;
-    const can=!!strip && !strip.hidden && count>=2 && !shortScreen.matches;
+    const switchable=!!strip && !strip.hidden && count>0 && !shortScreen.matches;
+    const focused=switchable && singleChoice;
+    if(single){
+      single.hidden=!switchable;
+      single.setAttribute("aria-pressed",String(focused));
+      single.textContent=focused?"多卡":"单卡";
+      single.title=focused?"恢复其他续读和续播卡片":"只看当前作品";
+      single.setAttribute("aria-label",single.title);
+    }
+    parent.classList.toggle("singleResume",focused);
+    parent.classList.toggle("hasBoth",!focused && !reading.hidden && !$("watchShelf").hidden &&
+      !!cards.querySelector(".mediaResume"));
+    const can=switchable && !focused && count>=2;
     if(density)density.hidden=!can;
     const compact=can && (compactChoice ?? !wideScreen.matches);
     parent.classList.toggle("quickResume",compact);
@@ -444,8 +459,10 @@ const resumeDesk = (() => {
   }
   function loadDensity(){
     compactChoice=undefined;
+    singleChoice=false;
     if(!strip || !user)return;
     try{
+      singleChoice=localStorage.getItem(densityKey()+".single")==="1";
       const value=localStorage.getItem(densityKey());
       if(value)compactChoice=value==="compact";
     }catch{}
@@ -560,7 +577,18 @@ const resumeDesk = (() => {
       try{localStorage.setItem(densityKey(),compactChoice?"compact":"full");}catch{}
       updateDensity();
     };
-    strip.append(group,density);
+    // Changing the number of cards never starts a player or changes a pin.
+    // Keep the previous multi-card layout so switching back is reversible.
+    single=element("button");
+    single.className="resumeSingle";
+    single.setAttribute("aria-controls","homeResume");
+    single.onclick=()=>{
+      if(busy || !user || single.hidden)return;
+      singleChoice=!singleChoice;
+      try{localStorage.setItem(densityKey()+".single",singleChoice?"1":"0");}catch{}
+      updateDensity();
+    };
+    strip.append(group,single,density);
     $("homeResume").before(strip);
     placeChoices();
     room.swipe(group,cycle,()=>!group.querySelector("details[open]") && !busy);
@@ -593,7 +621,6 @@ const resumeDesk = (() => {
     if(dialog.open)return;
     const first=!play.hidden && $("watchShelfCards").classList.contains("mixed");
     parent.classList.toggle("mediaFirst",first);
-    parent.classList.toggle("hasBoth",!reading.hidden && !play.hidden && !!$("watchShelfCards").querySelector(".mediaResume"));
     const target=first ? play : reading;
     if(parent.firstElementChild!==target)parent.prepend(target);
     const head=play.querySelector(".resumeHeading");
@@ -641,12 +668,12 @@ const resumeDesk = (() => {
     books=[];media=[];chapters={};earlier=false;placed=false;readCount=0;
     available=[];preferred=active=null;
     strip?.remove();
-    strip=density=null;
+    strip=density=single=null;
     $("watchShelf").querySelector(".resumeHeading").hidden=false;
     close();
     release();
     $("watchShelf").hidden=true;
-    $("homeResume").classList.remove("mediaFirst","hasBoth","quickResume");
+    $("homeResume").classList.remove("mediaFirst","hasBoth","quickResume","singleResume");
     $("watchShelfCards").classList.remove("mixed","screening");
     $("watchShelfCards").replaceChildren();
     $("watchShelf").querySelector(".recentListLink")?.remove();

@@ -68,6 +68,11 @@ const personalShelf = (() => {
     view.onclick = () => {
       density.value = density.value === "compact" ? covers : "compact";
       density.onchange();
+      const menu = $("shelfOptions");
+      if (menu.contains(view)) {
+        menu.open = false;
+        menu.querySelector("summary").focus({ preventScroll: true });
+      }
     };
     density.onchange = () => {
       if (density.value !== "compact") {
@@ -167,12 +172,18 @@ const personalShelf = (() => {
         return (desc ? -1 : 1) * (time || joined) || byTitle(a, b);
       });
   }
+  // Use one display convention for the same saved position everywhere on
+  // Home and the shelf. A rounded percentage must not imply completion.
+  function percent(value) {
+    if (value > 0 && value < 0.01) return "<1%";
+    return (value >= 1 ? 100 : Math.min(99, Math.round(value * 100))) + "%";
+  }
   function describe(book) {
     const s = book.shelf;
     if (!s?.onShelf) return "";
     const parts = [];
     if (s.effective) parts.push(readingMarkLabels[s.effective]);
-    if (s.progress != null) parts.push(Math.floor(s.progress * 100) + "%");
+    if (s.progress != null) parts.push(percent(s.progress));
     return parts.length ? " · " + parts.join(" · ") : "";
   }
   function control(book) {
@@ -199,6 +210,7 @@ const personalShelf = (() => {
     arrange,
     control,
     describe,
+    percent,
     filtered: () => Boolean(filter || $("shelfGroup").value || $("shelfKind").value || $("shelfAuthor").value),
   };
 })();

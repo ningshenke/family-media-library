@@ -1065,7 +1065,7 @@ const room = (() => {
       position.replaceChildren(element("p","共 "+count+" 话 · 从"+issueName(first.recent)+"开始"));
     } else {
       const summary=element("div","","homeProgress");
-      const percent=Math.round(meter.value*100)+"%";
+      const percent=personalShelf.percent(meter.value);
       summary.append(meter);
       if(total){
         summary.append(element("span",(solo?"全套位置 ":"全套 ")+percent,"overallPercent"));
