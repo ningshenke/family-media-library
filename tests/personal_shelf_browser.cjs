@@ -34,6 +34,12 @@ async page=>{
       return nodes[1].width>=90 && nodes.every((r,i)=>r.left>=0 && r.right<=innerWidth+1 &&
         r.height>=38 && (!i || nodes[i-1].right<=r.left+1)) && document.documentElement.scrollWidth<=innerWidth+1;
     }),"search overflow at "+width);
+    check(await rows.evaluateAll(cards=>cards.every(card=>{
+      const box=s=>card.querySelector(s).getBoundingClientRect();
+      const cover=box(".jacket"),menu=box(".volumeMenu"),title=box(".volumeName"),resume=box(".volumeResume");
+      return menu.top>=cover.bottom && menu.top>=title.bottom-4 && menu.right<=innerWidth &&
+        menu.width>=36 && menu.height>=36 && menu.bottom<=resume.top+5;
+    })),"menu obstructs reading at "+width);
   }
   await click('#shelfFilter [data-status="reading"]');await checkShelf(1);
   await click('#shelfFilter [data-status=""]');await checkShelf(24);

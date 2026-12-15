@@ -366,7 +366,8 @@ const bookGallery=(()=>{
         description.prepend(actions);
       }
       card.classList.add("galleryTile");
-      cover.append(menu);
+      const browsing=collection==="library" || familySearch.fullShelf();
+      if(!browsing)cover.append(menu);
       if(personal){
         // Keep an explicit read action for a single book, including an
         // unread title. Its cover and title open the same saved position.
@@ -379,7 +380,7 @@ const bookGallery=(()=>{
         stat.title=where || place;
         if(familySearch.fullShelf()){
           const status=book.shelf?.effective;
-          const label=status==="finished" ? "已读" : where ? "续读" : readingMarkLabels[status] || format(book);
+          const label=status==="finished" ? "已读" : where ? "续读" : readingMarkLabels[status] || "未读";
           const progressLabel=where && percent==="0%" ? "第 "+pageOf(book)+" 页" : place;
           main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+progressLabel);
           main.textContent=label;
@@ -405,6 +406,27 @@ const bookGallery=(()=>{
       }
       if (group && !info.hidden && subset.length===group.chapters.length)
         info.textContent="共 "+group.chapters.filter(c=>c.number!=null).length+" 话";
+      if(browsing){
+        const byline=element("div","","volumeByline");
+        info.before(byline);
+        byline.append(info,menu);
+        if(group && subset.length===group.chapters.length){
+          const {completed,count}=comicSeries.readingSummary(group);
+          info.textContent=completed===count ? "整套已读" : where || completed ? "读完 "+completed+" 话" : "漫画合集";
+          info.title="读完 "+completed+" / "+count+" 话";
+        }else if(group){
+          const count=group.chapters.filter(c=>c.number!=null).length;
+          if(count>=100 || collection==="shelf")
+            info.textContent=summary.replace(" / "+count+" 话"," 话");
+        }else{
+          const author=book.metadata?.author;
+          const status=book.shelf?.effective;
+          info.textContent=personal ? author || format(book) :
+            !where && status && status!=="new" ? readingMarkLabels[status] : author || book.pages+" 页";
+          info.title=info.textContent;
+        }
+        info.hidden=false;
+      }
     }
     if (!same) {
       card.releaseCover=bookCovers.mount(cover,w.cover,title,main,group?.previewPdf);

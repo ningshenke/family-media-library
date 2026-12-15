@@ -39,6 +39,10 @@ def exercise(root, args):
         wait_for(lambda: shown("查看未读 151 话"), "reopened overview")
         tap("查看未读 151 话")
         wait_for(lambda: shown("未读 151"), "filtered issue list")
+        tap("第 72 话之前未读的 66 话")
+        wait_for(lambda: shown("漏读 66"), "only earlier unread issues")
+        tap("返回全部")
+        wait_for(lambda: shown("全部章节"), "return from missed issues")
         tap("定位上次")
         wait_for(lambda: shown("全部章节") and any("第038话" in n.get("text", "") and
                  "上次" in n.get("text", "") for n in controls(adb)), "saved issue retained")

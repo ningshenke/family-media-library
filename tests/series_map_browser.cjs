@@ -24,6 +24,7 @@ async page=>{
   await click("#enter");await click("#jumpShelf");
   await open("江上行");
   check(await $(map).isHidden(),"full map in shelf subset");
+  check(await $(".issueGaps").isHidden(),"off-shelf gaps in a finished shelf subset");
   await click(".issueModes input[value=strip]");
   await $("#issueBrowser").getByRole("button",{name:"查看全套"}).click();
   await selected(38);

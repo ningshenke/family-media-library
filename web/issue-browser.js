@@ -92,6 +92,8 @@ const issueBrowser = (() => {
     const at = inReader ? page : current.book.page;
     const title = group.folder.split("/").at(-1);
     const numbered = chapters.filter(c=>c.number!==null);
+    const summary=comicSeries.readingSummary(group,inReader ? index : undefined);
+    let gaps;
     const totals=new Map(),ranks=new Map();
     // Keep copy numbers stable when reversing or filtering a range.
     for(const c of numbered){
@@ -122,7 +124,9 @@ const issueBrowser = (() => {
       exit.append(room.icon("close"));
       exit.classList.add("issueClose");
       const info = element("div","","issueInfo");
-      const count = numbered.length+" 话 · "+numbered.reduce((sum,c)=>sum+c.book.pages,0)+" 页";
+      const size=numbered.length===summary.count ? numbered.reduce((sum,c)=>sum+c.book.pages,0)+" 页" : numbered.length+" 份";
+      const count=summary.count+" 话 · "+size;
+      const done = summary.furthest==null ? "" : " · 读完 "+summary.completed+" 话";
       const where = at==null ? current.label : current.label+" · 第 "+(at+1)+" / "+current.book.pages+" 页";
       resume=button(resumeLabel,()=>open(index),"primary");
       resume.prepend(room.icon("library"));
@@ -143,7 +147,7 @@ const issueBrowser = (() => {
       if(remaining.length)add.setAttribute("aria-haspopup","dialog");
       save.title="下载漫画分话";
       line.append(resume,add,save);
-      const total=element("p",count);
+      const total=element("p",count+done);
       const point=element("div","","issuePoint");
       point.append(caption);
       if(at!=null && current.number!==null){
@@ -156,7 +160,16 @@ const issueBrowser = (() => {
         track.append(meter,element("span","全套位置 "+percent+"%"));
         point.append(track);
       }
-      info.append(heading,total,point,line);
+      const titleLine=element("div","","issueTitleLine");
+      gaps=button("",()=>{
+        if(!overview.hidden)showMap(false);
+        filter=filter==="missed" ? "all" : "missed";
+        input.value="";
+        fold();
+        arrange(filter==="all" ? index : undefined);
+      },"issueGaps");
+      titleLine.append(heading,gaps);
+      info.append(titleLine,total,point,line);
       top.append(info);
       const art = cover ?? chapters[0];
       const artAction = cover ? button("",()=>open(cover.index)) : resume;
@@ -167,7 +180,8 @@ const issueBrowser = (() => {
       },{once:true});
       if (cover) top.querySelector(".jacket").setAttribute("aria-label",group.jacket?.book?"查看原封面":"查看封面");
       const meta=art.book.metadata;
-      if(meta?.author)total.textContent=meta.author+" · "+count;
+      if(meta?.author)total.textContent+=" · "+meta.author;
+      total.title=total.textContent;
       // The list intentionally omits long descriptions. Fetch only the open
       // work's metadata, never a guessed summary from another issue.
       const describe=text=>{
@@ -421,6 +435,7 @@ const issueBrowser = (() => {
     filters.setAttribute("role","group");
     filters.setAttribute("aria-label","按阅读和下载状态筛选");
     const options=[["all","全部"],["new","未读"],["reading","在读"],["finished","已读"],["local","已下载"]];
+    if(summary.missed.size)options.splice(-1,0,["missed","漏读"]);
     const stateOf=c=>{
       const page=c.index===index ? at : c.book.page;
       return comicReadingState(c.book.shelf,page);
@@ -433,26 +448,39 @@ const issueBrowser = (() => {
     const device=filters.lastElementChild;
     device.disabled=true;
     function refreshCounts(items){
-      const counts={all:items.length,new:0,reading:0,finished:0,local:0};
+      const partial=subset.length!==chapters.length;
+      const missed=partial ? new Set(items.filter(c=>summary.missed.has(c.number)).map(c=>c.number)).size : summary.missed.size;
+      const hint=missed ? "第 "+summary.furthest+" 话之前未读的 "+missed+" 话"+(partial ? "（当前范围）" : "") : "";
+      if(gaps){
+        gaps.hidden=!missed;
+        gaps.textContent=filter==="missed" ? "返回全部" : "漏读 "+missed+" 话";
+        gaps.title=filter==="missed" ? "返回全部" : hint;
+        gaps.setAttribute("aria-label",gaps.title);
+        gaps.setAttribute("aria-pressed",String(filter==="missed"));
+      }
+      const counts={all:items.length,new:0,reading:0,finished:0,local:0,missed};
       for(const c of items){
         counts[stateOf(c)]++;
         if(copies?.has(c.book.id))counts.local++;
       }
       const label=options.find(([key])=>key===filter)[1];
-      const summary=element("span",filter==="all" ? "筛选" : label);
-      if(reverse)summary.append(" ↓");
-      else if(filter==="all")summary.append(element("span","与排序"));
-      refine.replaceChildren(room.icon("sliders"),summary);
+      const caption=element("span",filter==="all" ? "筛选" : label);
+      if(reverse)caption.append(" ↓");
+      else if(filter==="all")caption.append(element("span","与排序"));
+      refine.replaceChildren(room.icon("sliders"),caption);
       refine.classList.toggle("active",filter!=="all" || reverse);
       refine.title=label+" "+counts[filter]+" 话 · "+(reverse?"倒序":"正序");
       refine.setAttribute("aria-description",refine.title);
       options.forEach(([key,label],i)=>{
         const btn=filters.children[i];
         btn.setAttribute("aria-pressed",String(key===filter));
+        btn.hidden=key==="missed" && !missed;
         btn.textContent=label;
         btn.setAttribute("aria-label",key==="local" && !copies ? "本机下载状态暂不可用" : label+" "+counts[key]+" 话");
+        if(key==="missed")btn.title=hint;
         if(key!=="local" || copies)btn.append(element("small",String(counts[key])));
       });
+      return counts;
     }
     function markCopy(tile,c){
       const local=copies?.has(c.book.id);
@@ -538,13 +566,17 @@ const issueBrowser = (() => {
       headingLabel.classList.toggle("withMap",canMap && !partial);
       const pool=visible();
       dialog.classList.toggle("manyIssues",pool.length>comicRangeSize);
-      refreshCounts(pool);
-      const items=pool.filter(c=>filter==="all" || (filter==="local" ? copies?.has(c.book.id) : stateOf(c)===filter));
-      headingLabel.textContent=filter!=="all" ? options.find(([key])=>key===filter)[1]+" "+items.length :
+      const counts=refreshCounts(pool);
+      const items=pool.filter(c=>{
+        if(filter==="local")return copies?.has(c.book.id);
+        if(filter==="missed")return summary.missed.has(c.number);
+        return filter==="all" || stateOf(c)===filter;
+      });
+      headingLabel.textContent=filter!=="all" ? options.find(([key])=>key===filter)[1]+" "+counts[filter] :
         partial ? "筛选结果" : "全部章节";
       if(reverse)items.reverse();
       if(filter==="local" && !copies)headingLabel.textContent=copies===undefined ? "核对下载" : "下载记录不可用";
-      ranges=filter==="local" ? savedPages(items) : comicIssueRanges(items);
+      ranges=filter==="local" || filter==="missed" ? savedPages(items) : comicIssueRanges(items);
       rail.hidden=ranges.length<2;
       const longest=ranges.reduce((length,r)=>Math.max(length,r.label.length),0);
       const capacity=longest>11 ? 1 : longest>7 ? 2 : 3;
@@ -638,7 +670,7 @@ const issueBrowser = (() => {
       }
       const tab = tabs.children[n];
       revealRange();
-      grid.setAttribute("aria-label",filter==="local" ? "已下载，"+tab.textContent :
+      grid.setAttribute("aria-label",filter==="missed" ? "漏读，"+tab.textContent : filter==="local" ? "已下载，"+tab.textContent :
         rail.hidden ? "章节" : "第 "+tab.textContent+" 话");
       const entries=ranges[n].entries;
       grid.replaceChildren(...entries.map(c=>{

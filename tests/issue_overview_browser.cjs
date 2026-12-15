@@ -65,15 +65,33 @@ async page=>{
   await close();
   await click(".issueCounts [data-kind=new]");await selected(3);
   check(!await $(".issueTiles [aria-current]").count(),"preview moved current chapter");
+  // 71 is missing, 72 has a finished copy. 1, 2, 4 and 38 have history.
+  check((await $(".issueInfo > p").innerText()).includes("读完 3 话"),"completion inferred from position");
+  check(await $(".issueGaps").innerText()==="漏读 66 话","incorrect gap count");
+  await click(".issueGaps");
+  const gaps=[];
+  for(let i=0;i<3;i++){
+    if(i)await click('.issueRanges [aria-label="下一个话数区间"]');
+    gaps.push(...await $(".issueTiles button").evaluateAll(ns=>ns.map(b=>Number(b.dataset.number))));
+  }
+  check(gaps.join()===Array.from({length:70},(_,i)=>i+1).filter(n=>![1,2,4,38].includes(n)).join(),
+    "invented, repeated or lost an earlier issue");
+  await click(".issueRefine");
+  check(await $('.issueFilters [data-kind="missed"]').getAttribute("aria-pressed")==="true","filter not active");
+  await click('.issueFilters [data-kind="all"]');
   await directory.getByRole("button",{name:"定位上次",exact:true}).click();
   await selected(38);await close();
   check(!writes.length && !whole.length,"browsing wrote history or loaded original");
   await click(".issueCounts [data-kind=new]");await selected(3);
+  await click(".issueGaps");
   await click('.issueTiles [data-index="3"]');
   await page.waitForFunction(()=>document.querySelector("#comicSurface img")?.naturalWidth);
   await click("#back");await $(".issueOverview").waitFor();
   check(await blocks.first().isVisible(),"map preference lost after reading");
   check((await counts()).join()==="3,3,150","read state not refreshed "+await counts());
+  await click(".issueCounts [data-kind=reading]");await directory.waitFor();
+  check(await $(".issueGaps").innerText()==="漏读 65 话","backfill lost the other gaps");
+  await close();
   await click(".issueToggle");check(await $(".issueOverview").isHidden(),"folded grid retained the overview");
   await click(".issueToggle");
   await click("#moreViews");await click("#logout");
@@ -82,6 +100,10 @@ async page=>{
   check(await toggle.getAttribute("aria-expanded")==="false","another member inherited map preference");
   check((await counts()).join()==="0,0,156" && await $(".issueCounts [data-kind=reading]").isDisabled(),
     "another member inherited progress");
+  await click(".issueMapToggle");
+  await click(".issueCounts [data-kind=new]");await directory.waitFor();
+  check(!await $(".issueGaps").isVisible(),"another member inherited gaps");
+  await close();
   check(!errors.length,errors.join(", "));
   return "overviewOK";
 }

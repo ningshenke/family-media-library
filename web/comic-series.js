@@ -220,6 +220,28 @@ const comicSeries = (() => {
     return result;
   }
 
+  // A different copy can hold the only saved position for an issue.
+  // Keep the furthest known number when the reader goes back to fill gaps.
+  function readingSummary(group,currentIndex) {
+    const finished=new Set(),started=new Set(),numbers=new Set();
+    let furthest=null;
+    for(const {index,number,book} of group.chapters){
+      if(number==null)continue;
+      const state=comicReadingState(book.shelf,book.page);
+      if(state==="finished")finished.add(number);
+      numbers.add(number);
+      const current=currentIndex!=null && index===currentIndex;
+      if(state!=="new" || current)started.add(number);
+      if(book.page!=null || state==="finished" || current)
+        furthest=Math.max(furthest ?? number,number);
+    }
+    const missed=new Set();
+    if(furthest!=null){
+      for(const number of numbers)if(number<furthest && !started.has(number))missed.add(number);
+    }
+    return {completed:finished.size,count:numbers.size,missed,furthest};
+  }
+
   // This is a position, not a count of pages read. A jump to episode 60
   // must never mark the preceding 59 episodes as completed.
   function location(group,index) {
@@ -293,5 +315,5 @@ const comicSeries = (() => {
     }
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,groupFor,locate,works,latest,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
+  return {reset,load,context,groupFor,locate,works,latest,readingSummary,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
 })();
