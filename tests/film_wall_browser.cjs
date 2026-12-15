@@ -103,10 +103,25 @@ async page=>{
     const r=n.getBoundingClientRect();return r.bottom>0 && r.top<innerHeight;
   }),"browsing range lost");
   await click(page.locator("#profileMenu summary"));await click(id("memberSecurity"));await click(id("logout"));
+  let unavailable=0;
+  await page.route("**/api/v1/videos/*/poster*",async route=>{
+    unavailable++;await route.fulfill({status:204});
+  });
   await enter("读者");
   check(!await listMode() && await tiles.count()===36,"layout or page leaked");
   await id("filmState").selectOption("unseen");
   check(await id("filmCount").innerText()==="75 部" && !await tiles.locator(".filmHeart").count(),"progress leaked");
+  const art=tiles.first().locator(".filmArt");
+  await art.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(350);
+  const signature=()=>art.evaluate(n=>[n.dataset.palette,n.querySelector(".posterScene").innerHTML].join("/"));
+  const initial=await signature();
+  check(unavailable>0 && await art.locator(".posterScene").isVisible() && await art.locator(".posterName").isVisible() &&
+    await tiles.evaluateAll(ns=>new Set(ns.map(n=>n.querySelector(".filmArt").dataset.palette)).size)>1,"no fallback artwork");
+  await click(id("filmLayout"));
+  check(await art.locator(".posterScene").isHidden() && await art.locator(".posterName").isHidden(),"tiny list poster");
+  await click(id("filmLayout"));
+  check(await signature()===initial && await art.locator(".posterScene").isVisible(),"unstable work art");
   check(!errors.length,errors.join(","));
   return "filmWallOK";
 }

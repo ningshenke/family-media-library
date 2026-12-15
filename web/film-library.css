@@ -871,15 +871,37 @@
   background:linear-gradient(0deg,#041415bc 0%,#0414155c 18%,transparent 41%);
   box-shadow:inset 0 0 0 1px #0b2d2410; border-radius:inherit;
 }
-#videoList .filmPoster:has(.autoStill) .posterName {
-  display:-webkit-box; top:26%; left:0; right:0; padding:0 8%; z-index:1;
-  color:#fffbea; text-wrap:balance; letter-spacing:.04em; font:700 clamp(18px,1.7vw,28px)/1.25 var(--serif);
-  text-shadow:0 1px 3px #061514,0 2px 16px #06151499;
+/* A complete cover always gets the entire poster. Only compose a title
+   and sky when we have a still or no picture at all. */
+#videoList .posterScene { display:none; }
+#videoList .filmArt[data-palette="0"] { --sky:#173956; --horizon:#89afbb; --sun:#ffe5ac; --shade:#102739; }
+#videoList .filmArt[data-palette="1"] { --sky:#51212c; --horizon:#e27b4e; --sun:#ffdb97; --shade:#401e26; }
+#videoList .filmArt[data-palette="2"] { --sky:#282143; --horizon:#bc849b; --sun:#ffc58d; --shade:#241f3c; }
+#videoList .filmArt[data-palette="3"] { --sky:#0a3c38; --horizon:#77a985; --sun:#ffe3a6; --shade:#123231; }
+#videoList .filmArt[data-palette="4"] { --sky:#40251f; --horizon:#d7a665; --sun:#ffecad; --shade:#39251e; }
+#videoList .filmArt[data-palette="5"] { --sky:#1d2857; --horizon:#657ec6; --sun:#bce7fe; --shade:#161e40; }
+#videoList .filmArt[data-palette="6"] { --sky:#302e2b; --horizon:#a39e89; --sun:#fff8dd; --shade:#272724; }
+#videoList .filmArt[data-palette="7"] { --sky:#472244; --horizon:#cc757c; --sun:#ffd2ad; --shade:#351831; }
+#videoList:not(.filmList) .filmArt:is(:not(:has(img)),:has(.autoStill)) {
+  container-type:inline-size;
+  background:linear-gradient(155deg,var(--sky) 15%,var(--horizon) 77%);
 }
-#videoList .filmPoster .filmArt:has(.autoStill)::before {
-  position:absolute; inset:0; content:""; z-index:1;
-  background:linear-gradient(180deg,#0615100a,#081b285c 40%,#0c2b3617 70%);
+#videoList:not(.filmList) .filmArt:not(:has(img))::before,
+#videoList:not(.filmList) .filmArt:not(:has(img))::after { display:none; }
+#videoList:not(.filmList) .filmArt:not(:has(img)) .posterScene {
+  display:block; position:absolute; width:100%; left:0; bottom:0; fill:var(--shade);
 }
+#videoList:not(.filmList) .filmArt .autoStill {
+  height:65%; top:auto; bottom:0;
+  mask-image:linear-gradient(transparent,black 39%);
+}
+#videoList:not(.filmList) .filmArt:is(:not(:has(img)),:has(.autoStill)) .posterName {
+  display:-webkit-box; top:30%; transform:translateY(-50%); left:0; right:0; padding:0 6%;
+  color:#fffbea; text-wrap:balance; letter-spacing:.04em; font:700 var(--title-size,clamp(16px,17cqw,32px))/1.25 var(--serif);
+  text-shadow:0 1px 3px #06151470,0 2px 14px #06151455;
+}
+#videoList:not(.filmList) .filmArt[data-length=medium] .posterName { --title-size:clamp(14px,14cqw,26px); }
+#videoList:not(.filmList) .filmArt[data-length=long] .posterName { --title-size:clamp(13px,12cqw,23px); -webkit-line-clamp:2; }
 #videoList .filmQuickPlay {
   position:absolute; display:grid; place-items:center; z-index:2; right:3px; bottom:4px;
   height:44px; width:44px; min-height:0; padding:0; border:none; background:transparent;
@@ -956,7 +978,6 @@
 #filmMore { display:block; margin:24px auto; padding:11px 24px; border-radius:22px; background:var(--soft); color:var(--accent); border:none; }
 @media(max-width:720px) {
   #videoList .posterFrame { border-radius:10px; margin-bottom:6px; }
-  #videoList .filmPoster:has(.autoStill) .posterName { font-size:18px; }
   #videoList .filmLocation { left:7px; right:38px; font-size:11px; bottom:16px; }
   #videoList .filmQuickPlay { right:0; bottom:2px; width:40px; height:40px; }
   #videoList .filmQuickPlay::before { inset:6px; }

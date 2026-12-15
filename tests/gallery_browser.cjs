@@ -27,6 +27,16 @@ async page=>{
     }
     await page.setViewportSize({width:390,height:844});
     await page.locator(".filmResume img").first().waitFor({timeout:5000});
+    const cover=card("远航").locator(".filmArt"), still=card("白夜").locator(".filmArt");
+    await cover.scrollIntoViewIfNeeded();
+    await cover.locator("img").waitFor({timeout:5500});
+    check(await cover.locator(".posterName").isHidden() && await cover.locator(".posterScene").isHidden() &&
+      await cover.evaluate(n=>n.querySelector("img").offsetHeight===n.offsetHeight),"sidecar poster replaced or cropped");
+    await still.scrollIntoViewIfNeeded();
+    await still.locator(".autoStill").waitFor({timeout:5500});
+    check(await still.locator(".posterName").isVisible() && await still.locator(".posterScene").isHidden() &&
+      await still.evaluate(n=>n.querySelector("img").offsetHeight<n.offsetHeight),"missing still or title");
+    await id("videos").evaluate(n=>n.scrollIntoView({block:"start"}));
     check(await id("videoAdmin").isHidden(),"tools open on first visit");
     const recent=id("watchRecentCards").locator(".filmResume:visible");
     check(await recent.count()===2 && (await recent.first().innerText()).includes("群山来信"),"two recent works");

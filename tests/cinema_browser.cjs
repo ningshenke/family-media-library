@@ -29,6 +29,11 @@ async page=>{
     await jump("0:00:12");await position(12);
     await click("#watchOptions");
     await el("#videoSubtitles select").selectOption({index:1});
+    await cue();
+    await click(".filmCaptions summary");
+    await click(".cueScale [value=largest]");await click(".cueColors [value=gold]");
+    check(await movie().evaluate(v=>v.dataset.cueSize==="largest" && v.dataset.cueTone==="gold") &&
+      await el(".filmCaptions [aria-pressed=true]").count()===2,"caption controls");
     await cue();await click(cmd("close"));
     await click(cmd("speed"));await click(".filmSpeeds button:nth-child(5)");
     check(await movie().evaluate(v=>v.playbackRate===1.5),"incorrect playback speed");
@@ -145,6 +150,8 @@ async page=>{
     await page.context().setOffline(true);await page.reload();
     await el("#mediaSaved").getByRole("button",{name:"离线播放",exact:true}).click();
     await ready();await paused();await cue();
+    check(await movie().evaluate(v=>v.dataset.cueSize==="largest" && v.dataset.cueTone==="gold"),
+      "lost caption style across offline reload");
     check(await movie().evaluate(v=>v.currentSrc.startsWith("blob:") && v.currentTime>=14.9 && v.currentTime<18),"offline resume");
     await click(cmd("full"));await page.waitForFunction(()=>document.fullscreenElement);
     await page.setViewportSize({width:844,height:390});
@@ -163,7 +170,13 @@ async page=>{
     check(await el(".filmPreview").isHidden() && await movie().evaluate(v=>v.currentTime)===initial,"offline preview cancel");
     await click(cmd("full"));await page.waitForFunction(()=>!document.fullscreenElement);
     await page.setViewportSize({width:320,height:568});
-    await click(cmd("tracks"));await el(".filmSheet select").selectOption("-1");
+    await click(cmd("tracks"));await click(".filmSheet .filmCaptions summary");
+    await click(".cueScale [value=small]");await click(".cueColors [value=outline]");
+    check(await movie().evaluate(v=>v.dataset.cueSize==="small" && v.dataset.cueTone==="outline"),
+      "offline caption edits");
+    await cue();
+    await el(".filmSheet select").selectOption("-1");
+    await el(".filmCaptions").waitFor({state:"hidden",timeout:3500});
     check(await movie().evaluate(v=>v.textTracks[0].mode==="disabled"),"offline subtitles not disabled");
     await click(cmd("close"));await jump("0:15");await position(15);
     await el("#mediaNow").getByRole("button",{name:"关闭播放"}).click();

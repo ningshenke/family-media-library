@@ -157,7 +157,7 @@ const offlineMedia=(()=>{
           el.addEventListener("loadedmetadata",apply,{once:true});
           field.append(select);jump.after(field);panes.tracks=field;
         }
-        p.view=cinema.mount(screen,el,{title:m.title,panes});
+        p.view=cinema.mount(screen,el,{title:m.title,panes,profile:m.owner});
         if(screen.getBoundingClientRect().bottom>innerHeight)screen.scrollIntoView({block:"nearest"});
       }
     }

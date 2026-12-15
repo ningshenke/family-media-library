@@ -130,9 +130,9 @@ def exercise(root, args):
             assert progress(0) == original
             print("PASS locked swipe, Back to unlock and unchanged progress", flush=True)
 
-            def pointer(kind, ratio):
+            def pointer(kind, ratio, lift=0):
                 adb("shell", "input", "motionevent", kind,
-                    str(round(x + (right - x) * ratio)), str((y + bottom) // 2))
+                    str(round(x + (right - x) * ratio)), str((y + bottom) // 2 - lift))
 
             def two_frames():
                 # Synthetic sun appears on the right of the paused picture
@@ -158,6 +158,18 @@ def exercise(root, args):
             wait_for(lambda: abs(progress(0) - 12000) < 600, "released seek")
             landed = progress(0)
             print("PASS landscape preview and release saved at", landed, flush=True)
+            lift = (y + bottom) // 4
+            pointer("DOWN", .5)
+            try:
+                pointer("MOVE", .5, lift)
+                pointer("MOVE", .75, lift)
+                time.sleep(.45)
+                assert progress(0) == landed
+            finally:
+                pointer("UP", .75, lift)
+            wait_for(lambda: abs(progress(0) - 26400) < 400, "precise 2.4 second nudge")
+            landed = progress(0)
+            print("PASS lifted seek saved at", landed, flush=True)
         finally:
             adb("shell", "wm", "user-rotation", *rotation)
         wait_for(fullscreen, "full screen after rotation")

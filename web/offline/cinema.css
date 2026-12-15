@@ -422,3 +422,53 @@ body[data-panel=watch] #status:not(:empty) { background:#273b35; color:#fff; }
   .filmSheet .filmHoldLabel { margin:12px 0 8px; padding-top:10px; }
   .filmSheet .filmBody .filmHoldNote { margin-top:8px; }
 }
+
+/* Text tracks remain native cues. The swatch uses the same colors and
+   shadows but has its own scale so the editor fits a narrow sheet. */
+.cinema video[data-cue-size=small]::cue { font-size:clamp(14px,2.35cqw,28px); }
+.cinema video[data-cue-size=large]::cue { font-size:clamp(20px,3.8cqw,42px); }
+.cinema video[data-cue-size=largest]::cue { font-size:clamp(24px,4.6cqw,52px); }
+.cinema video[data-cue-tone=gold]::cue,.filmCaptions[data-cue-tone=gold] .cueSample span {
+  color:#ffe696; background-color:#080906bf;
+}
+.cinema video[data-cue-tone=solid]::cue,.filmCaptions[data-cue-tone=solid] .cueSample span {
+  color:white; background-color:black;
+}
+.cinema video[data-cue-tone=outline]::cue,.filmCaptions[data-cue-tone=outline] .cueSample span {
+  color:white; background-color:transparent;
+  text-shadow:-1px -1px 1px #000,1px -1px 1px #000,-1px 1px 1px #000,1px 1px 1px #000,0 2px 3px #000;
+}
+.filmCaptions { color:var(--filmInk); border-top:1px solid var(--filmLine); margin:12px 0 0; }
+.filmCaptions summary {
+  display:flex; align-items:center; gap:8px; cursor:pointer; min-height:48px;
+  font:600 15px/1.5 var(--filmFont); list-style:none;
+}
+.filmCaptions summary::-webkit-details-marker { display:none; }
+.filmCaptions summary small { margin-left:auto; font-size:13px; color:var(--filmMuted); font-weight:400; }
+.filmCaptions summary::after {
+  content:""; width:7px; height:7px; margin:0 4px 4px 2px; border:solid var(--filmMint);
+  border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+}
+.filmCaptions[open] summary::after { transform:rotate(225deg); margin-block:4px 0; }
+.filmCaptions .cueSample {
+  display:grid; place-items:center; border-radius:10px; min-height:62px;
+  background:linear-gradient(120deg,#293749,#668880 56%,#aa8963);
+}
+.cueSample span { background:#000b; color:white; font-size:17px; padding:0 4px; }
+.filmCaptions[data-cue-size=small] .cueSample span { font-size:14px; }
+.filmCaptions[data-cue-size=large] .cueSample span { font-size:20px; }
+.filmCaptions[data-cue-size=largest] .cueSample span { font-size:24px; }
+.filmCaptions [role=group] { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-top:8px; }
+#watch .filmCaptions button:not([data-film]),.filmSheet .filmBody .filmCaptions button {
+  min-width:0; min-height:44px; padding:6px 2px; margin:0;
+}
+.cinema .filmPreview b {
+  position:absolute; top:5px; left:5px; background:#0c2926e8; color:#adfada;
+  padding:2px 7px; font-size:12px; border-radius:6px;
+}
+.cinema .filmPreview.fine > div { white-space:nowrap; }
+.cinema .filmPreview.fine.long span { display:none; }
+.cinema .filmPreview.fine.long strong { margin:auto; }
+.cinema .filmPreview:not(.fine):has(canvas[hidden]) b { display:none; }
+.cinema .filmPreview.fine:has(canvas[hidden]) b { top:50%; left:auto; right:4px; transform:translateY(-50%); }
+.cinema .filmPreview.fine:has(canvas[hidden]) span { display:none; }

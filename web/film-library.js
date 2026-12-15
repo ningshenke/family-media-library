@@ -98,10 +98,43 @@ const filmPosters = (()=>{
       box.classList.remove("portrait");
     }
   });
+  // Use only the work identity to art-direct unillustrated titles. The
+  // silhouette is local artwork, never a second fetch of the film.
+  const scenes=[
+    `<circle cx="99" cy="58" r="40" fill="var(--sun)"/>
+     <path opacity=".5" d="M0 96V68h17V57h9v24h9V46h17v38h12V67h11v16h12v-8h18V59h18v19h24V55h13v52Z"/>
+     <path d="M0 70h16v49h17V88h22v14h7V68h5V54h3V44h3V27h1v17h3v10h3v14h6v37h13V89h17v32h18V76h26v87H0Z"/>
+     <path stroke="var(--sun)" stroke-width="4" stroke-dasharray="2 4 3 10 4 7 3 3" opacity=".75" d="M8 79v53m31-39v41m32-67v55m7-46v56m31-37v41m35-48v46m8-52v36"/>`,
+    `<circle cx="56" cy="67" r="36" fill="var(--sun)"/><path d="M0 56q39 64 93 35t67-20v83H0Z" opacity=".4"/>
+     <path d="M0 101q59-26 98 8t62-11v60H0Z"/><path d="M160 48q-49 25-51 84h51Z" opacity=".7"/>
+     <path d="M73 106l5-21-3-12 3-6 6 1 3 13 7 4-1 2-10-2 7 23h-5l-5-13-4 11Z"/><circle cx="80" cy="63" r="4"/>`,
+    `<circle cx="80" cy="70" r="47" fill="var(--sun)"/><circle cx="80" cy="70" r="39"/>
+     <path d="M0 156l79-68h2l79 68Z"/><path stroke="var(--sun)" fill="none" d="M35 156l45-68 45 68M0 10l160 116M160 10L0 126" opacity=".68"/>
+     <path stroke="var(--sun)" d="M0 137h160M16 123h128M30 113h100M44 105h72M55 99h50M64 95h32M71 92h18" opacity=".5"/>`,
+    `<circle cx="113" cy="42" r="21" fill="var(--sun)"/>
+     <path d="M0 73Q33 58 70 84T160 72v88H0Z" opacity=".5"/>
+     <path d="M0 109Q33 87 90 102T160 65v95H0Z"/>
+     <path d="M33 80h49l-9 7H41ZM52 37v41H33Zm4 4 21 36H56Z"/>
+     <path d="M4 95h49m31-3h30m-76 6h47m20-16h30" stroke="var(--sun)" opacity=".7"/>`
+  ];
+  const workId=item=>item.versionGroup?.id || item.series?.id || item.id;
+  function wall(item,title){
+    const box=art(item,title);
+    let seed=2166136261;
+    for(const c of workId(item))seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
+    box.dataset.palette=seed>>>29;
+    box.dataset.length=title.length<=4?"short":title.length<=9?"medium":"long";
+    const scene=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    scene.setAttribute("viewBox","0 0 160 154");
+    scene.classList.add("posterScene");
+    scene.innerHTML=scenes[(seed>>>16)%scenes.length];
+    box.append(scene);
+    return box;
+  }
   function art(item, title, wide=false, manager=covers) {
     const box = element("span","","filmArt" + (wide ? " wideArt" : ""));
     box.setAttribute("aria-hidden","true");
-    const identity = item.versionGroup?.id || item.series?.id || item.id;
+    const identity = workId(item);
     const style = parseInt(identity.slice(0,7),16) % 6;
     box.dataset.style = String(style);
     if (!wide) box.append(element("span",title,"posterName"));
@@ -114,7 +147,7 @@ const filmPosters = (()=>{
     return box;
   }
   return {
-    art,banner,
+    art,banner,wall,
     clear(){covers.clear();banners.clear();},
     detach(parent){covers.detach(parent);banners.detach(parent);}
   };
@@ -728,7 +761,7 @@ const filmLibrary = (() => {
     const poster=button("",()=>play ? openVideo(best,false,true) : openWork(work),"primary filmPoster");
     const note=duplicate && series ? " · "+(series.folder || "视频根目录") : "";
     poster.setAttribute("aria-label",verb+"《"+title+"》"+note);
-    poster.append(filmPosters.art(work.target || work.cover,title));
+    poster.append(filmPosters.wall(work.target || work.cover,title));
     if (work.favorite) poster.append(element("span","♥","filmHeart"));
     if (!best) poster.append(element("span","文件暂缺","filmMissing"));
     frame.append(poster);

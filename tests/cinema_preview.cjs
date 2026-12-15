@@ -72,10 +72,33 @@ async page=>{
   check(await movie.evaluate(v=>!v.seeks && v.paused && Math.abs(v.currentTime-8)<.01),"preview moved player");
   await page.keyboard.press("Escape");await page.mouse.up();
   check(await card.isHidden() && (await saved()).revision===before.revision,"escape wrote progress");
+  // Simulate a two-hour duration only for the scale calculation. A
+  // quarter-width nudge must add 15 seconds and fit the narrow overlay.
+  await movie.evaluate(v=>Object.defineProperty(v,"duration",{configurable:true,value:7200}));
+  await move(.5);await page.mouse.down();
+  await page.mouse.move(bar.x+bar.width*.5,bar.y-64);
+  await page.mouse.move(bar.x+bar.width*.5+(bar.width-14)/4,bar.y-64);
+  check(await card.locator("strong").innerText()==="1:00:15.0","long movie scale");
+  await fits();await page.keyboard.press("Escape");await page.mouse.up();
+  await movie.evaluate(v=>{delete v.duration;});
+  check((await saved()).revision===before.revision,"long movie cancel");
   await page.setViewportSize({width:844,height:390});
   await click('[data-film="full"]');await $("#screen.filmFull").waitFor();
   await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:5});
   const r=await range.boundingBox(),y=r.y+r.height/2;
+  // Lifting starts at the last preview. Moving a quarter of the bar
+  // then nudges a 48-second clip by 2.4 seconds instead of 12.
+  const mid=r.x+r.width/2, quarter=(r.width-14)/4;
+  await touch("touchStart",mid,y);await waitFrame();
+  check(await card.locator("b").innerText()==="上滑精调","missing gesture hint");
+  await touch("touchMove",mid,y-64);
+  check(await card.locator("strong").innerText()==="0:24.0","entering fine mode jumped");
+  await touch("touchMove",mid+quarter,y-64);
+  await page.waitForFunction(()=>document.querySelector(".filmPreview strong").textContent==="0:26.4",null,{timeout:2500});
+  check(await card.locator("b").innerText()==="精调" && await range.inputValue()==="26.4","fine seek preview");
+  await fits();await touch("touchCancel");
+  check(await card.isHidden() && (await saved()).revision===before.revision &&
+    await movie.evaluate(v=>!v.seeks && Math.abs(v.currentTime-8)<.01),"fine cancel changed player or progress");
   await touch("touchStart",r.x+40,y);await touch("touchMove",r.x+r.width*.83,y);
   await waitFrame();await fits();await touch("touchCancel");
   check(await card.isHidden() && (await saved()).revision===before.revision,"interrupted slider wrote progress");
@@ -97,8 +120,12 @@ async page=>{
   await move(.22);await page.mouse.down();await move(.5);await page.waitForTimeout(480);
   check(await card.isVisible() && await card.locator("canvas").isHidden() &&
     await card.locator("strong").innerText()==="0:24","missing time-only fallback");
-  await page.mouse.up();await ready();
-  check((await saved()).positionMs===24000 && await movie.evaluate(v=>!v.error && v.paused),"failed preview blocked seeking");
+  await page.mouse.move(mid,y-65);await page.mouse.move(mid-quarter,y-65);
+  check(await card.locator("strong").innerText()==="0:21.6","fine seek without decoder");
+  await fits();await page.mouse.up();await ready();
+  const fine=await saved();
+  check(fine.positionMs===21600 && fine.revision===after.revision+1 &&
+    await movie.evaluate(v=>v.seeks===2 && !v.error && v.paused),"failed preview blocked precise seeking");
   await page.unroute("**/api/v1/play/video/*");
   await click('[data-film="full"]');await click("#backVideo");
   check(!await card.count() && !errors.length,errors.join(", "));

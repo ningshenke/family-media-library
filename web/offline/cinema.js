@@ -141,7 +141,66 @@ const cinema=(()=>{
     return false;
   }
 
-  function mount(host,video,{title,panes={},next,brightness=1}){
+  // Keep text styling independent from the chosen language, the saved
+  // playback position and any subtitles already rendered into the picture.
+  let viewer=null;
+  function setViewer(owner){
+    viewer=owner;
+    active?.captions?.load(owner);
+  }
+  function captionControls(video,listen,owner){
+    const group=document.createElement("details");
+    group.className="filmCaptions";
+    group.innerHTML=`<summary>字幕样式<small></small></summary>
+      <div class="cueSample" aria-hidden="true"><span>风从山谷吹来</span></div>
+      <div class="cueScale" role="group" aria-label="字幕大小"></div>
+      <div class="cueColors" role="group" aria-label="字幕配色"></div>`;
+    const sizes={small:"小",normal:"标准",large:"大",largest:"特大"};
+    const colors={soft:"白字",gold:"浅黄",outline:"描边",solid:"黑底"};
+    const summary=group.querySelector("small");
+    let key,size,tone;
+    function draw(){
+      video.dataset.cueSize=group.dataset.cueSize=size;
+      video.dataset.cueTone=group.dataset.cueTone=tone;
+      summary.textContent=sizes[size]+" · "+colors[tone];
+      for(const b of group.querySelectorAll("button")){
+        b.setAttribute("aria-pressed",String(b.value===size || b.value===tone));
+      }
+    }
+    function load(profile){
+      key=profile ? "reader.cinema.captions."+profile : null;
+      size="normal";tone="soft";
+      if(key)try{
+        const saved=JSON.parse(localStorage.getItem(key));
+        if(saved && Object.hasOwn(sizes,saved.size) && Object.hasOwn(colors,saved.tone)){
+          size=saved.size;tone=saved.tone;
+        }
+      }catch{}
+      draw();
+    }
+    for(const [box,labels] of [[".cueScale",sizes],[".cueColors",colors]]){
+      for(const [value,label] of Object.entries(labels)){
+        const b=document.createElement("button");
+        b.type="button";b.value=value;b.textContent=label;
+        b.onclick=()=>{
+          if(labels===sizes)size=value;else tone=value;
+          draw();
+          if(key)try{localStorage.setItem(key,JSON.stringify({size,tone}));}catch{}
+        };
+        group.querySelector(box).append(b);
+      }
+    }
+    function available(){
+      group.hidden=!Array.from(video.textTracks).some(t=>
+        t.mode==="showing" && (t.kind==="subtitles" || t.kind==="captions"));
+    }
+    for(const event of ["change","addtrack","removetrack"])listen(video.textTracks,event,available);
+    listen(video,"loadedmetadata",available);
+    available();load(owner);
+    return {group,load};
+  }
+
+  function mount(host,video,{title,panes={},next,brightness=1,profile=viewer}){
     const abort=new AbortController();
     const listen=(el,name,fn)=>el.addEventListener(name,fn,{signal:abort.signal});
     host.classList.add("cinema");
@@ -158,6 +217,7 @@ const cinema=(()=>{
       <div class="filmFoot">
         <div class="filmPreview" hidden aria-hidden="true">
           <canvas width="384" height="216" hidden></canvas>
+          <b hidden></b>
           <div><strong></strong><span></span></div>
         </div>
         <input type="range" aria-label="播放进度" min="0" max="0" value="0" step="0.1" disabled>
@@ -180,6 +240,11 @@ const cinema=(()=>{
     const panel=pick(".filmSheet"),body=pick(".filmBody"),touch=pick(".filmTouch");
     const range=pick(".filmFoot input"),hint=pick(".filmHint");
     const full=()=>host.classList.contains("filmFull");
+    const captions=panes.tracks && captionControls(video,listen,profile);
+    const inlineCaptions=panes.tracks?.id==="watchTracks";
+    if(inlineCaptions)panes.tracks.append(captions.group);
+    range.title="向上拖动后左右精调，松开跳转";
+    range.setAttribute("aria-description",range.title);
     const duration=()=>Number.isFinite(video.duration)&&video.duration>0?video.duration:0;
     const preview=pick(".filmPreview"),frames=framePreview(video,preview.querySelector("canvas"));
     let marker,idle,feedback,tapTimer,gesture,previousTap,dragging,slider;
@@ -376,6 +441,7 @@ const cinema=(()=>{
         const node=panes[name];
         if(!node)return;
         marker=document.createComment("player controls");node.before(marker);body.append(node);
+        if(name==="tracks" && !inlineCaptions)body.append(captions.group);
       }
       panel.showModal();
       if(name==="jump")body.querySelector("input")?.focus();
@@ -416,7 +482,8 @@ const cinema=(()=>{
         // embedded player the picture gets smaller before the time label.
         const space=range.getBoundingClientRect().top-host.getBoundingClientRect().top;
         const subtitles=Array.from(video.textTracks).some(track=>track.mode==="showing");
-        const gap=subtitles?clamp(space-125,13,clamp(host.clientWidth*.06+14,42,80)):12;
+        const large=["large","largest"].includes(video.dataset.cueSize);
+        const gap=subtitles?clamp(space-(large?113:125),13,clamp(host.clientWidth*.06+14,42,80)+(large?10:0)):12;
         preview.style.setProperty("--gap",gap+"px");
         const width=Math.floor((space-gap-42)*16/9);
         preview.style.setProperty("--max-frame",Math.max(0,width)+"px");
@@ -425,10 +492,16 @@ const cinema=(()=>{
       }
       dragging={time:t,source:video.currentSrc};
       const delta=Math.floor(t)-Math.floor(start);
-      preview.querySelector("strong").textContent=clock(t);
+      const tenths=Math.round(t*10);
+      preview.querySelector("strong").textContent=slider?.fine ? clock(tenths/10)+"."+(tenths%10) : clock(t);
       preview.querySelector("span").textContent=delta?(delta>0?"+":"−")+clock(Math.abs(delta)):"原位置";
       const tip=range.offsetLeft+7+(range.clientWidth-14)*t/d;
       preview.style.setProperty("--target",swipe?"50%":tip+"px");
+      const mode=preview.querySelector("b");
+      mode.hidden=!slider;
+      mode.textContent=slider?.fine?"精调":"上滑精调";
+      preview.classList.toggle("fine",!!slider?.fine);
+      preview.classList.toggle("long",d>=3600 && host.clientWidth<540);
       preview.hidden=false;
       host.classList.add("filmSeeking");
       if(!preview.classList.contains("timeOnly"))frames.show(t);
@@ -451,15 +524,23 @@ const cinema=(()=>{
       const r=range.getBoundingClientRect();
       // Match the 14px thumb's travel. Keep keyboard and assistive input
       // on the native range, and commit a pointer seek only on release.
-      const ratio=clamp((e.clientX-r.left-7)/Math.max(1,r.width-14),0,1);
-      previewAt(Math.round(ratio*duration()*10)/10,slider.start,false);
+      const width=Math.max(1,r.width-14),d=duration();
+      // Anchor at the last preview, not the playing video. Once lifted,
+      // the thumb stays in fine mode until release even if a finger drops.
+      if(!slider.fine && dragging && slider.y-e.clientY>=48){
+        slider.fine={x:e.clientX,time:dragging.time};
+      }
+      const fine=slider.fine;
+      const target=fine ? fine.time+(e.clientX-fine.x)/width*Math.min(60,d/5)
+        : (e.clientX-r.left-7)/width*d;
+      previewAt(Math.round(target*10)/10,slider.start,false);
     }
     range.onpointerdown=e=>{
       if(!e.isPrimary || e.button!==0 || gesture || !duration())return;
       e.preventDefault();
       clearTimeout(tapTimer);previousTap=null;
       clearMeter();
-      slider={id:e.pointerId,start:video.currentTime};
+      slider={id:e.pointerId,start:video.currentTime,y:e.clientY};
       if(e.pointerType==="mouse")range.focus({preventScroll:true});
       range.setPointerCapture(e.pointerId);
       moveThumb(e);
@@ -578,9 +659,10 @@ const cinema=(()=>{
       },295);
     };
     setBrightness(brightness);paintFull();refreshSpeed();refreshSound();redraw();showPlayback();
-    const view={panel,open,dismiss,expand,full,flash,cancelInput,speed,brightness:()=>brightness,destroy(keepFull=false){
+    const view={panel,open,dismiss,expand,full,flash,cancelInput,speed,captions,brightness:()=>brightness,destroy(keepFull=false){
       cancel();dismiss();
       if(!keepFull && full())expand(false);
+      captions?.group.remove();
       abort.abort();clearTimeout(idle);clearTimeout(feedback);clearTimeout(tapTimer);
       host.classList.remove("filmLocked","filmIdle","filmAdjusting");
       if(active===view)active=null;
@@ -588,5 +670,5 @@ const cinema=(()=>{
     }};
     active=view;return view;
   }
-  return {mount,back,clock};
+  return {mount,back,clock,setViewer};
 })();

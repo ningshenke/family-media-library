@@ -81,6 +81,7 @@ async function resetSession() {
   familySearch.reset();
   passwords.close();
   readingPresets.disconnect();
+  cinema.setViewer(null);
   await readerDeviceSession.signOut(token);
   resetPdfControls();
   discardEdition();
@@ -681,6 +682,7 @@ async function connectActivity() {
   try {
     const identity=await stripRecovery.connect(key,api("/offline/identity", "GET", undefined, AbortSignal.timeout(10000)));
     if (key!==token) return;
+    cinema.setViewer(identity.instance+"/"+identity.account);
     readingPresets.connect(identity.instance+"/"+identity.account,key,api);
     bindSpeechAccount(identity);
     if (identity.activityVersion>=1) activityMeter.connect(identity.instance+"/"+identity.account,key,identity.nasActivityVersion);

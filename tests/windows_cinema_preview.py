@@ -24,6 +24,6 @@ if __name__ == "__main__":
                 result = run(Path(__file__).with_name("cinema_preview.cjs"))
                 assert "previewOK" in result.split("### Ran Playwright code")[0]
             watched = {v["id"]: v["progress"] for v in client.call("/videos")}
-            assert watched[paths[0].split("/")[-1]]["positionMs"] == 24000
+            assert watched[paths[0].split("/")[-1]]["positionMs"] == 21600
             assert all(watched[p.split("/")[-1]]["revision"] == 0 for p in paths[1:])
-            print("PASS preview pixels, cancel, Back, exact progress and unavailable preview fallback")
+            print("PASS preview pixels, fine seek, cancel, Back, exact progress and unavailable preview fallback")
