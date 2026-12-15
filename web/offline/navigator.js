@@ -57,7 +57,15 @@ function mountBookNavigator(host, run, go, saveScroll) {
   const number=find("Number"), range=find("Range"), value=find("Value"), theme=find("Theme");
   const units=[...find("Modes").children], error=host.querySelector("#jumpError");
   let mode="page", map=null, prefix=[], position=null;
-  const menu=readingMenu(host,run,visit,theme,applyTheme);
+  const menu=readingMenu(host,run,visit,theme,applyTheme,()=>{
+    if(!position || !map)return false;
+    const next=position.page+1;
+    if(available && !available(next)){
+      textTools.notify("下一页未下载，自动翻屏已停止。");
+      return false;
+    }
+    return true;
+  });
   const trail=[],back=find("Back"),undo=document.getElementById("undoJump");
   function renderTrail(){
     const last=trail.at(-1);
@@ -646,7 +654,7 @@ function positionReadingMatch(active,resume){
   shiftReadingSurface(document.getElementById("text"),active.getBoundingClientRect().top-12);
 }
 
-function readingMenu(host,run,go,theme,applyTheme){
+function readingMenu(host,run,go,theme,applyTheme,canContinue){
   const el=id=>document.getElementById(id);
   const article=el("text"),root=document.documentElement;
   const dock=document.createElement("nav"),sheet=document.createElement("dialog");
@@ -676,7 +684,8 @@ function readingMenu(host,run,go,theme,applyTheme){
     <div class="readingMeter"><i></i></div>
     <button id="previousScreen" aria-label="上一屏">${icon("M15 5l-7 7 7 7")}</button>
     <button id="openChapters">${icon("M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11")}目录</button>
-    <button id="openProgress"><span></span></button>
+    <button id="openProgress" aria-haspopup="dialog"><span></span><strong></strong><small></small></button>
+    <button id="screenClock" hidden aria-label="停止自动翻屏">${icon("M8 5v14m8-14v14")}停止 <b></b></button>
     <button id="undoJump" aria-label="回到跳转前" hidden>${icon("M8 4 3 9l5 5M4 9h10a6 6 0 0 1 0 12h-4")}</button>
     <button id="openTypeset">${icon("M2 18 8 4l6 14M4 14h8m3 0c0-6 7-6 7 0s-7 6-7 0Zm7-4v8")}排版</button>
     <button id="nextScreen" aria-label="下一屏">${icon("M9 5l7 7-7 7")}</button>`;
@@ -714,6 +723,7 @@ function readingMenu(host,run,go,theme,applyTheme){
       </div>
     </div>
     <div id="turnsPane" hidden>
+      <div id="tapSettings">
       <div class="tapDiagram" aria-label="专注阅读点按区域" role="group">
         <span id="leftTap"></span>
         <span>${icon("M4 6h16M4 12h16M4 18h16")}工具栏</span>
@@ -728,7 +738,24 @@ function readingMenu(host,run,go,theme,applyTheme){
         </div>
         <label>普通阅读也能点按两侧翻页<input type="checkbox" role="switch" id="tapOutsideFocus"></label>
         <p>点中央可显示或收起专注工具栏，普通阅读时打开排版。左右滑动翻屏，长按选字。</p>
-        <button id="tapFocus"></button>
+        <footer class="turnActions">
+          <button id="tapFocus"></button>
+          <button id="openScreens">${icon("M21 13a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 13l3-4M9 1h6")}自动翻屏</button>
+        </footer>
+      </div>
+      </div>
+      <div id="screenSettings" hidden>
+        <h3>自动翻屏</h3>
+        <label>每屏停留<select id="screenSeconds">
+          ${[5,10,15,20,25,30,40,50,60,90,120].map(n=>`<option value="${n}">${n} 秒</option>`).join("")}
+        </select></label>
+        <label>定时停止<select id="screenMinutes">
+          ${[5,10,15,30,45,60,90].map(n=>`<option value="${n}">${n} 分钟</option>`).join("")}
+        </select></label>
+        <p id="screenStatus" role="status"></p>
+        <footer class="turnActions"><button id="backToTaps">返回</button>
+          <button id="startScreens">开始翻屏</button>
+        </footer>
       </div>
     </div>
     <div id="typesetPane">
@@ -983,6 +1010,7 @@ function readingMenu(host,run,go,theme,applyTheme){
     sheet.scrollTop=0;
   }
   el("moreType").onclick=()=>showSpacing(el("spacingType").hidden);
+  const timed=readingGestures.timedReading({dismiss,canContinue});
   function display(name){
     if(document.body.hasAttribute("aria-busy"))return;
     for(const button of sheet.querySelectorAll("[data-pane]")){
@@ -994,7 +1022,7 @@ function readingMenu(host,run,go,theme,applyTheme){
     el("switchFocus").textContent=root.dataset.readingFocus?"退出专注":"专注阅读";
     presets.close();
     if(name==="typeset")readingPresets.sync();
-    if(name==="turns")renderTaps();
+    if(name==="turns"){timed.setup(false);renderTaps();}
     if(!sheet.open)showSpacing(false);
     sheet.classList.toggle("previewType",name==="typeset");
     if(!sheet.open)sheet.showModal();
@@ -1066,7 +1094,13 @@ function readingMenu(host,run,go,theme,applyTheme){
     location.lastElementChild.textContent=span ? "本章 "+Number(span.percent.toFixed(1))+"% · "+
       (span.remaining?"剩约 "+span.remaining.toLocaleString("zh-CN")+" 字":"已到章末") :
       (partial?"下载范围 ":"全书 ")+label;
-    el("openProgress").firstElementChild.textContent=label;
+    const jump=el("openProgress");
+    jump.firstElementChild.textContent=label;
+    jump.firstElementChild.dataset.range=partial ? "下载" : "全书";
+    jump.querySelector("strong").textContent=title;
+    jump.querySelector("small").textContent=span ? location.lastElementChild.textContent : partial ? "下载范围" : "全书进度";
+    jump.title=title+" · "+(partial?"下载范围 ":"全书 ")+label+" · 点击跳转";
+    jump.setAttribute("aria-description",title+" · 调整阅读进度");
     el("openProgress").setAttribute("aria-label",(partial?"下载范围进度 ":"全书进度 ")+label);
     dock.querySelector("i").style.width=(percent||0)+"%";
     requestAnimationFrame(edges);
@@ -1159,6 +1193,7 @@ function readingMenu(host,run,go,theme,applyTheme){
     renderType();
   }
   function reset(){
+    timed.stop();
     presets.close();
     line=match=null;cancelAnimationFrame(frame);
     el("reader").style.removeProperty("--focus-tail");
@@ -1166,6 +1201,10 @@ function readingMenu(host,run,go,theme,applyTheme){
     textTools.reset();
     if(exitHome.parentNode)exitHome.replaceWith(exitFocus);
     location.firstElementChild.textContent=location.lastElementChild.textContent=location.title="";
+    el("openProgress").title="";
+    el("openProgress").removeAttribute("aria-description");
+    el("openProgress").removeAttribute("aria-label");
+    for(const label of el("openProgress").children)label.textContent="";
     if(turns.parentElement===pane)home.after(turns);
     rows.replaceChildren();group.replaceChildren();matches=[];filter.value="";toc=[];
     el("chapterCount").textContent="";

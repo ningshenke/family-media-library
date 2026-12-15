@@ -407,9 +407,11 @@ $("history").ontoggle = async () => {
   }
 };
 // Manual navigation and the current sentence share one optimistic revision sequence.
-function saveReadingPosition(state, page, offset, keepalive=false) {
+function saveReadingPosition(state, page, offset, keepalive=false, signal) {
   const account = token;
   const write = async () => {
+    // A timed turn can be stopped while waiting for a prior scroll save.
+    if (signal?.aborted) return false;
     if (reading !== state || token !== account) return;
     if (state.savedPage === page && state.savedOffset === offset) return;
     const saved = await api("/books/" + state.book.id + "/progress", "PUT", {
@@ -424,21 +426,23 @@ function saveReadingPosition(state, page, offset, keepalive=false) {
   return state.progressWrite;
 }
 
-async function turn(page, offset = 0, target = null, narration = null) {
+async function turn(page, offset = 0, target = null, narration = null, signal) {
   if (!narration) stopSpeech();
   const state = reading;
   if (!state || !Number.isInteger(page) || page < 0 || page >= state.book.pages) return;
   try {
     if(state.imagePublication) return await openEdition({page,offset});
-    const result = await readAnnotatedPage(state, page);
+    const result = await readAnnotatedPage(state, page, signal);
+    if(signal?.aborted)return;
     if (target?.pageFraction != null) offset=Math.round(Math.max(0,Array.from(result.text).length-1)*target.pageFraction);
     checkBookmarkQuote(result.text, target);
     if (reading !== state || (narration && !speechActive(narration))) return;
     bookNavigator.stopGesture();
-    await saveReadingPosition(state, page, offset);
+    if(await saveReadingPosition(state, page, offset, false, signal)===false)return;
     if (reading !== state || (narration && !speechActive(narration))) return;
     await drawPage(result, offset, target);
   } catch (e) {
+    if(signal?.aborted && e.name==="AbortError")return;
     const ch = currentChapter(state,state.page,state.offset);
     state.selectChapter(ch?.page ?? state.page, ch?.offset);
     throw e;

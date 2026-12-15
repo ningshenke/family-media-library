@@ -6,7 +6,7 @@ async page=>{
   await page.setViewportSize(phone);
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await $("#enter").click();
   async function read(){
-    await $("#books .book").getByRole("button",{name:/^(阅读|继续阅读|续读)$/}).first().click();
+    await $("#books .volumeName:visible, #lastReading .primary:visible").first().click();
     await $("#text").waitFor();await idle();
   }
   await read();

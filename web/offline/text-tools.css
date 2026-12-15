@@ -317,3 +317,102 @@ html[data-reading-theme]:not([data-reading-focus]):has(#readingDock #findJumps:n
 @media(max-width:360px) {
   #reader :is(#findJumps,#matchGroups) :is(button,select) { font-size:13px; }
 }
+
+/* Keep the chapter visible after the heading scrolls away. The middle
+   button opens both progress sliders, without adding a row over the book. */
+#readingDock :is(#openProgress,#screenClock)[hidden],
+#readingSheet :is(#tapSettings,#screenSettings)[hidden] { display:none; }
+#readingDock #openProgress :is(strong,small) { display:none; }
+html[data-reading-theme]:not([data-reading-focus]) #readingDock {
+  grid-template-columns:44px 1fr minmax(0,2.4fr) 1fr 1fr 44px;
+  gap:2px; padding-inline:6px;
+}
+html[data-reading-theme]:not([data-reading-focus]) #readingDock:has(#undoJump:not([hidden])) {
+  grid-template-columns:42px 1fr minmax(0,2.1fr) 42px 1fr 1fr 42px;
+}
+html:not([data-reading-focus]) #readingDock #openProgress {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:20px 17px;
+  align-content:center; justify-items:start; padding:2px 12px; gap:0 10px;
+  background:var(--tint); text-align:left;
+}
+html:not([data-reading-focus]) #readingDock #openProgress :is(strong,small) {
+  display:block; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis;
+}
+#readingDock #openProgress strong { grid-area:1/1; font:600 14px/20px var(--book-sans); }
+#readingDock #openProgress small { grid-area:2/1; font:12px/17px var(--book-sans); color:var(--muted); }
+html:not([data-reading-focus]) #readingDock #openProgress span {
+  grid-area:1/2/3; white-space:nowrap; padding:0; line-height:18px; background:none;
+}
+html:not([data-reading-focus]) #readingDock #openProgress span::after {
+  content:""; display:inline-block; width:5px; height:5px; border:solid currentColor; border-width:1.5px 1.5px 0 0;
+  transform:rotate(-45deg); vertical-align:middle; margin:1px 0 0 7px;
+}
+#readingDock #screenClock,#readingSheet #startScreens {
+  background:var(--accent); color:var(--paper); font-weight:600; white-space:nowrap;
+}
+#screenClock b { font:500 13px/1.2 var(--book-sans); font-variant-numeric:tabular-nums; }
+#readingDock #screenClock svg { stroke-width:3; }
+#readingDock .readingMeter { top:-2px; }
+#readingDock .readingMeter i { height:3px; border-radius:0 3px 3px 0; }
+html[data-reading-theme] #reader article#text { text-rendering:geometricPrecision; }
+#readingSheet #tapSettings:not([hidden]) { display:contents; }
+#readingSheet .turnActions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#readingSheet :is(#openScreens,#backToTaps) { background:var(--tint); color:var(--accent); font-weight:600; }
+#readingSheet #screenSettings {
+  grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px;
+}
+#screenSettings :is(h3,p,footer) { grid-column:1/-1; margin:0; }
+#screenSettings label { display:grid; gap:6px; font:500 14px/1.5 var(--book-sans); color:var(--ink); }
+#screenSettings select {
+  font:600 16px/1.5 var(--book-sans); color:var(--accent); padding:6px 10px;
+  background:var(--tint); min-height:44px; width:100%; border:0; border-radius:10px;
+}
+#screenStatus { color:var(--muted); font-size:14px; line-height:1.6; }
+@media(max-width:610px) {
+  html:not([data-reading-focus]) #readingDock :is(#openTypeset,#openChapters,#toggleTools) {
+    flex-direction:column; font-size:12px; gap:2px; line-height:16px; padding:1px 0;
+  }
+  html:not([data-reading-focus]) #readingDock :is(#openTypeset,#openChapters,#toggleTools) svg { display:block; width:19px; height:19px; }
+  html:not([data-reading-focus]) #readingDock #openProgress {
+    grid-template-columns:minmax(0,1fr); grid-template-rows:20px 17px;
+    padding:1px 5px; justify-items:center;
+  }
+  html:not([data-reading-focus]) #readingDock #openProgress small { display:none; }
+  html:not([data-reading-focus]) #readingDock #openProgress span { grid-area:2/1; font-size:12px; }
+  html:not([data-reading-focus]) #readingDock #openProgress span::before { content:attr(data-range) " "; }
+  #readingDock #screenClock { font-size:13px; gap:3px; }
+}
+@media(max-width:380px) {
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock {
+    grid-template-columns:42px 1fr minmax(0,2.1fr) 1fr 1fr 42px;
+    gap:0; padding-inline:2px;
+  }
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock:has(#undoJump:not([hidden])) {
+    grid-template-columns:36px 1fr minmax(0,2.3fr) 36px 1fr 1fr 36px; gap:0; padding-inline:1px;
+  }
+  #readingDock #screenClock svg { display:none; }
+  #readingDock #openProgress strong { font-size:13px; }
+  html:not([data-reading-focus]) #readingDock #openProgress span::after { display:none; }
+}
+
+/* Keep text metrics and selection geometry unchanged when framing a
+   desktop page. Use the member's paper colour, including in night mode. */
+@media(min-width:980px){
+  html[data-reading-theme]:not([data-reading-focus]) {
+    --desk:color-mix(in srgb,var(--paper) 93%,var(--ink));
+    background:var(--desk);
+  }
+  html[data-reading-theme]:not([data-reading-focus]) body {
+    background:linear-gradient(90deg,var(--desk) calc(50% - 30rem),var(--rule) calc(50% - 29.1rem),
+      var(--paper) calc(50% - 29rem),var(--paper) calc(50% + 29rem),var(--rule) calc(50% + 29.1rem),
+      var(--desk) calc(50% + 30rem));
+    min-height:100dvh;
+  }
+  html[data-reading-theme]:not([data-reading-focus]) #reader .readerBar { max-width:52rem; }
+}
+html[data-reading-theme] #reader .readerBar #readBook { letter-spacing:.06em; }
+html[data-reading-theme] #reader .readerBar #enterReadingFocus { border-radius:22px; padding-inline:10px; background:var(--tint); }
+html[data-reading-theme] #reader :is(#chapter,.leadLine)::first-line { color:var(--accent); }
+@media(max-width:375px) {
+  html[data-reading-theme] #reader .readerBar #enterReadingFocus { padding-inline:6px; }
+}

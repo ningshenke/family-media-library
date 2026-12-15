@@ -453,10 +453,11 @@ async function openBook(book, edge, paged=false) {
   );
   await rememberOpen(book);
 }
-async function turnPage(number, offset = 0, target, toolsOnly=false) {
+async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
   const book = current;
   activityMeter.touch();
   const page = await one("pages", book.owner, book.id, book.gen, number);
+  if (signal?.aborted)return;
   if (current !== book || owner !== book.owner || !sameLogin()) return;
   if (!page) throw Error("此页未下载，可更改下载范围。");
   if (sha256(page.text) !== page.sha256)
@@ -520,10 +521,11 @@ async function turnPage(number, offset = 0, target, toolsOnly=false) {
     if(current.series) offlineSeries.position(current,number);
   }
 }
-function move(step) {
+function move(step,signal) {
   const i = indexOfPage(current.plan, activePage.number) + step;
   if (i < 0 || i >= current.plan.count) return offlineSeries.cross(current,step);
   const page = numberAt(current.plan, i);
+  if(signal)return turnPage(page,0,null,false,signal);
   if (offlineHit && page >= offlineHit.start.page && page <= offlineHit.end.page) {
     return turnPage(page, page===offlineHit.start.page ? offlineHit.start.offset : 0,
       {...offlineHit,position:activePage.scrollPosition});

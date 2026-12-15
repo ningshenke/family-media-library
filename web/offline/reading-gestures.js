@@ -4,7 +4,7 @@ const readingGestures = (() => {
   const root = document.documentElement;
   const byId = id => document.getElementById(id);
   const mode = () => root.dataset.readingFocus;
-  let controls, revealTimer;
+  let controls, revealTimer, stopTimed;
   const otherDialog = () => document.querySelector("dialog[open]:not(#editionDialog)");
   const pageSurface = () => ["pdfScroll","comicSurface","text"].map(byId).find(el => el?.getClientRects().length);
   const exitButton = () => byId(mode()==="edition" ? "exitEditionFocus" : "exitReadingFocus");
@@ -57,6 +57,7 @@ const readingGestures = (() => {
   function setFocus(next,align=true,fromPanel=false) {
     const previous=mode();
     if (next===previous) return;
+    stopTimed?.();
     const edition=previous==="edition" || next==="edition" ? editionView : null;
     const bookmark=align && edition?.textMap && !edition.fixed ? viewportPosition(edition) : null;
     // Keep the same visible line when the controls above the article change height.
@@ -202,11 +203,110 @@ const readingGestures = (() => {
   }
 
   function textStep(dir){
+    // Android volume keys call this directly without a DOM key event.
+    stopTimed?.();
     if(!root.dataset.readingTheme || document.querySelector("dialog[open]") || pageSurface()?.id!=="text")return false;
     controls.run(()=>pageStep(byId("text"),dir));
     return true;
   }
-  async function pageStep(surface,dir) {
+  // Only foreground reading can advance automatically. Keep a single
+  // screen in flight and begin each interval after the position is saved.
+  function timedReading({dismiss,canContinue}){
+    const dock=byId("readingDock"),progress=byId("openProgress");
+    const gap=byId("screenSeconds"),limit=byId("screenMinutes"),start=byId("startScreens");
+    const normal=byId("tapSettings"),settings=byId("screenSettings");
+    const badge=byId("screenClock"),status=byId("screenStatus");
+    const key="reader.text.screenSeconds";
+    let active,timer,deadline;
+    function stop(message){
+      if(!active)return;
+      active.pending.abort();
+      active=null;
+      clearTimeout(timer);
+      clearTimeout(deadline);
+      badge.hidden=true;
+      progress.hidden=false;
+      if(message)textTools.notify(message);
+    }
+    const manual=()=>stop("自动翻屏已停止");
+    stopTimed=manual;
+    const speaking=()=>byId("speechStop")?.hidden===false;
+    const searching=()=>!byId("findJumps").hidden;
+    function ready(){
+      return root.dataset.readingTheme && !document.hidden && !otherDialog() &&
+        !byId("editionDialog")?.open && !byId("reader").hidden && pageSurface()===byId("text") &&
+        document.getSelection()?.isCollapsed!==false && !speaking() && !searching() &&
+        !document.body.hasAttribute("aria-busy") && !root.classList.contains("showFocusExit");
+    }
+    function setup(open){
+      settings.hidden=!open;
+      normal.hidden=open;
+      if(!open)return;
+      const saved=textChoice(key);
+      gap.value=Array.from(gap.options).some(o=>o.value===saved)?saved:"20";
+      limit.value="30";
+      start.disabled=speaking() || searching();
+      status.textContent=speaking() ? "请先停止朗读。" : searching() ? "请先关闭正文搜索结果。" : "触屏、滚轮、按键或离开页面都会停止翻屏。";
+    }
+    byId("openScreens").onclick=()=>{setup(true);gap.focus({preventScroll:true});};
+    byId("backToTaps").onclick=()=>{setup(false);byId("openScreens").focus({preventScroll:true});};
+    badge.onclick=()=>{manual();progress.focus({preventScroll:true});};
+    for(const type of ["pointerdown","wheel","keydown","touchstart"])
+      document.addEventListener(type,event=>{
+        if(active && !(badge.contains(event.target) && type!=="wheel" &&
+          (type!=="keydown" || ["Enter"," "].includes(event.key))))manual();
+      },{capture:true,passive:true});
+    window.addEventListener("pagehide",()=>stop());
+    window.addEventListener("blur",manual);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+    document.addEventListener("selectionchange",()=>{if(!document.getSelection()?.isCollapsed)manual();});
+    document.addEventListener("click",event=>{if(active && !badge.contains(event.target))manual();},true);
+    function schedule(session){
+      if(active!==session)return;
+      if(!ready())return manual();
+      const left=session.until-Date.now();
+      if(left<=0)return stop("已到定时结束时间");
+      const wait=session.next-performance.now();
+      if(wait<=0)return advance(session);
+      badge.querySelector("b").textContent=Math.ceil(wait/1000)+" 秒";
+      timer=setTimeout(()=>schedule(session),Math.min(1000,left,wait));
+    }
+    async function advance(session){
+      let moved=false;
+      const surface=byId("text"),first=surface.firstChild,y=scrollY;
+      await controls.run(async()=>{
+        await pageStep(surface,1,canContinue,session.pending.signal);
+        moved=surface.firstChild!==first || scrollY!==y;
+      });
+      if(active!==session)return;
+      if(!moved)return stop(); // Preserve any error reported by the normal turn path.
+      if(byId("next").disabled && !readingLines(surface).some(line=>line.bottom>readingHeight()))
+        return stop("已到末屏，自动翻屏结束");
+      session.next=performance.now()+session.interval;
+      schedule(session);
+    }
+    start.onclick=()=>{
+      if(speaking() || searching())return setup(true);
+      const interval=Number(gap.value)*1000;
+      const minutes=Number(limit.value);
+      if(!interval || !minutes || active)return;
+      saveTextChoice(key,gap.value);
+      dismiss();
+      hideTools();
+      if(!ready())return textTools.notify("请结束选字或其他操作后再开启自动翻屏。");
+      if(byId("nextScreen").disabled)return textTools.notify("已经是最后一屏");
+      active={pending:new AbortController(),interval,next:performance.now()+interval,until:Date.now()+minutes*60000};
+      // A delayed page read must also respect the sleep timer.
+      deadline=setTimeout(()=>stop("已到定时结束时间"),minutes*60000);
+      progress.hidden=true;
+      badge.hidden=false;
+      textTools.notify("每 "+gap.value+" 秒翻一屏，"+minutes+" 分钟后停止");
+      schedule(active);
+    };
+    return {stop,setup};
+  }
+
+  async function pageStep(surface,dir,canContinue,signal) {
     if(comicPdf(surface)) {
       const room=dir>0 ? surface.scrollHeight-surface.clientHeight-surface.scrollTop : surface.scrollTop;
       if(room>2) {
@@ -227,7 +327,9 @@ const readingGestures = (() => {
       }
     }
     if(byId(dir>0?"next":"prev").disabled)return;
-    await controls.turn(dir);
+    if(canContinue && !canContinue())return;
+    await controls.turn(dir,signal);
+    if(signal?.aborted)return;
     if(byId("reader").hidden || byId("editionDialog")?.open || !surface.getClientRects().length)return;
     if(text){
       stepReadingScreen(surface,dir,true);
@@ -304,7 +406,7 @@ const readingGestures = (() => {
     byId("enterEditionFocus").onclick=()=>setFocus("edition");
     byId("exitEditionFocus").onclick=()=>setFocus(undefined);
   }
-  return {init,sheet,editionControls,back,reveal,textStep,comicTap,
+  return {init,sheet,editionControls,back,reveal,textStep,timedReading,comicTap,
     close:()=>setFocus(undefined,false),
     editionClosed:()=>{if(mode()==="edition")setFocus(undefined,false);},
     focused:()=>Boolean(mode())};

@@ -15,7 +15,7 @@ async function pageAnnotations(book, page) {
   return items;
 }
 
-async function readAnnotatedPage(state, page) {
+async function readAnnotatedPage(state, page, signal) {
   if(comicFormat(state.book.format)){
     const account=token;
     const response=await fetch(root+"/books/"+state.book.id+"/comic/"+page,{headers:{Authorization:"Bearer "+account},cache:"no-store"});
@@ -24,9 +24,8 @@ async function readAnnotatedPage(state, page) {
     if(token!==account)throw Error("当前账号已切换。");
     return {page,text:"",annotations:[],picture};
   }
-  const fetchPage = signal => api("/books/" + state.book.id + "/pages/" + page, "GET", undefined, signal);
   const result = state.page === page && typeof state.text === "string" ? {page, text:state.text}
-    : await fetchPage();
+    : await api("/books/" + state.book.id + "/pages/" + page, "GET", undefined, signal);
   result.annotations = await pageAnnotations(state.book.id, page);
   return result;
 }

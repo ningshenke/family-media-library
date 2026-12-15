@@ -70,7 +70,7 @@ async page=>{
   }
   await page.setViewportSize({width:360,height:650});
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await click("#enter");
-  await $("#books .book").getByRole("button",{name:"阅读",exact:true}).first().click();
+  await $("#books .volumeName").click();
   await $("#text").waitFor();await idle();
   check(!await $("#chapter").isVisible(),"duplicate title above text");
   // Select across two paragraphs after an astral character. DOM offsets

@@ -108,7 +108,7 @@ async page=>{
     await page.setViewportSize({width:390,height:844});
     await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);await press("enter");
     check(!await id("arrivals").isVisible(),"Single title repeated on shelf");
-    await click(id("books").getByRole("button",{name:"阅读",exact:true}));
+    await click(id("books").locator(".volumeName"));
     const online=await flow(false);
     stage="download";
     await tools();await press("downloadBook");await press("download");

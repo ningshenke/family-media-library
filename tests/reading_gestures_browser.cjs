@@ -16,7 +16,7 @@ async page=>{
     await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
     async function open(title){
       await el("books").locator(".book").filter({has:page.getByRole("heading",{name:title,exact:true})})
-        .getByRole("button",{name:/^(继续)?阅读$/}).click();
+        .getByRole("button",{name:title,exact:true}).click();
       await el("text").waitFor();await idle();
     }
     await open("渡口");

@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import secrets
 import tempfile
+import time
 from urllib.parse import urlsplit
 
 from android_comic_release import controls, sign_in, wait_for
@@ -48,7 +49,21 @@ def exercise(root, args):
         adb("shell", "input", "tap", str(width//2), str(height//2))
         wait_for(lambda: {"夜间", "19"}.issubset(labels()), "shared font and light paper")
         assert client.call(path)["revision"] == 1
-        print("PASS Android clear text, center tap, night, size, system Back and unchanged progress")
+        print("PASS Android clear text, center tap, night, size, system Back and unchanged progress", flush=True)
+
+        # Start from the focus tray. A native volume key bypasses DOM keydown.
+        for label in ("排版", "翻页", "自动翻屏", "开始翻屏"):
+            tap_control(adb, "text", label)
+        wait_for(clear_text, "timer closed the tray")
+        wait_for(lambda: client.call(path)["revision"] > 1, "timed turn", seconds=35)
+        first = client.call(path)
+        assert first["page"] > 0 or first["offset"] > 0
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+        wait_for(lambda: client.call(path)["revision"] > first["revision"], "manual volume turn")
+        stopped = client.call(path)
+        time.sleep(21)
+        assert client.call(path)["revision"] == stopped["revision"]
+        print("PASS focused timed reading, volume key cancels the next screen and keeps the manual position")
 
 
 if __name__ == "__main__":

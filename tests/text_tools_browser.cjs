@@ -75,7 +75,7 @@ async page=>{
   try{
     await page.setViewportSize({width:390,height:844});
     await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);await press("enter");
-    await click(id("books").locator(".book").getByRole("button",{name:"阅读",exact:true}).first());
+    await click(id("books").locator(".volumeName"));
     await id("text").waitFor();await idle();
     await checkTools(false);
     stage="online selection";
