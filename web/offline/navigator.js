@@ -33,7 +33,7 @@ function bookNavigation(detail) {
   return {count:detail.pages,chapters:toc.map(c=>[c.page,c.offset||0]),units:detail.pageUnits || []};
 }
 
-function mountBookNavigator(host, run, go, saveScroll) {
+function mountBookNavigator(host, run, go, saveScroll, peek) {
   host.innerHTML = `<div class="journeyChapterLine" hidden>
       <label>本章进度 <span class="journeyRemaining"></span><output class="journeyChapterValue"></output>
         <input class="journeyChapterRange" aria-label="本章进度" type="range" min="0" max="100" step="0.1"></label>
@@ -66,6 +66,12 @@ function mountBookNavigator(host, run, go, saveScroll) {
     }
     return true;
   });
+  const flow=mountTextFlow({run,go,finish,peek,continued:()=>{
+    // Drawing the next article disarms the original gesture. The wheel
+    // or finger may still be moving when its position write completes.
+    lastY=scrollY;
+    scheduleScrollSave();
+  }});
   const trail=[],back=find("Back"),undo=document.getElementById("undoJump");
   function renderTrail(){
     const last=trail.at(-1);
@@ -166,14 +172,19 @@ function mountBookNavigator(host, run, go, saveScroll) {
     // With passive listeners the compositor may have already advanced
     // scrollY when wheel fires. Compare against the previous scroll event.
     const manual=moved() && !menu.isOpen();
+    const forward=scrollY>lastY;
     lastY=scrollY;
     if(!manual)return;
+    scheduleScrollSave();
+    if(forward)flow.advance();
+  },{passive:true});
+  function scheduleScrollSave(){
     dirty=true;
     gestureUntil=Math.max(gestureUntil,performance.now()+300);
     clearTimeout(quietTimer);
     quietTimer=setTimeout(autoSave,220);
     deadline??=setTimeout(autoSave,4000);
-  },{passive:true});
+  }
   function autoSave(){
     if(document.body.hasAttribute("aria-busy")){
       clearTimeout(quietTimer);
@@ -415,6 +426,10 @@ function mountBookNavigator(host, run, go, saveScroll) {
     stopGesture();
     position={page,offset,length};
     display(page,offset,length);
+    const next=page+1;
+    const end=available && !available(next) && (map.partial || next<map.count) ?
+      "已到下载范围末尾" : !map.partial && next>=map.count ? "已读至全书末尾" : "";
+    flow.update(next,end,menu.titleAt(next,0));
   }
   function display(page,offset,length){
     const fraction=fractionAt(page,offset,length);
@@ -433,6 +448,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
       (i+offset/Math.max(1,length-1))/map.count;
   }
   function close(){
+    flow.reset();
     menu.reset();
     pending=null;clearTrail();
     chapterLine.style.visibility="";
@@ -444,6 +460,7 @@ function mountBookNavigator(host, run, go, saveScroll) {
     syncPaper();
   }
   function open(data,toc,includes=null){
+    flow.open();
     stopGesture();
     pending=null;clearTrail();
     map=data;prefix=[];position=null;starts=[];available=includes;
@@ -737,7 +754,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
           <button data-tap="off">关闭</button>
         </div>
         <label>普通阅读也能点按两侧翻页<input type="checkbox" role="switch" id="tapOutsideFocus"></label>
-        <p>点中央可显示或收起专注工具栏，普通阅读时打开排版。左右滑动翻屏，长按选字。</p>
+        <label>滚动连读<input type="checkbox" role="switch" id="scrollReading" aria-describedby="flowHint"></label>
+        <p id="flowHint">下一页滚到顶部时自动接续，也可点页码进入。左右滑动翻屏，长按选字。</p>
         <footer class="turnActions">
           <button id="tapFocus"></button>
           <button id="openScreens">${icon("M21 13a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 13l3-4M9 1h6")}自动翻屏</button>
@@ -1154,7 +1172,9 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     // Blank the fragment cut by the toolbar. It will appear in full on
     // the next screen. The overlay never takes part in text layout.
     const edge=readingHeight();
-    const cut=rect.bottom>edge && firstReadingLine(article,edge);
+    const following=el("flowText");
+    const cut=rect.bottom>edge ? firstReadingLine(article,edge) :
+      following && !following.hidden && following.getBoundingClientRect().top<edge && firstReadingLine(following,edge);
     const y=cut && cut.getBoundingClientRect().top;
     const mask=y>0 && y<edge?Math.ceil(edge-y+1)+"px":"0px";
     dock.style.setProperty("--partial-line",mask);

@@ -14,6 +14,11 @@ const bookNavigator=mountBookNavigator($("bookNavigator"),action,(...args)=>turn
   if(!state || state.page!==page)return;
   await saveReadingPosition(state,page,offset,keepalive);
   if(reading===state && state.page===page){state.offset=offset;state.bookmarkOffset=offset;previewBookmark();}
+},async(page,signal)=>{
+  const state=reading;
+  const result=await api("/books/"+state.book.id+"/pages/"+page,"GET",undefined,signal);
+  if(reading!==state || result.page!==page)throw Error("阅读页已改变。");
+  return {raw:result.text,projection:textProjection(result.text,state.corrections?.items,page)};
 });
 
 readingGestures.init({run:action,turn:turnAdjacent,checkpoint:bookNavigator.checkpoint});
@@ -437,6 +442,10 @@ async function turn(page, offset = 0, target = null, narration = null, signal) {
     if (target?.pageFraction != null) offset=Math.round(Math.max(0,Array.from(result.text).length-1)*target.pageFraction);
     checkBookmarkQuote(result.text, target);
     if (reading !== state || (narration && !speechActive(narration))) return;
+    if(target?.flowAnchor){
+      offset=target.flowAnchor(result.text);
+      if(offset==null)return;
+    }
     bookNavigator.stopGesture();
     if(await saveReadingPosition(state, page, offset, false, signal)===false)return;
     if (reading !== state || (narration && !speechActive(narration))) return;

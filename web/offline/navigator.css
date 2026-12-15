@@ -29,8 +29,8 @@ html[data-reading-theme] .passageFocus { color: #291f12; background: #f4d184; }
 .focusExit { display:none; }
 html[data-reading-focus=page] body > header,
 html[data-reading-focus=page] main > :is(#status,#message):not(.error),
-html[data-reading-focus=page] #reader > :not(.reading,#exitReadingFocus,#text,#pdfScroll,#comicReader),
-html[data-reading-focus=page] #reader .reading > :not(#text,#pdfScroll,#comicReader,#editionDialogs),
+html[data-reading-focus=page] #reader > :not(.reading,#exitReadingFocus,#text,#readingFlow,#pdfScroll,#comicReader),
+html[data-reading-focus=page] #reader .reading > :not(#text,#readingFlow,#pdfScroll,#comicReader,#editionDialogs),
 html[data-reading-focus=page] #comicReader > .comicTools { display:none !important; }
 html[data-reading-focus=page] main { padding-top:0; padding-bottom:0; }
 html[data-reading-focus=page] .reading { margin-block:0; }
@@ -52,6 +52,22 @@ html[data-reading-focus=edition] #editionStage { margin:0; }
 html:has(#reader:not([hidden])) { overscroll-behavior-x:contain; }
 #text { touch-action:pan-y pinch-zoom; }
 
+/* A bounded preview makes the next page readable up to the hand-off. */
+#readingFlow { overflow-anchor:none; padding-top:1px; }
+#reader #flowJump {
+  width:100%; display:flex; gap:16px; align-items:center; padding:0; min-height:44px;
+  background:none; border:none; font:500 14px/1.5 var(--book-sans); color:var(--accent);
+}
+#reader #flowJump:disabled { color:var(--muted); opacity:1; }
+#flowJump::before,#flowJump::after { content:""; height:1px; background:var(--rule); flex:1; }
+html[data-reading-theme] #reader #readingFlow #flowText {
+  margin-block:10px 0; height:100dvh; overflow:clip; user-select:none;
+  white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); touch-action:pan-y pinch-zoom;
+}
+html[data-reading-theme] #reader:has(#flowText:not([hidden])) { padding-bottom:0; }
+html[data-reading-theme][data-reading-focus=page] #reader:has(#readingFlow:not([hidden])) #text {
+  min-height:0; padding-bottom:0;
+}
 /* The text reader shares one set of controls online and in the offline shell. */
 #readingDock, #readingSheet:not([open]) { display:none; }
 html[data-reading-theme] {
@@ -62,12 +78,12 @@ html[data-reading-theme] {
 }
 html[data-reading-theme] #reader { padding-bottom:calc(72px + env(safe-area-inset-bottom) + var(--focus-tail,0px)); }
 html[data-reading-theme] #reader :is(#chapter.duplicateTitle,label:has(> #size)) { display:none; }
-html[data-reading-theme] #reader article#text {
+html[data-reading-theme] #reader article:is(#text,#flowText) {
   font:var(--book-size,19px)/var(--book-leading,1.85) var(--book-serif);
   margin:20px var(--book-inset,0%); letter-spacing:var(--book-tracking,.05em);
   overflow-anchor:none; line-break:strict; text-align:justify;
 }
-html[data-reading-theme] #reader article#text[data-face=sans] { font-family:var(--book-sans); }
+html[data-reading-theme] #reader article:is(#text,#flowText)[data-face=sans] { font-family:var(--book-sans); }
 html[data-reading-theme] #reader .readerBar {
   display:flex; min-height:56px; gap:10px; padding:4px 0;
   max-width:60rem; margin:auto; border-color:var(--rule);
@@ -91,7 +107,7 @@ html[data-reading-theme][data-reading-focus=page] #reader #text::after {
 }
 /* The area below the last sentence must accept the same taps and swipes
    as the paragraph, even when resuming at the end of a page. */
-html[data-reading-theme][data-reading-focus=page] #reader article#text {
+html[data-reading-theme][data-reading-focus=page] #reader article:is(#text,#flowText) {
   margin-block:8px; box-sizing:content-box; padding-bottom:var(--focus-tail,0);
 }
 html[data-reading-theme]:not([data-reading-focus]) #readingDock,
@@ -169,18 +185,18 @@ html:has(#readingSheet[open]) { overflow:hidden; }
   display:flex; gap:9px; min-height:44px; align-items:center; margin:8px 0 0;
   font-size:15px; color:var(--ink); cursor:pointer;
 }
-#readingSheet #tapOutsideFocus {
+#readingSheet :is(#tapOutsideFocus,#scrollReading) {
   appearance:none; padding:2px; box-sizing:border-box; flex:none;
   margin:0 0 0 auto; width:42px; height:25px; min-height:0;
   border:1px solid var(--muted); border-radius:20px; cursor:pointer; background:var(--tint);
 }
-#readingSheet #tapOutsideFocus::before {
+#readingSheet :is(#tapOutsideFocus,#scrollReading)::before {
   content:""; display:block; height:19px; width:19px; border-radius:50%; background:var(--muted);
 }
-#readingSheet #tapOutsideFocus:checked { background:var(--accent); border-color:var(--accent); }
-#readingSheet #tapOutsideFocus:checked::before { background:var(--paper); transform:translateX(17px); }
-#readingSheet #tapOutsideFocus:disabled { opacity:.45; cursor:default; }
-#readingSheet #tapOutsideFocus:focus:not(:focus-visible) { outline:none; }
+#readingSheet :is(#tapOutsideFocus,#scrollReading):checked { background:var(--accent); border-color:var(--accent); }
+#readingSheet :is(#tapOutsideFocus,#scrollReading):checked::before { background:var(--paper); transform:translateX(17px); }
+#readingSheet :is(#tapOutsideFocus,#scrollReading):disabled { opacity:.45; cursor:default; }
+#readingSheet :is(#tapOutsideFocus,#scrollReading):focus:not(:focus-visible) { outline:none; }
 #readingSheet .tapOptions label:has(:disabled) { color:var(--muted); cursor:default; }
 #readingSheet .tapOptions p { color:var(--muted); font-size:14px; line-height:1.6; margin:0 0 12px; }
 #readingSheet #tapFocus { width:100%; background:var(--accent); color:var(--paper); font-weight:600; }
@@ -188,6 +204,12 @@ html:has(#readingSheet[open]) { overflow:hidden; }
   #readingSheet #turnsPane:not([hidden]) { grid-template-columns:2fr 3fr; }
   #readingSheet .tapOptions label { margin:0; }
   #readingSheet .tapOptions p { margin-bottom:6px; }
+}
+@media(min-width:610px) and (max-height:330px){
+  #readingSheet .tapOptions { display:grid; grid-template-columns:1fr auto; column-gap:12px; }
+  #readingSheet .tapOptions label { font-size:13px; gap:5px; }
+  #readingSheet .tapOptions :is(div,p,footer) { grid-column:1/-1; }
+  #readingSheet #turnsPane:not([hidden]) { grid-template-columns:35% 1fr; }
 }
 #readingSheet .readingTabs button { color:var(--muted); font-size:16px; position:relative; }
 #readingSheet .readingTabs [aria-pressed=true] { font-weight:700; color:var(--accent); }
@@ -336,20 +358,20 @@ html[data-reading-theme] #readingDock:has(#undoJump:not([hidden])) {
   #readingDock svg { width:17px; }
 }
 
-html[data-reading-theme] #reader article#text .paraStart {
+html[data-reading-theme] #reader article:is(#text,#flowText) .paraStart {
   line-height:inherit; user-select:none;
 }
-html[data-reading-theme] #reader article#text .paraGap {
+html[data-reading-theme] #reader article:is(#text,#flowText) .paraGap {
   line-height:calc(1em * var(--book-leading) + var(--book-gap));
   vertical-align:calc(var(--book-gap) / 2);
 }
-html[data-reading-theme] #reader article#text .paraIndent { padding-inline-start:var(--book-indent); }
-html[data-reading-theme] #reader article#text :is(.passageFocus,.focus) { scroll-margin-top:12px; }
+html[data-reading-theme] #reader article:is(#text,#flowText) .paraIndent { padding-inline-start:var(--book-indent); }
+html[data-reading-theme] #reader article:is(#text,#flowText) :is(.passageFocus,.focus) { scroll-margin-top:12px; }
 html[data-reading-theme] #reader #chapter {
   font:600 1.35rem/1.6 var(--book-serif); color:var(--ink);
   margin:24px 0 12px; overflow-wrap:anywhere;
 }
-html[data-reading-theme] #reader article#text.leadLine::first-line {
+html[data-reading-theme] #reader article:is(#text,#flowText).leadLine::first-line {
   font-size:1.24em; font-weight:600; line-height:2.2;
 }
 html[data-reading-theme] #reader :is(#title,#readBook) {
@@ -437,8 +459,8 @@ html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px s
   #readingSheet #chapterGroup { font-size:13px; max-width:91px; }
   #chaptersPane .readingShortcuts { align-self:end; }
   #typesetPane > :is(#basicType,#spacingType):not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
-  html[data-reading-theme] #reader article#text.leadLine::first-line { line-height:1.55; font-size:1.12em; }
-  html[data-reading-theme] #reader article#text { margin-block:8px; }
+  html[data-reading-theme] #reader article:is(#text,#flowText).leadLine::first-line { line-height:1.55; font-size:1.12em; }
+  html[data-reading-theme] #reader article:is(#text,#flowText) { margin-block:8px; }
   #readingSheet .paperRow { margin:4px 3px; gap:7px; }
   #readingSheet [data-paper] { font-size:14px; }
   #readingSheet .styleRow { margin-block:2px; grid-template-columns:3em 1fr; }

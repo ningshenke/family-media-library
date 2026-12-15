@@ -166,6 +166,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/appearance.js",get(offline::appearance_script))
         .route("/appearance.css",get(offline::appearance_style))
         .route("/reading-presets.js",get(|| async {javascript(include_str!("../../web/offline/reading-presets.js"))}))
+        .route("/text-flow.js",get(|| async {javascript(include_str!("../../web/offline/text-flow.js"))}))
         .route("/navigator.js",get(|| async {javascript(include_str!("../../web/offline/navigator.js"))}))
         .route("/reading-gestures.js",get(|| async {javascript(include_str!("../../web/offline/reading-gestures.js"))}))
         .route("/navigator.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/navigator.css")) }))

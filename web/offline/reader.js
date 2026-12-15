@@ -19,6 +19,12 @@ const bookNavigator=mountBookNavigator($("bookNavigator"),run,
     gen:book.gen,expected:rendered.scrollPosition,
   });
   if(current===book && activePage===rendered)offlineOffset=offset;
+},async number=>{
+  const book=current;
+  const page=await one("pages",book.owner,book.id,book.gen,number);
+  if(!page || current!==book || owner!==book.owner || !sameLogin() || sha256(page.text)!==page.sha256)
+    throw Error("本机阅读页已改变。");
+  return {raw:page.text,projection:textProjection(page.text,book.corrections?.items,number)};
 });
 
 readingGestures.init({run:run,turn:move,checkpoint:bookNavigator.checkpoint});
@@ -475,6 +481,10 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
       Array.from(page.text).slice(offset,note.endOffset).join("")!==note.quote))
     throw Error("原文已变化，无法定位这条笔记。");
   if(target?.pageFraction != null)offset=Math.round(Math.max(0,Array.from(page.text).length-1)*target.pageFraction);
+  if(target?.flowAnchor){
+    offset=target.flowAnchor(page.text);
+    if(offset==null)return;
+  }
   // A second tab may have saved a different position. Keep the current
   // article and its in-memory anchor intact if the write is rejected.
   if (!book.imagePublication) {

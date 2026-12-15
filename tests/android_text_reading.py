@@ -48,8 +48,8 @@ def exercise(directory, args):
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, account)
-        wait_for(lambda: visible("我的书架"), "home shelf")
-        tap("阅读")
+        wait_for(lambda: visible("查看完整书架"), "home shelf")
+        tap("打开《山海夜航》")
         wait_for(lambda: visible("排版"), "text toolbar")
         key("VOLUME_DOWN")
         wait_for(lambda: client.call(path)["offset"] > 0, "first screen saved")
@@ -94,7 +94,11 @@ def exercise(directory, args):
         tap("左手")
         tap("普通阅读也能点按两侧翻页")
         tap("专注阅读")
-        wait_for(lambda: visible("退出专注"), "focus mode")
+        def focus_visible():
+            labels = [n.get("text") or "" for n in controls(adb)]
+            return any("渡月" in name and "第0行" in name for name in labels) and "排版" not in labels
+
+        wait_for(focus_visible, "second chapter without the toolbar")
         sizes = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
         width, height = map(int, sizes[-1])
         adb("shell", "input", "tap", str(width // 7), str(height // 2))
@@ -112,10 +116,29 @@ def exercise(directory, args):
         wait_for(lambda: visible("夜读"), "reopened menu")
         bars(dark=True)
         key("BACK")
+        tap("排版")
+        tap("翻页")
+        tap("滚动连读")
+        key("BACK")
+        wait_for(lambda: visible("目录") and not visible("滚动连读"), "return to text")
+        for _ in range(10):
+            adb("shell", "input", "swipe", str(width // 2), str(height * 3 // 4),
+                str(width // 2), str(height // 5), "460")
+            time.sleep(.55)
+            if client.call(path)["page"] != page:
+                break
+        time.sleep(.7)
+        crossed = client.call(path)
+        assert crossed["page"] == page + 1, (page, crossed["page"], crossed["offset"])
+        enter_room(adb, origin)
+        tap("继续阅读")
+        wait_for(lambda: visible("排版"), "resume after scroll continuation")
+        assert client.call(path)["revision"] == crossed["revision"]
+        print("PASS Android vertical swipe crossed one page and reopened without another position write", flush=True)
         # The page header is above the viewport after a turn. Use the dock shortcut.
         tap("目录")
         tap("返回书房")
-        wait_for(lambda: visible("我的书架"), "return to shelf")
+        wait_for(lambda: visible("查看完整书架"), "return to shelf")
         bars(dark=False)
         print("PASS named chapter, continued reading and night mode across process restart, light shelf")
 
