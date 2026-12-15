@@ -87,6 +87,8 @@ const textTools=(()=>{
     if(dialog.open)return;
     trigger.setAttribute("aria-expanded","false");
     if(marker.parentElement)marker.replaceWith(el("speechTransport"));
+    dialog.classList.remove("voiceSettings");
+    el("toolTitle").textContent="阅读工具";
     fold();
   }
   function toggle(open){
@@ -139,8 +141,11 @@ const textTools=(()=>{
     }
   });
   el("returnTools").onclick=()=>{
-    el("findText").open=false;
-    el("findText").querySelector("summary").focus({preventScroll:true});
+    const part=dialog.classList.contains("voiceSettings")?speech:el("findText");
+    dialog.classList.remove("voiceSettings");
+    el("toolTitle").textContent="阅读工具";
+    part.open=false;
+    part.querySelector("summary").focus({preventScroll:true});
   };
   el("closeActions").onclick=()=>toggle(false);
   el("toolLeave").onclick=()=>{toggle(false);el("back").click();};
@@ -148,10 +153,68 @@ const textTools=(()=>{
     toggle(false);
     el(document.documentElement.dataset.readingFocus?"exitReadingFocus":"enterReadingFocus").click();
   };
+  // Keep the original back and focus handlers (including progress saves and
+  // the return route). Put them back before switching to a facsimile or comic.
+  const shortcuts=document.createElement("div");
+  shortcuts.id="readingShortcuts";
+  const speech=el(offline?"downloadSpeech":"speechTools");
+  function shortcut(id,icon,title,label){
+    const button=document.createElement("button");
+    button.id=id;
+    button.type="button";
+    button.setAttribute("aria-label",title);
+    button.setAttribute("aria-haspopup","dialog");
+    button.title=title;
+    button.innerHTML=svg(icon)+"<span>"+label+"</span>";
+    return button;
+  }
+  const quickSearch=shortcut("searchInBook","search","搜索正文","搜索");
+  const quickSpeech=shortcut("readAloud","speak","朗读设置","朗读");
+  quickSearch.onclick=search;
+  quickSpeech.onclick=()=>{
+    if(!speech || speech.hidden || !mounted)return;
+    toggle(true);
+    fold();
+    dialog.classList.add("voiceSettings");
+    el("toolTitle").textContent="朗读设置";
+    speech.open=true;
+    const field=speech.querySelector("select:not(:disabled)") || el("closeActions");
+    field.focus({preventScroll:true});
+    dialog.scrollTop=0;
+    // A tap just after a scroll can beat the debounced progress write.
+    // Block starting the voice until this page has a stable checkpoint.
+    const write=bookNavigator.finish();
+    if(write){
+      speech.inert=true;
+      write.catch(error=>{
+        if(dialog.open && speech.open)notify(error.message || "无法保存阅读位置",true);
+      }).finally(()=>{speech.inert=false;});
+    }
+  };
+  function setShortcuts(dock){
+    dock.prepend(shortcuts);
+    move(el("back"),shortcuts);
+    move(el(offline?"title":"readBook"),shortcuts);
+    shortcuts.append(quickSearch,quickSpeech);
+    move(el("enterReadingFocus"),shortcuts);
+  }
+  // WebView can report its offline voices after the surface was mounted.
+  function speechAvailability(){quickSpeech.hidden=!speech || speech.hidden;}
+  if(speech)new MutationObserver(speechAvailability).observe(speech,{attributes:true,attributeFilter:["hidden"]});
+  document.addEventListener("keydown",event=>{
+    if(!mounted || event.key!=="/" || event.ctrlKey || event.altKey || event.metaKey || event.isComposing ||
+       event.defaultPrevented || document.body.hasAttribute("aria-busy") || el("reader").hidden ||
+       event.target.isContentEditable || event.target.closest?.("input,textarea,select") ||
+       document.querySelector("dialog[open]") || !getSelection()?.isCollapsed)return;
+    event.preventDefault();
+    search();
+  });
   function mount(){
     if(mounted){toggle(false);return;}
     mounted=true;
     const dock=el("readingDock");
+    setShortcuts(dock);
+    speechAvailability();
     if(!offline)move(trigger,dock);
     dock.insertBefore(trigger,el("nextScreen"));
     trigger.setAttribute("aria-controls",dialog.id);
@@ -186,6 +249,7 @@ const textTools=(()=>{
     mounted=false;
     el("toolTitle").textContent="阅读工具";
     while(undo.length)undo.pop()();
+    shortcuts.remove();
     actions.replaceChildren();
     cancelAnimationFrame(frame);
     selections.hidden=true;selections.remove();

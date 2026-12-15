@@ -416,3 +416,101 @@ html[data-reading-theme] #reader :is(#chapter,.leadLine)::first-line { color:var
 @media(max-width:375px) {
   html[data-reading-theme] #reader .readerBar #enterReadingFocus { padding-inline:6px; }
 }
+
+/* A page restored halfway through a chapter must still have a way out.
+   In normal mode the shortcuts share the dock's measured turning boundary. */
+html[data-reading-theme] #reader .readerBar,
+html[data-reading-focus] #readingShortcuts,
+#readingDock #readingShortcuts [hidden] { display:none; }
+#readingShortcuts {
+  grid-column:1/-1; order:-2; display:flex; gap:4px; align-items:center;
+  margin:0 4px 3px; border-bottom:1px solid var(--rule);
+}
+#readingDock #readingShortcuts button {
+  flex:none; color:var(--accent); font-size:14px; gap:6px;
+  padding:6px 10px; min-width:44px; white-space:nowrap;
+}
+#readingDock #readingShortcuts :is(#title,#readBook) {
+  font:600 15px/1.5 var(--book-sans); flex:1; min-width:0; color:var(--ink);
+  letter-spacing:0; margin:0 6px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+#readingDock #readingShortcuts svg { width:19px; height:19px; flex:none; }
+#readingDock #readingShortcuts #back { padding-inline:5px 9px; }
+#readingDock #readingShortcuts #enterReadingFocus { background:var(--tint); min-height:38px; }
+#readingShortcuts button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+#readingDock #readingShortcuts button:active { background:var(--tint); }
+@media(hover:hover){
+  #readingDock #readingShortcuts button:hover { background:var(--tint); box-shadow:inset 0 0 0 1px var(--rule); }
+}
+@media(max-width:610px){
+  #readingShortcuts { margin:0 2px 3px; gap:0; }
+  #readingDock #readingShortcuts :is(#searchInBook,#readAloud) { padding:0; }
+  #readingShortcuts :is(#searchInBook,#readAloud) span,
+  #readingShortcuts #enterReadingFocus svg { display:none; }
+  #readingDock #readingShortcuts :is(#enterReadingFocus,#back) { padding-inline:7px; font-size:13px; }
+}
+@media(max-width:72.499rem), (max-height:460px){
+  html[data-reading-theme]:not([data-reading-focus]) #reader {
+    padding-bottom:calc(124px + env(safe-area-inset-bottom) + var(--focus-tail,0px));
+  }
+  html[data-reading-theme]:not([data-reading-focus]) #readingNotice,
+  html[data-reading-theme]:not([data-reading-focus]) #reader #speechTransport.speechFloating {
+    bottom:calc(114px + env(safe-area-inset-bottom));
+  }
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock:has(#findJumps:not([hidden])) #readingShortcuts {
+    display:none;
+  }
+}
+@media(min-width:72.5rem) and (min-height:461px){
+  #readingShortcuts {
+    position:fixed; top:50%; transform:translateY(-50%); right:calc(50% + 30rem);
+    width:clamp(84px,calc(50% - 31.5rem),130px); display:flex; flex-direction:column;
+    background:var(--paper); border:1px solid var(--rule); border-radius:18px; margin:0;
+    padding:9px 6px; gap:3px; box-shadow:0 5px 20px #13201a0a;
+  }
+  #readingDock #readingShortcuts :is(#title,#readBook) {
+    order:-1; width:100%; margin:0; padding:6px 0 12px; text-align:center;
+    border-bottom:1px solid var(--rule); font-size:14px; flex:none;
+  }
+  #readingDock #readingShortcuts button {
+    display:flex; flex-direction:column; justify-content:center; align-items:center;
+    padding:7px 1px; width:100%; font-size:13px; white-space:normal; gap:3px;
+  }
+  #readingDock #readingShortcuts #back { padding-inline:0; }
+  #readingDock #readingShortcuts #enterReadingFocus { min-height:44px; }
+}
+
+/* On a short landscape display keep a single row, with the book title
+   available from the chapter and progress panels. */
+@media(min-width:610px) and (max-height:460px){
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock:not(:has(#findJumps:not([hidden]))) {
+    grid-template-columns:auto 42px 1fr minmax(0,2fr) 1fr 1fr 42px 44px auto;
+    gap:1px; max-width:54rem;
+  }
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock:not(:has(#findJumps:not([hidden]))):has(#undoJump:not([hidden])) {
+    grid-template-columns:auto 42px 1fr minmax(0,2fr) 42px 1fr 1fr 42px 44px auto;
+  }
+  html:not([data-reading-focus]) #readingDock:not(:has(#findJumps:not([hidden]))) #readingShortcuts { display:contents; }
+  #readingDock #readingShortcuts :is(#readBook,#title,#readAloud,#enterReadingFocus svg,span) { display:none; }
+  #readingDock #readingShortcuts :is(#searchInBook,#enterReadingFocus) { order:2; }
+  #readingDock #readingShortcuts button { font-size:13px; padding:0 6px; }
+  #readingDock :is(#openTypeset,#openChapters,#toggleTools) svg { display:none; }
+  html:not([data-reading-focus]) #readingDock #openProgress {
+    grid-template-columns:minmax(0,1fr); padding-inline:6px; justify-items:center;
+  }
+  html:not([data-reading-focus]) #readingDock #openProgress small { display:none; }
+  html:not([data-reading-focus]) #readingDock #openProgress span { grid-area:2/1; font-size:12px; }
+}
+#readerActions.voiceSettings .actionLinks,
+#readerActions.voiceSettings .toolRow:not(:has(:is(#speechTools,#downloadSpeech))),
+#readerActions.voiceSettings .toolRow>svg,
+#readerActions.voiceSettings details > summary { display:none; }
+#readerActions.voiceSettings #returnTools {
+  display:inline-flex; width:42px; border:none; color:var(--accent); background:transparent; margin-left:-10px;
+}
+#readerActions.voiceSettings #toolTitle { margin-right:auto; font-size:17px; }
+#readerActions.voiceSettings .toolRow { padding:0; background:transparent; }
+#readerActions.voiceSettings select { min-width:0; max-width:100%; }
+#readerActions.voiceSettings #speechStart,#readerActions.voiceSettings #downloadSpeak {
+  background:var(--accent); color:var(--paper); border:0;
+}

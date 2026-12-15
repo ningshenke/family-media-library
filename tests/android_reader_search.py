@@ -28,8 +28,14 @@ def exercise(root, args):
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, login)
         tap_control(adb, "text", "继续阅读")
-        tap_control(adb, "text", "工具")
-        tap_control(adb, "text", "搜索正文")
+        def shortcut(title):
+            tap_matching(lambda n: title in (n.get("text") or n.get("content-desc") or ""), title)
+
+        shortcut("朗读设置")
+        wait_for(lambda: any("语速" in n.get("text", "") for n in controls(adb)), "voice settings")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: any(n.get("text") == "目录" for n in controls(adb)), "return from settings")
+        shortcut("搜索正文")
         wait_for(lambda: any(n.get("class") == "android.widget.EditText" and n.get("focused") == "true"
                              for n in controls(adb)), "focused search field")
         adb("shell", "input", "text", "81")

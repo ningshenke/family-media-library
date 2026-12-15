@@ -24,7 +24,7 @@ async page=>{
     if(!await el("typesetPane").isVisible())throw Error("Missing typesetting controls");
     await el("closeTypeset").click();
     await el("enterReadingFocus").click();
-    await page.waitForFunction(()=>document.documentElement.dataset.readingFocus==="page" && !document.querySelector(".readerBar").offsetHeight);
+    await page.waitForFunction(()=>document.documentElement.dataset.readingFocus==="page" && !document.querySelector("#back").offsetHeight);
     stage="first screen";
     await swipe(310,78);await page.waitForFunction(()=>reading.page===0 && reading.offset>0);await idle();
     const first=await page.evaluate(()=>({scroll:scrollY,offset:reading.offset,page:reading.page}));
@@ -51,7 +51,8 @@ async page=>{
     await tap(195,375);
     await page.waitForFunction(()=>document.documentElement.classList.contains("showFocusExit"));
     await el("exitReadingFocus").click();await idle();
-    if(await page.evaluate(()=>!!document.documentElement.dataset.readingFocus || !document.querySelector(".readerBar").offsetHeight ||
+    if(await page.evaluate(()=>!!document.documentElement.dataset.readingFocus || !document.querySelector("#readingShortcuts #back").offsetHeight ||
+        !document.querySelector("#searchInBook").offsetHeight ||
         !document.querySelector("#readingDock").offsetHeight))throw Error("Reader controls stayed hidden");
     await el("back").click();await idle();
     stage="publication";
