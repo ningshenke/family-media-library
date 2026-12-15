@@ -295,19 +295,25 @@ body:has(#shelf:not([hidden])) #account:empty { display:none; }
   border-radius:5px 10px 10px 5px; background:linear-gradient(127deg,var(--cover-light,#477c6b),var(--cover-dark,#123c3c));
   color:#fff7dc; isolation:isolate;
 }
-.bookDownload [data-tone="1"] { --cover-light:#b97554; --cover-dark:#803c31; }
-.bookDownload [data-tone="2"] { --cover-light:#6986a2; --cover-dark:#273d5c; }
-.bookDownload [data-tone="3"] { --cover-light:#876f88; --cover-dark:#4b3951; }
-.bookDownload [data-tone="4"] { --cover-light:#997637; --cover-dark:#634317; }
-.bookDownload .downloadArt::before {
-  width:auto; height:auto; inset:5px 5px 5px 8px; border-color:#ffedbf7a; border-radius:2px 6px 6px 2px;
-  transform:none; box-shadow:inset 0 0 0 2px #fff6da10;
+#shelf .bookDownload > button.downloadArt.jacket,
+#seriesDialog .localJacket.jacket {
+  container-type:inline-size; color:var(--type);
+  background:linear-gradient(155deg,var(--sky) 20%,var(--lake) 80%);
 }
-.bookDownload .downloadArt strong {
-  writing-mode:vertical-rl; max-height:90px; font:600 16px/1.45 "Songti SC",SimSun,serif;
-  letter-spacing:.1em; overflow:hidden; word-break:break-all; padding-left:2px;
+#shelf .downloadArt.jacket .bookLandscape { width:100%; height:52%; stroke:none; fill:currentColor; }
+.bookDownload .downloadArt.jacket::before { display:none; }
+#shelf .downloadArt.jacket::after, #seriesDialog .localJacket::after {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(90deg,#0002,transparent 2%,#fff2 4%,transparent 8%);
+  box-shadow:inset 0 0 0 1px #151b1714;
 }
-.bookDownload .downloadArt.longTitle strong { max-height:76px; font-size:15px; }
+.jacket:has(> img) :is(.bookLandscape,.spineTitle) { visibility:hidden; }
+#seriesDialog .localJacket.jacket { outline:none; }
+#seriesDialog .localJacket img { background:var(--sky); }
+.localIssueInfo .jacketMark {
+  display:inline-block; margin-inline-start:8px; padding:2px 7px;
+  color:inherit; border:1px solid currentColor; border-radius:12px; font-size:11px; line-height:1.3;
+}
 #books .bookDownload > h2 { font-size:18px; margin:1px 3em 1px 0; overflow-wrap:anywhere; }
 #books .bookDownload .deviceStatus {
   display:inline-block; font-size:12px; font-weight:500; line-height:1.7; color:var(--action);
@@ -432,4 +438,72 @@ body:has(#shelf:not([hidden])) #account:empty { display:none; }
   }
   .localIssueInfo .directoryStart { grid-column:2; grid-row:1/3; }
   #seriesDialog .localReach { font-size:12px; margin-top:0; }
+}
+
+/* A single downloaded series has a useful directory instead of empty filters. */
+#shelf.oneComic :is(.shelfFind,#localTypes) { display:none; }
+#shelf.oneComic .shelfTools { margin:18px 0 0; border-top:1px solid var(--line); padding-top:14px; }
+#shelf.oneComic .shelfTools button { color:var(--action); background:transparent; border:1px solid var(--line); }
+#shelf.oneComic .seriesCard {
+  background:linear-gradient(125deg,color-mix(in srgb,var(--wash) 62%,var(--surface)),var(--surface) 74%);
+  box-shadow:0 6px 22px -18px #132d28a0;
+}
+#shelf.oneComic .seriesCard h2 { font:700 clamp(21px,4.7vw,28px)/1.4 "Songti SC",SimSun,serif; }
+#shelf.oneComic .seriesCard > p { align-self:start; }
+#shelf.oneComic .seriesCard > .seriesPoint { font-weight:600; color:var(--action); }
+#shelf.oneComic .seriesCard > .outsideRange { color:var(--warning); }
+#quickIssues { margin-top:14px; }
+.quickHeading { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:10px; }
+.quickHeading h2 { font:650 17px/1.4 system-ui,sans-serif; margin:0; }
+#quickIssues .quickOrder {
+  width:auto; margin-right:auto; padding:0 4px; min-height:40px;
+  color:var(--hint); font-size:13px; border:0; background-color:transparent;
+}
+@media(max-width:364px) {
+  .quickHeading { gap:4px; }
+  #quickIssues .quickHeading button { padding-left:0; }
+}
+#quickIssues .quickHeading button {
+  color:var(--action); border:0; padding:0 2px 0 12px; background:none; font-size:14px;
+}
+#quickIssues .quickHeading button::after { content:""; display:inline-block; width:6px; height:6px; transform:rotate(45deg); margin:0 3px 1px 8px; border:solid currentColor; border-width:1.5px 1.5px 0 0; }
+.quickTiles { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:clamp(5px,1.8vw,14px); }
+#shelf .quickTiles button {
+  border:none; border-radius:9px; background:none; color:var(--ink); font-size:13px;
+  padding:0; display:grid; gap:4px; min-width:0; grid-template-columns:100%; align-content:start;
+}
+.quickTiles .quickFallback,.quickTiles .localIssueArt {
+  display:block; position:relative; overflow:hidden; grid-column:1; grid-row:1;
+  width:100%; height:auto; aspect-ratio:4/5; border-radius:9px; border:none;
+}
+.quickTiles .quickFallback { background:linear-gradient(155deg,var(--sky) 20%,var(--lake) 80%); }
+#shelf .quickFallback svg.bookLandscape { height:66%; width:100%; stroke:none; }
+.quickTiles .localIssueArt { z-index:1; background:transparent; }
+.quickTiles .localIssueArt[data-unavailable]::after { display:none; }
+.quickTiles b,.quickTiles small { min-width:0; line-height:1.4; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.quickTiles small { color:var(--hint); font-size:12px; }
+.quickTiles .needsCheck small { color:var(--warning); }
+.quickTiles b { padding:1px 4px; border-radius:12px; justify-self:center; }
+.quickTiles [aria-current] b { background:var(--action); color:var(--base); padding-inline:6px; }
+.quickTiles [aria-current] .quickFallback { outline:2px solid var(--action); outline-offset:1px; }
+.quickTiles.numbersOnly .quickFallback { display:none; }
+#shelf .quickTiles.numbersOnly button { background:var(--surface); border:1px solid var(--line); padding-block:8px; }
+@media(max-width:420px){
+  body:has(#shelf:not([hidden])) > header { gap:4px; }
+  body:has(#shelf:not([hidden])) > header [data-appearance-trigger] { font-size:0; padding:0 7px; gap:0; }
+  body:has(#shelf:not([hidden])) > header #account { max-width:clamp(38px,calc(100vw - 284px),8em); padding-inline:6px; }
+}
+@media(max-width:364px){
+  body:has(#shelf:not([hidden])) > header .offlineHeading { font-size:18px; }
+  #shelf .quickTiles button { font-size:12px; }
+  .quickTiles [aria-current] b { padding-inline:3px; }
+}
+@media(min-width:760px){
+  #shelf.oneComic { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.18fr); gap:0 26px; align-items:start; }
+  #shelf.oneComic > * { grid-column:1/-1; min-width:0; }
+  #shelf.oneComic:has(#quickIssues:not([hidden])) #books { grid-column:1; }
+  #shelf.oneComic #quickIssues { grid-column:2; margin:0; }
+  #shelf.oneComic .shelfTools { margin:24px 0; }
+  .quickTiles { gap:9px; }
+  .quickHeading { margin-bottom:12px; }
 }

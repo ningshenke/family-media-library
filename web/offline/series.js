@@ -51,6 +51,7 @@ const offlineSeries=(()=>{
   }
   function reset() {
     expanded.clear();
+    newestFor=null;
     close();
     $("seriesCatalog").disabled=true;
     reader(null);
@@ -89,25 +90,36 @@ const offlineSeries=(()=>{
     const changed=downloads.filter(b=>byId.get(b.id) &&
       JSON.stringify(byId.get(b.id))!==JSON.stringify(b.series));
     if (!changed.length) return;
-    await transaction(["books"],"readwrite",async ({books})=>{
+    await transaction(["books","assets"],"readwrite",async stores=>{
+      const {books}=stores,previous=new Set();
       for (const book of changed) {
         const live=await read(books.get([book.owner,book.id]));
         if (live?.gen!==book.gen || book.owner!==owner || !sameLogin()) continue;
-        await read(books.put({...live,series:byId.get(book.id)}));
+        const series=byId.get(book.id);
+        if(live.series && live.series.key!==series.key)previous.add(live.series.key);
+        await read(books.put({...live,series}));
       }
+      for(const key of previous)await offlineJackets.prune(stores,owner,key);
     });
   }
-  async function refresh(books) {
+  async function refresh(books,signal) {
+    const account=owner,before=await offlineJackets.snapshot(account);
+    const rows=await call("/comic-series?offline=1&gallery=1","GET",undefined,signal);
+    if(account!==owner || !sameLogin() || signal?.aborted)return;
     const byId=new Map();
-    for (const group of groups(await call("/comic-series?offline=1"))) {
+    for (const group of groups(rows)) {
       for (const item of group.items) {
         byId.set(item.id,byId.has(item.id) ? null : item.series);
       }
     }
     await bind(books,byId);
+    const local=books.map(b=>({...b,series:byId.get(b.id) || b.series}));
+    await offlineJackets.refresh(rows,local,before,signal);
   }
   function frame(title) {
     close();
+    stopPreview?.();
+    stopPreview=null;
     const heading=node("h2",title);
     heading.id="seriesHeading";
     const exit=button("关闭",close);
@@ -406,6 +418,8 @@ const offlineSeries=(()=>{
     const [books,positions,notes]=await Promise.all(
       ["books","positions","notes"].map(name=>list(name,account)));
     if(!sameLogin() || account!==owner)return;
+    const jacket=(await offlineJackets.snapshot(account)).get(book.series.key);
+    if(!sameLogin() || account!==owner)return;
     const items=books.filter(b=>b.series?.key===book.series.key).sort((a,b)=>a.series.order-b.series.order);
     const here=items.find(b=>b.id===book.id && b.gen===book.gen);
     if(!here)throw Error("下载已更新，请回到离线书房重新打开。");
@@ -434,14 +448,15 @@ const offlineSeries=(()=>{
         exit,cover:cover && (()=>run(()=>pick(cover))),close
       });
     }else{
-      const art=cover || items.find(b=>b.cover?.blob) || here;
+      const art=offlineJackets.choose(items,jacket);
       const thumb=cover ? button("",()=>pick(cover)) : node("div");
       if(cover)thumb.setAttribute("aria-label","查看封面");
       else thumb.setAttribute("aria-hidden","true");
-      thumb.className="localJacket";
-      thumb.append(node("span",Array.from(here.series.title).slice(0,8).join("")));
+      thumb.className="localJacket jacket";
+      if(art.custom && cover)thumb.title="查看原封面";
+      drawBookplate(thumb,art.id,here.series.title);
       const ctrl=posterTask=new AbortController();
-      poster(art,ctrl.signal).then(blob=>{
+      Promise.resolve(art.blob || (art.book && poster(art.book,ctrl.signal))).then(blob=>{
         if(!blob || ctrl.signal.aborted || owner!==account || !sameLogin())return;
         const photo=new Image();
         photo.alt="";
@@ -452,6 +467,7 @@ const offlineSeries=(()=>{
       const info=node("div",null,"localIssueInfo");
       const pageLabel=page==null ? "" : " · 第 "+(page+1)+" / "+here.series.pages+" 页";
       const overview=node("p","本机 "+issueCount(items,here.series));
+      if(art.custom && art.blob)overview.append(node("span","我的封面","jacketMark"));
       const main=button(page==null?"开始阅读":"继续阅读",()=>pick(here));
       main.className="primary";
       const tools=node("div",null,"directoryStart");
@@ -484,13 +500,7 @@ const offlineSeries=(()=>{
     });
     order.setAttribute("aria-label","切换正序和倒序");
     const artKey="reader.offline.issueArt."+account;
-    const uid=account.split("/").at(-1);
-    let illustrated=true;
-    try{
-      const saved=localStorage.getItem(artKey) ?? localStorage.getItem("reader.directory.issueArt."+uid)
-        ?? localStorage.getItem("reader.home.issueArt."+uid);
-      if(saved!=null)illustrated=saved==="on";
-    }catch{}
+    let illustrated=wantsArt(account);
     const preview=button("预览",()=>{
       const grid=body.querySelector(".seriesTiles");
       if(!grid)return;
@@ -755,6 +765,98 @@ const offlineSeries=(()=>{
     reveal(expanded.has(key));
     return box;
   }
+  const quick=document.getElementById("quickIssues");
+  let stopPreview,restorePreview,newestFor;
+  function clearQuick(){
+    stopPreview?.();
+    stopPreview=restorePreview=null;
+    quick.replaceChildren();
+    quick.hidden=true;
+  }
+  function wantsArt(account){
+    const id=account.split("/").at(-1);
+    try{
+      const saved=localStorage.getItem("reader.offline.issueArt."+account) ??
+        localStorage.getItem("reader.directory.issueArt."+id) ?? localStorage.getItem("reader.home.issueArt."+id);
+      if(saved!=null)return saved==="on";
+    }catch{}
+    return true;
+  }
+  // Only actual local issues. Never invent the next number across a gap,
+  // or merge distinct copies of the same issue.
+  function nearby(books,positions,notes){
+    clearQuick();
+    if(!books)return;
+    const account=owner;
+    const rows=books.filter(b=>b.series.number!=null).sort((a,b)=>a.series.order-b.series.order);
+    if(rows.length<2)return;
+    const current=recent(rows);
+    const start=Math.max(0,Math.min(rows.length-5,rows.indexOf(current)-2));
+    const around=rows.slice(start,start+5);
+    const latest=[...rows].sort((a,b)=>(b.downloaded||0)-(a.downloaded||0) || a.series.order-b.series.order).slice(0,5);
+    // Android notifies the audio bridge on window focus after a native
+    // selection. A refreshed shelf must retain this member's current order.
+    const scope=account+"/"+current.series.key;
+    let visible=newestFor===scope ? latest : around;
+    const tiles=node("div",null,"quickTiles");
+    const heading=node("div",null,"quickHeading");
+    const count=new Set(rows.map(b=>b.series.number)).size;
+    const all=button("全部 "+count+" 话"+(count<rows.length?" · "+rows.length+" 份":""),()=>show(current));
+    all.setAttribute("aria-haspopup","dialog");
+    const order=node("select",null,"quickOrder");
+    order.setAttribute("aria-label","本机选话排序");
+    order.add(new Option("阅读附近","reading"));
+    order.add(new Option("最近下载","newest"));
+    order.value=newestFor===scope?"newest":"reading";
+    order.onchange=()=>{
+      if(account!==owner || !sameLogin())return;
+      newestFor=order.value==="newest"?scope:null;
+      visible=newestFor===scope?latest:around;
+      draw();
+    };
+    heading.append(node("h2","本机选话"),order,all);
+    quick.append(heading,tiles);
+    quick.hidden=false;
+    function draw(){
+      stopPreview?.();
+      stopPreview=null;
+      tiles.replaceChildren();
+      const states=localStates(visible,positions,notes);
+      for(const item of visible){
+        const {number,copy,label}=item.series;
+        const st=states.get(item.id);
+        const name="第 "+number+" 话"+(copy?" · "+copy:"");
+        const state=st.conflict?"待核对":st.partial?"部分下载":st.state==="finished"?"已读":
+          st.inside?"第 "+(st.page+1)+" 页":st.state==="reading"?"在读":"未读";
+        const tile=button("",async()=>{
+          if(owner===account && sameLogin())await openBook(item);
+        });
+        tile.setAttribute("aria-label","打开"+label+(copy?" 第 "+copy+" 份":"")+"，"+state);
+        tile.dataset.number=number;
+        tile.title=label+(st.range?" · "+st.range:"");
+        if(item===current)tile.setAttribute("aria-current","step");
+        if(st.conflict)tile.classList.add("needsCheck");
+        const fallback=node("span",null,"quickFallback jacket");
+        fallback.setAttribute("aria-hidden","true");
+        drawBookplate(fallback,item.id,"");
+        tile.append(fallback,node("b",name),node("small",state));
+        tiles.append(tile);
+      }
+      restorePreview();
+    }
+    restorePreview=()=>{
+      stopPreview?.();
+      stopPreview=null;
+      for(const slot of tiles.querySelectorAll(".localIssueArt"))slot.remove();
+      const active=wantsArt(account);
+      tiles.classList.toggle("numbersOnly",!active);
+      if(active && !dialog().open && account===owner && sameLogin() && viewName==="shelf")
+        stopPreview=offlineIssueGallery(tiles,visible);
+    };
+    draw();
+  }
+  dialog().addEventListener("close",()=>{if(!dialog().open)restorePreview?.();});
+
   function shelf(books,positions,notes) {
     const states=localStates(books.filter(b=>b.series),positions,notes);
     const rows=new Map(), containers=new Map();
@@ -888,7 +990,7 @@ const offlineSeries=(()=>{
   }
   document.getElementById("seriesCatalog").onclick=()=>run(()=>choose());
   document.getElementById("seriesChapters").onclick=()=>run(()=>show(current,openBook,activePage.number));
-  return {shelf,choose,bind,refresh,reset,reader,position,turnControls,cross,strip,show,close};
+  return {shelf,choose,bind,refresh,reset,nearby,clearQuick,reader,position,turnControls,cross,strip,show,close};
 })();
 
 // Only an actual visit can write a checkpoint. Decoding a neighbouring issue

@@ -68,6 +68,7 @@ const downloadShelf=(()=>{
   function reset(){
     visibleArt.disconnect();
     mediaSets.close();
+    $("shelf").classList.remove("oneComic");
     records=[];summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";flag="";
     $("localFlags").hidden=true;
     for(const child of $("localFlags").children)child.textContent="";
@@ -78,22 +79,30 @@ const downloadShelf=(()=>{
     $("libraryBar").hidden=$("taskArea").hidden=$("localEmpty").hidden=true;
     $("manageSpace").disabled=true;
   }
-  function art(el,kind,title,seriesCover,read){
+  function art(el,kind,title,artwork,read){
     const thumb=node(read?"button":"div",null,"downloadArt");
     if(read){
       thumb.setAttribute("aria-label","打开《"+title+"》");
       thumb.onclick=()=>read.click();
     }else thumb.setAttribute("aria-hidden","true");
-    const cover=el.querySelector(":scope > .offlineCover") || seriesCover?.cloneNode();
+    let cover=el.querySelector(":scope > .offlineCover");
+    if(artwork?.blob){
+      cover=new Image();
+      cover.alt="";
+      cover.loading="lazy";
+      cover.className="offlineCover";
+      const url=URL.createObjectURL(artwork.blob);
+      shelfCoverUrls.add(url);
+      cover.src=url;
+    }
     const seed=Array.from(title).reduce((n,c)=>(n*31+c.codePointAt(0))%5,0);
     thumb.dataset.tone=String(seed);
     if(el.classList.contains("localMedia")){
       thumb.classList.add("mediaArt");
       thumb.append(node("i"),icon(kind));
     }else{
-      const letters=Array.from(title.trim());
-      thumb.append(node("strong",letters.slice(0,8).join("")));
-      if(letters.length>5)thumb.classList.add("longTitle");
+      thumb.classList.add("jacket");
+      drawBookplate(thumb,artwork.id,title);
     }
     if(cover){cover.onerror=()=>cover.remove();thumb.append(cover);}
     el.prepend(thumb);
@@ -164,7 +173,7 @@ const downloadShelf=(()=>{
     const read=controls.firstElementChild;
     read.classList.add("primary");
     const directory=controls.querySelector(".localDirectoryOpen");
-    art(el,kind,title,row.cover,directory || read);
+    art(el,kind,title,row.artwork || {id:row.book.id},directory || read);
     if(directory)el.querySelector(".downloadArt").setAttribute("aria-haspopup","dialog");
     if(!el.classList.contains("seriesCard"))decorateBook(row,controls);
     const details=el.querySelector(":scope > details");
@@ -291,7 +300,7 @@ const downloadShelf=(()=>{
       }else empty.append(node("p","联网后选择书籍、漫画或影音，下载到这台设备。"));
     }
   }
-  function render({books,jobs:bookJobs,cards,media,estimate,batch,account}){
+  function render({books,jobs:bookJobs,cards,media,estimate,batch,account,jackets,positions,notes}){
     const groups=new Map(), copies=[];
     const queued=new Set(batch?.items.slice(batch.index).map(item=>item.id));
     for(const b of books){
@@ -303,16 +312,25 @@ const downloadShelf=(()=>{
       row.downloaded=Math.max(row.downloaded,b.downloaded || 0);
       row.words+=" "+fold([b.title,b.series?.label,b.format].join(" "));
       row.bytes+=bytes(b);
-      if(b.series && b.cover?.blob && (!row.cover || b.series.number==null))
-        row.cover=cards.get(b.id).cover;
+      if(b.series)(row.issues??=[]).push(b);
       if(!b.series){row.book=b;row.pos=pos;}
       else (row.parts??=[]).push({el:cards.get(b.id).part,conflict:sync==="conflict",order:b.series.order});
       groups.set(el,row);
-      copies.push({book:b,title:b.series?title+" · "+b.series.label:title,kind,bytes:bytes(b),
+      copies.push({book:b,jacket:b.series && jackets.get(b.series.key),title:b.series?title+" · "+b.series.label:title,kind,bytes:bytes(b),
         reason:protection || (queued.has(b.id)?"有下载任务":"")});
     }
     summaries=[...groups.values()];
-    for(const row of summaries)bookCard(row);
+    let artBytes=0;
+    for(const row of summaries){
+      if(row.issues){
+        const jacket=jackets.get(row.issues[0].series.key);
+        row.artwork=offlineJackets.choose(row.issues,jacket);
+        const bytes=jacket?.blob?.size || 0;
+        artBytes+=bytes;
+        row.bytes+=bytes;
+      }
+      bookCard(row);
+    }
     const local=mediaSets.collect(media);
     visibleArt.disconnect();
     for(const row of local.copies)copies.push(row);
@@ -336,9 +354,9 @@ const downloadShelf=(()=>{
     mediaSets.refresh(local.sets);
     records=copies;
     const partial=bookJobs.map(b=>({kind:bookKind(b),bytes:bytes(b)})).concat(media.items.filter(m=>!ready(m)));
-    const used=sum(copies)+sum(partial);
+    const used=sum(copies)+sum(partial)+artBytes;
     const available=estimate?.quota?" · 站点可用约 "+size(Math.max(0,estimate.quota-estimate.usage)):"";
-    totals={account,used,partial:sum(partial),available,byKind:new Map(),error:media.error};
+    totals={account,used,partial:sum(partial),available,byKind:new Map(artBytes ? [["comic",artBytes]] : []),error:media.error};
     for(const r of [...copies,...partial])totals.byKind.set(r.kind,(totals.byKind.get(r.kind)||0)+r.bytes);
     $("disk").textContent=summaries.length+" 项已下载 · "+size(used)+
       (media.error?" · 影音存储读取失败":partial.length?" · 含未完成 "+size(totals.partial):"");
@@ -346,11 +364,26 @@ const downloadShelf=(()=>{
     $("libraryBar").hidden=!summaries.length;
     if(!summaries.length){category="all";$("localQuery").value="";}
     jobs(media,bookJobs);
+    const single=summaries.length===1 && summaries[0].issues;
+    const compact=!!single && !$("localQuery").value && !flag && category==="all";
+    $("shelf").classList.toggle("oneComic",compact);
+    const tools=$("shelf").querySelector(".shelfTools");
+    if(compact && tools.previousElementSibling!==$("quickIssues"))$("quickIssues").after(tools);
+    if(!compact && tools.nextElementSibling!==$("taskArea"))$("taskArea").before(tools);
+    offlineSeries.nearby(compact ? single : null,positions,notes);
     filter();
+  }
+  function releaseSize(rows){
+    const selected=new Set(rows);
+    const retained=new Set(snapshot.filter(r=>!selected.has(r)).map(r=>r.jacket));
+    let size=sum(rows);
+    for(const art of new Set(rows.map(r=>r.jacket)))
+      if(art && !retained.has(art))size+=art.blob?.size || 0;
+    return size;
   }
   function selection(){
     const selected=snapshot.filter(r=>r.input.checked);
-    $("spaceSelected").textContent="已选 "+selected.length+" 项 · "+size(sum(selected));
+    $("spaceSelected").textContent="已选 "+selected.length+" 项 · "+size(releaseSize(selected));
     $("spaceRemove").disabled=!selected.length || cleaning;
     const items=snapshot.filter(r=>!r.line.hidden && !r.reason);
     $("spaceToggle").disabled=cleaning || !items.length;
@@ -398,7 +431,7 @@ const downloadShelf=(()=>{
     const rows=snapshot.filter(r=>r.input.checked && !r.reason);
     const account=owner,dialog=$("spaceDialog");
     if(!rows.length || cleaning || !account || !sameLogin() || totals?.account!==account)return;
-    if(!confirm("从这台设备移除所选 "+rows.length+" 项下载（"+size(sum(rows))+"）？服务器原件会保留。"))return;
+    if(!confirm("从这台设备移除所选 "+rows.length+" 项下载（"+size(releaseSize(rows))+"）？服务器原件会保留。"))return;
     cleaning=true;selection();
     const removed=[];
     try{
@@ -411,11 +444,12 @@ const downloadShelf=(()=>{
       }
     }finally{
       cleaning=false;
+      const freed=releaseSize(removed);
       dialog.close();
       if(account===owner && sameLogin()){
         await renderShelf();
         const skipped=rows.length-removed.length;
-        tell("已移除 "+removed.length+" 项本机下载，合计 "+size(sum(removed))+"。"+
+        tell("已移除 "+removed.length+" 项本机下载，合计 "+size(freed)+"。"+
           (skipped?"另有 "+skipped+" 项状态变化或正在使用，已保留。":""));
       }
     }

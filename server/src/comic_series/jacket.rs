@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Jacket {
     owner: String,
     revision: String,
-    book: Option<String>,
+    pub(super) book: Option<String>,
     #[serde(skip)]
     original: Option<String>,
 }

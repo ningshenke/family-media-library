@@ -322,6 +322,7 @@ pub async fn preview(
     };
     Response::builder()
         .header(header::CONTENT_TYPE, "image/jpeg")
+        .header("x-reader-sha256", digest(&data))
         .header(header::CACHE_CONTROL, "private, no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .body(Body::from(data))

@@ -41,6 +41,16 @@ pub struct Series {
     preview: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     jacket: Option<jacket::Jacket>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    artwork: Option<Artwork>,
+}
+
+// Only the combined offline gallery requests the chosen thumbnail's version.
+// The device can refresh one jacket without fetching all the issue details.
+#[derive(Serialize)]
+struct Artwork {
+    book: String,
+    cover: crate::covers::Cover,
 }
 
 fn chapter(name: &str, book: String, directory: bool) -> Option<Chapter> {
@@ -85,6 +95,17 @@ pub async fn list(
             let mut items = groups(db, offline, gallery)?;
             if gallery {
                 jacket::attach(db, uid, &mut items)?;
+                if offline.is_some() {
+                    for group in &mut items {
+                        let selected = group.jacket.as_ref().and_then(|j| j.book.as_ref());
+                        // Sorted chapters start with the explicit cover if one exists.
+                        let book = selected.unwrap_or(&group.chapters[0].book);
+                        group.artwork = Some(Artwork {
+                            book: book.clone(),
+                            cover: crate::covers::state(db, uid, book)?,
+                        });
+                    }
+                }
             }
             Ok(Json(items))
         })
@@ -183,6 +204,7 @@ fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> R
             chapters,
             preview,
             jacket: None,
+            artwork: None,
         });
     }
     Ok(series)

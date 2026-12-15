@@ -125,8 +125,17 @@ const seriesQueue = (() => {
         verify(s);
         const plan=s.plan;
         render(plan);
-        await transfer(s,plan.items[plan.index]);
+        const item=plan.items[plan.index];
+        await transfer(s,item);
         verify(s);
+        if(!s.artChecked){
+          s.artChecked=true;
+          // Read the current choice even for a queue resumed on another day.
+          const stored=await one("books",plan.owner,item.id);
+          if(stored)try{await offlineSeries.refresh([stored],s.ctrl.signal);}
+          catch(e){if(e.status===401)throw e;}
+          verify(s);
+        }
         const index=plan.index+1;
         s.plan=await save(plan,index===plan.items.length ? null : {...plan,index});
         if (s.plan && (index===1 || index%5===0)) await renderShelf();

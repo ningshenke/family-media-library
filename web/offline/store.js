@@ -244,6 +244,8 @@ async function publish(job, remote, notes, epoch, cover, corrections) {
           shelfDraft: previous?.shelfDraft, shelfStamp: uid(), pendingOpen: previous?.pendingOpen
         }),
       );
+      if(previous?.series && live.series && previous.series.key!==live.series.key)
+        await offlineJackets.prune(s,job.owner,previous.series.key);
       if (!pos?.dirty && (!pos || pos.revision <= remote.revision))
         await read(
           s.positions.put({
@@ -294,6 +296,7 @@ async function eraseBook(snapshot,discardLocal=false) {
         await read(s[name].delete(key));
       for (const name of ["pages", "assets", "notes"])
         await read(s[name].delete(prefix(...key)));
+      if(live.series)await offlineJackets.prune(s,account,live.series.key);
       return true;
     },
   );

@@ -106,6 +106,10 @@ pub fn router(store: db::Store) -> Router {
         .route("/room.js", get(|| async { javascript(include_str!("../../web/room.js")) }))
         .route("/book-gallery.js", get(|| async { javascript(include_str!("../../web/book-gallery.js")) }))
         .route("/book-gallery.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/book-gallery.css")) }))
+        .route("/bookplate.js",get(|| async {javascript(include_str!("../../web/offline/bookplate.js"))}))
+        .route("/bookplate.css", get(|| async {
+            ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/offline/bookplate.css"))
+        }))
         .route("/room.css", get(|| async {
             ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/room.css"))
         }))

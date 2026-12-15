@@ -1,0 +1,42 @@
+#bookLandscapes { position:absolute; }
+.jacket {
+  --sky:#ffedc9; --lake:#f1ae77; --mist:#df955f; --hill:#ad5240; --pine:#542f31; --sun:#fff7d0; --type:#552c21;
+  --paper:#fff9df;
+}
+.jacket[data-tint="1"] {
+  --sky:#143c49; --lake:#6bada0; --mist:#57988f; --hill:#246468; --pine:#0e363f; --sun:#f8d69d; --type:#fff2d2;
+}
+.jacket[data-tint="2"] {
+  --sky:#f6efda; --lake:#abc9bc; --mist:#95b6a7; --hill:#629287; --pine:#214d49; --sun:#de764b; --type:#153d37;
+}
+.jacket[data-tint="3"] {
+  --sky:#253354; --lake:#96abc9; --mist:#6882a7; --hill:#475c85; --pine:#192645; --sun:#fff1c0; --type:#fff5dc;
+}
+.jacket[data-tint="4"] {
+  --sky:#853f39; --lake:#e59266; --mist:#d57754; --hill:#a4493e; --pine:#4c2127; --sun:#ffe5a5; --type:#ffefd4;
+}
+.jacket[data-tint="5"] {
+  --sky:#e7f0f5; --lake:#a6c5dc; --mist:#85aaca; --hill:#577b9e; --pine:#263d5b; --sun:#fff9e9; --type:#203551;
+}
+.jacket[data-tint="6"] {
+  --sky:#394a34; --lake:#9aab76; --mist:#889861; --hill:#516743; --pine:#202e28; --sun:#ffdf9f; --type:#fff5d5;
+}
+.jacket[data-tint="7"] {
+  --sky:#f3dfdf; --lake:#ce9c9f; --mist:#bb8996; --hill:#945d72; --pine:#472e4b; --sun:#ffecd1; --type:#541e39;
+}
+.jacket .bookLandscape {
+  position:absolute; inset:auto 0 0; width:100%; height:52%; stroke:none; fill:currentColor;
+}
+.jacket .spineTitle {
+  position:absolute; left:10%; right:8%; top:9%; height:39%; text-align:center;
+  display:grid; place-items:center; overflow:hidden; overflow-wrap:anywhere; white-space:normal;
+  font:700 14px/1.25 var(--serif,"Songti SC",SimSun,serif); font-size:17cqi; letter-spacing:.04em;
+  text-wrap:balance; color:var(--type);
+}
+.jacket[data-length="short"] .spineTitle { font-size:15cqi; }
+.jacket[data-length="medium"] .spineTitle { font-size:12.5cqi; letter-spacing:0; }
+.jacket[data-length="long"] .spineTitle {
+  font-size:12.3cqi; letter-spacing:0; line-height:1.26; top:13%; text-wrap:wrap;
+  display:flex; flex-direction:column; justify-content:center; gap:2.5cqi;
+}
+.jacket .spineTitle small { color:inherit; font:600 10.6cqi/1.1 var(--serif,"Songti SC",SimSun,serif); letter-spacing:.04em; }

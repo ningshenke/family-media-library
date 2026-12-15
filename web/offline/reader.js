@@ -56,6 +56,7 @@ async function run(fn) {
 }
 const shelfCoverUrls = new Set();
 function clearShelfCovers() {
+  offlineSeries.clearQuick();
   for (const url of shelfCoverUrls) URL.revokeObjectURL(url);
   shelfCoverUrls.clear();
 }
@@ -153,11 +154,11 @@ async function renderShelf() {
   if (!owner || viewName !== "shelf") return;
   const request = ++shelfRequest;
   const account=owner;
-  const [books, jobs, positions, notes, estimate, batch, media] = await Promise.all([
+  const [books, jobs, positions, notes, estimate, batch, media, jackets] = await Promise.all([
     ...["books", "jobs", "positions", "notes"].map((n) => list(n, owner)),
     navigator.storage?.estimate?.().catch(() => null),
     seriesQueue.current(owner),
-    downloadShelf.mediaSnapshot(account),
+    downloadShelf.mediaSnapshot(account),offlineJackets.snapshot(account),
   ]);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   clearShelfCovers();
@@ -289,9 +290,9 @@ async function renderShelf() {
     actions(el, ...controls);
     const container=seriesContainers.get(book.id);
     (container ?? $("books")).append(el);
-    cards.set(book.id,{el:container?.parentElement || el,part:el,pos,protection,cover:el.querySelector(".offlineCover"),sync:el.dataset.sync});
+    cards.set(book.id,{el:container?.parentElement || el,part:el,pos,protection,sync:el.dataset.sync});
   }
-  downloadShelf.render({books,jobs,cards,media,estimate,batch,account});
+  downloadShelf.render({books,jobs,cards,media,estimate,batch,account,jackets,positions,notes});
 }
 
 function launchDownload(job) {

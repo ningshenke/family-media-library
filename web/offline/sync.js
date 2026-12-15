@@ -407,10 +407,9 @@ function syncAll() {
     const downloaded = await list("books", owner);
     // Replay pending visits in reading order, not content-hash order.
     downloaded.sort((a,b)=>(a.pendingOpen||0)-(b.pendingOpen||0));
-    if (downloaded.some(b=>b.format==="pdf" || b.format==="cbz")) {
-      try { await offlineSeries.refresh(downloaded); }
-      catch(e) { if (!sameLogin() || e.status===401) throw e; }
-    }
+    // A slow PDF thumbnail must not hold back a pending position or note.
+    const catalog=downloaded.some(b=>b.format==="pdf" || comicFormat(b.format))
+      ? offlineSeries.refresh(downloaded).catch(e=>e) : null;
     for (const book of downloaded) {
       if (book.owner!==owner || !sameLogin()) return;
       try {
@@ -421,6 +420,8 @@ function syncAll() {
         errors.push(book.title + " · " + e.message);
       }
     }
+    const optional=await catalog;
+    if(optional && (!sameLogin() || optional.status===401))throw optional;
     if (errors.length) throw Object.assign(Error(errors.join("；")),{temporary});
   })().finally(() => {
     syncing = null;

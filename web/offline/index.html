@@ -47,6 +47,9 @@
     <script src="/offline/book-transfer.js" defer></script>
     <script src="/offline/series-queue.js" defer></script>
     <script src="/offline/series-previews.js" defer></script>
+    <link rel="stylesheet" href="/offline/bookplate.css" />
+    <script src="/offline/bookplate.js" defer></script>
+    <script src="/offline/series-jackets.js" defer></script>
     <script src="/offline/series.js" defer></script>
     <script src="/offline/comic-strip.js" defer></script>
     <link rel="stylesheet" href="/offline/downloads.css" />
@@ -75,7 +78,7 @@
           <button id="catalog" data-symbol="book">下载书籍</button>
           <button id="seriesCatalog" data-symbol="comic" disabled>下载漫画</button>
           <button id="mediaOpen" data-symbol="video">离线影音</button>
-          <button id="sync" data-symbol="sync" aria-label="同步进度与笔记">同步</button>
+          <button id="sync" data-symbol="sync" aria-label="同步进度与笔记" title="同步进度、笔记和漫画封面">同步</button>
         </div>
         <div id="taskArea" hidden>
           <button id="taskSwitch" aria-expanded="true" aria-controls="taskRows"></button>
@@ -102,6 +105,7 @@
           </div>
         </div>
         <div id="books"></div>
+        <section id="quickIssues" aria-label="本机选话" hidden></section>
         <dialog id="setDialog" aria-labelledby="setTitle">
           <div class="setHead"><h2 id="setTitle"></h2><button id="setClose" aria-label="关闭目录" autofocus>×</button></div>
           <div class="setTools">

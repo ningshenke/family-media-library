@@ -26,6 +26,9 @@ def exercise(root, args):
         account = dict(name="mobile", password=secrets.token_hex(10))
         admin = Client(guest.base, guest.call("/auth/setup", "POST", dict(account, code=code))["token"])
         assert not admin.call("/books/scan", "POST")["failed"]
+        group, = admin.call("/comic-series?gallery=1")
+        admin.call("/me/comic-jacket", "PUT", dict(group["jacket"], folder=group["folder"],
+                                                    book=group["chapters"][2]["book"]))
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, account)
@@ -55,6 +58,8 @@ def exercise(root, args):
     print("PASS offline storage selection and Back without removal", flush=True)
     tap("离线选话")
     wait_for(lambda: visible("未读 3 话"), "offline directory with no recorded progress")
+    wait_for(lambda: any("我的封面" in n.get("text", "") for n in controls(adb)), "offline personal jacket")
+    print("PASS personal PDF jacket after stopping server and restarting APK", flush=True)
     tap("分话预览")
     wait_for(lambda: visible("第001话"), "number-only directory")
     tap("分话预览")
