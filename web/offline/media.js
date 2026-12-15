@@ -3,6 +3,31 @@
 const offlineMedia=(()=>{
   let nativePort=null,nativeAudio=false;
   const kindName={video:"影片",music:"音乐",audiobook:"有声书"};
+  let supportsUsage=false,nextProbe=0;
+  const usageProbes=new Map();
+  async function protectedAudio(account,items){
+    const tracks=items.filter(m=>m?.owner===account && m.kind!=="video");
+    const protectedKeys=new Map();
+    if(!supportsUsage || !tracks.length || !live(account))return protectedKeys;
+    const request=++nextProbe;
+    const anchors=await new Promise(resolve=>{
+      const finish=reply=>{clearTimeout(timer);usageProbes.delete(request);resolve(reply);};
+      const timer=setTimeout(()=>finish(null),1800);
+      usageProbes.set(request,finish);
+      try{nativePort.postMessage(JSON.stringify({type:"usage",owner:account,tag:sha256(sessionToken),request}));}
+      catch{finish(null);}
+    });
+    if(!live(account))return protectedKeys;
+    // A paused Media3 session may still need the next file, or its last checkpoint.
+    const active=anchors?.map(a=>tracks.find(m=>m.key===a.key && m.generation===a.generation));
+    if(!active || active.some(m=>!m)){
+      for(const m of tracks)protectedKeys.set(m.key,"暂时无法确认后台播放状态，请重新打开");
+    }else for(const m of tracks){
+      if(active.some(a=>a.key===m.key || mediaStore.sameAlbum(a,m)))
+        protectedKeys.set(m.key,"后台收听中，请先停止播放");
+    }
+    return protectedKeys;
+  }
   const mb=value=>(value/1048576).toFixed(1)+" MiB";
   const stamp=ms=>{const n=Math.floor((ms||0)/1000);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
   let generation=0,searchRequest=0,next=null,playing=null,transfer=null,syncingMedia=null;
@@ -52,6 +77,7 @@ const offlineMedia=(()=>{
   function reset(){
     filmPicker.close();
     cancelProbes();
+    for(const finish of usageProbes.values())finish(null);
     nativePort?.postMessage('{"type":"logout"}');
     generation++;searchRequest++;
     if(transfer)transfer.controller.abort();
@@ -363,7 +389,12 @@ const offlineMedia=(()=>{
     if(live(row.owner))await mediaStore.guide(row,result);
   }
   async function queue(items,compatible){
-    if(transfer || !items.length || !live(owner))return;
+    const who=owner;
+    if(transfer || !items.length || !live(who))return;
+    return downloadShelf.duringTransfer(who,"media",()=>runQueue(who,items,compatible));
+  }
+  async function runQueue(who,items,compatible){
+    if(transfer || !live(who))return;
     const task={who:owner,controller:new AbortController(),guides:[]};transfer=task;pending=[];
     chosen.clear();for(const cb of $("mediaMatches").querySelectorAll("input"))cb.checked=false;
     $("mediaPause").hidden=false;updateSelection();
@@ -501,6 +532,9 @@ const offlineMedia=(()=>{
         li.append(control(m.library||m.kind==="video"?"更新播放资料":"更新歌词与章节",async()=>{await refreshGuide(m);status("已更新「"+m.title+"」的本机播放资料。");}));
       li.append(control("移除下载",async()=>{
         if(!confirm("从这台设备移除「"+m.title+"」的下载？待同步进度会保留。"))return;
+        const reason=(await protectedAudio(who,rows)).get(m.key);
+        if(!live(who))return;
+        if(reason)throw Error(reason);
         if(transfer)throw Error("请先暂停当前下载。");
         if(playing?.m.key===m.key)playerStop();
         await lastSave;await mediaStore.remove(m);await render();
@@ -563,7 +597,11 @@ const offlineMedia=(()=>{
       nativePort?.close();nativePort=e.ports[0];
       nativePort.onmessage=event=>{
         const reply=JSON.parse(event.data);
-        if(reply.type==="available")nativeAudio=true;
+        if(reply.type==="usage"){
+          usageProbes.get(reply.request)?.(Array.isArray(reply.anchors)?reply.anchors:null);
+          return;
+        }
+        if(reply.type==="available"){nativeAudio=true;supportsUsage=!!reply.usage;}
         if(owner)render().catch(err=>status(err.message));
       };
       nativePort.postMessage('{"type":"ready"}');
@@ -604,6 +642,6 @@ const offlineMedia=(()=>{
     window.scrollTo(0,0);
     await queue(items,compatible);
   }
-  return {init,open,reset,sync,search,downloadFilms,resumeMoved,playSaved,resume,nativeFor,
+  return {init,open,reset,sync,search,downloadFilms,resumeMoved,playSaved,resume,nativeFor,protectedAudio,
     pause:()=>transfer?.controller.abort(),busy:()=>!!transfer,current:()=>transfer?.current};
 })();

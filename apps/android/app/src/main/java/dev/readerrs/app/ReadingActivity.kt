@@ -218,7 +218,15 @@ class ReadingActivity : Activity() {
                 if(raw.length>1024)return
                 val command=runCatching{org.json.JSONObject(raw)}.getOrNull() ?: return
                 when(command.optString("type")){
-                    "ready"->port.postMessage(android.webkit.WebMessage("""{"type":"available"}"""))
+                    "ready"->port.postMessage(android.webkit.WebMessage("""{"type":"available","usage":true}"""))
+                    "usage"->{
+                        val request=command.optInt("request",0)
+                        if(request<=0)return
+                        val anchors=ListeningService.downloadAnchors(origin.toString(),generation,
+                            command.optString("owner"),command.optString("tag"))
+                        val reply=org.json.JSONObject().put("type","usage").put("request",request).put("anchors",anchors)
+                        port.postMessage(android.webkit.WebMessage(reply.toString()))
+                    }
                     "logout"->ListeningService.logout(origin.toString())
                     "stop"->ListeningService.stopDownload(origin.toString())
                     "open"->if(hasWindowFocus()){

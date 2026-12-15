@@ -12,6 +12,18 @@ import java.io.EOFException
 import java.io.IOException
 
 internal class DownloadedAudio private constructor(override val server:String,scope:JSONObject,generation:Long):ListeningSource{
+    private val loginGeneration=generation
+    private val downloadOwner=scope.getString("owner")
+    private val loginTag=scope.getString("tag")
+    private val firstKey=(if(scope.optBoolean("nas")) "nas" else scope.getString("kind"))+"/"+scope.getString("id")
+    private val firstGeneration=scope.getString("gen")
+
+    // The offline page already owns the metadata. Only return its matching anchor.
+    fun anchor(origin:String,generation:Long,owner:String,tag:String):JSONObject? {
+        if(server!=origin || loginGeneration!=generation || downloadOwner!=owner || loginTag!=tag)return null
+        return JSONObject().put("key",firstKey).put("generation",firstGeneration)
+    }
+
     private val bridge=InstalledDownloadBridge(server,generation,scope,listOf("offline/sha256.js","offline/device-session.js",
         "offline/store.js","offline/media-store.js","offline/activity-meter.js","listening/download.js"))
     override var ratePercent=100

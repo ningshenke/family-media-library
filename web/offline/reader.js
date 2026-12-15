@@ -347,7 +347,10 @@ async function verifiedPages(job, numbers, cached, signal) {
   return pages;
 }
 
-async function download(initial, signal) {
+function download(initial, signal) {
+  return downloadShelf.duringTransfer(initial.owner,"book/"+initial.id,()=>downloadBook(initial,signal));
+}
+async function downloadBook(initial, signal) {
   const who = await identify();
   if (who.owner !== initial.owner) throw Error("当前账号与下载任务不符。");
   if (initial.movedDownload && initial.cursor) await bookTransfer.verifyDestination(initial,signal);

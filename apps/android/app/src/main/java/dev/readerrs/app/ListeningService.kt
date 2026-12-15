@@ -418,9 +418,14 @@ class ListeningService : MediaSessionService() {
         retryCount = 0
         pausedAtEndId = null
         setTimer(0,false)
+        if(grant is DownloadedAudio)finishingDownloads.add(grant)
         if(grant!=null)network.execute{
             if(save && last!=null)runCatching{grant.save(last)}
-            if(grant is DownloadedAudio)main.post{grant.close()}
+            // onDestroy clears the player's Handler while this save may still be queued.
+            if(grant is DownloadedAudio)Handler(Looper.getMainLooper()).post{
+                finishingDownloads.remove(grant)
+                grant.close()
+            }
         }
         player.pause()
         player.stop()
@@ -454,6 +459,16 @@ class ListeningService : MediaSessionService() {
             private set
         private var instance: ListeningService? = null
         private var staged: Pair<String, ListeningSource>? = null
+        // Accessed on the main thread. Retain a stopping grant until the last position is stored.
+        private val finishingDownloads=mutableSetOf<DownloadedAudio>()
+        internal fun downloadAnchors(origin:String,generation:Long,owner:String,tag:String):org.json.JSONArray {
+            val result=org.json.JSONArray()
+            val sources=listOfNotNull(staged?.second,instance?.active)+finishingDownloads
+            for(source in sources.filterIsInstance<DownloadedAudio>()){
+                source.anchor(origin,generation,owner,tag)?.let { result.put(it) }
+            }
+            return result
+        }
         internal fun stage(grant: ListeningSource): String {
             val request = java.util.UUID.randomUUID().toString()
             staged = request to grant

@@ -73,7 +73,8 @@ const downloadShelf=(()=>{
     $("localFlags").hidden=true;
     for(const child of $("localFlags").children)child.textContent="";
     $("localQuery").value="";$("localOrder").value="recent";
-    $("spaceDialog").close();
+    $("spaceDialog").close();$("spaceQuery").value="";
+    $("taskRows").hidden=false;$("taskSwitch").setAttribute("aria-expanded","true");
     for(const id of ["spaceList","spaceSummary","spaceInfo","spaceSelected","spaceType","mediaJobs","localTypes","localEmpty","taskSwitch"])
       $(id).replaceChildren();
     $("libraryBar").hidden=$("taskArea").hidden=$("localEmpty").hidden=true;
@@ -264,10 +265,17 @@ const downloadShelf=(()=>{
       host.append(row);
     }
     const count=$("downloads").childElementCount+queue.length+Number(!$("seriesTask").hidden);
-    $("taskArea").hidden=!count && !offlineMedia.busy();
+    const area=$("taskArea");
+    if(area.hidden && count){
+      const collapsed=!!summaries.length && count>1;
+      $("taskRows").hidden=collapsed;
+      $("taskSwitch").setAttribute("aria-expanded",String(!collapsed));
+    }
+    area.hidden=!count && !offlineMedia.busy();
     const failed=queue.filter(m=>m.failed && !m.unavailable && m.key!==offlineMedia.current()?.key).length+
       bookJobs.filter(j=>j.failed && !transfers.has(j.id)).length;
-    $("taskSwitch").textContent="下载任务 · "+count+(failed?" · "+failed+" 项失败":count?"":" · 正在整理");
+    const active=offlineMedia.busy() || transfers.size>0;
+    $("taskSwitch").textContent="下载任务 · "+count+(failed?" · "+failed+" 项失败":count?active?" · 下载中":" · 等待继续":" · 正在整理");
     $("taskSwitch").classList.toggle("hasFailure",failed>0);
   }
   function filter(){
@@ -353,9 +361,18 @@ const downloadShelf=(()=>{
       summaries.push(set);
     }
     mediaSets.refresh(local.sets);
-    records=copies;
-    const partial=bookJobs.map(b=>({kind:bookKind(b),bytes:bytes(b)})).concat(media.items.filter(m=>!ready(m)));
-    const used=sum(copies)+sum(partial)+artBytes;
+    const partial=bookJobs.map(job=>({
+      job,partial:true,kind:bookKind(job),title:job.title,bytes:job.bytes||0,
+      reason:transfers.has(job.id)?"正在下载":queued.has(job.id)?"请先结束漫画队列":"",
+      detail:job.series?.title || (job.previous?"更改下载范围":"")
+    }));
+    for(const item of media.items.filter(m=>!ready(m))){
+      const point=media.points.get(mediaStore.work(item));
+      partial.push({item,partial:true,kind:item.kind,bytes:item.bytes||0,title:item.title,
+        reason:offlineMedia.busy()?"请先暂停影音队列":point?.conflict?"有冲突":point?.dirty?"待同步":""});
+    }
+    records=[...copies,...partial];
+    const used=sum(records)+artBytes;
     const available=estimate?.quota?" · 站点可用约 "+size(Math.max(0,estimate.quota-estimate.usage)):"";
     totals={account,used,partial:sum(partial),available,byKind:new Map(artBytes ? [["comic",artBytes]] : []),error:media.error};
     for(const r of [...copies,...partial])totals.byKind.set(r.kind,(totals.byKind.get(r.kind)||0)+r.bytes);
@@ -382,23 +399,73 @@ const downloadShelf=(()=>{
       if(art && !retained.has(art))size+=art.blob?.size || 0;
     return size;
   }
+  // Keep removals out of running downloads in other tabs, including the
+  // interval before a response arrives. IndexedDB also rechecks each copy.
+  const lockName=(account,scope)=>"download/"+sha256(JSON.stringify([account,scope]));
+  function duringTransfer(account,scope,fn){
+    if(!navigator.locks?.request)return fn();
+    return navigator.locks.request(lockName(account,scope),{mode:"shared"},fn);
+  }
+  async function discardPartial(row,account){
+    const {job,item}=row;
+    const remove=async()=>{
+      if(!sameLogin() || owner!==account || !$("spaceDialog").open)return false;
+      if(item)return mediaStore.remove(item,true,true);
+      const plan=await seriesQueue.current(account);
+      if(plan?.items.slice(plan.index).some(i=>i.id===job.id) || !$("spaceDialog").open)return false;
+      return discardJob(account,job.id,job.gen,job);
+    };
+    if(!navigator.locks?.request)return remove();
+    const key=lockName(account,item?"media":"book/"+job.id);
+    return navigator.locks.request(key,{ifAvailable:true},lock=>lock?remove():false);
+  }
+  let state="all";
+  function selectable(){
+    // Bulk selection in the default view must not abandon resumable tasks.
+    return snapshot.filter(r=>!r.line.hidden && !r.reason && (!r.partial || state==="partial" || state==="selected"));
+  }
   function selection(){
     const selected=snapshot.filter(r=>r.input.checked);
+    const hidden=selected.filter(r=>r.line.hidden).length;
+    const incomplete=selected.filter(r=>r.partial).length;
     $("spaceSelected").textContent="已选 "+selected.length+" 项 · "+size(releaseSize(selected));
     $("spaceRemove").disabled=!selected.length || cleaning;
-    const items=snapshot.filter(r=>!r.line.hidden && !r.reason);
+    const items=selectable();
     $("spaceToggle").disabled=cleaning || !items.length;
     $("spaceToggle").textContent=items.length && items.every(r=>r.input.checked)?"取消本组选择":"全选本组";
+    const note=hidden?hidden+" 项在筛选范围外，点「已选」查看。":
+      incomplete?"将放弃 "+incomplete+" 项未完成任务，保留已完成的旧版。":
+      state==="protected"?"先同步、核对进度或暂停下载，再重新打开空间管理。":
+      state==="partial"?"移除后将放弃未完成的任务，已下载的旧版会保留。":
+      state==="all" && snapshot.some(r=>r.partial)?"全选会跳过未完成任务，点「未完成」可单独清理。":
+      "只移除本机下载，保留服务器原件。";
+    $("spaceInfo").textContent=(totals?.error?"影音存储读取失败。":"")+note;
   }
-  function spaceFilter(){
-    const type=$("spaceType").value;
-    for(const r of snapshot)r.line.hidden=type!=="all" && r.kind!==type;
-    $("spaceList").scrollTop=0;
+  function spaceFilter(resetScroll=true){
+    const type=$("spaceType").value,q=fold($("spaceQuery").value.trim());
+    let count=0;
+    for(const r of snapshot){
+      const matches=state==="all" || (state==="partial" && r.partial) ||
+        (state==="protected" && r.reason) || (state==="selected" && r.input.checked);
+      r.line.hidden=!matches || (type!=="all" && r.kind!==type) || (q && !r.words.includes(q));
+      if(!r.line.hidden)count++;
+    }
+    for(const b of $("spaceState").children)b.setAttribute("aria-pressed",String(state===b.dataset.state));
+    $("spaceList").hidden=!count;
+    const empty=$("spaceEmpty");
+    empty.hidden=!!count;
+    empty.textContent=count?"":!snapshot.length?"本机没有下载":type!=="all" || q?"没有符合条件的文件":
+      state==="selected"?"还没有选中文件":state==="partial"?"没有未完成的任务":"没有受保护的文件";
+    if(resetScroll)$("spaceList").scrollTop=0;
     selection();
   }
-  function showSpace(){
-    if(!totals || totals.account!==owner || !sameLogin())return;
+  async function showSpace(){
+    const account=owner;
+    if(!totals || totals.account!==account || !sameLogin())return;
+    const listening=await offlineMedia.protectedAudio(account,records.map(r=>r.item));
+    if(account!==owner || !sameLogin() || viewName!=="shelf")return;
     const dialog=$("spaceDialog"),box=$("spaceSummary");
+    state="all";$("spaceQuery").value="";
     box.replaceChildren(node("strong",size(totals.used)+" 下载内容"),
       node("span",(totals.partial?"含未完成下载 "+size(totals.partial):"当前账号")+totals.available));
     const track=node("div",null,"usageTrack"),legend=node("div",null,"usageLegend");
@@ -414,17 +481,21 @@ const downloadShelf=(()=>{
     box.append(track,legend);
     const list=$("spaceList");
     list.replaceChildren();
-    snapshot=[...records].sort((a,b)=>b.bytes-a.bytes || compare(a,b)).map(r=>{
+    snapshot=[...records].sort((a,b)=>b.bytes-a.bytes || compare(a,b)).map(record=>{
+      const reason=[listening.get(record.item?.key),record.reason].filter(Boolean).join(" · ");
+      const r={...record,reason};
       const line=node("label"),input=node("input"),detail=node("span");
-      input.type="checkbox";input.disabled=!!r.reason;input.onchange=selection;
-      detail.append(node("strong",r.title),node("small",[names[r.kind],r.item?.series?.title || r.item?.collection,
-        r.item && mediaSets.label(r.item),r.reason].filter(Boolean).join(" · ")));
+      input.type="checkbox";input.disabled=!!r.reason;
+      input.onchange=()=>state==="selected"?spaceFilter(false):selection();
+      const extra=[names[r.kind],r.detail || r.item?.series?.title || r.item?.collection,
+        r.item && mediaSets.label(r.item),r.reason].filter(Boolean);
+      const title=node("strong",r.title);
+      if(r.partial)title.prepend(node("span","未完成","partialLabel"));
+      detail.append(title,node("small",extra.join(" · ")));
       line.append(input,detail,node("span",size(r.bytes)));list.append(line);
-      return {...r,line,input};
+      const words=fold([r.title,r.item?.series?.fileTitle,r.item?.detail,...extra].join(" "));
+      return {...r,line,input,words};
     });
-    if(!snapshot.length)list.append(node("p","还没有已完成的下载。"));
-    $("spaceInfo").textContent=(totals.error?"影音存储读取失败。":"")+
-      "仅移除本机下载，保留服务器原件。待同步、冲突及本机保留记录会跳过。";
     spaceFilter();
     dialog.showModal();
   }
@@ -432,15 +503,21 @@ const downloadShelf=(()=>{
     const rows=snapshot.filter(r=>r.input.checked && !r.reason);
     const account=owner,dialog=$("spaceDialog");
     if(!rows.length || cleaning || !account || !sameLogin() || totals?.account!==account)return;
-    if(!confirm("从这台设备移除所选 "+rows.length+" 项下载（"+size(releaseSize(rows))+"）？服务器原件会保留。"))return;
+    const unfinished=rows.filter(r=>r.partial).length;
+    const hidden=rows.filter(r=>r.line.hidden).length;
+    const warning=(hidden?"其中 "+hidden+" 项不在当前筛选范围内。":"")+
+      (unfinished?"将放弃 "+unfinished+" 项未完成任务，已接收的分片无法恢复。已完成的旧版会保留。":"");
+    if(!confirm("从这台设备移除所选 "+rows.length+" 项下载（"+size(releaseSize(rows))+"）？"+warning+"服务器原件会保留。"))return;
     cleaning=true;selection();
     const removed=[];
     try{
+      const listening=await offlineMedia.protectedAudio(account,snapshot.map(r=>r.item));
       for(const r of rows){
         if(!dialog.open || !sameLogin() || owner!==account)break;
-        if(r.item && offlineMedia.busy())continue;
+        if(r.item && (offlineMedia.busy() || listening.has(r.item.key)))continue;
         if(r.book && transfers.has(r.book.id))continue;
-        const ok=r.book ? await eraseBook(r.book) : await mediaStore.remove(r.item,true);
+        const ok=r.partial?await discardPartial(r,account):
+          r.book?await eraseBook(r.book):await mediaStore.remove(r.item,true);
         if(ok)removed.push(r);
       }
     }finally{
@@ -474,19 +551,24 @@ const downloadShelf=(()=>{
       $("taskRows").hidden=!$("taskRows").hidden;
       $("taskSwitch").setAttribute("aria-expanded",String(!$("taskRows").hidden));
     };
-    $("manageSpace").onclick=()=>run(async()=>{await renderShelf();showSpace();});
+    $("manageSpace").onclick=()=>run(async()=>{await renderShelf();await showSpace();});
     $("closeSpace").onclick=()=>$("spaceDialog").close();
     $("spaceDialog").onclose=()=>{
-      if(!$("spaceDialog").open){snapshot=[];$("spaceList").replaceChildren();}
+      if(!$("spaceDialog").open){snapshot=[];$("spaceQuery").value="";$("spaceList").replaceChildren();}
     };
-    $("spaceType").onchange=spaceFilter;
+    $("spaceType").onchange=$("spaceQuery").oninput=()=>spaceFilter();
+    for(const b of $("spaceState").children)b.onclick=()=>{
+      state=b.dataset.state;
+      if(state==="selected"){$("spaceQuery").value="";$("spaceType").value="all";}
+      spaceFilter();
+    };
     $("spaceToggle").onclick=()=>{
-      const items=snapshot.filter(r=>!r.line.hidden && !r.reason);
+      const items=selectable();
       const checked=!items.every(r=>r.input.checked);
       for(const r of items)r.input.checked=checked;
-      selection();
+      spaceFilter(false);
     };
     $("spaceRemove").onclick=()=>run(removeSelected);
   }
-  return {init,render,mediaSnapshot,mediaProgress,reset,failure};
+  return {init,render,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
 })();

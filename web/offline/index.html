@@ -75,7 +75,7 @@
           <button id="manageSpace" data-symbol="drive" disabled>空间管理</button>
         </div>
         <p id="entryHint" hidden></p>
-        <div class="shelfTools">
+        <div class="shelfTools" role="group" aria-label="下载与同步">
           <button id="catalog" data-symbol="book">下载书籍</button>
           <button id="seriesCatalog" data-symbol="comic" disabled>下载漫画</button>
           <button id="mediaOpen" data-symbol="video">离线影音</button>
@@ -319,9 +319,19 @@
     <dialog id="spaceDialog" aria-labelledby="spaceTitle">
       <div class="spaceHead"><h2 id="spaceTitle">空间管理</h2><button id="closeSpace">关闭</button></div>
       <div id="spaceSummary"></div>
-      <div class="spaceFilter"><select id="spaceType" aria-label="按类别查看占用"></select>
-        <button id="spaceToggle">全选可清理项</button></div>
+      <div class="spaceFind">
+        <input type="search" id="spaceQuery" aria-label="搜索本机文件和任务" placeholder="搜索名称、剧集或专辑" />
+        <select id="spaceType" aria-label="按类别查看占用"></select>
+      </div>
+      <div class="spaceFilter">
+        <div id="spaceState" role="group" aria-label="按下载状态筛选">
+          <button data-state="all">全部</button><button data-state="partial">未完成</button>
+          <button data-state="protected">已保护</button><button data-state="selected">已选</button>
+        </div>
+        <button id="spaceToggle">全选本组</button>
+      </div>
       <div id="spaceList"></div>
+      <div id="spaceEmpty" hidden></div>
       <div id="spaceInfo" role="status"></div>
       <div class="spaceEnd"><strong id="spaceSelected"></strong><button id="spaceRemove" disabled>移除所选</button></div>
     </dialog>

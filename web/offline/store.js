@@ -259,13 +259,19 @@ async function publish(job, remote, notes, epoch, cover, corrections) {
     },
   );
 }
-async function discardJob(owner, id, gen) {
-  await transaction(["jobs", "pages", "assets"], "readwrite", async (s) => {
-    const job = await read(s.jobs.get([owner, id]));
-    if (job?.gen !== gen) return;
-    await read(s.assets.delete(prefix(owner, id, gen)));
-    await read(s.pages.delete(prefix(owner, id, gen)));
-    await read(s.jobs.delete([owner, id]));
+async function discardJob(account, id, gen, snapshot=null) {
+  return transaction(["jobs", "pages", "assets", "books"], "readwrite", async (s) => {
+    const key=[account,id];
+    const [job,book]=await Promise.all([read(s.jobs.get(key)),read(s.books.get(key))]);
+    if (account!==owner || !sameLogin() || job?.gen!==gen || book?.gen===gen) return false;
+    // A range change may have both a complete copy and a staged generation.
+    // Never remove the old copy or a task which advanced during confirmation.
+    if (snapshot && (transfers.has(id) || job.bytes!==snapshot.bytes ||
+        job.cursor!==snapshot.cursor || job.assetCursor!==snapshot.assetCursor))return false;
+    await read(s.assets.delete(prefix(account, id, gen)));
+    await read(s.pages.delete(prefix(account, id, gen)));
+    await read(s.jobs.delete(key));
+    return true;
   });
 }
 function bookProtection(book,pos,notes,job) {

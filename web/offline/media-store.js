@@ -177,12 +177,16 @@ const mediaStore=(()=>{
         await read(items.put({...current,failed:!!failure,failure:failure || ""}));
     });
   }
-  async function remove(row,cleanOnly=false){
+  async function remove(row,cleanOnly=false,partial=false){
     return tx(["parts","items","points"],true,async(parts,items,points)=>{
       const current=await read(items.get([row.owner,row.key]));
       if(!current || current.generation!==row.generation || row.owner!==owner || !sameLogin())return false;
       const point=await read(points.get([row.owner,work(current)]));
-      if(cleanOnly && (point?.dirty || point?.conflict || current.bytes!==current.size))return false;
+      if(cleanOnly && (point?.dirty || point?.conflict))return false;
+      if(partial){
+        if(current.bytes===current.size || current.bytes!==row.bytes || current.size!==row.size ||
+          current.etag!==row.etag || offlineMedia.busy())return false;
+      }else if(cleanOnly && current.bytes!==current.size)return false;
       await read(parts.delete(prefix(row.owner,row.key)));await read(items.delete([row.owner,row.key]));
       if(point && !point.dirty && !(await read(items.getAll(prefix(row.owner)))).some(m=>work(m)===point.key))
         await read(points.delete([row.owner,point.key]));

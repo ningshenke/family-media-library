@@ -64,6 +64,24 @@ def exercise(root, args):
     wait_for(lambda: bounds("本地封面 · 港湾"), "cover from downloaded file with server stopped")
     tap("播放")
     wait_for(lambda: playing("细雨"), "play from native control")
+    # The changing progress label prevents UIAutomator's idle snapshot during playback.
+    adb("shell", "cmd", "media_session", "dispatch", "pause")
+    tap("收起播放器")
+    if bounds("← 离线书房"):
+        tap("← 离线书房")
+    tap("空间管理")
+    tap("已保护")
+
+    def protected_album():
+        labels = [n.get("text") or n.get("content-desc") or "" for n in controls(adb)]
+        return sum("后台收听中" in s for s in labels) >= 3
+
+    wait_for(protected_album, "protect all three tracks in the active album", 15)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: bounds("空间管理"), "shelf after dismissing storage")
+    print("PASS paused native album protected from device cleanup", flush=True)
+    adb("shell", "cmd", "media_session", "dispatch", "play")
+    wait_for(lambda: playing("细雨"), "resume from system control after storage")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     adb("shell", "cmd", "media_session", "dispatch", "next")
     wait_for(lambda: playing("归途"), "system transport")
