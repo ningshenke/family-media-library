@@ -416,7 +416,7 @@ const issueBrowser = (() => {
       message.textContent="";
       if(grid.querySelector(".issueMatches"))arrange();
     };
-    let ranges, filter=initialFilter, copies=null;
+    let ranges, filter=initialFilter, copies;
     const filters=element("div","","issueFilters");
     filters.setAttribute("role","group");
     filters.setAttribute("aria-label","按阅读和下载状态筛选");
@@ -475,12 +475,17 @@ const issueBrowser = (() => {
       let next=null;
       try{next=(await localIssues(chapters,ctrl.signal)).copies;}catch{}finally{clearTimeout(timer);}
       if(loading!==ctrl || !dialog.open || token!==session)return;
+      const firstLookup=copies===undefined;
       copies=next;
       device.disabled=!copies;
       device.title=copies ? "当前账号在本机完整下载的分话" : "暂时无法读取本机下载记录";
       if(filter==="local" && !grid.querySelector(".issueMatches")){
-        if(!copies)filter="all";
-        arrange();
+        // Keep the local filter even on failure. Online chapters are not
+        // evidence of a completed download on this device.
+        const focused=grid.querySelector("button[data-index]:focus");
+        const target=focused ? Number(focused.dataset.index) : firstLookup ? focusIndex : undefined;
+        const selected=chapters[target] && copies?.has(chapters[target].book.id);
+        arrange(selected ? target : undefined);
       }else{
         refreshCounts(visible());
         for(const tile of grid.querySelectorAll("button[data-index]"))
@@ -515,6 +520,16 @@ const issueBrowser = (() => {
     dialog.onclose = ()=>{ if (!dialog.open) close(); };
     dialog.showModal();
     function visible(){return subset.filter(c=>c!==cover || subset.length===1);}
+    // A small batch can cross a catalog boundary or skip a missing issue.
+    // Page the local list by actual entries, never by a guessed issue range.
+    function savedPages(items){
+      const pages=[];
+      for(let i=0;i<items.length;i+=comicRangeSize){
+        const entries=items.slice(i,i+comicRangeSize);
+        pages.push({entries,label:"第 "+(pages.length+1)+" 页"});
+      }
+      return pages;
+    }
     function arrange(target) {
       const partial=subset.length!==chapters.length;
       all.hidden=!partial;
@@ -526,7 +541,9 @@ const issueBrowser = (() => {
       const items=pool.filter(c=>filter==="all" || (filter==="local" ? copies?.has(c.book.id) : stateOf(c)===filter));
       headingLabel.textContent=filter!=="all" ? options.find(([key])=>key===filter)[1]+" "+items.length :
         partial ? "筛选结果" : "全部章节";
-      ranges=comicIssueRanges(reverse ? items.reverse() : items);
+      if(reverse)items.reverse();
+      if(filter==="local" && !copies)headingLabel.textContent=copies===undefined ? "核对下载" : "下载记录不可用";
+      ranges=filter==="local" ? savedPages(items) : comicIssueRanges(items);
       rail.hidden=ranges.length<2;
       const longest=ranges.reduce((length,r)=>Math.max(length,r.label.length),0);
       const capacity=longest>11 ? 1 : longest>7 ? 2 : 3;
@@ -540,8 +557,15 @@ const issueBrowser = (() => {
         grid.setAttribute("aria-label","章节");
         const empty=element("div","","noIssues");
         const label=options.find(([key])=>key===filter)[1];
-        empty.append(element("p",filter==="local"?"本机还没有下载这些分话。":"这里没有"+label+"的分话。"),
-          button("显示全部",()=>{filter="all";arrange(index);}));
+        const local=filter==="local";
+        const text=!local ? "这里没有"+label+"的分话。" :
+          copies===undefined ? "正在查看本机下载…" :
+          copies===null ? "暂时无法读取本机下载记录。" : "本机还没有下载这些分话。";
+        const status=element("p",text);
+        status.setAttribute("role","status");
+        empty.append(status);
+        if(local && copies===null)empty.append(button("重试",refresh));
+        empty.append(button("显示全部",()=>{filter="all";arrange(index);}));
         grid.replaceChildren(empty);
         return;
       }
@@ -613,7 +637,8 @@ const issueBrowser = (() => {
       }
       const tab = tabs.children[n];
       revealRange();
-      grid.setAttribute("aria-label",rail.hidden ? "章节" : "第 "+tab.textContent+" 话");
+      grid.setAttribute("aria-label",filter==="local" ? "已下载，"+tab.textContent :
+        rail.hidden ? "章节" : "第 "+tab.textContent+" 话");
       const entries=ranges[n].entries;
       grid.replaceChildren(...entries.map(c=>{
         const here = c.index===index && (at!=null || inReader);

@@ -453,12 +453,12 @@ const room = (() => {
     }
     panel.id="homeIssueMap";
     const preference="reader.home.issueMap."+user.id;
-    const toggle=button("总览",()=>{
+    const toggle=button("阅读总览",()=>{
       expand(panel.hidden);
       try{localStorage.setItem(preference,panel.hidden?"closed":"open");}catch{}
     },"issueMapToggle");
     toggle.setAttribute("aria-controls",panel.id);
-    toggle.setAttribute("aria-label","分话总览");
+    toggle.prepend(icon("chart"));
     toggle.append(icon("right"));
     function expand(open){
       panel.hidden=!open;
@@ -468,8 +468,8 @@ const room = (() => {
     let expanded=false;
     try{expanded=localStorage.getItem(preference)==="open";}catch{}
     expand(expanded);
-    counts.append(toggle);
-    host.append(counts,panel);
+    panel.prepend(counts);
+    host.append(homeJump(group,index,numbered),toggle,panel);
     return host;
   }
   function homeJump(group,index,numbered,compact=false) {
@@ -482,7 +482,7 @@ const room = (() => {
     input.autocomplete="off";
     input.setAttribute("aria-label","指定话号");
     input.title=numbered.length===1?"输入话号":"输入话号，"+numbered[0].number+" 至 "+numbered.at(-1).number;
-    input.placeholder=compact?"话号":input.title;
+    input.placeholder=compact?"话号":"输入话号";
     const go=element("button","跳转");
     go.type="submit";
     form.append(icon("number"),input,go);
@@ -517,6 +517,7 @@ const room = (() => {
     hint.setAttribute("role","status");
     // Keep this control in the original accessibility tree. Some Android
     // WebViews miss a new sibling added during the initial library load.
+    let saved;
     const select=element("button","","homeBatch");
     const label=element("span","选择分话");
     select.value=link;
@@ -529,15 +530,21 @@ const room = (() => {
       select.setAttribute("aria-describedby",hint.id);
       select.setAttribute("aria-label","下载漫画，选择分话");
     }else{
-      const manual=element("a","","homeDownload");
+      const heading=element("div","","copyHeading");
+      const title=element("strong","本机离线");
+      title.prepend(icon("download"));
+      saved=button("",()=>comicSeries.choose(group,index,{initialFilter:"local"}),"savedIssues");
+      saved.setAttribute("aria-haspopup","dialog");
+      saved.hidden=true;
+      heading.append(title,saved);
+      const manual=element("a","自选分话","homeDownload");
       manual.href=link;
       manual.setAttribute("aria-label","下载漫画");
-      manual.setAttribute("aria-describedby",hint.id);
+      manual.setAttribute("aria-description",manualTitle);
       manual.title=manualTitle;
-      const text=element("span","");
-      text.append(element("strong","本机离线"),hint);
-      manual.append(icon("download"),text,icon("right"));
-      host.append(manual);
+      manual.prepend(icon("list"));
+      select.setAttribute("aria-describedby",hint.id);
+      host.append(heading,hint,manual);
       select.append(label);
     }
     host.append(select);
@@ -558,18 +565,28 @@ const room = (() => {
       }));
       const {ahead,hint:message}=copies ? comicLocalWindow(rows,current.book.id) :
         {ahead:[],hint:"暂时无法读取下载记录"};
-      hint.textContent=compact && copies?.size===0 && ahead.length ? "本机暂无下载" : message;
+      hint.textContent=copies?.size===0 && ahead.length ?
+        (compact?"本机暂无下载":"下载后可在离线书房阅读") : message;
+      if(saved){
+        // Count the same entries as the directory, including shared files.
+        const count=numbered.filter(c=>copies?.has(c.book.id)).length;
+        saved.hidden=!count;
+        saved.replaceChildren();
+        if(count)saved.append("已存 "+count+" 话",icon("right"));
+      }
       mark(copies);
-      if(ahead.length && typeof sha256==="function"){
+      const suggested=ahead.length && typeof sha256==="function";
+      select.hidden=!compact && !suggested;
+      if(suggested){
         select.value=link+"&ahead="+comicWindowKey(owner,sha256(group.folder),ahead);
-        label.textContent=(compact?"下载 ":"预选 ")+comicWindowLabel(ahead);
+        label.textContent="下载 "+comicWindowLabel(ahead);
         select.title="核对分话和大小后开始下载";
       }else{
         select.value=link;
         label.textContent="选择分话";
         select.title=manualTitle;
       }
-      if(compact)select.setAttribute("aria-label",ahead.length ? label.textContent+"，确认后下载" : "下载漫画，选择分话");
+      select.setAttribute("aria-label",suggested ? label.textContent+"，确认后下载" : "下载漫画，选择分话");
     }
     document.addEventListener("visibilitychange",refresh,{signal:life.signal});
     window.addEventListener("pageshow",event=>{
@@ -768,9 +785,7 @@ const room = (() => {
     row.setAttribute("aria-live","polite");
     bar.append(heading);
     bar.append(locate,jumpControl(group,index),all,pick);
-    section.append(row,navigation,homeJump(group,index,numbered));
-    const overview=issueOverview(group,numbered,index);
-    if(overview)section.append(overview);
+    section.append(row,navigation,issueOverview(group,numbered,index) ?? homeJump(group,index,numbered));
     host.append(bar,section,homeCopies(group,index,numbered,markCopies));
     if(log)host.append(log.panel,log.preview);
     layout();

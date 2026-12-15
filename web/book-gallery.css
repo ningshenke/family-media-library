@@ -1632,9 +1632,6 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   stroke-linecap:round; stroke-linejoin:round; fill:none;
 }
 :is(#home,#issueBrowser) .issueCounts { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px; }
-:is(#home,#issueBrowser) .issueCounts .issueMapToggle { color:var(--accent); margin-left:auto; min-width:50px; }
-:is(#home,#issueBrowser) .issueMapToggle svg { transform:rotate(90deg); }
-:is(#home,#issueBrowser) .issueMapToggle[aria-expanded=true] svg { transform:rotate(-90deg); }
 #home #homeIssueMap:not([hidden]) { padding-top:6px; }
 :is(#home,#issueBrowser) .issueCounts button { gap:6px; padding:0 6px; color:var(--muted); white-space:nowrap; }
 :is(#home,#issueBrowser) .issueCounts button:disabled { opacity:1; cursor:default; }
@@ -1675,7 +1672,6 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 @container libraryHome (max-width:700px) {
   #home .issueOverview { margin-top:12px; padding:2px 0 4px; }
   #home .issueCounts { gap:0 4px; justify-content:space-between; }
-  #home .issueCounts .issueMapToggle { margin-left:0; }
   #home .issueCounts button { padding:0; gap:4px; }
   #home .issueBlocks { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 }
@@ -1914,36 +1910,95 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   text-decoration:none; min-height:42px; padding:0 19px; margin:0;
 }
 #home .homeJump button:hover,#home .homeBatch:hover { background:var(--line); }
-#home .homeCopies {
-  display:flex; flex-wrap:wrap; gap:7px; align-items:center; justify-content:space-between;
-  padding:12px 0 4px; border-top:1px solid var(--line); margin-top:10px;
+#home .issueGrid .issueOverview {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 12px;
+  align-items:center; border:0; padding:0; margin:14px 0 0;
 }
-#home .homeDownload {
-  display:flex; align-items:center; gap:11px; min-width:0; min-height:48px;
-  color:var(--accent); text-decoration:none; flex:1 1 170px;
+#home .issueOverview .homeJump { margin:0; }
+#home .issueOverview .issueMapToggle {
+  display:flex; gap:5px; margin:0; color:var(--accent); min-height:48px; font-weight:600;
 }
-#home .homeDownload svg:first-child { background:var(--soft); width:40px; height:40px; padding:10px; border-radius:13px; }
-#home .homeDownload svg:last-child { margin-left:0; width:15px; }
-#home .homeDownload strong { font-size:15px; color:var(--ink); }
-#home .homeDownload small { display:block; margin-top:1px; font-size:13px; color:var(--muted); line-height:1.45; }
-#home .homeBatch { margin-left:auto; padding:0 12px; }
+#home .issueMapToggle svg:first-child { width:18px; height:18px; }
+#home .issueMapToggle svg:last-child { transform:rotate(90deg); }
+#home .issueMapToggle[aria-expanded=true] svg:last-child { transform:rotate(-90deg); }
+#home #homeIssueMap { grid-column:1/-1; }
+#home .issueCounts { justify-content:space-around; margin-bottom:6px; }
+#home .issuePages .homeCopies {
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center;
+  gap:0 12px; padding:4px 15px 13px; margin-top:16px; border-radius:17px;
+  background:var(--surface); border:1px solid var(--line);
+}
+#home .homeCopies .copyHeading {
+  grid-column:1/-1; display:flex; gap:0 8px; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; min-height:44px;
+}
+#home .copyHeading strong, #home .savedIssues, #home .homeCopies .homeDownload {
+  display:inline-flex; align-items:center; gap:7px; min-height:44px; margin:0;
+}
+#home .copyHeading strong { font:650 16px/1.4 system-ui,sans-serif; }
+#home .copyHeading strong svg { color:var(--accent); }
+#home .savedIssues, #home .homeCopies .homeDownload {
+  padding:0; border:0; background:none; font-size:14px; color:var(--accent); text-decoration:none;
+}
+#home .savedIssues { gap:2px; font-weight:600; }
+#home .savedIssues svg { width:15px; }
+#home .savedIssues:hover, #home .homeCopies .homeDownload:hover { text-decoration:underline; }
+#home .issuePages #homeCopyHint {
+  grid-column:1/-1; color:var(--muted); font-size:13px; line-height:1.5; margin:-3px 0 12px;
+}
+#home .issuePages .homeBatch {
+  margin-left:auto; padding:0 15px; min-height:44px; max-width:100%; overflow-wrap:anywhere;
+}
+#home .issuePages .homeDownload:has(+[hidden]) { grid-column:1/-1; }
+#home .issuePages .homeDownload { white-space:nowrap; }
+#home .issuePages .homeJump input { width:0; }
+#home .issueGrid .issueMapToggle { white-space:nowrap; }
+#home .homeCopies :is(button,a):focus-visible { outline-offset:2px; }
+@container libraryHome (min-width:590px) {
+  #home .issueGrid .issueOverview { grid-template-columns:minmax(0,380px) auto; justify-content:space-between; }
+  #home .issueGrid>.homeJump { max-width:380px; }
+  #home .issuePages .homeCopies {
+    grid-template-columns:minmax(0,1fr) auto auto; gap:0 22px; padding:5px 18px 11px;
+  }
+  #home .issuePages .copyHeading { grid-column:1; justify-content:start; column-gap:16px; }
+  #home .issuePages #homeCopyHint { grid-column:1; margin-bottom:0; }
+  #home .issuePages .homeDownload, #home .issuePages .homeBatch { grid-row:1/3; }
+  #home .issuePages .homeDownload { grid-column:2; }
+  #home .issuePages .homeDownload:has(+[hidden]) { grid-column:2/4; }
+  #home .issuePages .homeBatch { grid-column:3; }
+}
 #home:has(.issuePages .homeCopies)~.collectionHeading:has(#shelfCount[hidden]) .bookHeading { display:none; }
-@media(max-width:480px){
-  #home .homeDownload { gap:7px; flex-basis:155px; }
-  #home .homeDownload svg:first-child { width:36px; height:36px; padding:9px; }
-  #home .homeDownload small { font-size:12px; }
-  #home .homeBatch { font-size:13px; padding-inline:9px; }
+@container libraryHome (max-width:520px) {
+  #home .issueGrid .homeJump { gap:4px; padding-left:9px; }
+  #home .issueGrid .homeJump button { padding-inline:12px; }
+  #home .issueGrid .issueOverview { gap:0 10px; }
+  #home .issueMapToggle svg:first-child { display:none; }
 }
-@container libraryHome (min-width:735px){
-  #home .issueGrid:not([hidden]) { display:grid; grid-template-columns:minmax(280px,1fr) minmax(385px,1.3fr); gap:0 24px; }
-  #home .issueGrid>:is(.issuePageList,.issueRanges) { grid-column:1/-1; }
-  #home .issueGrid>.issueRanges { grid-row:auto; }
-  #home .homeJump { align-self:start; }
-  #home .issueGrid .issueOverview:has(#homeIssueMap:not([hidden])) { grid-column:1/-1; }
-  #home .issueGrid .issueOverview { border:0; padding:0; display:grid; }
-  #home .issueGrid .issueCounts { justify-content:flex-end; }
+@container libraryHome (max-width:345px) {
+  #home .issueGrid .homeJump svg { display:none; }
+  #home .issuePages .homeBatch { padding-inline:9px; }
 }
-
+@container libraryHome (min-width:900px) {
+  #home #homeIssues.issuePages:has(.issueGrid:not([hidden])) {
+    display:grid; grid-template-columns:minmax(0,1fr) clamp(248px,26%,330px);
+    align-items:start; gap:0 28px;
+  }
+  #home .issuePages:has(.issueGrid:not([hidden])) .homeCopies {
+    grid-column:2; grid-row:1/3; grid-template-columns:minmax(0,1fr);
+    padding:12px 18px 14px; margin-top:4px;
+  }
+  #home .issueGrid:not([hidden]) + .homeCopies .copyHeading { justify-content:space-between; column-gap:6px; }
+  #home .issueGrid:not([hidden]) + .homeCopies #homeCopyHint { margin-bottom:12px; }
+  #home .issueGrid:not([hidden]) + .homeCopies :is(.homeDownload,.homeBatch) {
+    grid-column:1/-1; grid-row:auto; justify-content:center; width:100%;
+  }
+  #home .issueGrid:not([hidden]) + .homeCopies .homeDownload { border:1px solid var(--line); border-radius:11px; }
+  #home .issueGrid:not([hidden]) + .homeCopies .homeDownload:has(+.homeBatch:not([hidden])) { margin-bottom:9px; }
+  #home .issuePages .homeJump { margin-top:0; }
+  #home .issuePages .issueOverview { margin-top:6px; }
+  #home .issuePages .issueBlocks { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #home .issuePages>:is(.issueLog,.logPreview) { grid-column:1/-1; }
+}
 #home .issuePageList button { position:relative; }
 #home .issuePageList .copyBadge {
   position:absolute; left:5px; top:5px; width:20px; height:20px; border-radius:50%; padding:3px;
@@ -1959,9 +2014,6 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   }
   #home .nearIssues .issuePageList:not(.illustrated) button small { display:block; font:400 11px/1.4 system-ui,sans-serif; }
   #home .nearIssues .issuePageList:not(.illustrated) .issueNumber { max-width:100%; overflow-wrap:anywhere; }
-  #home .homeDownload { flex-basis:auto; }
-  #home .homeCopies { padding-top:7px; margin-top:6px; }
-  #home .issueGrid .issueOverview { margin-top:8px; }
 }
 @media(max-width:460px) {
   main:has(#home:not([hidden]) .homeCopies) #roomBar #jumpShelf { width:44px; min-width:44px; padding:0; background:transparent; }

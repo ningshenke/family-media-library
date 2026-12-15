@@ -55,7 +55,7 @@ def exercise(directory, args):
             wait_tap("切换到音乐")
             wait_tap("听音乐，切换续读和续播")
             wait_tap("切换到阅读")
-        wait_tap("下载 46–50 话，确认后下载" if args.ffmpeg else "预选 46–50 话")
+        wait_tap("下载 46–50 话，确认后下载")
         wait_for(lambda: any("已选 5 项 · 第 46–50 话" in n.get("text", "") for n in controls(adb)), "preview")
         tap_control(adb, "text", "下载所选")
         wait_for(lambda: visible("漫画已下载 5 项。"), "five comics", 60)
@@ -64,7 +64,13 @@ def exercise(directory, args):
         tap_control(adb, "text", "下载所选")
         wait_for(lambda: visible("漫画已下载 1 项。"), "fill one issue", 60)
         enter_room(adb, origin)
-        wait_for(lambda: visible("下载 52–56 话，确认后下载" if args.ffmpeg else "预选 52–56 话"), "next batch")
+        wait_for(lambda: visible("下载 52–56 话，确认后下载"), "next batch")
+        if not args.ffmpeg:
+            wait_tap("已存 6 话")
+            wait_for(lambda: any("第051话" in n.get("text", "") and "本机已下载" in n.get("text", "")
+                                 for n in controls(adb)), "last issue across the 48/49 boundary")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            wait_for(lambda: visible("已存 6 话"), "closed download list")
         assert client.call(path[46])["revision"] == 1
         assert all(client.call(path[n])["revision"] == 0 for n in range(47, 56))
         print("PASS APK preview across groups, download and next range after restart", flush=True)

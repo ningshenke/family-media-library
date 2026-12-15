@@ -4,6 +4,19 @@ async page=>{
   const hint=el("homeCopyHint"),batch=home.locator(".homeBatch"),manual=home.locator(".homeDownload");
   const ready=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   const check=(ok,text)=>{if(!ok)throw Error(text);};
+  const saved=home.locator(".savedIssues"),directory=el("issueBrowser");
+  const localTiles=directory.locator(".issueTiles button[data-number]");
+  const localList=async list=>{
+    await localTiles.nth(list.length-1).waitFor();
+    const found=await localTiles.evaluateAll(tiles=>tiles.map(b=>b.dataset.number));
+    check(found.join()===list.join(),"wrong device list "+found);
+    check(await localTiles.evaluateAll(tiles=>tiles.every(b=>b.getAttribute("aria-label").includes("本机已下载"))),
+      "online issue in device list");
+  };
+  const dismiss=async()=>{
+    await page.keyboard.press("Escape");await directory.waitFor({state:"hidden"});
+    check(await saved.evaluate(b=>b===document.activeElement),"lost focus on close");
+  };
   const errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   const login=async name=>{
@@ -57,7 +70,8 @@ async page=>{
     }),"overflow "+width);
   }
   await page.setViewportSize({width:390,height:844});
-  check(await batch.innerText()==="预选 46–50 话" && !await badges(),"first range");
+  check(await batch.innerText()==="下载 46–50 话" && !await badges() && await saved.isHidden(),"first range");
+  check(await home.locator(".issueCounts").isHidden(),"overview should start closed");
   await input.fill("错");await input.press("Enter");
   check(await input.evaluate(n=>!n.validity.valid),"accepted invalid input");
   await input.fill("");await input.blur();
@@ -72,7 +86,19 @@ async page=>{
   await download();
   await shelf();
   check((await hint.innerText()).includes("第 46–48 话已下载") && await badges()===3,"frontier after skip");
-  check(await batch.innerText()==="预选 49 话","did not stop at existing complete copy");
+  check(await batch.innerText()==="下载 49 话","did not stop at existing complete copy");
+  check(await saved.innerText()==="已存 4 话","missed a noncontiguous download");
+  await saved.click();await localList([46,47,48,50]);
+  check(await directory.locator(".issueTiles [aria-current]").getAttribute("data-number")==="46","lost current issue");
+  await dismiss();
+  // Published copies may become unreadable between home and the directory.
+  const identity="**/offline/identity";
+  await page.route(identity,r=>r.abort());
+  await saved.click();await directory.getByText("暂时无法读取本机下载记录。",{exact:true}).waitFor();
+  check(!await localTiles.count(),"download lookup failure showed online issues");
+  await page.unroute(identity);
+  await directory.getByRole("button",{name:"重试",exact:true}).click();
+  await localList([46,47,48,50]);await dismiss();
   await page.goto(new URL(link,page.url()).href);await dialog.waitFor();
   check((await count.innerText()).startsWith("已选 0 项") && await range("下载所选").isDisabled() &&
     (await dialog.innerText()).includes("请重新选择"),"stale link changed selection");
@@ -80,7 +106,35 @@ async page=>{
   await batch.click();await dialog.waitFor();
   await selected([49]);await download();
   await shelf();
-  check((await hint.innerText()).includes("第 46–50 话已下载") && await batch.innerText()==="预选 51–55 话","gap not filled");
+  check((await hint.innerText()).includes("第 46–50 话已下载") && await batch.innerText()==="下载 51–55 话","gap not filled");
+  check(await saved.innerText()==="已存 5 话","complete interval count");
+  await saved.click();await localList([46,47,48,49,50]);await dismiss();
+  // With larger text the offline panel may move below the fold. Each
+  // action must still scroll into reach above the fixed navigation bar.
+  await page.setViewportSize({width:320,height:600});
+  await home.evaluate(panel=>{
+    const elements=Array.from(panel.querySelectorAll("*")).filter(n=>n instanceof HTMLElement);
+    const sizes=elements.map(n=>parseFloat(getComputedStyle(n).fontSize));
+    elements.forEach((n,i)=>n.style.setProperty("font-size",1.35*sizes[i]+"px","important"));
+  });
+  for(const control of [saved,batch,manual]){
+    await control.evaluate(n=>n.scrollIntoView({block:"center"}));
+    await control.click({trial:true});
+    check(await control.evaluate(n=>document.documentElement.scrollWidth<=innerWidth &&
+      n.scrollWidth<=n.clientWidth+1 && n.getBoundingClientRect().height>=44),"scaled controls");
+  }
+  await manual.click();await dialog.waitFor();
+  await range("1–24").click();await range("选本组").click();await download();
+  await page.setViewportSize({width:390,height:844});
+  await shelf();
+  check(await saved.innerText()==="已存 29 话","cover or unrelated downloads counted");
+  await saved.click();await localList([46,47,48,49,50]);
+  const firstPage=directory.getByRole("button",{name:"第 1 页",exact:true});
+  await firstPage.click();await localList(Array.from({length:24},(_,i)=>i+1));
+  await directory.locator(".issueRefine").click();
+  await directory.getByRole("button",{name:"正序 ↑",exact:true}).click();
+  await localList([50,49,48,47,46,...Array.from({length:19},(_,i)=>24-i)]);
+  await dismiss();
   await page.locator(".issueSettings").click();await page.locator(".issueArtToggle").click();
   check(await badges()===3 && await home.locator(".issuePageList.illustrated").count()===0,"numeric badges");
   await home.locator(".issueToggle").click();await ready();
@@ -88,7 +142,7 @@ async page=>{
   await el("logout").evaluate(b=>b.click());await el("enter").waitFor();await ready();
   check(!await home.locator(".homeCopies,.homeJump,.copyBadge").count(),"private nodes after logout");
   await login("新成员");await loaded();
-  check(!await badges() && await batch.innerText()==="预选 46–50 话" && !(await hint.innerText()).includes("已下载"),
+  check(await saved.isHidden() && !await badges() && await batch.innerText()==="下载 46–50 话" && !(await hint.innerText()).includes("已下载"),
     "another member inherited local copies");
   check(link!==await batch.getAttribute("value"),"shared selection key");
   await page.goto(new URL(link,page.url()).href);await dialog.waitFor();
@@ -97,7 +151,7 @@ async page=>{
   await input.fill("第１３６话");await home.locator(".homeJump button").click();
   await page.waitForFunction(()=>document.querySelector("#comicSurface img")?.naturalWidth>0);
   await el("back").click();await home.waitFor();await ready();await loaded();
-  check(await batch.innerText()==="预选 136 话","last issue wrapped");
+  check(await batch.innerText()==="下载 136 话","last issue wrapped");
   check(!errors.length,errors.join("; "));
   return {copiesOK:true};
 }
