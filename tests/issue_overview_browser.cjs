@@ -94,7 +94,7 @@ async page=>{
   await close();
   await click(".issueToggle");check(await $(".issueOverview").isHidden(),"folded grid retained the overview");
   await click(".issueToggle");
-  await click("#moreViews");await click("#logout");
+  await click("#moreViews");await click("#memberSecurity");await click("#logout");
   check(!await blocks.count(),"old member entries retained");
   await login("家人");
   check(await toggle.getAttribute("aria-expanded")==="false","another member inherited map preference");

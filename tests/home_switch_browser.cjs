@@ -112,7 +112,7 @@ async page=>{
   check((await $(".spotlight .resumeAction").innerText()).includes("打开播放器"),"live queue action lost");
   await click(".spotlight .resumeAction");await $("#audioPlayer").waitFor();
   check(grants.length===1 && await audio.evaluate((a,t)=>a.isConnected && !a.paused && a.currentTime>t,start),"queue restarted");
-  await click("#audioClose");await click("#miniStop");await click("#profileMenu summary");await click("#logout");
+  await click("#audioClose");await click("#miniStop");await click("#profileMenu summary");await click("#memberSecurity");await click("#logout");
   await $("#enter").waitFor();
   check(!await strip.count() && !await $("#watchShelfCards").innerText() && !await $(".recentListLink").count(),"stale user on sign-out");
   await $("#name").fill("家人");await $("#password").fill(FIXTURE_PASSWORD);await click("#enter");

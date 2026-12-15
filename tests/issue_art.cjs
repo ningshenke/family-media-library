@@ -68,13 +68,13 @@ async page=>{
   await click(".issueSettings");await click(".issueMode");
   check(await tiles.count()===8 && !(await art().count()),"number-only groups");
   check(await find("#lastReading[data-book]").count() && await find(".homeDownload").count(),"missing private links");
-  await click("#moreViews");await click("#logout");
+  await click("#moreViews");await click("#memberSecurity");await click("#logout");
   check(!await tiles.count() && !await find("#lastReading[data-book],.homeDownload,.previewIssue").count(),
     "private shortcuts after logout");
   await signIn("家人");
   await art().nth(4).waitFor();
   check(previews.length===requests+5 && await tiles.count()===5,"another member inherited display or cache");
-  await click("#moreViews");await click("#logout");
+  await click("#moreViews");await click("#memberSecurity");await click("#logout");
   await signIn("馆员");
   await click(".issueSettings");await click(".issueMode");
   const fail=await page.evaluate(async()=>(await api("/comic-series"))[0].chapters[4].book);

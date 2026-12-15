@@ -115,7 +115,7 @@ async page=>{
     await received(local?22:23);
     await verify(local?22:23);
   }else if(phase==="switch"){
-    await page.reload();await click("#profileMenu summary");await click("#logout");
+    await page.reload();await click("#profileMenu summary");await click("#memberSecurity");await click("#logout");
     await login("读者");
     await wait(()=>readingPresets.snapshot().items.day?.layout.size===24);
     check(await page.evaluate(()=>!readingPresets.snapshot().items.night),"previous member");

@@ -61,7 +61,7 @@ async page=>{
   await page.emulateMedia({colorScheme:"light"});await expectTone("light");
   await page.keyboard.press("Escape");
   await page.setViewportSize({width:390,height:844});
-  await click("#moreViews");await click("#memberHub [data-appearance-trigger]");
+  await click("#moreViews");await click("#memberLayout");await click("#memberHub [data-appearance-trigger]");
   await choose("dark");await close();
   await expectTone("dark");
   await color("#rail","backgroundColor","rgb(26, 39, 39)");
@@ -101,7 +101,7 @@ async page=>{
     await expectTone("dark");
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+" overflow");
   }
-  await click("#moreViews");await click("#memberHub [data-appearance-trigger]");
+  await click("#moreViews");await click("#memberLayout");await click("#memberHub [data-appearance-trigger]");
   await choose("system");await close();await expectTone("light");
   await page.emulateMedia({colorScheme:"dark"});await expectTone("dark");
   await color("#familySearchForm","backgroundColor","rgb(26, 39, 39)");

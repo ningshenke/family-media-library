@@ -147,7 +147,7 @@ async page => {
   await id("miniPlayer").waitFor();
   if(await id("miniNext").getAttribute("aria-label")!=="下一章") throw Error("Expected audiobook controls");
   await id("profileMenu").locator("summary").click();
-  await id("logout").click();
+  await id("memberSecurity").click();await id("logout").click();
   await id("enter").waitFor();
   if (await audio.count() || await id("miniTitle").textContent() || await id("audioTrack").textContent()) {
     throw Error("Private playback survived sign-out");

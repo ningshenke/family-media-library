@@ -133,7 +133,7 @@ async page=>{
     await audio.evaluate(a=>a.currentTime=12);
     await page.waitForFunction(()=>document.querySelector("#audioSurface audio").currentTime>=12);
     await click(el("audioStop"));
-    await click(page.locator("#profileMenu summary"));await click(el("logout"));
+    await click(page.locator("#profileMenu summary"));await click(el("memberSecurity"));await click(el("logout"));
     check(await cards.count()===0 && !await el("soundInfo").textContent() && !await el("musicListTracks").textContent(),"stale account");
     check(!errors.length,errors.join(" | "));
     return {soundReady:true};

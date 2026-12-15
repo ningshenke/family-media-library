@@ -197,7 +197,7 @@ async page=>{
   await remove();
   await click(id("pickAll"));
   await click(page.locator("#profileMenu summary"));
-  await click(id("logout"));
+  await click(id("memberSecurity"));await click(id("logout"));
   check(!await id("pickSummary").textContent() && !await dialog.textContent() && !await review.textContent(),"logout retained private content");
   check(!errors.length,errors.join(", "));
   return {selectionOK:true};

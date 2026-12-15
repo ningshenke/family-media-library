@@ -37,7 +37,7 @@ async page => {
   await id("backVideo").click();
   await idle();
   await id("profileMenu").locator("summary").click();
-  await id("logout").click();
+  await id("memberSecurity").click();await id("logout").click();
   await id("enter").waitFor();
   if(await dialog.locator("*").count() || await id("home").locator("button").count())throw Error("private rows after logout");
   return {deviceResumed:true};

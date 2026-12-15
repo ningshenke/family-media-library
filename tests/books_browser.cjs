@@ -97,7 +97,7 @@ async page=>{
     await click(id("back"));
     await page.reload();await click(page.locator('#navigation [data-view="library"]'));
     check(await page.locator("#books.compactShelf").count()===1,"view reset");
-    await click(page.locator("#profileMenu summary"));await click(id("logout"));
+    await click(page.locator("#profileMenu summary"));await click(id("memberSecurity"));await click(id("logout"));
     check(!await id("bookDetails").textContent() && !await cards.count(),"stale after logout");
     check(!errors.length,errors.join(" / "));
     return {shelvesOK:true};

@@ -102,7 +102,7 @@ async page=>{
   check(await tiles.count()===75 && await listMode() && await card("旅行日记071").evaluate(n=>{
     const r=n.getBoundingClientRect();return r.bottom>0 && r.top<innerHeight;
   }),"browsing range lost");
-  await click(page.locator("#profileMenu summary"));await click(id("logout"));
+  await click(page.locator("#profileMenu summary"));await click(id("memberSecurity"));await click(id("logout"));
   await enter("读者");
   check(!await listMode() && await tiles.count()===36,"layout or page leaked");
   await id("filmState").selectOption("unseen");

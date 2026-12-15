@@ -75,25 +75,34 @@ const room = (() => {
   const pinKey=()=>user ? "reader.navigation.audio."+user.id : null;
   let owner, pinned="music";
   const phone=matchMedia("(max-width:720px)");
-  const styleKey=()=>"reader.home.style."+user.id;
-  let simple=true;
-  function phoneHome(){
+  const desk=matchMedia("(min-width:1100px)");
+  const styleKey=(wide=false)=>"reader.home."+(wide?"desktop.":"")+"style."+user.id;
+  let simple=true,wideSimple=true;
+  function homeStyles(){
     for(const option of $("homePreference").children)
       option.setAttribute("aria-pressed",String(simple===(option.dataset.homeStyle==="simple")));
     $("phoneHomeChoice").hidden=!phone.matches;
+    $("memberLayout").querySelector("small").textContent=phone.matches?"主题、首页、底栏":"主题、底栏";
+    $("deskHomeToggle").hidden=!desk.matches;
+    $("deskHomeToggle").setAttribute("aria-checked",String(wideSimple));
     const brief=!!user && simple && phone.matches;
+    const wide=!!user && wideSimple && desk.matches;
     const section=$("collection");
-    if(section.classList.contains("simpleHome")===brief)return;
+    if(section.classList.contains("simpleHome")===brief && section.classList.contains("deskHome")===wide)return;
     section.classList.toggle("simpleHome",brief);
+    section.classList.toggle("deskHome",wide);
     if(user && collection==="shelf" && !$("home").hidden)bookGallery.refreshHome();
   }
   function loadPin(){
     const key=pinKey();
     if(owner===key)return;
     owner=key;
-    simple=true;
-    if(key)try{simple=localStorage.getItem(styleKey())!=="classic";}catch{}
-    phoneHome();
+    simple=wideSimple=true;
+    if(key)try{
+      simple=localStorage.getItem(styleKey())!=="classic";
+      wideSimple=localStorage.getItem(styleKey(true))!=="classic";
+    }catch{}
+    homeStyles();
     pinned="music";
     if(key)try{
       if(localStorage.getItem(key)==="audioBooks")pinned="audioBooks";
@@ -117,6 +126,7 @@ const room = (() => {
   }
   function closeHub(){
     if(hub.open)hub.close();
+    for(const fold of hub.querySelectorAll("details[open]"))fold.open=false;
     expanded(false);
     for(const id of ["hubName","memberBadge","memberRole","preferenceStatus"])$(id).textContent="";
   }
@@ -152,6 +162,50 @@ const room = (() => {
     $("preferenceStatus").classList.add("visuallyHidden");
     hub.scrollTop=0;
   }
+  function memberSections(){
+    // Keep the actual account and navigation controls. Their permissions,
+    // shortcuts and event handlers must survive rotation and sign-in changes.
+    const settings=hub.querySelector(".memberSettings");
+    const family=$("memberServices");
+    const account=$("memberAccount");
+    const preferences=element("div","","memberGroups");
+    function section(id,heading,caption,symbol,content){
+      const fold=element("details");
+      const header=element("summary");
+      header.id=id;
+      header.setAttribute("aria-label",heading);
+      header.append(icon(symbol),element("span",heading),element("small",caption),icon("right"));
+      fold.append(header,content);
+      preferences.append(fold);
+      fold.addEventListener("toggle",()=>{
+        if(!fold.open || !hub.open)return;
+        for(const other of preferences.children)if(other!==fold)other.open=false;
+        requestAnimationFrame(()=>{
+          if(fold.open && hub.open)fold.scrollIntoView({block:"nearest"});
+        });
+      });
+    }
+    settings.before(element("h3","个人设置","memberGroupName"),preferences,
+      element("h3","家庭库","memberGroupName"),family);
+    section("memberLayout","外观与布局","主题、首页、底栏","grid",settings);
+    section("memberSecurity","账号与安全","修改密码、退出登录","key",account);
+    const toggle=element("button","简洁首页");
+    toggle.type="button";
+    toggle.id="deskHomeToggle";
+    toggle.dataset.icon="grid";
+    toggle.setAttribute("role","switch");
+    toggle.title="切换本机电脑首页样式";
+    toggle.prepend(icon("grid"));
+    $("profileActions").querySelector("[data-appearance-trigger]").after(toggle);
+    toggle.onclick=()=>{
+      if(!user)return;
+      wideSimple=!wideSimple;
+      homeStyles();
+      try{localStorage.setItem(styleKey(true),wideSimple?"simple":"classic");}
+      catch{notice("电脑首页已切换，浏览器无法保存此次偏好");}
+      accountButton.focus({preventScroll:true});
+    };
+  }
   function initHub(){
     // A navigation intercepted by an existing offline worker can still
     // supply the previous HTML during an upgrade. Mount with this script.
@@ -168,9 +222,12 @@ const room = (() => {
     }
     choice.append(element("span","手机首页"),variants);
     $("memberServices").before(choice);
+    memberSections();
+    homeStyles();
     layout();
     compact.addEventListener("change",layout);
-    phone.addEventListener("change",phoneHome);
+    phone.addEventListener("change",homeStyles);
+    desk.addEventListener("change",homeStyles);
     shortcut.onclick=openHub;
     accountButton.onclick=event=>{
       if(!compact.matches)return;
@@ -191,7 +248,7 @@ const room = (() => {
       const choice=event.target.closest("[data-home-style]");
       if(!choice || !user || !hub.open)return;
       simple=choice.dataset.homeStyle==="simple";
-      phoneHome();
+      homeStyles();
       let saved=true;
       try{localStorage.setItem(styleKey(),choice.dataset.homeStyle);}catch{saved=false;}
       const status=$("preferenceStatus");
@@ -990,6 +1047,44 @@ const room = (() => {
     if(group)return chooseLocation(group,book,choice=>openBook(book,{issue:choice}));
     return openBook(book,{issue});
   }
+  function readingOptionsButton(host,title,alternate,add,issue){
+    const options=element("button","","readingMore");
+    options.setAttribute("aria-label","更多阅读操作");
+    options.setAttribute("aria-haspopup","dialog");
+    options.title="更多阅读操作";
+    options.append(icon("dots"));
+    options.onclick=()=>{
+      const menu=readingMenu("阅读操作",title);
+      const choices=element("div","","homeReadingChoices");
+      // Close the sheet before opening a directory or the range picker.
+      // Forward to the live controls so that all permission checks,
+      // edition selection and keyboard behaviour stay in one place.
+      const item=(text,symbol,go)=>{
+        const control=element("button",text);
+        control.prepend(icon(symbol));
+        control.onclick=()=>{
+          menu.close();
+          if(options.isConnected)go();
+        };
+        choices.append(control);
+      };
+      if(issue){
+        const reveal=host.querySelector(".currentIssue");
+        if(reveal && $("homeIssues").classList.contains("mixedIssues")){
+          item("跳话与下载","download",()=>{
+            if(reveal.getAttribute("aria-expanded")!=="true")reveal.click();
+            $("homeIssues").querySelector(".homeJump input")?.focus();
+          });
+        }
+      }
+      if(alternate)item(alternate.textContent,"swap",()=>alternate.click());
+      if(add)item(add.title,"shelfAdd",()=>add.click());
+      item(host.classList.contains("readingSeries")?"漫画目录":"书籍详情","list",()=>host.querySelector(".homeSeriesTitle").click());
+      menu.append(choices);
+      menu.showModal();
+    };
+    return options;
+  }
   function recent(books, selected, first, single) {
     const host = $("lastReading");
     stopCopies?.();
@@ -1158,6 +1253,7 @@ const room = (() => {
       (pick.getClientRects().length ? pick : details).click();
     };
     heading.replaceChildren(titleLink);
+    if(!solo)actions.append(readingOptionsButton(host,title,alternate,count?add:null,issue));
     bookCovers.mount(host,group?.art.book || last,title,details ? titleLink : resume,group?.previewPdf);
     host.hidden=false;
     if(details){

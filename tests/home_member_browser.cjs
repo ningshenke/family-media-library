@@ -29,7 +29,7 @@ async page=>{
     await idle();
   }
   await id("profileMenu").locator("summary").click();
-  await id("logout").click();
+  await id("memberSecurity").click();await id("logout").click();
   await id("enter").waitFor();
   if(await id("home").locator("button,img").count() || errors.length)throw Error("Session cleanup "+errors);
   return {memberHome:true};

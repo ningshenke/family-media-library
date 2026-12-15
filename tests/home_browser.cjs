@@ -218,7 +218,7 @@ async page => {
     await id("lastReading").waitFor();
   }
   await id("profileMenu").locator("summary").click();
-  await id("logout").click();
+  await id("memberSecurity").click();await id("logout").click();
   await id("enter").waitFor();
   if (await page.locator("#home button,#home select,#arrivals button").count()) throw Error("Private content left after logout");
   if (errors.length) throw Error(errors.join(", "));

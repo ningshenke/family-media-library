@@ -85,7 +85,7 @@ async page=>{
   check(await log.getByText("群山回响",{exact:true}).count()===2,"missing cuts");
   await play(log.locator("button").filter({hasText:"院线版"}),"院线版",22);
   check((await recent.first().innerText()).includes("院线版"),"new latest version");
-  await click(page.locator("#profileMenu summary"));await click(id("logout"));
+  await click(page.locator("#profileMenu summary"));await click(id("memberSecurity"));await click(id("logout"));
   check(!await log.locator("button").count() && !await recent.count(),"leaked session history");
   check(!errors.length,errors.join(","));
   return "resumeLogOK";

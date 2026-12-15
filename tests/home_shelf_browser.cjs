@@ -12,7 +12,7 @@ async page=>{
   await id("password").fill(FIXTURE_PASSWORD);
   await click(id("enter"));
   // Exercise the original one-row layout, including the direct upload action.
-  await click(id("moreViews"));await click(page.locator('[data-home-style="classic"]'));
+  await click(id("moreViews"));await click(id("memberLayout"));await click(page.locator('[data-home-style="classic"]'));
   await click(id("closeMember"));
   const tab=kind=>page.locator('.arrivalKinds [data-kind="'+kind+'"]');
   await tab("videos").waitFor({timeout:6000});

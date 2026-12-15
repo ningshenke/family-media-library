@@ -15,7 +15,7 @@ async page=>{
   };
   const more="#bookActions summary";
   const expectStyle=async style=>{
-    await click("#moreViews");
+    await click("#moreViews");await click("#memberLayout");
     check(await $('[data-home-style="'+style+'"]').getAttribute("aria-pressed")==="true","expected "+style);
   };
   const size=async(width,height=844)=>{
@@ -59,15 +59,56 @@ async page=>{
   await click("#browseShelf");
   check((await names()).join()===full.join(),"browse omitted work");
   await click('#navigation [data-view="shelf"]');
-  await size(1366,900);check(await $("#bookUploadEntry").isVisible(),"desktop upload missing");
+  const toggle=async checked=>{
+    await click("#profileMenu summary");
+    check(await $("#deskHomeToggle").getAttribute("aria-checked")===String(checked),"desktop preference");
+    await click("#deskHomeToggle");
+  };
+  for(const width of [1366,1099,1100,390,1366]){
+    await size(width,900);
+    if(width<1100)continue;
+    check((await $(more).innerText()).includes("添加与整理"),"empty menu on resize");
+    check(await $("#lastReading .readingMore").isVisible() && await $("#lastReading .homePick").isVisible() &&
+      await $("#homeIssues").isHidden() && await $("#lastReading .jacket").isHidden(),"desktop lead actions");
+    check(!((await names()).includes("云海行舟")),"duplicate desktop series");
+  }
+  check((await names()).join()===first.join(),"desktop gallery is missing a work");
+  await click("#shelfNext");
+  check((await names()).join()===next.join(),"wrong second desktop page");
+  await click("#expandShelf");
+  check((await names()).join()===full.join(),"desktop expansion dropped an item");
+  await click("#expandShelf");await click("#shelfPrevious");
+  await click(more);await click("#bookUploadEntry");await $("#libraryUploader").waitFor();
+  await click("#closeUploader");check(await $(more).evaluate(n=>n===document.activeElement),"desktop upload focus");
+  await click("#lastReading .readingMore");
+  await $("#readingMenu").getByRole("button",{name:"跳话与下载"}).click();
+  const jump=$("#homeIssues .homeJump input");
+  check(await jump.isVisible() && await jump.evaluate(n=>n===document.activeElement),"jump missing or unfocused");
+  await click(".currentIssue");
+  await click("#lastReading .readingMore");
+  await $("#readingMenu").getByRole("button",{name:"选择入架范围"}).click();
+  await $("#readingMenuTitle").filter({hasText:"加入我的书架"}).waitFor();
+  await page.keyboard.press("Escape");
+  await click("#lastReading .homePick");await $("#issueBrowser").waitFor();
+  await page.keyboard.press("Escape");await $("#issueBrowser").waitFor({state:"hidden"});
+  await toggle(true);
+  check(await $("#bookUploadEntry").isVisible() && await $("#homeIssues").isVisible() &&
+    await $("#lastReading .jacket").isVisible(),"classic desktop controls missing");
+  await page.reload();await $("#lastReading .currentIssue").waitFor();
+  check(await $("#homeIssues").isVisible(),"lost desktop preference");
   await size(390);
   await expectStyle("simple");await click('[data-home-style="classic"]');await click("#closeMember");
   check(await $("#bookUploadEntry").isVisible() && await $("#homeIssues").isVisible(),"classic not restored");
   await page.reload();await $("#lastReading .currentIssue").waitFor();
-  await expectStyle("classic");await click("#logout");await login("家人");
+  await expectStyle("classic");await click("#memberSecurity");await click("#logout");await login("家人");
   await expectStyle("simple");
   check(await $("#lastReading").isHidden(),"other member's book visible");
-  await click("#logout");await login("馆员");await expectStyle("classic");
+  await click("#closeMember");await size(1366,900);
+  check(await $("#deskHomeToggle").getAttribute("aria-checked")==="true","desktop preference crossed accounts");
+  await click("#profileMenu summary");await click("#logout");await login("馆员");
+  await toggle(false);
+  check((await names()).join()===first.join(),"desktop default not restored");
+  await size(390);await expectStyle("classic");
   await click('[data-home-style="simple"]');await click("#closeMember");
   check((await names()).join()===first.join(),"unexpected books on sign in");
   check(!errors.length,errors.join(", "));

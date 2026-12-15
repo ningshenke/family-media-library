@@ -108,7 +108,7 @@ async page=>{
     if(await work.isVisible())await click(work.locator("button.primary").first());
     await click(id("backVideo"));
     check(await page.evaluate(()=>scrollY>100),"lost position");
-    await click(page.locator("#profileMenu summary"));await click(id("logout"));
+    await click(page.locator("#profileMenu summary"));await click(id("memberSecurity"));await click(id("logout"));
     check(!await tiles.count() && !await page.locator("#videos img").count(),"poster not cleared");
     check(!errors.length,errors.join(","));
     return {galleryOK:true};

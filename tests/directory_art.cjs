@@ -74,7 +74,7 @@ async page=>{
   await page.reload();await $("#homeIssues").waitFor();await open();
   check(!await grid.locator(".issueArt").count() && await $("#homeIssues .issueArt").count(),"directory preference lost or changed home");
   await close();
-  await click($("#moreViews"));await click($("#logout"));
+  await click($("#moreViews"));await click($("#memberSecurity"));await click($("#logout"));
   await signIn("新成员");await open();
   await grid.locator(".issueArt img").first().waitFor();
   check(await preview.getAttribute("aria-pressed")==="true","preference crossed accounts");

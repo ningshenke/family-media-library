@@ -53,7 +53,7 @@ async page=>{
   const records=()=>page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("reader.strip.pending.v1.")));
   const signOut=async()=>{
     await click("moreViews");
-    await click("logout");
+    await click("memberSecurity");await click("logout");
     await el("enter").waitFor({timeout:5000});
   };
   await pending.waitFor({timeout:5000});

@@ -66,7 +66,7 @@ async page=>{
   check(await find(".resumeLayout summary").isHidden() && await find("#lastReading").isVisible(),"landscape");
   await size(390);await mode("compact");
   check(await find("#homeResume.quickResume").count()===1,"did not restore multi-card choice");
-  await mode("single");await click("#profileMenu summary");await click("#logout");
+  await mode("single");await click("#profileMenu summary");await click("#memberSecurity");await click("#logout");
   await login("家人");
   check(await find('.resumeLayout [data-mode="single"]').getAttribute("aria-pressed")==="false" &&
     await find("#lastReading").isVisible() && await find(".mediaResume").isVisible(),"another member inherited mode");

@@ -16,7 +16,7 @@ async page=>{
   async function checkBar(pinned){
     const tabs=page.locator("#navigation > button:visible");
     const labels=await tabs.allTextContents();
-    expect(labels.join()==="首页,书库,视频,"+pinned+",我的","bottom bar "+labels);
+    expect(labels.join()==="首页,书库,影视,"+pinned+",我的","bottom bar "+labels);
     expect(await tabs.evaluateAll(nodes=>nodes.every(n=>n.offsetHeight>=44 &&
       n.scrollWidth<=n.clientWidth && n.getBoundingClientRect().bottom<=innerHeight+1)),"reachable tabs");
     expect(await page.locator("#navigation [aria-current=page]").count()===1,"one active destination");
@@ -58,6 +58,9 @@ async page=>{
   await page.waitForFunction(()=>document.getElementById("moreViews").ariaExpanded==="false");
   await closed();
   await open("馆员",true);
+  expect(!await id("logout").isVisible() && !await id("listenPreference").isVisible(),"settings opened by default");
+  await id("memberLayout").focus();
+  await page.keyboard.press("Enter");
   await click(hub.locator("[data-pin=audioBooks]"));
   expect(await entry("music").isVisible() && await hub.locator("[data-pin=audioBooks]").getAttribute("aria-pressed")==="true","switch");
   await click(id("closeMember"));
@@ -67,7 +70,7 @@ async page=>{
   await checkBar("有声书");
   await go("music","audioBooks");
   await id("familyQuery").fill("山水");
-  await id("familyQuery").press("Enter");
+  await click(id("mediaScope"));
   await id("backFamilySearch").waitFor({timeout:4000});
   await click(id("backFamilySearch"));
   expect(await entry("music").getAttribute("aria-current")==="page","search returns to unpinned music");
@@ -81,6 +84,9 @@ async page=>{
   await go("sources");
   await go("manage");
   await open();
+  expect(!await id("listenPreference").isVisible(),"fold did not reset");
+  await click(id("memberLayout"));await click(id("memberSecurity"));
+  await id("listenPreference").waitFor({state:"hidden",timeout:1500});
   await click(id("changeMyPassword"));
   expect(await id("passwordDialog").isVisible() && !await hub.isVisible(),"password focus");
   await click(id("cancelPassword"));
@@ -96,13 +102,13 @@ async page=>{
   await id("moreViews").waitFor();
   await checkBar("有声书");
   await open();
-  await click(id("logout"));
+  await click(id("memberSecurity"));await click(id("logout"));
   await closed();
   await login("家人");
   await checkBar("音乐");
   await open("家人",true);
   expect(await id("memberRole").textContent()==="家庭成员","member role");
-  await click(id("logout"));
+  await click(id("memberSecurity"));await click(id("logout"));
   await login("馆员");
   await checkBar("有声书");
   for(const [i,visible] of ["mediaOpen","mediaBack"].entries()){

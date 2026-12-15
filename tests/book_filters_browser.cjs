@@ -75,7 +75,7 @@ async page=>{
   check(await find("#appliedFilters button").count()===3,"hidden shelf conditions");
   await click("#sharedBooks");await count(2);
   await scope("reading");await count(3);
-  await click("#profileMenu summary");await click("#logout");await login("家人");
+  await click("#profileMenu summary");await click("#memberSecurity");await click("#logout");await login("家人");
   check(await find("#appliedFilters").isHidden() && await find('#libraryKinds [data-kind="all"]').getAttribute("aria-pressed")==="true",
     "filters carried across users");
   await scope("reading");await count(0);

@@ -87,7 +87,7 @@ async page=>{
     await el("soundFind").fill("３");
     check(await cells.count()===0 && (await el("soundTracks").innerText()).includes("第003章"),"filter from grid");
     await click(el("closeSound"));
-    await click(page.locator("#profileMenu summary"));await click(el("logout"));
+    await click(page.locator("#profileMenu summary"));await click(el("memberSecurity"));await click(el("logout"));
     check(!await rows.count() && !await cells.count() && !errors.length,errors.join(","));
     return "songsReady";
   }catch(e){throw Error(stage+" "+e.message.slice(0,450)+" "+errors.join(" "));}

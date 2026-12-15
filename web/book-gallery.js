@@ -497,7 +497,7 @@ const bookGallery=(()=>{
   }
   function syncFeature(){
     const lead=!$("homeResume").classList.contains("mediaFirst");
-    if(preview && $("books").childElementCount && $("collection").classList.contains("simpleHome") && preview.lead!==lead)
+    if(preview && $("books").childElementCount && $("collection").matches(".simpleHome,.deskHome") && preview.lead!==lead)
       layoutShelf(true);
   }
   function turnShelf(direction){
@@ -516,7 +516,9 @@ const bookGallery=(()=>{
     // cards now, but ignore subsequent notifications while the reader is open.
     if(!width && !force)return;
     const large=$("shelfDensity").value==="large";
+    const wide=!!preview && $("collection").classList.contains("deskHome");
     const limit=large ? Math.max(2,Math.min(6,Math.floor((width+18)/185))) :
+      wide && width>=1050 && width<1230?6:
       width>=1050?7:width>=875?6:width>=710?5:width>=505?4:width>=302?3:2;
     if(!force && +grid.dataset.limit===limit && (!preview || preview.nodes.size))return;
     grid.style.setProperty("--columns",limit);
@@ -528,10 +530,11 @@ const bookGallery=(()=>{
     // Only omit a featured work from the short preview. Do not match by
     // title, conflate shared files or change the ordered full shelf.
     const lead=!$("homeResume").classList.contains("mediaFirst");
-    if(preview.simple!==simple || preview.lead!==lead){
+    if(preview.simple!==simple || preview.wide!==wide || preview.lead!==lead){
+      preview.wide=wide;
       preview.simple=simple;
       preview.lead=lead;
-      preview.items=simple && lead && last && !last.solo ? preview.works.filter(w=>
+      preview.items=(simple || wide) && lead && last && !last.solo ? preview.works.filter(w=>
         w.group ? w.group!==last.group || !last.issue : w.book.id!==last.id) : preview.works;
     }
     const works=preview.items;
@@ -991,7 +994,8 @@ const shelfSelection=(()=>{
     },true);
   }
   const smallLibrary=matchMedia("(max-width:720px)");
-  function placeActions(shelf){
+  function placeActions(shelf,home=$("collection").classList.contains("previewShelf")){
+    const desktop=home && $("collection").classList.contains("deskHome");
     const compact=smallLibrary.matches && !shelf && !$("books").hidden;
     const menu=$("bookActions"),more=$("moreBookActions"),summary=menu.querySelector("summary");
     const start=$("pickStart"),folder=$("folderToggle"),upload=$("bookUploadEntry");
@@ -1012,12 +1016,13 @@ const shelfSelection=(()=>{
       }
     }
     upload.querySelector("span").textContent=compact?"上传":"上传书籍";
-    const label=compact?"整理书库":"更多书籍操作";
+    const label=desktop?"添加与整理":compact?"整理书库":"更多书籍操作";
     if(summary.getAttribute("aria-label")!==label){
       menu.open=false;
       summary.setAttribute("aria-label",label);
       summary.title=label;
-      if(compact)summary.replaceChildren(room.icon("sliders"),element("span","整理"));
+      if(desktop)summary.replaceChildren(room.icon("plus"),element("span",label));
+      else if(compact)summary.replaceChildren(room.icon("sliders"),element("span","整理"));
       else summary.replaceChildren(room.icon("dots"));
     }
   }
@@ -1027,7 +1032,8 @@ const shelfSelection=(()=>{
     const menu=$("shelfOptions"),actions=$("collectionActions"),controls=$("shelfControls");
     $("collection").classList.toggle("previewShelf",home);
     const more=$("moreBookActions"),pick=$("pickRow"),upload=$("bookUploadEntry");
-    const grouped=home && $("collection").classList.contains("simpleHome");
+    const desktop=home && $("collection").classList.contains("deskHome");
+    const grouped=desktop || (home && $("collection").classList.contains("simpleHome"));
     if(grouped!==(pick.parentElement===more)){
       $("bookActions").open=false;
       if(grouped)more.prepend(pick,upload);
@@ -1054,10 +1060,10 @@ const shelfSelection=(()=>{
     $("shelfCount").hidden=$("pickRow").hidden=off || active || !shelf;
     $("pickBar").hidden=!active;
     $("pickStart").hidden=off || active;
-    placeActions(shelf);
+    const home=!off && !active && shelf && !$("home").hidden;
+    placeActions(shelf,home);
     $("pickApply").textContent=shelf?"移出书架":"加入书架";
     $("collection").classList.toggle("picking",active);
-    const home=!off && !active && shelf && !$("home").hidden;
     previewTools(home);
     const heading=$("collectionTitle");
     if(home){

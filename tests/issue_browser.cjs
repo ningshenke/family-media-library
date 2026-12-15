@@ -207,7 +207,7 @@ async page => {
   check(await dialog.locator(".issueTiles button").count()===24,"Full listing unavailable");
   await click(dialog.getByRole("button",{name:"关闭选话"}));
   await click(id("profileMenu").locator("summary"));
-  await click(id("logout"));
+  await click(id("memberSecurity"));await click(id("logout"));
   await id("enter").waitFor();
   check(!await dialog.locator("*").count(),"Private data left in directory");
   check(!errors.length,errors.join(", "));
