@@ -1614,20 +1614,6 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #roomBar.browsingShelf .backHome span { display:none; }
 }
 
-#collection.browsingShelf #books.shelfGallery .galleryTile :is(.volumeTools,.volumeResume) {
-  margin-top:0;
-}
-#collection.browsingShelf #books.shelfGallery .volumeTools .volumeResume {
-  min-height:34px; font-weight:600; font-size:13px; border-radius:7px;
-}
-#collection.browsingShelf #books.shelfGallery .volumeTools .volumeResume.unstarted {
-  font-weight:400; color:var(--muted);
-}
-#collection.browsingShelf .volumeTools .unstarted svg { display:none; }
-#collection.browsingShelf #books.shelfGallery .volumeTools .volumeStat {
-  font-size:inherit; color:inherit; margin-left:4px;
-}
-#collection.browsingShelf #books.shelfGallery .volumeTools .volumeStat::before { content:"· "; }
 #collection.browsingShelf #books.shelfGallery { row-gap:16px; }
 #collection.browsingShelf #books .volumeArt { margin-bottom:7px; }
 #collection.browsingShelf #books .galleryTile .volumeText .meta { margin-bottom:0; }
@@ -2373,7 +2359,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 /* Use the space below a short title so a two-line neighbour does not
    shift the menu and the resume line to different heights in one row. */
 #collection.browsingShelf #books.shelfGallery .galleryTile .volumeByline { margin-top:auto; }
-#collection.browsingShelf #books.shelfGallery .galleryTile .volumeResume { min-height:34px; }
+#collection.browsingShelf #books.shelfGallery .seriesVolume .volumeResume { min-height:34px; margin-top:0; }
 #collection.previewShelf:not(.simpleHome) #books.shelfGallery .galleryTile .volumeResume.readAt {
   margin-top:auto; min-height:39px;
 }
@@ -2456,3 +2442,75 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #books .volumeByline .missedIssues { font-size:12px; overflow:hidden; }
   #books .volumeByline .missedIssues svg { display:none; }
 }
+
+/* Shared and personal cover grids. The work title and its byline keep the
+   full column, while the menu has a separate target beside the page. */
+#books .volume .volumeName { user-select:none; -webkit-touch-callout:none; }
+#books .bookFace .volumeArt { margin-bottom:7px; }
+#books .bookFace .volumeArt progress {
+  height:4px; bottom:-2px; color:var(--accent); background:var(--line);
+}
+#books .galleryTile .bookMark {
+  position:absolute; top:8px; left:6px; border-radius:5px; padding:3px 7px;
+  font-size:12px; font-weight:600; line-height:1.3; color:#164f40; background:#e2f4e9;
+  box-shadow:0 1px 3px #14281e2b; pointer-events:none;
+}
+#books .galleryTile .bookMark.want { color:#754119; background:#fff0cc; }
+#collection #books .bookFace .volumeText {
+  display:flex; flex-direction:column; margin:0; flex:1; min-height:0;
+}
+#collection #books .bookFace .bookTitle {
+  font-size:16px; line-height:1.4; font-weight:650; white-space:normal;
+}
+#collection #books .bookFace .meta {
+  font-size:13px; margin:3px 0 0; min-width:0; line-height:1.5;
+}
+#books .bookFootline {
+  display:flex; align-items:center; min-width:0; margin:0 -5px 0 0; container-type:inline-size;
+}
+#books .bookFootline .volumeMenu {
+  position:static; flex:none; background:none; display:grid; justify-content:end;
+  margin:0; padding:0; width:40px; min-width:40px; height:42px; border:none;
+}
+#books .bookFootline .volumeMenu:not(:hover) svg {
+  width:28px; height:28px; padding:4px; stroke:var(--muted); background:transparent; box-shadow:none;
+}
+#collection #books .bookFootline .bookPlace {
+  flex:1; min-width:0; width:auto; display:flex; flex-wrap:wrap; align-items:center;
+  justify-content:flex-start; align-content:center; gap:0 5px; padding:0; margin:0;
+  min-height:42px; background:transparent; border:none; border-radius:6px;
+  font-size:13px; line-height:1.35; font-weight:600; font-variant-numeric:tabular-nums;
+  color:var(--accent);
+}
+#collection #books .bookFootline .startVolume { color:var(--muted); font-weight:400; }
+#collection #books .bookFootline .bookPlace:hover { background:var(--soft); }
+#books .bookFootline .bookPlace .placePage { white-space:nowrap; }
+#books .bookFootline .placePage span { margin-inline:2px; }
+#books .bookFootline .volumeStat {
+  font-weight:500; font-size:12px; color:var(--accent); margin:0; white-space:nowrap;
+}
+#books .bookFootline .volumeStat::before { content:"· "; color:var(--muted); }
+#books .bookFootline button:focus-visible { outline-offset:-2px; }
+@container (max-width:145px) {
+  #books .bookFootline .placePage span { margin-inline:1px; }
+  #collection #books .bookFootline .volumeResume { font-size:12px; gap:0 3px; }
+}
+@container (max-width:118px) {
+  #books .bookFootline .longPlace .volumeStat::before { content:""; }
+  #books .bookFootline .placePage span { margin-inline:0; }
+  #collection #books .bookFootline .longPlace { column-gap:4px; }
+}
+@media(max-width:600px){
+  #collection #books .bookFace .bookTitle { font-size:15px; }
+  #collection #books .bookFace .meta { font-size:12px; }
+  #collection:is(.browsingShelf,.galleryMode) #books:not(.compactShelf) { row-gap:12px; }
+}
+#bookPanel .bookPanelHead { margin-bottom:14px; padding:4px 0; }
+#bookPanel .detailsLabel { margin-right:auto; color:var(--muted); font-size:15px; font-weight:550; }
+#bookOverview { align-items:start; }
+#bookPanelTitle {
+  overflow-wrap:anywhere; margin:0 0 6px; font-size:clamp(18px,3vw,22px);
+  line-height:1.4; font-weight:650; color:var(--ink);
+}
+#bookOverview strong { font-size:14px; font-weight:500; color:var(--accent); }
+#bookOverview p { font-size:14px; }

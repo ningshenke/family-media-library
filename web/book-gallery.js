@@ -18,7 +18,7 @@ const bookGallery=(()=>{
     if ($("bookPanel").open) $("bookPanel").close();
     releaseCover?.();
     releaseCover=null;
-    for (const id of ["bookOverview","bookDetails","bookPanelTitle"]) $(id).replaceChildren();
+    for (const id of ["bookOverview","bookDetails"]) $(id).replaceChildren();
   }
   function reset() {
     close();
@@ -100,11 +100,11 @@ const bookGallery=(()=>{
     };
   }
 
-  // A long press on a cover must not also activate the book on release.
+  // A long press on a cover or title must not activate the book on release.
   function initCoverMenu() {
     const grid=$("books");
     let press=null, held=null;
-    const menuFor=target=>target.closest(".volume .jacket")?.closest(".volume").querySelector(".volumeMenu");
+    const menuFor=target=>target.closest(".volume .jacket,.volume .volumeName")?.closest(".volume").querySelector(".volumeMenu");
     function cancel() {
       clearTimeout(press?.timer);
       press=null;
@@ -335,6 +335,41 @@ const bookGallery=(()=>{
     return gaps;
   }
 
+  function placeMark(cover,book){
+    const status=book.shelf?.effective;
+    if(status==="finished" || status==="want" || (status==="reading" && book.page==null))
+      cover.append(element("span",readingMarkLabels[status],"bookMark "+status));
+  }
+  // The shared collection and full personal shelf use the same saved
+  // position. A personal reading mark can change independently of that page.
+  function bookCard(w,card,cover,heading,info,actions,readButton,menu){
+    const {book,title}=w;
+    const where=position(w);
+    const percent=percentage(w);
+    card.classList.add("galleryTile","bookFace");
+    heading.replaceChildren(button(title,()=>read(w),"volumeName"));
+    placeMark(cover,book);
+    info.textContent=book.metadata?.author || format(book);
+    info.title=info.textContent;
+    // Keep the title and author separate from the menu so that each can
+    // use the entire column. The bottom row always has one read target.
+    actions.className="bookFootline";
+    const place=where ? pageOf(book) : book.pages;
+    const label=where ? where+"，"+percent : "共 "+place+" 页";
+    readButton.setAttribute("aria-label",(where?"继续阅读":"开始阅读")+"《"+title+"》，"+label);
+    readButton.className=where?"volumeResume bookPlace":"startVolume bookPlace";
+    readButton.title=label;
+    const page=element("span","","placePage");
+    page.append(where?"第":"共",element("span",place),"页");
+    readButton.replaceChildren(page);
+    if(where && percent && percent!=="0%"){
+      readButton.append(element("span",percent,"volumeStat"));
+      readButton.classList.toggle("longPlace",String(place).length+percent.length>=6);
+    }
+    actions.replaceChildren(readButton,menu);
+    card.querySelector(".volumePosition")?.remove();
+  }
+
   function tile(w,same,solo,singleBook=false) {
     const {title,book,group,recent,subset}=w;
     const row=same || singleBook;
@@ -390,6 +425,8 @@ const bookGallery=(()=>{
           description.append(summary);
         }
       }
+    } else if(!compactView() && !row && browsing && !group){
+      bookCard(w,card,cover,heading,info,actions,main,menu);
     } else if (!compactView() && !row) {
       const personal=collection==="shelf" && !group;
       const name=personal ? button(title,()=>read(w)) : main;
@@ -412,55 +449,49 @@ const bookGallery=(()=>{
         main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+place);
         const stat=element("span",place,"volumeStat");
         stat.title=where || place;
-        if(familySearch.fullShelf() || preview){
+        if(preview){
           const status=book.shelf?.effective;
-          const label=status==="finished" ? "已读" : where ? "续读" : readingMarkLabels[status] || "未读";
+          if(where)placeMark(cover,book);
+          const label=where ? "续读" : readingMarkLabels[status] || "未读";
           const progressLabel=where && percent==="0%" ? "第 "+pageOf(book)+" 页" : place;
           const location=where && progressLabel===percent ? where+"，"+percent : progressLabel;
           main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+location);
           main.replaceChildren(element("span",label,"readStatus"));
           stat.textContent=progressLabel;
-          main.classList.toggle("unstarted",!where || status==="finished");
+          main.classList.toggle("unstarted",!where);
         }
         main.append(stat,room.icon("right"));
         if(where)description.querySelector(".volumePosition").remove();
         if(!book.metadata?.author){
           info.textContent=readingMarkLabels[book.shelf?.effective] || "";
-          info.hidden=familySearch.fullShelf() || !!preview || !info.textContent || book.shelf?.effective==="reading" && !!where;
+          info.hidden=!!preview || !info.textContent || book.shelf?.effective==="reading" && !!where;
         }
       }else if (where) {
-        const label=group ? recent.number!=null ? "第 "+recent.number+" 话" : "封面" : "第 "+pageOf(book)+" 页";
+        const label=recent.number!=null ? "第 "+recent.number+" 话" : "封面";
         const resume=button("",()=>read(w),"volumeResume readAt");
         const percent=percentage(w);
         resume.append(element("span",label),element("span",percent,"readPercent"),room.icon("right"));
         resume.title="续读 · "+where+(percent ? " · "+percent : "");
         resume.setAttribute("aria-label",title+"，"+resume.title);
         description.querySelector(".volumePosition").replaceWith(resume);
-        if (group ? subset.length===group.chapters.length : !book.metadata?.author && !["finished","want"].includes(book.shelf?.effective))
-          info.hidden=true;
+        if(subset.length===group.chapters.length)info.hidden=true;
       }
       if (group && !info.hidden && subset.length===group.chapters.length)
         info.textContent="共 "+series.count+" 话";
-      if(browsing){
+      if(browsing && group){
         const byline=element("div","","volumeByline");
         info.before(byline);
         byline.append(info,menu);
         if(gaps){
           byline.prepend(gaps);
-        }else if(group && subset.length===group.chapters.length){
+        }else if(subset.length===group.chapters.length){
           const {completed,count}=series;
           info.textContent=completed===count ? "整套已读" : completed ? "读完 "+completed+" 话" : where ? "在读" : "漫画合集";
           info.title="读完 "+completed+" / "+count+" 话";
-        }else if(group){
+        }else{
           const {count}=series;
           if(count>=100 || collection==="shelf")
             info.textContent=summary.replace(" / "+count+" 话"," 话");
-        }else{
-          const author=book.metadata?.author;
-          const status=book.shelf?.effective;
-          info.textContent=personal ? author || format(book) :
-            !where && status && status!=="new" ? readingMarkLabels[status] : author || book.pages+" 页";
-          info.title=info.textContent;
         }
         info.hidden=!!gaps;
       }else{
@@ -478,7 +509,7 @@ const bookGallery=(()=>{
         type.textContent=summary;
         type.classList.add("partialCount");
       }
-      cover.append(type);
+      if(!card.classList.contains("bookFace") || book.metadata?.author)cover.append(type);
       if (collection==="library" && (group ? subset.some(c=>c.book.onShelf) : book.onShelf)) {
         const badge=element("span","","onMyShelf");
         badge.title=group && subset.some(c=>!c.book.onShelf) ? "部分已在书架" : "已在书架";
@@ -852,8 +883,10 @@ const bookGallery=(()=>{
     close();
     const {group,recent,title,cover,book}=w;
     const panel=$("bookPanel"), top=$("bookOverview"), host=$("bookDetails");
-    $("bookPanelTitle").textContent=title;
     const text=element("div","","overviewText");
+    const heading=element("h2",title);
+    heading.id="bookPanelTitle";
+    text.append(heading);
     top.append(text);
     const pos=position(w);
     if (group) {

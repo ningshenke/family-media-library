@@ -31,7 +31,7 @@ async page=>{
   let corrupt=true,requests=0;
   await page.route("**/books/*/cover?*",route=>{
     requests++;
-    const version=new URL(route.request().url()).searchParams.get("version");
+    const version=decodeURIComponent(route.request().url().match(/[?&]version=([^&#]*)/)?.[1] || "");
     return corrupt ? route.fulfill({contentType:"image/png",body:"unreadable",
       headers:version ? {"x-reader-cover":version} : {}}) : route.continue();
   });

@@ -67,7 +67,19 @@ def exercise(root, args):
         wait_for(lambda: shown("25 部"), "reset all library filters")
         tap("我的书架")
         wait_for(lambda: shown("1 部") and shown("旅途手记 23"), "retained personal filter")
-        tap("旅途手记 23")
+        path = books["旅途手记 23"]
+        saved = client.call(path)
+        tap_control(adb, "text", "旅途手记 23", long_press=True, button=True)
+        wait_for(lambda: shown("关闭作品详情") and shown("旅途手记 23"), "long press on title")
+        back()
+        wait_for(lambda: shown("1 部") and not shown("关闭作品详情"), "return from details")
+        assert client.call(path)["revision"] == saved["revision"]
+        position = wait_for(lambda: next((n.get("text") for n in controls(adb)
+                                          if n.get("class") == "android.widget.Button" and
+                                          n.get("text", "").startswith("继续阅读《旅途手记 23》")), None),
+                            "resume on shelf")
+        assert "第 1 /" in position and "<1%" in position
+        tap_control(adb, "text", position, button=True)
         wait_for(lambda: any("河畔传来" in n.get("text", "") for n in controls(adb)), "novel")
         back()
         wait_for(lambda: shown("返回首页") and shown("1 部"), "filtered shelf after reading")

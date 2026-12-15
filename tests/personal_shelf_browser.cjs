@@ -39,9 +39,9 @@ async page=>{
     }),"search overflow at "+width);
     check(await rows.evaluateAll(cards=>cards.every(card=>{
       const box=s=>card.querySelector(s).getBoundingClientRect();
-      const cover=box(".jacket"),menu=box(".volumeMenu"),title=box(".volumeName"),resume=box(".volumeResume");
+      const cover=box(".jacket"),menu=box(".volumeMenu"),title=box(".volumeName"),resume=box(".bookPlace");
       return menu.top>=cover.bottom && menu.top>=title.bottom-4 && menu.right<=innerWidth &&
-        menu.width>=36 && menu.height>=36 && menu.bottom<=resume.top+5;
+        menu.width>=40 && menu.height>=40 && menu.left>=resume.right-1 && resume.height>=40;
     })),"menu obstructs reading at "+width);
   }
   await click('#shelfFilter [data-status="reading"]');await checkShelf(1);
