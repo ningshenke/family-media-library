@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsetsController
 import android.widget.*
@@ -71,7 +72,43 @@ internal class ListeningPanel(private val host:Activity) {
         overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS
     }
     private val cover=ListeningCover(host)
-    private val imageBox=FrameLayout(host)
+    var selectLyrics: (Boolean) -> Unit = {}
+    // Observe the cover and its scrolling lyric list together. Cancel the
+    // underlying line tap only for an intentional horizontal page change.
+    private val imageBox=object:FrameLayout(host) {
+        private var startX=0f
+        private var startY=0f
+        private var startedOnLyrics=false
+        private var tracking=false
+        override fun dispatchTouchEvent(event:MotionEvent):Boolean {
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN -> {
+                    startX=event.x
+                    startY=event.y
+                    tracking=lyric.visibility==VISIBLE
+                    startedOnLyrics=lyrics.visibility==VISIBLE
+                }
+                MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN -> tracking=false
+                MotionEvent.ACTION_MOVE -> if(kotlin.math.abs(event.y-startY)>dp(24) &&
+                    kotlin.math.abs(event.y-startY)>kotlin.math.abs(event.x-startX))tracking=false
+                MotionEvent.ACTION_UP -> {
+                    val dx=if(startedOnLyrics)event.x-startX else startX-event.x
+                    if(tracking && lyric.visibility==VISIBLE && startedOnLyrics==(lyrics.visibility==VISIBLE) &&
+                        dx>dp(50) && dx>kotlin.math.abs(event.y-startY)*1.6f) {
+                        tracking=false
+                        val cancel=MotionEvent.obtain(event)
+                        cancel.action=MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        selectLyrics(!startedOnLyrics)
+                        return true
+                    }
+                    tracking=false
+                }
+            }
+            return super.dispatchTouchEvent(event) || tracking
+        }
+    }
     private val heading=label(14f,muted)
     val collapse=icon("收起播放器","down",24,ink)
     val more=icon("更多播放操作","more",24,ink)
@@ -214,6 +251,7 @@ internal class ListeningPanel(private val host:Activity) {
             blend(rgb,tone,.22f)
         }
         val top=blend(paper,seed,if(dark).27f else .31f)
-        root.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(top,paper,paper))
+        val middle=blend(paper,seed,if(music).15f else 0f)
+        root.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(top,middle,paper))
     }
 }

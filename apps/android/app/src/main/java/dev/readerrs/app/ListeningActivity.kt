@@ -115,10 +115,11 @@ class ListeningActivity : Activity() {
         }
         ui.catalog.setOnClickListener { chooseItem() }
         ui.section.setOnClickListener { chooseSection() }
-        ui.lyric.setOnClickListener {
-            preferLyrics=!preferLyrics
+        ui.selectLyrics={visible ->
+            preferLyrics=visible
             refresh()
         }
+        ui.lyric.setOnClickListener { ui.selectLyrics(!preferLyrics) }
         future = MediaController.Builder(this, SessionToken(this, ComponentName(this, ListeningService::class.java))).buildAsync()
         future.addListener({
             if (isDestroyed || isFinishing) return@addListener

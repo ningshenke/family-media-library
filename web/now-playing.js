@@ -59,6 +59,18 @@ const nowPlaying = (() => {
       }
     }
   }
+  function lyric(source,text) {
+    if(!current?.music || current.source!==source || current.failed || current.lyric===text)return;
+    current.lyric=text;
+    updateMiniDetail(current);
+    updateHome();
+  }
+  function updateMiniDetail(state) {
+    const {sequence,detail,lyric,music,failed}=state;
+    label("miniOrder",lyric ? sequence.replace(/^队列 /,"") : "");
+    label("miniDetail",failed ? $("audioMessage").textContent || "收听中断，请重新打开" :
+      lyric || [sequence,detail || (music?"音乐":"有声书")].filter(Boolean).join(" · "));
+  }
   function previewId() {
     return $("miniPlayer").querySelector(".soundBadge img[data-chapter]")?.dataset.chapter || "";
   }
@@ -66,13 +78,15 @@ const nowPlaying = (() => {
     const old = current;
     if(old?.native && (!state?.native || old.chapter!==state.chapter))
       $("miniPlayer").querySelector(".soundBadge img[data-chapter]")?.remove();
+    if(state?.source && state.source===old?.source && !state.failed)state.lyric=old.lyric;
     current = state;
+    $("miniQueue").hidden=!state?.music || !!state.native || !!state.failed;
     soundLibrary.playback(state);
     familySearch.playback(state);
     if (!state) {
       minimize();
       updateHome();
-      for (const id of ["miniTitle","miniDetail","miniTime","audioTrack","audioTitle","audioArtist","audioElapsed","audioDuration"]) label(id,"");
+      for (const id of ["miniTitle","miniOrder","miniDetail","miniTime","audioTrack","audioTitle","audioArtist","audioElapsed","audioDuration"]) label(id,"");
       seeking = false;
       $("miniExpand").setAttribute("aria-label","打开播放器");
       $("miniProgress").removeAttribute("value");
@@ -107,8 +121,10 @@ const nowPlaying = (() => {
     const detail = [artist,album].filter(name=>name && name!==title).join(" · ");
     label("miniTitle",title);
     const sequence=state.parts>1 && state.part>0 ? (state.queue?"队列 ":"")+state.part+"/"+state.parts : "";
-    label("miniDetail", failed ? $("audioMessage").textContent || "收听中断，请重新打开" :
-      [sequence,detail || kind].filter(Boolean).join(" · "));
+    state.sequence=sequence;
+    state.detail=detail;
+    updateMiniDetail(state);
+    $("musicOrder").classList.toggle("playing",!!playing);
     const expandLabel=["打开播放器",title,sequence,detail].filter(Boolean).join(" · ");
     if ($("miniExpand").getAttribute("aria-label")!==expandLabel)
       $("miniExpand").setAttribute("aria-label",expandLabel);
@@ -188,10 +204,16 @@ const nowPlaying = (() => {
       }
     }
     $("miniExpand").onclick = () => action(()=>command("expand"));
+    $("miniQueue").onclick = ()=>action(async()=>{
+      if(!current?.music || current.native || current.failed)return;
+      await command("expand");
+      $("musicStage").querySelector('[data-pane="tracks"]').click();
+      $("queueLocate").focus({preventScroll:true});
+    });
     $("audioClose").onclick = minimize;
     $("audioPlayer").addEventListener("close",sync);
   }
-  return {init, render, expand, minimize, inStrip, matches, matchesTrack, updateHome, previewId};
+  return {init, render, expand, minimize, inStrip, matches, matchesTrack, updateHome, previewId, lyric};
 })();
 
 // Only the active track owns artwork and lyrics. Changing tabs never reloads it.
@@ -265,7 +287,49 @@ const musicStage = (() => {
     const row = list.querySelector(".queueEntry:has([aria-current]),:scope > [aria-current]");
     if (row && !row.hidden && list.clientHeight) list.scrollTop = row.offsetTop-(list.clientHeight-row.offsetHeight)/2;
   }
+  // Respect vertical lyric browsing and native scrolling. A horizontal turn
+  // may only change the visible pane, never the playback index.
+  function bindPanes(stage){
+    const visible=()=>[...stage.querySelectorAll("[data-pane]")].filter(b=>b.offsetWidth);
+    function step(by,focus){
+      const panes=visible();
+      const i=panes.findIndex(b=>b.getAttribute("aria-pressed")==="true");
+      const next=panes[i+by];
+      if(i<0 || !next)return;
+      next.click();
+      if(focus)next.focus({preventScroll:true});
+    }
+    stage.querySelector(".musicTabs").onkeydown=e=>{
+      if(e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft","ArrowRight"].includes(e.key))return;
+      e.preventDefault();
+      step(e.key==="ArrowRight"?1:-1,true);
+    };
+    let start;
+    stage.addEventListener("touchstart",e=>{
+      start=null;
+      if(e.touches.length!==1 || e.target.closest("input,select,.musicTabs,.queueSearch,.queueMore,.resumeLyrics"))return;
+      const p=e.touches[0];
+      start={x:p.clientX,y:p.clientY,source:session?.audio};
+    },{passive:true});
+    stage.addEventListener("touchmove",e=>{
+      if(!start)return;
+      const p=e.touches[0];
+      const dy=Math.abs(p.clientY-start.y);
+      if(e.touches.length!==1 || (dy>18 && dy>Math.abs(p.clientX-start.x)))start=null;
+    },{passive:true});
+    stage.addEventListener("touchcancel",()=>{start=null;},{passive:true});
+    stage.addEventListener("touchend",e=>{
+      const from=start;
+      start=null;
+      if(!from || from.source!==session?.audio || e.touches.length)return;
+      const p=e.changedTouches[0],dx=p.clientX-from.x;
+      if(Math.abs(dx)<50 || Math.abs(dx)<Math.abs(p.clientY-from.y)*1.6)return;
+      if(e.cancelable)e.preventDefault();
+      step(dx<0?1:-1,false);
+    },{passive:false});
+  }
   function init() {
+    bindPanes($("musicStage"));
     for (const button of $("musicStage").querySelectorAll("button[data-pane]")) {
       button.onclick = () => { preference=button.dataset.pane; show(); };
     }
@@ -277,7 +341,7 @@ const musicStage = (() => {
       $("musicTracks").querySelector("[aria-current]")?.focus({preventScroll:true});
     };
     $("queueMenu").oncancel=closeMenu;
-    new ResizeObserver(show).observe($("musicStage"));
+    new ResizeObserver(()=>{if(session)show();}).observe($("audioPlayer"));
   }
   function clear() {
     closeMenu();
@@ -294,7 +358,10 @@ const musicStage = (() => {
   }
   function resetTrack() {
     feedback("");
-    $("audioPlayer").style.removeProperty("--albumTone");
+    for(const host of [$("audioPlayer"),$("miniPlayer")]){
+      host.style.removeProperty("--albumTone");
+      host.style.removeProperty("--albumGlow");
+    }
     for (const image of document.querySelectorAll(".soundBadge img,.musicCover img")) image.remove();
     $("musicWords").replaceChildren();
     tab("words").hidden = true;
@@ -307,12 +374,18 @@ const musicStage = (() => {
       if(host.classList.contains("musicCover"))img.onload=()=>{
         if(!img.isConnected)return;
         const canvas=document.createElement("canvas");
-        canvas.width=canvas.height=1;
+        canvas.width=canvas.height=3;
         const ctx=canvas.getContext("2d");
         if(!ctx)return;
-        ctx.drawImage(img,0,0,1,1);
-        const [r,g,b]=ctx.getImageData(0,0,1,1).data;
-        $("audioPlayer").style.setProperty("--albumTone","rgba("+[r,g,b,.24].join(",")+")");
+        ctx.drawImage(img,0,0,3,3);
+        const tone=(x,y,alpha)=>{
+          const [r,g,b]=ctx.getImageData(x,y,1,1).data;
+          return "rgba("+[r,g,b,alpha].join(",")+")";
+        };
+        for(const host of [$("audioPlayer"),$("miniPlayer")]){
+          host.style.setProperty("--albumTone",tone(1,1,.24));
+          host.style.setProperty("--albumGlow",tone(0,2,.18));
+        }
       };
       img.src = "data:image/jpeg;base64,"+base64;
       host.append(img);
@@ -437,7 +510,7 @@ const musicStage = (() => {
   }
   function guide(s,data) {
     const words = s.kind==="music" ? $("musicWords") : null;
-    const guide = audioGuide(s.audio,data,words);
+    const guide = audioGuide(s.audio,data,words,words ? nowPlaying.lyric : null);
     if (guide.childElementCount) $("audioSurface").append(guide);
     if (words?.childElementCount) {
       tab("words").hidden = false;

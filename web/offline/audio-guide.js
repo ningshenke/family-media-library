@@ -16,7 +16,7 @@ class ListeningLyrics extends HTMLElement {
     if (!this.following || !box.clientHeight) return;
     box.scrollTop = row ? row.offsetTop - Math.max(0,(box.clientHeight-row.offsetHeight)/2) : 0;
   }
-  setLines(audio,lines,stamp) {
+  setLines(audio,lines,stamp,onCue) {
     const list = this.list = document.createElement("div");
     list.className = "lyricLines";
     list.setAttribute("role","group");
@@ -37,7 +37,14 @@ class ListeningLyrics extends HTMLElement {
       if (follow.matches(":focus-visible")) this.current?.focus({preventScroll:true});
       watch();
     };
-    for (const event of ["wheel","touchmove"]) list.addEventListener(event,browse,{passive:true});
+    list.addEventListener("wheel",browse,{passive:true});
+    let touch;
+    list.addEventListener("touchstart",e=>{touch=e.touches[0];},{passive:true});
+    list.addEventListener("touchmove",e=>{
+      if(!touch || e.touches.length!==1)return;
+      const p=e.touches[0],dy=Math.abs(p.clientY-touch.clientY);
+      if(dy>6 && dy>Math.abs(p.clientX-touch.clientX))browse();
+    },{passive:true});
     list.addEventListener("pointerdown",e=>{
       if(e.clientX-list.getBoundingClientRect().left>=list.clientWidth) browse();
     });
@@ -70,6 +77,7 @@ class ListeningLyrics extends HTMLElement {
       this.current?.removeAttribute("aria-current");
       this.current = list.children[at];
       this.current?.setAttribute("aria-current","true");
+      onCue?.(audio,lines[at]?.text || "");
       this.center();
     };
     for (const event of ["timeupdate","seeking","seeked","loadedmetadata","emptied"]) audio.addEventListener(event,update);
@@ -86,7 +94,7 @@ function guideIndex(cues,seconds) {
   return lo-1;
 }
 
-function audioGuide(audio, data, words) {
+function audioGuide(audio, data, words, onCue) {
   const panel=document.createElement("section");
   function stamp(ms) {
     const sec=Math.floor(ms/1000);
@@ -122,7 +130,7 @@ function audioGuide(audio, data, words) {
     }
     if (data.lines?.length) {
       const lyrics = document.createElement("listening-lyrics");
-      lyrics.setLines(audio,data.lines,stamp);
+      lyrics.setLines(audio,data.lines,stamp,onCue);
       target.append(lyrics);
     } else {
       const text = document.createElement("div");

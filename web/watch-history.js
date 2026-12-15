@@ -83,8 +83,11 @@ function mediaCard(item, kind) {
         card.title = description;
         card.setAttribute("aria-label","打开播放器 · "+description);
         info.querySelector("strong").textContent = title;
-        meta.replaceChildren(status,element("span",step+" · "+(lastDetail || label),"liveDetail"));
+        meta.replaceChildren(status,element("span","","liveDetail"));
       }
+      const line=meta.querySelector(".liveDetail");
+      const caption=step+" · "+(state.lyric || lastDetail || label);
+      if(line.textContent!==caption)line.textContent=caption;
       info.querySelector(".mediaTime").textContent = time;
       let meter = info.querySelector("progress");
       if (!meter && state.duration>0) {
