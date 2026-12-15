@@ -40,6 +40,8 @@ async page=>{
   await $("#books").getByRole("button",{name:"离线阅读",exact:true}).click({timeout:9000});await idle();
   check((await $("#flowJump").textContent()).includes("下载范围末尾") &&
     await $("#flowJump").isDisabled() && !await $("#flowText").isVisible(),"partial download overflow");
+  check((await $("#flowReturn").textContent()).includes("下载范围开头") &&
+    await $("#flowReturn").isDisabled() && !await $("#flowPrevious").isVisible(),"partial download underflow");
   check(await page.evaluate(n=>current.plan.count===1 && activePage.number===n,chapter.page),"wrong offline page");
   return "boundariesOK";
 }

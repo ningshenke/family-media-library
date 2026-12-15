@@ -67,7 +67,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     return true;
   });
   const flow=mountTextFlow({run,go,finish,peek,continued:()=>{
-    // Drawing the next article disarms the original gesture. The wheel
+    // Drawing the adjacent article disarms the original gesture. The wheel
     // or finger may still be moving when its position write completes.
     lastY=scrollY;
     scheduleScrollSave();
@@ -176,7 +176,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     lastY=scrollY;
     if(!manual)return;
     scheduleScrollSave();
-    if(forward)flow.advance();
+    flow.advance(forward);
   },{passive:true});
   function scheduleScrollSave(){
     dirty=true;
@@ -421,15 +421,17 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     const [page,offset]=mode==="chapter" ? map.chapters[n-1] : [map.order?.[n-1] ?? n-1,0];
     seek({page,offset});
   };
-  function update(page,offset,length) {
+  function update(page,offset,raw) {
     if(!map)return;
+    const length=Array.from(raw).length;
     stopGesture();
     position={page,offset,length};
     display(page,offset,length);
     const next=page+1;
     const end=available && !available(next) && (map.partial || next<map.count) ?
       "已到下载范围末尾" : !map.partial && next>=map.count ? "已读至全书末尾" : "";
-    flow.update(next,end,menu.titleAt(next,0));
+    const start=page>0 && available && !available(page-1)?"已到下载范围开头":"";
+    flow.update(page,raw,start,end,menu.titleAt);
   }
   function display(page,offset,length){
     const fraction=fractionAt(page,offset,length);
@@ -755,7 +757,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
         </div>
         <label>普通阅读也能点按两侧翻页<input type="checkbox" role="switch" id="tapOutsideFocus"></label>
         <label>滚动连读<input type="checkbox" role="switch" id="scrollReading" aria-describedby="flowHint"></label>
-        <p id="flowHint">下一页滚到顶部时自动接续，也可点页码进入。左右滑动翻屏，长按选字。</p>
+        <p id="flowHint">往下读或往上回看都能接页，也可点页码切换。左右滑动翻屏，长按选字。</p>
         <footer class="turnActions">
           <button id="tapFocus"></button>
           <button id="openScreens">${icon("M21 13a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 13l3-4M9 1h6")}自动翻屏</button>

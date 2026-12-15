@@ -334,7 +334,7 @@ async function drawPage(result, offset, target) {
   reading.page = result.page;
   reading.offset = offset;
   reading.text = result.text;
-  bookNavigator.update(result.page,offset,Array.from(result.text).length);
+  bookNavigator.update(result.page,offset,result.text);
   reading.projection = textProjection(result.text,reading.corrections?.items,result.page);
   correctionEditor.page();
   reading.bookmarkOffset = offset;

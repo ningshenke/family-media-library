@@ -354,7 +354,7 @@ html:not([data-reading-focus]) #readingDock #openProgress span::after {
 #readingDock #screenClock svg { stroke-width:3; }
 #readingDock .readingMeter { top:-2px; }
 #readingDock .readingMeter i { height:3px; border-radius:0 3px 3px 0; }
-html[data-reading-theme] #reader article#text { text-rendering:geometricPrecision; }
+html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) { text-rendering:geometricPrecision; }
 #readingSheet #tapSettings:not([hidden]) { display:contents; }
 #readingSheet .turnActions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
 #readingSheet :is(#openScreens,#backToTaps) { background:var(--tint); color:var(--accent); font-weight:600; }

@@ -135,6 +135,20 @@ def exercise(directory, args):
         wait_for(lambda: visible("排版"), "resume after scroll continuation")
         assert client.call(path)["revision"] == crossed["revision"]
         print("PASS Android vertical swipe crossed one page and reopened without another position write", flush=True)
+        for _ in range(10):
+            adb("shell", "input", "swipe", str(width // 2), str(height // 4),
+                str(width // 2), str(height * 3 // 4), "460")
+            time.sleep(.55)
+            if client.call(path)["page"] != crossed["page"]:
+                break
+        time.sleep(.7)
+        returned = client.call(path)
+        assert returned["page"] == page and returned["offset"] > 0, (page, returned["page"], returned["offset"])
+        enter_room(adb, origin)
+        tap("继续阅读")
+        wait_for(lambda: visible("排版"), "resume after scrolling back")
+        assert client.call(path)["revision"] == returned["revision"]
+        print("PASS Android reverse swipe restored the previous page and kept the position on restart", flush=True)
         # The page header is above the viewport after a turn. Use the dock shortcut.
         tap("目录")
         tap("返回书房")

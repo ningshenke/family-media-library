@@ -34,7 +34,7 @@ const txtRules = (() => {
     book.txtLayout = layout;
     book.toc = layout.chapters ?? book.defaultToc;
     bookNavigator.open(bookNavigation(book),book.toc);
-    bookNavigator.update(book.page,book.offset,Array.from(book.text).length);
+    bookNavigator.update(book.page,book.offset,book.text);
     book.selectChapter = chapterPicker(
       book.toc,
       $("toc"),

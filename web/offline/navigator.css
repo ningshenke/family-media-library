@@ -29,8 +29,8 @@ html[data-reading-theme] .passageFocus { color: #291f12; background: #f4d184; }
 .focusExit { display:none; }
 html[data-reading-focus=page] body > header,
 html[data-reading-focus=page] main > :is(#status,#message):not(.error),
-html[data-reading-focus=page] #reader > :not(.reading,#exitReadingFocus,#text,#readingFlow,#pdfScroll,#comicReader),
-html[data-reading-focus=page] #reader .reading > :not(#text,#readingFlow,#pdfScroll,#comicReader,#editionDialogs),
+html[data-reading-focus=page] #reader > :not(.reading,#exitReadingFocus,#text,#flowBefore,#readingFlow,#pdfScroll,#comicReader),
+html[data-reading-focus=page] #reader .reading > :not(#text,#flowBefore,#readingFlow,#pdfScroll,#comicReader,#editionDialogs),
 html[data-reading-focus=page] #comicReader > .comicTools { display:none !important; }
 html[data-reading-focus=page] main { padding-top:0; padding-bottom:0; }
 html[data-reading-focus=page] .reading { margin-block:0; }
@@ -52,14 +52,28 @@ html[data-reading-focus=edition] #editionStage { margin:0; }
 html:has(#reader:not([hidden])) { overscroll-behavior-x:contain; }
 #text { touch-action:pan-y pinch-zoom; }
 
-/* A bounded preview makes the next page readable up to the hand-off. */
-#readingFlow { overflow-anchor:none; padding-top:1px; }
-#reader #flowJump {
+/* Keep a fixed slot above the current text. Crop the preceding page from
+   the top so the last lines always sit just above the page divider. */
+:is(#readingFlow,#flowBefore) { overflow-anchor:none; padding-top:1px; }
+#flowBefore > div { position:relative; overflow:clip; height:100lvh; margin-bottom:10px; }
+#flowBefore.boundary > div { display:none; }
+/* A short chapter must be able to start at the top while the following
+   preview loads, including in focus mode without the bottom bar. */
+#readingFlow:not(.boundary):has(#flowText[hidden]) { min-height:100dvh; }
+html[data-reading-theme] #reader #flowBefore #flowPrevious {
+  position:absolute; inset:auto 0 0; margin-block:0; padding:0;
+  white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); user-select:none; touch-action:pan-y pinch-zoom;
+}
+html[data-reading-theme] #reader:has(#flowBefore:not([hidden])) #chapter { display:none; }
+html[data-reading-theme] #reader:has(#flowBefore:not([hidden])) #text:has(+ #readingFlow.boundary) {
+  min-height:calc(100dvh - 52px);
+}
+#reader :is(#flowJump,#flowReturn) {
   width:100%; display:flex; gap:16px; align-items:center; padding:0; min-height:44px;
   background:none; border:none; font:500 14px/1.5 var(--book-sans); color:var(--accent);
 }
-#reader #flowJump:disabled { color:var(--muted); opacity:1; }
-#flowJump::before,#flowJump::after { content:""; height:1px; background:var(--rule); flex:1; }
+#reader :is(#flowJump,#flowReturn):disabled { color:var(--muted); opacity:1; }
+:is(#flowJump,#flowReturn)::before,:is(#flowJump,#flowReturn)::after { content:""; height:1px; background:var(--rule); flex:1; }
 html[data-reading-theme] #reader #readingFlow #flowText {
   margin-block:10px 0; height:100dvh; overflow:clip; user-select:none;
   white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); touch-action:pan-y pinch-zoom;
@@ -78,12 +92,12 @@ html[data-reading-theme] {
 }
 html[data-reading-theme] #reader { padding-bottom:calc(72px + env(safe-area-inset-bottom) + var(--focus-tail,0px)); }
 html[data-reading-theme] #reader :is(#chapter.duplicateTitle,label:has(> #size)) { display:none; }
-html[data-reading-theme] #reader article:is(#text,#flowText) {
+html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) {
   font:var(--book-size,19px)/var(--book-leading,1.85) var(--book-serif);
   margin:20px var(--book-inset,0%); letter-spacing:var(--book-tracking,.05em);
   overflow-anchor:none; line-break:strict; text-align:justify;
 }
-html[data-reading-theme] #reader article:is(#text,#flowText)[data-face=sans] { font-family:var(--book-sans); }
+html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious)[data-face=sans] { font-family:var(--book-sans); }
 html[data-reading-theme] #reader .readerBar {
   display:flex; min-height:56px; gap:10px; padding:4px 0;
   max-width:60rem; margin:auto; border-color:var(--rule);
@@ -107,7 +121,7 @@ html[data-reading-theme][data-reading-focus=page] #reader #text::after {
 }
 /* The area below the last sentence must accept the same taps and swipes
    as the paragraph, even when resuming at the end of a page. */
-html[data-reading-theme][data-reading-focus=page] #reader article:is(#text,#flowText) {
+html[data-reading-theme][data-reading-focus=page] #reader article:is(#text,#flowText,#flowPrevious) {
   margin-block:8px; box-sizing:content-box; padding-bottom:var(--focus-tail,0);
 }
 html[data-reading-theme]:not([data-reading-focus]) #readingDock,
@@ -358,20 +372,20 @@ html[data-reading-theme] #readingDock:has(#undoJump:not([hidden])) {
   #readingDock svg { width:17px; }
 }
 
-html[data-reading-theme] #reader article:is(#text,#flowText) .paraStart {
+html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) .paraStart {
   line-height:inherit; user-select:none;
 }
-html[data-reading-theme] #reader article:is(#text,#flowText) .paraGap {
+html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) .paraGap {
   line-height:calc(1em * var(--book-leading) + var(--book-gap));
   vertical-align:calc(var(--book-gap) / 2);
 }
-html[data-reading-theme] #reader article:is(#text,#flowText) .paraIndent { padding-inline-start:var(--book-indent); }
-html[data-reading-theme] #reader article:is(#text,#flowText) :is(.passageFocus,.focus) { scroll-margin-top:12px; }
+html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) .paraIndent { padding-inline-start:var(--book-indent); }
+html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) :is(.passageFocus,.focus) { scroll-margin-top:12px; }
 html[data-reading-theme] #reader #chapter {
   font:600 1.35rem/1.6 var(--book-serif); color:var(--ink);
   margin:24px 0 12px; overflow-wrap:anywhere;
 }
-html[data-reading-theme] #reader article:is(#text,#flowText).leadLine::first-line {
+html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious).leadLine::first-line {
   font-size:1.24em; font-weight:600; line-height:2.2;
 }
 html[data-reading-theme] #reader :is(#title,#readBook) {
@@ -459,8 +473,8 @@ html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px s
   #readingSheet #chapterGroup { font-size:13px; max-width:91px; }
   #chaptersPane .readingShortcuts { align-self:end; }
   #typesetPane > :is(#basicType,#spacingType):not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
-  html[data-reading-theme] #reader article:is(#text,#flowText).leadLine::first-line { line-height:1.55; font-size:1.12em; }
-  html[data-reading-theme] #reader article:is(#text,#flowText) { margin-block:8px; }
+  html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious).leadLine::first-line { line-height:1.55; font-size:1.12em; }
+  html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) { margin-block:8px; }
   #readingSheet .paperRow { margin:4px 3px; gap:7px; }
   #readingSheet [data-paper] { font-size:14px; }
   #readingSheet .styleRow { margin-block:2px; grid-template-columns:3em 1fr; }

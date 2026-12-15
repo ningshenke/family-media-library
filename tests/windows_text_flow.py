@@ -25,7 +25,7 @@ def exercise(directory, host):
             result = run(Path(__file__).with_name("text_flow_boundaries.cjs"))
             assert "boundariesOK" in result.split("### Ran Playwright code")[0]
         print("PASS full book end, chapter handoff and single-page download boundary")
-    print("PASS preview, retry, reversing, inertia, exact offline focus position, sync and server restart")
+    print("PASS bidirectional preview, retry, reversal during load, inertia, offline return, sync and server restart")
 
 
 if __name__ == "__main__":

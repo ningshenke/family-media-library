@@ -495,7 +495,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
   textTools.close();
   activePage = page;
   offlineOffset = offset;
-  bookNavigator.update(number,offset,Array.from(page.text).length);
+  bookNavigator.update(number,offset,page.text);
   offlineHit = target?.start ? target : null;
   $("findText").open = false;
   selection = null;
@@ -916,7 +916,7 @@ $("pin").onclick = () =>
         {gen:current.gen},
       );
       offlineOffset = selection.offset;
-      bookNavigator.update(selection.page,selection.offset,Array.from(activePage.text).length);
+      bookNavigator.update(selection.page,selection.offset,activePage.text);
       tell("已记住 " + labelPos(selection));
     }
   });

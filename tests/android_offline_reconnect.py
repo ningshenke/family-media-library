@@ -30,11 +30,11 @@ def exercise(root, args):
         enter_room(adb, origin)
         sign_in(adb, account)
         tap("打开《山海夜航》")
-        tap("开始阅读")
+        wait_for(lambda: visible("排版"), "opened novel")
         tap("工具")
         tap("下载到本机")
         tap("开始下载")
-        wait_for(lambda: visible("离线阅读"), "offline copy")
+        wait_for(lambda: visible("打开《山海夜航》"), "offline copy")
         print("PASS downloaded signed APK fixture", flush=True)
         initial = client.call(path)
         assert initial["page"] == 0 and initial["offset"] == 0
@@ -49,6 +49,7 @@ def exercise(root, args):
     wait_for(lambda: not visible("阅读工具") and visible("排版"), "return to page")
     tap("排版")
     tap("翻页")
+    tap("滚动连读")
     tap("左手")
     tap("专注阅读")
     width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
@@ -57,6 +58,40 @@ def exercise(root, args):
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait_for(lambda: visible("排版"), "local page")
     print("PASS offline after process restart while server stopped", flush=True)
+
+    # Only the active article exposes its text to accessibility services.
+    # Page 2 of the generated fixture starts at line 29.
+    def current_page():
+        nodes = controls(adb)
+        lines = [int(n) for node in nodes for n in re.findall(r"第(\d+)行", node.get("text", ""))]
+        label = next((n.get("text") for n in nodes if n.get("text", "").startswith("全书进度 ")), "")
+        if lines and label:
+            print("offline", min(lines), label, flush=True)
+            return int(min(lines) >= 29), label
+        return None, ""
+
+    def scroll_to(expected):
+        start, end = (75, 22) if expected else (24, 75)
+        for _ in range(12):
+            adb("shell", "input", "swipe", str(width // 2), str(height * start // 100),
+                str(width // 2), str(height * end // 100), "460")
+            time.sleep(.55)
+            page, label = current_page()
+            if page == expected:
+                return label
+        raise AssertionError("No offline scroll transition to page " + str(expected))
+
+    assert current_page()[0] == 0
+    forward = scroll_to(1)
+    enter_room(adb, origin, offline=True)
+    tap("打开《山海夜航》")
+    wait_for(lambda: current_page() == (1, forward), "offline forward progress after restart")
+    back = scroll_to(0)
+    assert back != "全书进度 0%", "reverse lost the last lines of page one"
+    enter_room(adb, origin, offline=True)
+    tap("打开《山海夜航》")
+    wait_for(lambda: current_page() == (0, back), "offline reverse progress after restart")
+    print("PASS Android forward, cold restart and reverse scroll while offline", flush=True)
 
     with windows_host(root, args.host, port=port) as (guest, _):
         assert guest.base == client.base

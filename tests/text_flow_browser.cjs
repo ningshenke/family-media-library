@@ -31,6 +31,11 @@ async page=>{
     await page.waitForTimeout(100);
   };
   const ready=()=>$("#flowText").waitFor({timeout:4000});
+  const previous=async()=>{
+    await $("#text").evaluate(n=>n.scrollIntoView({block:"start"}));
+    await $("#flowPrevious").waitFor({timeout:5000});
+    await page.waitForTimeout(160);
+  };
   const toggle=async()=>{
     await click("#openTypeset");await click('[data-pane="turns"]');
     await click("#scrollReading");await click("#closeTypeset");
@@ -75,6 +80,41 @@ async page=>{
     const resumed=await saved();
     check(resumed.page===checkpoint.page && resumed.offset===offset && resumed.revision===checkpoint.revision &&
       await $("#scrollReading").isChecked(),"wrong restored position");
+    stage="previous preview retry";
+    const prevUrl="**/api/v1/books/*/pages/0";
+    await toggle();
+    await page.route(prevUrl,r=>r.abort(),{times:1});
+    await toggle();await $("#text").evaluate(n=>n.scrollIntoView({block:"start"}));
+    await $("#flowReturn").filter({hasText:"重试"}).waitFor({timeout:4500});
+    check(Math.abs(await $("#text").evaluate(n=>n.getBoundingClientRect().top))<2 &&
+      (await saved()).revision===checkpoint.revision,"failed preview moved the current article");
+    await wheel(-530);
+    check((await saved()).page===1 && await $("#flowReturn").evaluate(n=>n.getBoundingClientRect().top<130),
+      "previous retry out of view");
+    await click("#flowReturn");await previous();
+    stage="delayed previous turn";
+    let releaseBack;
+    const held=new Promise(resolve=>{releaseBack=resolve;});
+    await page.route(prevUrl,async route=>{await held;await route.continue();},{times:1});
+    const pending=page.waitForRequest(prevUrl,{timeout:4500});
+    await page.mouse.move(150,390);await page.mouse.wheel(0,-380);await pending;
+    await page.mouse.wheel(0,640);
+    await page.waitForFunction(()=>document.getElementById("flowPrevious").getBoundingClientRect().bottom<0,null,{timeout:3500});
+    releaseBack();await idle();await page.waitForTimeout(450);
+    check((await saved()).page===1 && await page.evaluate(()=>reading.page===1),"late previous turn");
+    stage="backward and forward";
+    await wheel(-630);
+    const back=await saved();
+    check(back.page===0 && back.offset>0 && back.offset===await visible(),"wrong previous line "+back.page+"/"+back.offset);
+    check(!await $("#flowBefore").isVisible(),"preview before first page");
+    await ready();await wheel(600);
+    const forth=await saved();
+    check(forth.page===1 && forth.offset===await visible(),"return after reversing");
+    stage="previous control";
+    await previous();await click("#flowReturn");await page.waitForTimeout(480);await idle();
+    const screen=await saved();
+    check(screen.page===0 && screen.offset>0 && screen.offset===await visible(),"previous last screen");
+    await tail();await ready();await click("#flowJump");
     stage="page control";
     await tail();await ready();await click("#flowJump");
     check((await saved()).page===2 && (await saved()).offset===0,"explicit next page");
@@ -117,6 +157,17 @@ async page=>{
       await $("#back").evaluate(b=>b.click());await offline.waitFor();await idle();
       await page.reload();await offline.click();await idle();
       check(await page.evaluate(n=>activePage.number===1 && offlineOffset===n,local),"offline reopen");
+      stage="offline reverse";
+      await previous();await wheel(-470);
+      const reversed=await page.evaluate(()=>one("positions",owner,current.id));
+      local=await visible();
+      check(reversed.dirty && reversed.page===0 && local>0 && reversed.offset===local,"offline reverse first line");
+      await page.reload();await offline.click();await idle();
+      check(await page.evaluate(n=>activePage.number===0 && offlineOffset===n,local),"offline reverse reopen");
+      await ready();await wheel(770);
+      local=await visible();
+      const next=await page.evaluate(()=>one("positions",owner,current.id));
+      check(next.dirty && next.page===1 && next.offset===local,"offline forward after reverse");
     }finally{await page.context().setOffline(false);}
     stage="sync";
     await page.evaluate(async n=>{

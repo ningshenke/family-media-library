@@ -1,57 +1,104 @@
 "use strict";
 
-// Only the current article owns selection, history and narration. The following
-// sheet shows one viewport of the next page until it crosses the reading line.
+// Only the active article owns selection, notes, narration and progress.
+// Keep one neighbouring page on either side. The upper slot has a stable
+// height, so the visible text doesn't move when a slow response arrives.
 function mountTextFlow({run,go,peek,finish,continued}){
   const article=document.getElementById("text");
   const toggle=document.getElementById("scrollReading");
-  const box=document.createElement("section");
-  box.id="readingFlow";
-  box.hidden=true;
-  box.innerHTML='<button type="button" id="flowJump"></button><article id="flowText" aria-hidden="true" hidden></article>';
-  article.after(box);
-  const jump=box.firstChild,preview=box.lastChild;
   const key="reader.text.scrollThrough";
-  let source=null,next=null;
+  let source=null;
+  function slot(back){
+    const box=document.createElement("section");
+    const jump=document.createElement("button");
+    const preview=document.createElement("article");
+    box.id=back?"flowBefore":"readingFlow";
+    box.hidden=preview.hidden=true;
+    jump.id=back?"flowReturn":"flowJump";
+    jump.type="button";
+    preview.id=back?"flowPrevious":"flowText";
+    preview.setAttribute("aria-hidden","true");
+    if(back){
+      const crop=document.createElement("div");
+      crop.append(preview);
+      box.append(crop,jump);
+      article.before(box);
+    }else{
+      box.append(jump,preview);
+      article.after(box);
+    }
+    const side={box,jump,preview,back,item:null};
+    jump.onclick=()=>{
+      const item=side.item;
+      if(item?.phase==="retry"){
+        item.pending=false;
+        load(item);
+      }
+      else if(item)activate(item,true);
+    };
+    return side;
+  }
+  const before=slot(true),after=slot(false);
   const observer=new IntersectionObserver(entries=>{
-    if(entries.some(e=>e.isIntersecting) && next?.phase==="waiting")load(next);
-  },{rootMargin:"0px 0px 100% 0px"});
+    for(const entry of entries){
+      const item=(entry.target===before.box?before:after).item;
+      if(entry.isIntersecting && item?.phase==="waiting")load(item);
+    }
+  },{rootMargin:"100% 0px"});
   function clear(){
     observer.disconnect();
-    next?.request.abort();
-    next=null;
-    box.hidden=preview.hidden=true;
-    preview.replaceChildren();
-    jump.textContent=jump.title="";
-    jump.disabled=true;
+    for(const side of [before,after]){
+      side.item?.request.abort();
+      side.item=null;
+      side.box.hidden=side.preview.hidden=true;
+      side.box.classList.remove("boundary");
+      side.preview.replaceChildren();
+      side.jump.textContent=side.jump.title="";
+      side.jump.disabled=true;
+    }
   }
   function reset(){
     clear();
     source=null;
   }
-  function display(){
-    clear();
-    if(!source || !toggle.checked)return;
-    const {page,end}=source;
+  function prepare(side,page,boundary,known){
+    const {box,back,jump}=side;
+    if(page<0)return;
     box.hidden=false;
-    if(end){
-      jump.textContent=end;
+    if(boundary){
+      box.classList.add("boundary");
+      jump.textContent=boundary;
       return;
     }
-    next={page,phase:"waiting",request:new AbortController()};
-    jump.textContent="第 "+(page+1)+" 页";
-    observer.observe(box);
+    const item={side,page,phase:"waiting",request:new AbortController()};
+    side.item=item;
+    jump.textContent=back?"上一页":"下一页";
+    if(known?.page===page)show(item,known);
+    else observer.observe(box);
   }
-  function update(page,end,title){
-    source={page,end,title};
-    if(next?.top!=null && next.page===page-1){
-      next.destination=source;
-      next.top=Math.min(0,preview.getBoundingClientRect().top);
+  function display(known){
+    clear();
+    if(!source || !toggle.checked)return;
+    const {page,start,end}=source;
+    prepare(before,page-1,start,known);
+    prepare(after,page+1,end,known);
+  }
+  function update(page,raw,start,end,titleAt){
+    const from=source;
+    const item=[before.item,after.item].find(i=>i?.phase==="opening" && i.page===page);
+    source={page,raw,start,end,titleAt};
+    // Reuse the outgoing page for a seamless reversal. A later turn still
+    // reads the real page and checks it against the displayed copy.
+    let known;
+    if(item && from && article.readerProjection){
+      item.destination=source;
+      if(item.top!=null)item.top=Math.min(0,item.side.preview.getBoundingClientRect().top);
+      known={page:from.page,raw:from.raw,projection:article.readerProjection};
     }
     toggle.checked=textChoice(key)==="on";
-    display();
+    display(known);
   }
-  function typeset(){
+  function typeset(preview){
     if(preview.hidden)return;
     preview.dataset.face=article.dataset.face;
     for(const name of ["size","leading","inset","gap","indent","tracking"]){
@@ -60,52 +107,64 @@ function mountTextFlow({run,go,peek,finish,continued}){
     }
   }
   function retry(item,reason){
-    if(next!==item)return;
+    const {jump,preview,back}=item.side;
+    if(item!==item.side.item)return;
     item.phase="retry";
     jump.disabled=false;
     jump.textContent=reason+" · 点此重试";
     const y=jump.getBoundingClientRect().top;
-    if(y<0)window.scrollBy(0,y-readingHeight()/2);
+    if(back && y>88)window.scrollBy(0,y-88);
+    if(!back && y<0)window.scrollBy(0,y);
     preview.hidden=true;
     preview.replaceChildren();
   }
+  function show(item,{raw,projection}){
+    if(item!==item.side.item)return;
+    const {preview,jump,back}=item.side;
+    item.raw=raw;
+    item.projection=projection;
+    preview.textContent=projection.text;
+    const heading=projection.text.split("\n",1)[0].trim();
+    const lead=!!heading && heading===source.titleAt(item.page,0)?.trim();
+    preview.classList.toggle("leadLine",lead);
+    markBookParagraphs(preview,item.page===0 && !lead);
+    preview.hidden=false;
+    typeset(preview);
+    item.phase="ready";
+    jump.disabled=false;
+    jump.textContent=(back?"回到第 ":"第 ")+(item.page+1)+" 页";
+    jump.title=back?"回到上一页末段":"从这一页开始阅读";
+  }
   async function load(item){
-    observer.disconnect();
+    const {box,jump,back}=item.side;
+    observer.unobserve(box);
     item.phase="loading";
     jump.disabled=true;
-    jump.textContent="正在接续下一页…";
+    jump.textContent=back?"正在读取上一页…":"正在接续下一页…";
     try{
-      const {raw,projection}=await peek(item.page,item.request.signal);
-      if(next!==item)return;
-      item.raw=raw;
-      item.projection=projection;
-      preview.textContent=projection.text;
-      const heading=projection.text.split("\n",1)[0].trim();
-      preview.classList.toggle("leadLine",!!heading && heading===source.title?.trim());
-      markBookParagraphs(preview,false);
-      preview.hidden=false;
-      typeset();
-      item.phase="ready";
-      jump.disabled=false;
-      jump.textContent="第 "+(item.page+1)+" 页";
-      jump.title="从这一页开始阅读";
+      show(item,await peek(item.page,item.request.signal));
+      if(item.pending && item===item.side.item)activate(item,false);
     }catch{
-      retry(item,"下一页暂时不可用");
+      retry(item,back?"上一页暂时不可用":"下一页暂时不可用");
     }
   }
   function available(item){
-    return item===next && !document.hidden && !document.querySelector("dialog[open]") &&
+    return item===item.side.item && !document.hidden && !document.querySelector("dialog[open]") &&
       !document.documentElement.classList.contains("showFocusExit") &&
       (window.visualViewport?.scale || 1)<=1.02 && getSelection()?.isCollapsed!==false;
   }
-  function atTop(){
-    return preview.getBoundingClientRect().top<=2;
+  function crossed(item){
+    const {back,preview}=item.side;
+    const rect=preview.getBoundingClientRect();
+    if(!back)return rect.top<=2;
+    return rect.bottom>12 && (rect.top>=0 || !!firstReadingLine(preview));
   }
-  // Refresh and validate the actual page before committing a position. If the
-  // reader scrolled back during I/O, leave the current article in place.
+  // Don't switch if the reader reversed direction during I/O. Convert a
+  // UTF-16 DOM range through the corrected text to the original scalar index.
   function anchor(item,raw){
-    if(!available(item) || !atTop())return null;
-    if(raw!==item.raw)throw Error("下一页内容已变化，请重试。");
+    if(!available(item) || !crossed(item))return null;
+    if(raw!==item.raw)throw Error("相邻页内容已变化，请重试。");
+    const {preview}=item.side;
     item.top=preview.getBoundingClientRect().top;
     const line=firstReadingLine(preview);
     if(!line || item.top>=0)return 0;
@@ -117,51 +176,66 @@ function mountTextFlow({run,go,peek,finish,continued}){
   }
   function activate(item,explicit){
     if(item.phase!=="ready" || document.body.hasAttribute("aria-busy"))return;
-    if(!explicit && (!available(item) || !atTop()))return;
+    if(!explicit && (!available(item) || !crossed(item)))return;
     item.phase="opening";
     run(async()=>{
       try{
         await finish();
-        if(item!==next)return;
+        if(item!==item.side.item)return;
         if(explicit)await go(item.page,0);
-        else if(available(item) && atTop()){
+        else if(available(item) && crossed(item))
           await go(item.page,0,{flowAnchor:raw=>anchor(item,raw)});
-          if(item.destination && item.destination===source && article.getClientRects().length){
-            shiftReadingSurface(article,article.getBoundingClientRect().top-item.top);
-            continued();
-          }
+        if(item.destination && item.destination===source && article.getClientRects().length){
+          if(explicit && item.side.back)stepReadingScreen(article,-1,true);
+          if(item.top!=null)shiftReadingSurface(article,article.getBoundingClientRect().top-item.top);
+          if(!explicit || item.side.back)continued();
         }
-        if(item===next)item.phase="ready";
+        if(item===item.side.item)item.phase="ready";
       }catch(error){
         retry(item,"接续失败");
         throw error;
       }
     });
   }
-  jump.onclick=()=>{
-    if(next?.phase==="retry")load(next);
-    else if(next)activate(next,true);
-  };
+  function redraw(){
+    const top=article.getBoundingClientRect().top;
+    display();
+    if(article.getClientRects().length)
+      shiftReadingSurface(article,article.getBoundingClientRect().top-top);
+  }
   function restore(){
     if(!source)return;
     const value=textChoice(key)==="on";
     if(toggle.checked===value)return;
     toggle.checked=value;
-    display();
+    redraw();
   }
   window.addEventListener("storage",event=>{
     if(event.key===readingPresets.key(key))restore();
   });
   toggle.onchange=()=>{
     saveTextChoice(key,toggle.checked?"on":"off");
-    display();
+    redraw();
   };
-  new MutationObserver(typeset).observe(article,{attributes:true,attributeFilter:["style","data-face"]});
+  new MutationObserver(()=>{
+    typeset(before.preview);
+    typeset(after.preview);
+  }).observe(article,{attributes:true,attributeFilter:["style","data-face"]});
   return {reset,update,open(){
     reset();
     const scoped=readingPresets.key(key);
     if(scoped)restoreReadingTheme(scoped,()=>{if(readingPresets.key(key)===scoped)restore();});
-  },advance(){
-    if(next?.phase==="ready")activate(next,false);
+  },advance(forward){
+    const item=(forward?after:before).item;
+    if(!item)return;
+    if(item.phase==="ready")activate(item,false);
+    else if(item.phase!=="opening"){
+      // Keep a slow/failed neighbour's retry control and the current page
+      // in view, even on a large PageUp or a fast fling.
+      if(item.phase!=="retry")item.pending=true;
+      const y=item.side.jump.getBoundingClientRect().top;
+      if(!forward && y>88)window.scrollBy(0,y-88);
+      if(forward && y<0 && item.phase==="retry")window.scrollBy(0,y);
+    }
   }};
 }
