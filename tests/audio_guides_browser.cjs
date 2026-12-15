@@ -1,6 +1,7 @@
 async page=>{
   let step="login";
   try {
+    page.setDefaultTimeout(6500);
     await page.setViewportSize({width:390,height:844});
     const el=id=>page.locator("#"+id);
     const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
@@ -24,13 +25,15 @@ async page=>{
       if (lyrics) await lines.locator('[aria-current="true"]').getByText("0:00",{exact:true}).waitFor();
       else await page.waitForFunction(l=>[...document.querySelectorAll("label")].some(n=>n.textContent.startsWith(l) && n.querySelector("select")?.value==="0"),label);
     }
+    await page.locator('#navigation [data-view="music"]').click();await idle();
     for(const [view,label,ms] of [["audioBooks","文件内章节",18250],["music","同步歌词",15000]]){
-      await page.locator("button[data-view="+view+"]").click();await idle();
+      await page.locator("#listenSwitch [data-mode="+view+"]").click();await idle();
       await el("audioList").locator("article .playSound").first().click();await seek(label,ms,el("audioSurface"));
       await el("audioClose").click();await idle();
     }
     step="offline downloads";await page.locator("button[data-view=shelf]").click();
-    await page.getByRole("link",{name:"离线影音",exact:true}).click();
+    await idle();await el("moreViews").click();
+    await el("memberHub").getByRole("link",{name:"离线影音",exact:true}).click();
     await el("mediaSearch").getByRole("button").click();
     await el("mediaMatches").getByRole("checkbox",{name:/归途/}).check();
     await el("mediaKind").selectOption("audiobook");await el("mediaMatches").getByRole("checkbox",{name:/第一章/}).check();
@@ -44,7 +47,9 @@ async page=>{
     });
     const transfers=[];
     page.on("request",r=>{if(r.headers().range)transfers.push(r.url());});
-    await el("mediaSaved").locator("li").filter({hasText:"归途"}).getByRole("button",{name:"更新歌词与章节"}).click();
+    const downloaded=el("mediaSaved").locator("li").filter({hasText:"归途"});
+    await downloaded.getByRole("button",{name:/管理下载/}).click();
+    await downloaded.getByRole("button",{name:"更新歌词与章节"}).click();
     await page.waitForFunction(()=>document.querySelector("#mediaStatus").textContent.includes("已更新"));
     const repaired=await page.evaluate(async()=>{
       const row=(await mediaStore.rows("items",owner)).find(m=>m.kind==="music");

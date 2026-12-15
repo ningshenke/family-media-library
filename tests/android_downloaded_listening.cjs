@@ -35,8 +35,11 @@ run(async({evaluate,until})=>{
     return;
   }
   if(mode==="resume"){
-    await until("!"+el("mediaResumeListening")+".hidden && "+el("mediaResumeListening")+".textContent.includes('第二章')","继续上次收听");
-    await click("mediaResumeListening");return;
+    const featured="!"+el("mediaFeature")+".hidden && "+el("mediaFeature")+".textContent.includes('第二章')";
+    await until("("+featured+") || (!"+el("mediaResumeListening")+".hidden && "+el("mediaResumeListening")+".textContent.includes('第二章'))","继续上次收听");
+    if(await evaluate(featured))await evaluate(el("mediaFeature")+".querySelector('button').click()");
+    else await click("mediaResumeListening");
+    return;
   }
   if(mode==="logout"){
     await click("signOut");

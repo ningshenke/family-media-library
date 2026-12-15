@@ -16,7 +16,7 @@ cd ffbuild
     --disable-autodetect --disable-programs --disable-avdevice --disable-avfilter \
     --disable-postproc --disable-network --disable-protocols --disable-iconv \
     --enable-w32threads --enable-mediafoundation --disable-pthreads \
-    --enable-demuxer=matroska,mov --enable-muxer=mp4 \
+    --enable-demuxer=matroska,mov,mp3,wav,flac,ogg --enable-muxer=mp4 \
     --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,mpegvideo,aac,ac3,mpegaudio,opus,vorbis,flac,dca \
     --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,mjpeg,jpeg2000,vc1,wmv3 \
     --enable-decoder=aac,mp3,ac3,eac3,opus,vorbis,flac,alac,dca,pcm_s16le,pcm_s24le \

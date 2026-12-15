@@ -825,9 +825,10 @@ async function start() {
     return;
   }
   if(mediaKind!==null){
-    if(["video","music","audiobook","nas"].includes(mediaKind))$("mediaKind").value=mediaKind;
-    await offlineMedia.open(id.online);
+    const download=["video","music","audiobook","nas"].includes(mediaKind);
+    if(download)$("mediaKind").value=mediaKind;
     const params=new URLSearchParams(location.search),resume=params.get("resume");
+    await offlineMedia.open(id.online,id.online && download && !params.has("film") && !resume);
     if(mediaKind==="video" && params.has("film")){
       history.replaceState(null,"","/offline/");
       if(id.online)await filmPicker.open(params.get("film"),params.get("family"));

@@ -57,6 +57,14 @@ def exercise(root, args):
         tap("下载所选")
         wait_for(lambda: bounds("所选影音已下载"), "complete downloads")
     enter_room(adb, origin, offline=True)
+    tap("离线影音")
+    wait_for(lambda: bounds("02细雨"), "local tracks without search", 15)
+    tap("管理下载 · 01清风")
+    wait_for(lambda: bounds("移除下载"), "per-file actions")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: not bounds("移除下载") and bounds("← 离线书房"), "back to local tracks")
+    tap("← 离线书房")
+    print("PASS cold local catalogue and Android Back from file management", flush=True)
     tap("曲目")
     tap("2 02细雨")
     wait_for(lambda: playing("细雨"), "native offline track")
@@ -67,6 +75,7 @@ def exercise(root, args):
     # The changing progress label prevents UIAutomator's idle snapshot during playback.
     adb("shell", "cmd", "media_session", "dispatch", "pause")
     tap("收起播放器")
+    wait_for(lambda: bounds("← 离线书房") or bounds("空间管理"), "return from native player", 15)
     if bounds("← 离线书房"):
         tap("← 离线书房")
     tap("空间管理")

@@ -41,6 +41,10 @@ const downloadShelf=(()=>{
       }).catch(()=>{});
     }
   });
+  function observeArt(target,item){
+    localCovers.set(target,item);
+    visibleArt.observe(target);
+  }
   const ready=m=>m.size>0 && m.bytes===m.size;
   const bookKind=b=>b.series || comicFormat(b.format) ? "comic" : "book";
   const bytes=b=>(b.bytes || 0)+(b.cover?.blob?.size || 0);
@@ -218,12 +222,7 @@ const downloadShelf=(()=>{
     if(parts.length)box.append(node("div",parts.join(" · "),"localPosition"));
     const play=button(offlineMedia.nativeFor(m)?"后台收听":"离线播放",()=>offlineMedia.playSaved(m));
     play.className="primary";play.disabled=!!m.unavailable;
-    const manage=button(point?.conflict?"处理影音冲突":"管理影音",async()=>{
-      await offlineMedia.open();
-      const group=point?.conflict?$("mediaConflicts"):$("mediaSaved");
-      const target=[...group.children].find(el=>el.dataset.key===(point?.conflict?point.key:m.key));
-      target?.scrollIntoView({block:"center"});
-    });
+    const manage=button(point?.conflict?"处理影音冲突":"管理影音",()=>offlineMedia.manage(m,point));
     play.setAttribute("aria-label",play.textContent);
     play.title=play.textContent;
     play.replaceChildren(icon("play"));
@@ -354,8 +353,7 @@ const downloadShelf=(()=>{
       const picture=[set.best,...set.rows].find(r=>!r.item.unavailable && r.item.artBytes);
       if(picture){
         const target=set.el.querySelector(".mediaArt");
-        localCovers.set(target,picture.item);
-        visibleArt.observe(target);
+        observeArt(target,picture.item);
       }
       set.sync=set.rows.some(r=>r.point?.conflict)?"conflict":set.rows.some(r=>r.point?.dirty)?"pending":"";
       summaries.push(set);
@@ -570,5 +568,5 @@ const downloadShelf=(()=>{
     };
     $("spaceRemove").onclick=()=>run(removeSelected);
   }
-  return {init,render,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
+  return {init,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
 })();

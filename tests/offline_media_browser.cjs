@@ -2,7 +2,8 @@ async page=>{
   const el=id=>page.locator("#"+id);
   await page.setViewportSize({width:390,height:844});
   await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
-  await page.getByRole("link",{name:"离线影音",exact:true}).click();
+  await el("moreViews").click();
+  await el("memberHub").getByRole("link",{name:"离线影音",exact:true}).click();
   await el("mediaSearch").getByRole("button").click();
   const pick=async name=>el("mediaMatches").getByRole("checkbox",{name:new RegExp("^"+name+"(?: ·|$)")}).check();
   await pick("海风");

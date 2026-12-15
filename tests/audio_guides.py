@@ -77,9 +77,14 @@ def mobile(args, guest, cid, login):
 
 def exercise(root,args):
     sidecar=fixtures(root,args.ffmpeg)
-    with instance(root,args.image,audio=True) as (guest,cid):
+    if args.host:
+        from windows_comic_upgrade import windows_host
+        service = windows_host(root, args.host, setup=True)
+    else:
+        service = instance(root,args.image,audio=True)
+    with service as (guest,cid):
         login=dict(name="馆员",password=secrets.token_urlsafe(24))
-        code=subprocess.check_output(["docker","exec",cid,"reader-rs-server","setup-code"],text=True).strip()
+        code=cid if args.host else subprocess.check_output(["docker","exec",cid,"reader-rs-server","setup-code"],text=True).strip()
         user=Client(guest.base,guest.call("/auth/setup","POST",dict(login,code=code))["token"])
         for library in ["music","audiobooks"]:
             assert user.call("/"+library+"/scan","POST")["failed"]==0
@@ -108,11 +113,16 @@ def exercise(root,args):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--image",required=True)
+    service = parser.add_mutually_exclusive_group(required=True)
+    service.add_argument("--image")
+    service.add_argument("--host",type=Path)
     parser.add_argument("--ffmpeg",required=True)
     parser.add_argument("--browser",action="store_true")
     parser.add_argument("--apk",type=Path)
     parser.add_argument("--serial")
     parser.add_argument("--adb",default="adb")
+    args=parser.parse_args()
+    if args.host and args.apk:
+        parser.error("The native APK test pauses a Docker container and needs --image")
     with tempfile.TemporaryDirectory(prefix="family-guides-") as directory:
-        exercise(Path(directory),parser.parse_args())
+        exercise(Path(directory),args)

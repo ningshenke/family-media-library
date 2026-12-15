@@ -105,11 +105,7 @@ const mediaSets=(()=>{
   }
   async function manage(r){
     close();
-    await offlineMedia.open();
-    const group=r.point?.conflict?$("mediaConflicts"):$("mediaSaved");
-    const el=[...group.children].find(el=>el.dataset.key===(r.point?.conflict?r.point.key:r.item.key));
-    el?.scrollIntoView({block:"center"});
-    el?.querySelector("button")?.focus({preventScroll:true});
+    await offlineMedia.manage(r.item,r.point);
   }
   function play(r){
     if(r.point?.conflict)return manage(r);
@@ -127,7 +123,7 @@ const mediaSets=(()=>{
   }
   function find(set,q){
     const query=fold(q);
-    const exact=set.best.item.series && cinema.episodeQuery(query);
+    const exact=set.best?.item.series && cinema.episodeQuery(query);
     if(exact && (exact.qualified || fold(set.title)!==query))return set.rows.filter(r=>episodeMatch(r,exact));
     if(!query || fold(set.title).includes(query) || set.words?.includes(query))return set.rows;
     return set.rows.filter(r=>r.words.includes(query));
@@ -311,5 +307,5 @@ const mediaSets=(()=>{
     $("setClose").onclick=close;
     $("setDialog").addEventListener("close",()=>{if(current && !$("setDialog").open)close();});
   }
-  return {init,collect,cardFor,refresh,close,neighbors,label,episodeOrder,season,player,find};
+  return {init,collect,countLabel,cardFor,refresh,close,neighbors,label,episodeOrder,season,player,find};
 })();

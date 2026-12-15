@@ -11,6 +11,7 @@ cc=(x86_64-w64-mingw32-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -static-libgcc -
 "${cc[@]}" components/media/{remux,poster_frame,audio_convert,video_convert,picture_subtitle}.c \
     -lswscale -lswresample -lavformat -lavcodec -lavutil -o "$out/reader-video-remux.exe"
 "${cc[@]}" components/media/captions.c -lavformat -lavcodec -lavutil -o "$out/reader-video-captions.exe"
+"${cc[@]}" components/media/audio_guide.c -lavformat -lavcodec -lavutil -o "$out/reader-audio-guide.exe"
 cp "$lib"/bin/{avcodec-59,avformat-59,avutil-57,swresample-4,swscale-6}.dll "$out/"
 cp "$sdk"/ffmpeg-5.1.11.tar.xz "$out/"
 cp "$sdk"/ffmpeg-5.1.11/COPYING.LGPLv2.1 "$out/FFmpeg-LICENSE.txt"

@@ -5,6 +5,7 @@ async page=>{
   await el("mediaConflicts").getByText(/进度冲突/).waitFor();
   await el("mediaConflicts").getByRole("button",{name:"保留本机位置"}).click();
   await page.waitForFunction(()=>!document.getElementById("mediaSpace").textContent.includes("待同步") && !document.getElementById("mediaConflicts").childElementCount);
+  await el("mediaAdd").click();
   await el("mediaKind").selectOption("audiobook");
   await el("mediaMatches").getByRole("checkbox",{name:/^渡口续章 ·/}).check();
   await el("mediaDownload").click();
@@ -33,6 +34,7 @@ async page=>{
   await page.waitForFunction(()=>document.querySelector("#mediaNow video")?.currentTime>=4.49);
   await el("mediaNow").locator("video").evaluate(v=>v.pause());
   await el("mediaNow").getByRole("button",{name:"关闭播放"}).click();
+  await row.getByRole("button",{name:/管理下载/}).click();
   page.once("dialog",d=>d.accept());await row.getByRole("button",{name:"移除下载"}).click();
   await row.waitFor({state:"hidden"});
   await el("signOut").click();

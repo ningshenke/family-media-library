@@ -527,6 +527,7 @@ class ReadingActivity : Activity() {
                     return true;
                 }
                 if (typeof cinema !== 'undefined' && cinema.back()) return true;
+                if (typeof offlineMedia !== 'undefined' && offlineMedia.back?.()) return true;
                 if (typeof readingGestures !== 'undefined' && readingGestures.back()) return true;
                 if (document.getElementById('editionDialog')?.open && typeof editionBack === 'function') {
                     action(editionBack);

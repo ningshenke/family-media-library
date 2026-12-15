@@ -154,22 +154,59 @@
         </div>
       </dialog>
       <section id="media" hidden>
-        <button id="mediaBack">← 离线书房</button>
-        <h1>离线影音</h1>
-        <button id="mediaResumeListening" hidden>继续上次后台收听</button>
+        <div id="mediaHeader">
+          <button id="mediaBack">← 离线书房</button>
+          <h1>离线影音</h1>
+          <button id="mediaAdd" aria-controls="mediaPicker" aria-expanded="false">＋ 下载</button>
+        </div>
         <div id="mediaNow"></div>
         <p id="mediaStatus" role="status"></p>
-        <p id="mediaSpace"></p>
-        <div id="mediaConflicts"></div><button id="mediaSync">同步影音进度</button>
-        <h2>下载影音</h2>
-        <form id="mediaSearch"><label>媒体库<select id="mediaKind"><option value="music">音乐</option><option value="audiobook">有声书</option><option value="video">影片</option><option value="nas">家庭网络存储</option></select></label>
-          <label>标题、专辑或书名<input id="mediaQuery" type="search" maxlength="160"></label><button>查找可下载内容</button></form>
-        <ul id="mediaMatches"></ul><button id="mediaMore" hidden>更多结果</button>
-        <label><input type="checkbox" id="mediaCompatible"> 下载兼容影片（H.264，首次转换需要等待）</label>
-        <button id="mediaDownload" disabled>下载所选</button><button id="mediaPause" hidden>暂停下载</button>
-        <h2>本机文件</h2>
+        <div id="mediaConflicts"></div>
+        <div id="mediaUsage"><span id="mediaSpace"></span><button id="mediaSync">同步影音进度</button></div>
+        <button id="mediaPause" hidden>暂停下载</button>
         <button id="mediaResumeAll" hidden>继续全部未完成下载</button>
-        <ul id="mediaSaved"></ul>
+        <section id="mediaPicker" hidden>
+          <h2>从家庭库下载</h2>
+          <form id="mediaSearch"><label>媒体库<select id="mediaKind"><option value="music">音乐</option><option value="audiobook">有声书</option><option value="video">影片</option><option value="nas">家庭网络存储</option></select></label>
+            <label>标题、专辑或书名<input id="mediaQuery" type="search" maxlength="160"></label><button>查找可下载内容</button></form>
+          <ul id="mediaMatches"></ul><button id="mediaMore" hidden>更多结果</button>
+          <div id="mediaCheckout">
+            <label hidden><input type="checkbox" id="mediaCompatible"> 下载兼容影片（H.264，首次转换需要等待）</label>
+            <div id="mediaReview" hidden><ul id="mediaSelected"></ul><button id="mediaClear">清空选择</button></div>
+            <div class="reviewActions">
+              <button id="mediaReviewToggle" hidden aria-controls="mediaReview" aria-expanded="false">查看已选</button>
+              <button id="mediaDownload" disabled>下载所选</button>
+            </div>
+          </div>
+        </section>
+        <div id="mediaCollection">
+          <div id="mediaFeature" hidden>
+            <svg viewBox="0 0 680 250" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+              <defs>
+                <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#63a7aa"/><stop offset=".54" stop-color="#ffd699"/><stop offset="1" stop-color="#378481"/></linearGradient>
+                <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#377f83"/><stop offset="1" stop-color="#94bfaa"/></linearGradient>
+              </defs>
+              <path fill="url(#dusk)" d="M0 0H680V250H0Z"/>
+              <circle cx="558" cy="88" r="36" fill="#ffefbc"/>
+              <path fill="#cccea4" d="M230 150L400 82 442 101 496 77 569 114 633 79 680 89V165Z"/>
+              <path fill="url(#mist)" d="M140 132L361 65 446 125 506 103 553 129 622 103 661 76 680 84V155H140Z"/>
+              <path fill="#376f71" d="M680 111L635 127 591 150 514 161 680 162ZM300 117L436 130 507 157 332 165Z"/>
+              <path stroke="#fff0ba" stroke-width="2" opacity=".72" d="M525 165h63m-51 5h38m-70 5h85m-39 6h21m-52 6h62m-95 8h73m-33 6h62"/>
+              <path fill="#1d5256" d="M680 136L646 154 611 159 591 171 680 173ZM175 94L350 125 396 144 429 151 517 180 220 184Z"/>
+              <path fill="#113838" d="M680 172L644 182 623 196 553 211 500 250H680ZM166 119L334 166 372 167 457 205 531 229 611 250H0Z"/>
+              <path stroke="#254a48" stroke-width="2" fill="none" d="M452 43q7 0 10 5 3-7 10-8m6 22q5 0 8 4 2-6 8-7m-56-1q4 0 6 4 2-4 7-5"/>
+            </svg>
+            <div id="featureCopy"></div>
+          </div>
+          <button id="mediaResumeListening" hidden>继续上次后台收听</button>
+          <div id="savedTools">
+            <div id="savedTypes" role="group" aria-label="按类型筛选"></div>
+            <input id="savedQuery" type="search" maxlength="160" aria-label="搜索本机影音" placeholder="搜索片名、集数、歌曲或章节">
+          </div>
+          <div id="mediaSaved"></div>
+          <p id="mediaEmpty" role="status"></p>
+          <button id="savedReset" hidden>清除筛选</button>
+        </div>
       </section>
       <section id="choose" hidden>
         <div class="pickHeading">

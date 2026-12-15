@@ -15,7 +15,7 @@ async page=>{
   await el("#name").fill("家人");await el("#password").fill(FIXTURE_PASSWORD);await el("#enter").click();
   await el("#collection").waitFor();await idle();
   await el('button[data-view="videos"]').click();await idle();
-  await el("#videoList .filmPoster").click();await idle();await el("#watchOptions").click();
+  await el("#videoList .filmQuickPlay").click();await idle();await el("#watchOptions").click();
   const select=el("#videoSubtitles select");
   await select.waitFor();
   if(!(await select.locator("option:checked").innerText()).includes("English"))throw Error("English not restored");
@@ -32,7 +32,7 @@ async page=>{
     await el("#mediaSaved").getByRole("button",{name:"离线播放",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#mediaNow video")?.readyState>=2);
     await cue(.7,"第一行中文");await cue(2,"");
-    await el('#mediaNow [data-film="tracks"]').click();
+    await el("#mediaNow .savedControls").getByRole("button",{name:"字幕",exact:true}).click();
     const switcher=el(".filmSheet select");
     await switcher.selectOption(await switcher.locator("option").filter({hasText:"English"}).getAttribute("value"));
     await cue(2,"Second language");await cue(.7,"");
