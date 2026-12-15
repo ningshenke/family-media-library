@@ -5,6 +5,8 @@ async page=>{
   const click=async s=>{await idle();await $(s).click();await idle();};
   const input=$("#homeIssues .homeJump input"),batch=$("#homeIssues .homeBatch");
   const waitRange=async range=>{
+    await $("#lastReading .currentIssue").waitFor();
+    if(!await input.isVisible())await click(".currentIssue");
     await batch.filter({hasText:range}).waitFor();
     const link=new URL(await batch.getAttribute("value"),page.url());
     check(link.searchParams.get("book")===await $("#lastReading").getAttribute("data-book") &&
@@ -18,6 +20,7 @@ async page=>{
   await page.setViewportSize({width:390,height:844});
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);
   await click("#enter");await $("#resumeStrip").waitFor();
+  check(await input.isHidden() && await batch.isHidden(),"phone shortcuts did not fold");
   const primary=await waitRange("12–16 话");
   for(const [width,height] of [[320,568],[390,844],[740,360],[768,940],[960,810],[1366,900]]){
     await page.setViewportSize({width,height});
@@ -42,9 +45,9 @@ async page=>{
   await page.setViewportSize({width:390,height:844});
   const summary=".resumePicker summary";
   const total=$("#seriesPageCount");
-  check(!await total.isVisible(),"total should be collapsed");
-  await click(".currentIssue");
   check(await total.isVisible() && (await total.innerText()).includes("35 / 96"),"wrong overall page");
+  await click(".currentIssue");
+  check(await total.isHidden() && await input.isHidden() && await batch.isHidden(),"fold shortcuts");
   await click(".currentIssue");
   await click(summary);
   check((await $(".resumeChoices small").allInnerTexts()).join("/")===

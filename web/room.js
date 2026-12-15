@@ -74,10 +74,26 @@ const room = (() => {
   const entry=name=>nav.querySelector('button[data-view="'+name+'"]');
   const pinKey=()=>user ? "reader.navigation.audio."+user.id : null;
   let owner, pinned="music";
+  const phone=matchMedia("(max-width:720px)");
+  const styleKey=()=>"reader.home.style."+user.id;
+  let simple=true;
+  function phoneHome(){
+    for(const option of $("homePreference").children)
+      option.setAttribute("aria-pressed",String(simple===(option.dataset.homeStyle==="simple")));
+    $("phoneHomeChoice").hidden=!phone.matches;
+    const brief=!!user && simple && phone.matches;
+    const section=$("collection");
+    if(section.classList.contains("simpleHome")===brief)return;
+    section.classList.toggle("simpleHome",brief);
+    if(user && collection==="shelf" && !$("home").hidden)bookGallery.refreshHome();
+  }
   function loadPin(){
     const key=pinKey();
     if(owner===key)return;
     owner=key;
+    simple=true;
+    if(key)try{simple=localStorage.getItem(styleKey())!=="classic";}catch{}
+    phoneHome();
     pinned="music";
     if(key)try{
       if(localStorage.getItem(key)==="audioBooks")pinned="audioBooks";
@@ -137,8 +153,24 @@ const room = (() => {
     hub.scrollTop=0;
   }
   function initHub(){
+    // A navigation intercepted by an existing offline worker can still
+    // supply the previous HTML during an upgrade. Mount with this script.
+    const choice=element("div","","memberPreference");
+    choice.id="phoneHomeChoice";
+    const variants=element("div");
+    variants.id="homePreference";
+    variants.setAttribute("role","group");
+    variants.setAttribute("aria-label","手机首页");
+    for(const [name,label] of [["simple","简洁"],["classic","常规"]]){
+      const option=element("button",label);
+      option.dataset.homeStyle=name;
+      variants.append(option);
+    }
+    choice.append(element("span","手机首页"),variants);
+    $("memberServices").before(choice);
     layout();
     compact.addEventListener("change",layout);
+    phone.addEventListener("change",phoneHome);
     shortcut.onclick=openHub;
     accountButton.onclick=event=>{
       if(!compact.matches)return;
@@ -153,8 +185,19 @@ const room = (() => {
         return;
       }
       const control=event.target.closest("button,a");
-      if(control && !control.dataset.pin)closeHub();
+      if(control && !control.dataset.pin && !control.dataset.homeStyle)closeHub();
     },true);
+    $("homePreference").onclick=event=>{
+      const choice=event.target.closest("[data-home-style]");
+      if(!choice || !user || !hub.open)return;
+      simple=choice.dataset.homeStyle==="simple";
+      phoneHome();
+      let saved=true;
+      try{localStorage.setItem(styleKey(),choice.dataset.homeStyle);}catch{saved=false;}
+      const status=$("preferenceStatus");
+      status.classList.toggle("visuallyHidden",saved);
+      status.textContent="手机首页已切换到"+choice.textContent+(saved?"":"，浏览器无法保存此次偏好");
+    };
     $("listenPreference").onclick=event=>{
       const control=event.target.closest("[data-pin]");
       if(!control || !user || !hub.open)return;
@@ -272,7 +315,8 @@ const room = (() => {
     $("toggleTools").onclick = () => tools($("toggleTools").getAttribute("aria-expanded")!=="true");
     $("closeUploader").onclick = () => {
       placeUploader(false);
-      $("bookUploadEntry").focus();
+      const entry=$("bookUploadEntry");
+      (entry.closest("#bookActions") ? $("bookActions").querySelector("summary") : entry).focus();
     };
     document.addEventListener("click", event => {
       const target = event.target;
@@ -907,6 +951,7 @@ const room = (() => {
     total.hidden=true;
     const reveal=button(detail,()=>{
       total.hidden=!total.hidden;
+      $("homeIssues").classList.toggle("showShortcuts",!total.hidden);
       reveal.setAttribute("aria-expanded",String(!total.hidden));
     },"currentIssue");
     const separator=detail.lastIndexOf(" · ");
@@ -951,7 +996,7 @@ const room = (() => {
     stopCopies=null;
     $("collectionTitle").parentElement.querySelector(".homeDownload,.chooseShelf")?.remove();
     $("homeIssues").hidden = true;
-    $("homeIssues").classList.remove("mixedIssues");
+    $("homeIssues").classList.remove("mixedIssues","showShortcuts");
     $("homeIssues").replaceChildren();
     $("otherReading").replaceChildren();
     $("otherReading").hidden=true;
@@ -1098,6 +1143,12 @@ const room = (() => {
     const steps=issue && !first && (single || last.page===last.pages-1)
       ? addNeighbors(solo?actions:host,issue,solo?resume:null) : null;
     const details=issue ? issues(issue,solo?{pick,header:top,steps}:null) : shared ? pick : null;
+    if(total && $("homeIssues").classList.contains("mixedIssues")){
+      const reveal=host.querySelector(".currentIssue");
+      reveal.setAttribute("aria-controls",total.id+" homeIssues");
+      reveal.setAttribute("aria-description","展开查看全套进度、跳转话号和下载");
+      reveal.title="全套进度、跳转与下载";
+    }
     const titleLink=element("button",title,"homeSeriesTitle");
     titleLink.append(icon("right"));
     titleLink.setAttribute("aria-haspopup","dialog");

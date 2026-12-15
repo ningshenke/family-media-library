@@ -660,6 +660,7 @@ const resumeDesk = (() => {
     if(dialog.open)return;
     const first=!play.hidden && $("watchShelfCards").classList.contains("mixed");
     parent.classList.toggle("mediaFirst",first);
+    bookGallery.syncFeature();
     const target=first ? play : reading;
     if(parent.firstElementChild!==target)parent.prepend(target);
     const head=play.querySelector(".resumeHeading");

@@ -67,7 +67,7 @@ const bookGallery=(()=>{
         $("collectionTitle").scrollIntoView({block:"start"});
       }else{
         const grid=$("books");
-        const target=grid.children[preview.start || Number(grid.dataset.limit)];
+        const target=grid.children[preview.start || preview.limit];
         target?.querySelector("button")?.focus({preventScroll:true});
         target?.scrollIntoView({block:"nearest"});
       }
@@ -378,7 +378,7 @@ const bookGallery=(()=>{
         main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+place);
         const stat=element("span",place,"volumeStat");
         stat.title=where || place;
-        if(familySearch.fullShelf()){
+        if(familySearch.fullShelf() || preview){
           const status=book.shelf?.effective;
           const label=status==="finished" ? "已读" : where ? "续读" : readingMarkLabels[status] || "未读";
           const progressLabel=where && percent==="0%" ? "第 "+pageOf(book)+" 页" : place;
@@ -491,12 +491,21 @@ const bookGallery=(()=>{
     const top=Math.min(innerHeight*.55,Math.max(spot.top,-card.offsetHeight+48));
     window.scrollBy(0,card.getBoundingClientRect().top-top);
   }
+  function refreshHome(){
+    visibility();
+    layoutShelf(true);
+  }
+  function syncFeature(){
+    const lead=!$("homeResume").classList.contains("mediaFirst");
+    if(preview && $("books").childElementCount && $("collection").classList.contains("simpleHome") && preview.lead!==lead)
+      layoutShelf(true);
+  }
   function turnShelf(direction){
     if(!preview || expanded || $("shelfPages").hidden || $("bookPanel").open)return;
-    const limit=Number($("books").dataset.limit);
-    const pages=Math.ceil(preview.works.length/limit);
+    const {limit,items}=preview;
+    const pages=Math.ceil(items.length/limit);
     const page=(Math.floor(preview.start/limit)+direction+pages)%pages;
-    anchor=preview.works[page*limit].book.id;
+    anchor=items[page*limit].book.id;
     layoutShelf(true);
   }
   function layoutShelf(force=false) {
@@ -513,38 +522,56 @@ const bookGallery=(()=>{
     grid.style.setProperty("--columns",limit);
     grid.dataset.limit=limit;
     if(!preview)return;
-    const {works,nodes}=preview;
+    const {nodes,last}=preview;
+    const simple=$("collection").classList.contains("simpleHome");
+    const size=simple ? limit*2 : limit;
+    // Only omit a featured work from the short preview. Do not match by
+    // title, conflate shared files or change the ordered full shelf.
+    const lead=!$("homeResume").classList.contains("mediaFirst");
+    if(preview.simple!==simple || preview.lead!==lead){
+      preview.simple=simple;
+      preview.lead=lead;
+      preview.items=simple && lead && last && !last.solo ? preview.works.filter(w=>
+        w.group ? w.group!==last.group || !last.issue : w.book.id!==last.id) : preview.works;
+    }
+    const works=preview.items;
+    preview.limit=size;
     const at=anchor ? works.findIndex(w=>w.group ? w.subset.some(c=>c.book.id===anchor) : w.book.id===anchor) : 0;
     if(at<0)anchor=null;
-    const page=Math.floor(Math.max(at,0)/limit),pages=Math.ceil(works.length/limit);
-    preview.start=page*limit;
-    const start=expanded?0:preview.start, end=expanded?works.length:Math.min(start+limit,works.length);
+    const page=Math.floor(Math.max(at,0)/size),pages=Math.ceil(works.length/size);
+    preview.start=page*size;
+    const visible=expanded ? preview.works : works.slice(preview.start,preview.start+size);
+    const shown=new Set(visible);
     // Visiting more rows must not gradually mount the entire library. Reuse
     // overlapping cards on rotation and release thumbnails that left the row.
-    for(const [index,node] of nodes){
-      if(index<start || index>=end){
+    for(const [work,node] of nodes){
+      if(!shown.has(work)){
         node.releaseCover?.();
         node.remove();
-        nodes.delete(index);
+        nodes.delete(work);
       }
     }
     let before=grid.firstElementChild;
-    for(let i=start;i<end;i++){
-      let card=nodes.get(i);
+    for(const work of visible){
+      let card=nodes.get(work);
       if(!card){
-        card=tile(works[i],false,false);
-        nodes.set(i,card);
+        card=tile(work,false,false);
+        nodes.set(work,card);
         grid.insertBefore(card,before);
       }else before=card.nextElementSibling;
     }
-    $("shelfFoot").hidden=toggle.hidden=pages<2;
+    $("shelfFoot").hidden=toggle.hidden=pages<2 && !expanded;
     const paging=pages>1 && !expanded;
     grid.classList.toggle("pagedShelf",paging);
     $("shelfPages").hidden=!paging;
     $("shelfPage").textContent=paging ? (page+1)+" / "+pages : "";
-    $("shelfPage").setAttribute("aria-label","书架第 "+(page+1)+" 排，共 "+pages+" 排");
+    const unit=simple?"页":"排";
+    $("shelfPages").setAttribute("aria-label","书架翻"+unit);
+    $("shelfPrevious").setAttribute("aria-label","书架上一"+unit);
+    $("shelfNext").setAttribute("aria-label","书架下一"+unit);
+    $("shelfPage").setAttribute("aria-label","书架第 "+(page+1)+" "+unit+"，共 "+pages+" "+unit);
     toggle.setAttribute("aria-expanded",String(expanded));
-    toggle.replaceChildren(element("span",expanded?"收起书架":"展开全部 "+works.length+" 部"),
+    toggle.replaceChildren(element("span",expanded?"收起书架":"展开全部 "+preview.works.length+" 部"),
       room.icon(expanded?"up":"down"));
   }
 
@@ -573,7 +600,7 @@ const bookGallery=(()=>{
     $("shelfCount").textContent=works.length+" 部";
     const gallery=shelf && !shelfSelection.active && !compactView();
     grid.classList.toggle("shelfGallery",gallery);
-    preview=gallery && !$("home").hidden && works.length>1 ? {works,nodes:new Map(),start:0} : null;
+    preview=gallery && !$("home").hidden && works.length>1 ? {works,last,nodes:new Map(),start:0} : null;
     grid.classList.remove("pagedShelf");
     $("shelfFoot").hidden=$("expandShelf").hidden=$("shelfPages").hidden=true;
     $("libraryOrder").parentElement.title=$("libraryOrder").selectedOptions[0].text;
@@ -863,7 +890,7 @@ const bookGallery=(()=>{
     const found=comicSeries.works(eligible,query);
     return selected ? found.filter(w=>w.kind===selected) : found;
   }
-  return {draw,works,init,reset,close,visibility,batch,details,rememberShelf,restoreShelf,authors,allKinds,
+  return {draw,works,init,reset,close,visibility,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
     fold(){expanded=false;anchor=shelfSpot=null;}};
 })();
 
@@ -975,7 +1002,7 @@ const shelfSelection=(()=>{
       if(folder.parentElement!==more || start.parentElement!==more)more.prepend(folder,start);
       start.replaceChildren(room.icon("shelfAdd"),element("span","选书入架"));
     }else{
-      if(folder.parentElement!==$("collectionActions"))upload.before(folder);
+      if(folder.parentElement!==$("collectionActions"))$("bookActions").before(folder);
       if(shelf){
         if(start.parentElement!==more || start!==more.lastElementChild)more.append(start);
         start.replaceChildren(room.icon("minus"),element("span","批量移出"));
@@ -999,6 +1026,16 @@ const shelfSelection=(()=>{
   function previewTools(home){
     const menu=$("shelfOptions"),actions=$("collectionActions"),controls=$("shelfControls");
     $("collection").classList.toggle("previewShelf",home);
+    const more=$("moreBookActions"),pick=$("pickRow"),upload=$("bookUploadEntry");
+    const grouped=home && $("collection").classList.contains("simpleHome");
+    if(grouped!==(pick.parentElement===more)){
+      $("bookActions").open=false;
+      if(grouped)more.prepend(pick,upload);
+      else{
+        actions.prepend(pick);
+        $("bookActions").before(upload);
+      }
+    }
     if(home===(menu.parentElement===actions))return;
     const inside=menu.contains(document.activeElement);
     menu.open=false;

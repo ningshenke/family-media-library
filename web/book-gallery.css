@@ -1591,7 +1591,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   margin-top:0;
 }
 #collection.browsingShelf #books.shelfGallery .volumeTools .volumeResume {
-  min-height:32px; font-weight:600; font-size:13px; border-radius:7px;
+  min-height:34px; font-weight:600; font-size:13px; border-radius:7px;
 }
 #collection.browsingShelf #books.shelfGallery .volumeTools .volumeResume.unstarted {
   font-weight:400; color:var(--muted);
@@ -2283,6 +2283,13 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   background:var(--accent); stroke:var(--field,white);
 }
 #books .galleryTile:has(.volumeByline) .volumeResume { margin-top:0; }
+/* Use the space below a short title so a two-line neighbour does not
+   shift the menu and the resume line to different heights in one row. */
+#collection.browsingShelf #books.shelfGallery .galleryTile .volumeByline { margin-top:auto; }
+#collection.browsingShelf #books.shelfGallery .galleryTile .volumeResume { min-height:34px; }
+#collection.previewShelf:not(.simpleHome) #books.shelfGallery .galleryTile .volumeResume.readAt {
+  margin-top:auto; min-height:39px;
+}
 #books .galleryTile:has(.volumeByline) .volumeArt progress {
   height:4px; background:var(--line); bottom:-2px; color:var(--accent);
 }
