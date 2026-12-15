@@ -307,6 +307,19 @@ const room = (() => {
     return menu;
   }
 
+  function jacketButton(group,index,leave){
+    const go=button("我的封面",()=>{
+      leave?.();
+      const menu=readingMenu("我的封面",group.folder.split("/").at(-1));
+      bookCovers.chooseJacket(menu,group,index);
+      if(!menu.open)menu.showModal();
+      menu.querySelector("select").focus({preventScroll:true});
+    },"jacketChoice");
+    go.setAttribute("aria-haspopup","dialog");
+    go.append(icon("right"));
+    return go;
+  }
+
   function shelfChoices(group,current,first,menu){
     const choices=element("div","","seriesSave");
     const remaining=group.chapters.filter(c=>!c.book.onShelf);
@@ -648,6 +661,7 @@ const room = (() => {
         });
       }
       menu.append(element("small","预览和分组仅影响此账号在本机的首页。","issuePrefsHint"));
+      if(group.jacket)menu.append(jacketButton(group,index));
       menu.showModal();
     },"issueSettings");
     settings.title="漫画选项";
@@ -766,7 +780,8 @@ const room = (() => {
         open.dataset.index=c.index;
         open.title=rank ? c.label+" · "+b.title : c.label;
         open.setAttribute("aria-label",rank ? c.label+"，第 "+rank+" 项，"+b.title : c.label);
-        open.append(element("span",c.number+(size===5?"":" 话")+(rank?" · "+rank:""),"issueNumber"));
+        const text=c.number+(size===5?"":" 话")+(rank?" · "+rank:"");
+        open.append(bookCovers.issueCaption(text,"issueNumber",!rank && b.pages));
         if(label || !illustrated)open.append(element("small",label || "未读"));
         if(c.index===index)open.setAttribute("aria-current","step");
         if(b.page!=null && b.pages>0){
@@ -774,7 +789,7 @@ const room = (() => {
           open.style.setProperty("--at",Math.max(0,Math.min(100,position*100))+"%");
           open.classList.add("hasPosition");
         }
-        if(illustrated && !section.hidden)bookCovers.issueArt(open,b);
+        if(illustrated && !section.hidden)bookCovers.issueArt(open,b,c.number);
         row.append(open);
       }
       markCopies(local);
@@ -959,7 +974,6 @@ const room = (() => {
     const issue = first ? {group:first.group,index:first.recent.index} : comicSeries.context(last);
     const group = issue?.group || comicSeries.groupFor(last);
     const shared=group && !issue;
-    const cover = group?.chapters.find(c => c.number === null);
     const title = group ? group.folder.split("/").at(-1) : last.title;
     const page = (last.displayPage ?? last.page) + 1;
     const labelForIssue=issue && issueName(group.chapters[issue.index]);
@@ -1093,7 +1107,7 @@ const room = (() => {
       (pick.getClientRects().length ? pick : details).click();
     };
     heading.replaceChildren(titleLink);
-    bookCovers.mount(host,cover?.book || last,title,details ? titleLink : resume,Boolean(cover));
+    bookCovers.mount(host,group?.art.book || last,title,details ? titleLink : resume,group?.previewPdf);
     host.hidden=false;
     if(details){
       const jacket=host.querySelector(".jacket");
@@ -1119,8 +1133,8 @@ const room = (() => {
   }
   function readingShortcut(book,issue,title,detail){
     const item=button("",()=>resumeBook(book,issue));
-    const cover=issue?.group.chapters.find(c=>c.number===null);
-    bookCovers.mount(item,cover?.book||book,title,null,!!cover);
+    const group=issue?.group ?? comicSeries.groupFor(book);
+    bookCovers.mount(item,group?.art.book||book,title,null,group?.previewPdf);
     const copy=element("span","","previousCopy");
     const meter=element("progress","");
     const location=issue ? comicSeries.location(issue.group,issue.index) : null;
@@ -1212,7 +1226,7 @@ const room = (() => {
       progress.value=positionOf(book);
       progress.setAttribute("aria-label","本话位置");
       if(shortcut){
-        if(illustrated)bookCovers.issueArt(row,book);
+        if(illustrated)bookCovers.issueArt(row,book,c.number);
         const copy=element("span","","previousCopy");
         const name=!issue || counts.get(c.number)>1 ? label : issueName(c);
         copy.append(element("strong",name),element("span",detail),progress);
@@ -1335,5 +1349,5 @@ const room = (() => {
     ($("folderParent").hidden ? $("folderToggle") : $("folderParent")).click();
     return true;
   }
-  return { init, panel, empty, recent, icon, issueLog, issueOverview, resumeBook, saveSeries, libraryBack, swipe };
+  return { init, panel, empty, recent, icon, jacketButton, issueLog, issueOverview, resumeBook, saveSeries, libraryBack, swipe };
 })();

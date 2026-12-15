@@ -387,7 +387,7 @@ const bookGallery=(()=>{
         info.textContent="共 "+group.chapters.filter(c=>c.number!=null).length+" 话";
     }
     if (!same) {
-      card.releaseCover=bookCovers.mount(cover,w.cover,title,main,!!group);
+      card.releaseCover=bookCovers.mount(cover,w.cover,title,main,group?.previewPdf);
       if (!solo) cover.append(meter(w));
       const type=element("span",group ? "合集" : format(book),"volumeFormat");
       cover.append(type);
@@ -682,7 +682,7 @@ const bookGallery=(()=>{
       if (pos) text.append(element("p",pos),meter(w));
     }
     const go=button(book.page==null?"开始阅读":"继续阅读",()=>read(w),"primary");
-    releaseCover=bookCovers.mount(top,cover,title,go,!!group);
+    releaseCover=bookCovers.mount(top,cover,title,go,group?.previewPdf);
     const actions=element("div","","overviewActions");
     actions.append(go);
     const alternate=comicSeries.alternate(book,issueOf(w),close);
@@ -695,6 +695,7 @@ const bookGallery=(()=>{
       const controls=element("div","","actions");
       const choose=comicSeries.picker(group,recent.index,group.chapters,close);
       controls.append(choose);
+      if(group.jacket)controls.append(room.jacketButton(group,recent.index,close));
       if (group.preview) controls.append(button("分话首图",()=>details({
         book:group.preview,cover:group.preview,title:title+" · 分话首图"
       })));
@@ -879,7 +880,7 @@ const shelfSelection=(()=>{
       actions.append(pick);
     }
     // Expose a single keyboard stop for the cover and caption.
-    bookCovers.mount(cover,w.cover,w.title,null,!!w.group);
+    bookCovers.mount(cover,w.cover,w.title,null,w.group?.previewPdf);
   }
 
   // A review spans every filter and shows the actual files that will change.

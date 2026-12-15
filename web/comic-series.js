@@ -96,7 +96,11 @@ const comicSeries = (() => {
     for (const row of rows) {
       const chapters = row.chapters.filter(c => catalog.has(c.book)).map((c,index) => ({...c, index, book:catalog.get(c.book)}));
       if (!chapters.length) continue;
-      const group = {folder:row.folder, chapters,preview:catalog.get(row.preview)};
+      // Artwork is independent of both the current issue and the shelf subset.
+      const custom=chapters.find(c=>c.book.id===row.jacket?.book);
+      const explicit=chapters.find(c=>c.number===null);
+      const group = {folder:row.folder, chapters,preview:catalog.get(row.preview),
+        jacket:row.jacket, art:custom ?? explicit ?? chapters[0], previewPdf:!!(custom || explicit)};
       groups.push(group);
       for (const [index, chapter] of chapters.entries()) {
         const id = chapter.book.id;
@@ -202,8 +206,7 @@ const comicSeries = (() => {
       if (group.preview && !group.preview.onShelf && group.preview.page==null)
         grouped.add(group.preview.id);
       const recent=latest(subset);
-      const jacket=chapters.find(c=>c.number===null)||chapters[0];
-      result.push({group,subset,recent,book:recent.book,cover:jacket.book,
+      result.push({group,subset,recent,book:recent.book,cover:group.art.book,
         order:chapters.reduce((n,c)=>Math.max(n,c.book.libraryOrder||0),0),
         position:subset.reduce((n,c)=>Math.min(n,matches.get(c.book.id)),Infinity),
         title:title(group),kind:"comic"});

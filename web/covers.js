@@ -70,8 +70,14 @@ const bookCovers = (() => {
     issueBatch?.clear();
     issueBatch=null;
   }
-  function issueArt(button,book){
-    (issueBatch ||= issueGallery()).add(button,book);
+  function issueCaption(text,cls,pages){
+    const caption=element("span","",cls);
+    caption.append(element("span",text));
+    if(pages)caption.dataset.pages="共"+pages+"页";
+    return caption;
+  }
+  function issueArt(button,book,number){
+    (issueBatch ||= issueGallery()).add(button,book,number);
   }
 
   async function issuePicture(book,signal){
@@ -100,10 +106,21 @@ const bookCovers = (() => {
       timer=setTimeout(()=>{timer=null;pump();},180);
     },{root:viewport,threshold:.01});
 
-    function add(button,book){
+    function add(button,book,number){
       const art=element("div","","issueArt jacket");
       art.setAttribute("aria-hidden","true");
       bookplate(art,book.id,"");
+      const label=String(number ?? "");
+      const caption=button.querySelector(".issueNumber,.issueName");
+      if(label && (!caption || caption.dataset.pages)){
+        const mark=element("span","","issueStamp");
+        const number=element("span",label);
+        const unit=caption?.classList.contains("issueNumber") && caption.textContent.endsWith(" 话");
+        if(unit)number.append(element("em"," 话"));
+        mark.style.setProperty("--digits",Math.max(3,label.length+(unit?1:0)));
+        mark.append(number);
+        art.append(mark);
+      }
       button.prepend(art);
       entries.set(art,{art,book});
       observer.observe(art);
@@ -164,6 +181,125 @@ const bookCovers = (() => {
       }
     }
     return {add,clear};
+  }
+
+  function chooseJacket(menu,group,index){
+    const {chapters,jacket}=group, session=token;
+    const pane=element("section","","jacketEditor");
+    const stage=element("div","","jacketStage");
+    const frame=element("div","","jacket");
+    const previous=button("",()=>move(-1)),next=button("",()=>move(1));
+    previous.append(room.icon("left"));
+    next.append(room.icon("right"));
+    previous.setAttribute("aria-label","上一张封面");
+    next.setAttribute("aria-label","下一张封面");
+    stage.append(previous,frame,next);
+    const select=element("select","");
+    select.setAttribute("aria-label","选择分话首图");
+    const totals=new Map(),ranks=new Map();
+    for(const c of chapters)totals.set(c.number,(totals.get(c.number)||0)+1);
+    for(const c of chapters){
+      const rank=(ranks.get(c.number)||0)+1;
+      ranks.set(c.number,rank);
+      const suffix=totals.get(c.number)>1 ? " · 第 "+rank+" 份" : "";
+      select.add(new Option(c.label+suffix,String(c.index)));
+    }
+    select.selectedIndex=jacket.book ? group.art.index : index;
+    const status=element("span","","jacketStatus");
+    status.setAttribute("role","status");
+    const retry=button("重试",render,"quiet");
+    const refresh=button("刷新书库",()=>{menu.close();return loadCollection();},"quiet");
+    refresh.hidden=true;
+    const note=element("small","同一账号的其他设备刷新后同步。");
+    const actions=element("div","","jacketActions");
+    const reset=button("恢复默认",()=>save(null),"quiet");
+    reset.hidden=!jacket.revision;
+    const apply=button("保存封面",()=>save(chapters[select.selectedIndex].book.id),"primary");
+    actions.append(reset,apply);
+    pane.append(stage,select,status,retry,refresh,note,actions);
+    menu.append(pane);
+    let request,url;
+    function release(){
+      request?.abort();
+      request=null;
+      if(url)URL.revokeObjectURL(url);
+      url=null;
+    }
+    menu.addEventListener("close",release,{once:true});
+    function move(step){
+      const to=select.selectedIndex+step;
+      if(to<0 || to>=chapters.length)return;
+      select.selectedIndex=to;
+      render();
+    }
+    function arrows(){
+      previous.disabled=select.selectedIndex===0;
+      next.disabled=select.selectedIndex===chapters.length-1;
+    }
+    async function render(){
+      release();
+      const ctrl=request=new AbortController();
+      const c=chapters[select.selectedIndex], book=c.book;
+      frame.replaceChildren();
+      bookplate(frame,book.id,c.number===null?"封面":"第 "+c.number+" 话");
+      status.textContent="正在载入首图…";
+      apply.disabled=true;
+      retry.hidden=true;
+      arrows();
+      const active=()=>request===ctrl && token===session && pane.isConnected;
+      const timer=setTimeout(()=>ctrl.abort(),12000);
+      try{
+        const data=await issuePicture(book,ctrl.signal);
+        if(!active())return;
+        if(!data || ctrl.signal.aborted)throw Error();
+        const img=new Image();
+        img.alt=c.label+"的封面预览";
+        img.className="bookCover";
+        img.src=url=URL.createObjectURL(data.blob);
+        await img.decode();
+        if(!active())return;
+        if(ctrl.signal.aborted)throw Error();
+        remember(data.id,data.blob);
+        frame.append(img);
+        const same=jacket.book===book.id;
+        status.textContent=same ? "正在使用这张封面" : jacket.revision && !jacket.book ?
+          "原封面文件已不在本套漫画中，可重新选择。" : "预览首图 · 本话共 "+book.pages+" 页";
+        apply.disabled=same;
+      }catch{
+        if(!active())return;
+        release();
+        status.textContent="首图暂时无法显示，请重试或换一话。";
+        retry.hidden=false;
+      }finally{clearTimeout(timer);}
+    }
+    async function save(book){
+      if(session!==token || !menu.open)return;
+      release();
+      for(const control of pane.querySelectorAll("button,select"))control.disabled=true;
+      status.textContent="正在保存…";
+      try{
+        await api("/me/comic-jacket","PUT",{owner:jacket.owner,revision:jacket.revision,folder:group.folder,book});
+      }catch(e){
+        if(session!==token || !pane.isConnected)return;
+        status.textContent=e.message;
+        if(e.status===409){
+          refresh.hidden=false;
+          refresh.disabled=false;
+          refresh.focus();
+          return;
+        }
+        for(const control of pane.querySelectorAll("button,select"))control.disabled=false;
+        arrows();
+        apply.disabled=!retry.hidden || jacket.book===chapters[select.selectedIndex].book.id;
+        return;
+      }
+      if(session!==token)return;
+      menu.close();
+      await loadCollection();
+      notice(book?"已保存我的封面":"已恢复默认封面");
+    }
+    select.onchange=render;
+    render();
   }
 
   function clearCards(signOut=false) {
@@ -400,5 +536,5 @@ const bookCovers = (() => {
     $("coverSave").onclick = () => action(() => save(false));
     $("coverReset").onclick = () => action(() => save(true));
   }
-  return { mount, bookplate, clearCards, issueArt, issueGallery, clearIssues, open, close, init };
+  return { mount, bookplate, chooseJacket, clearCards, issueCaption, issueArt, issueGallery, clearIssues, open, close, init };
 })();

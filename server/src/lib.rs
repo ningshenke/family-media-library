@@ -359,6 +359,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/opds-input.js",get(||async {javascript(include_str!("../../web/opds-input.js"))}))
         .route("/api/v1/books", get(reading_status::list).post(library::upload))
         .route("/api/v1/comic-series", get(comic_series::list))
+        .route("/api/v1/me/comic-jacket", axum::routing::put(comic_series::jacket::save).layer(axum::extract::DefaultBodyLimit::max(16384)))
         .route("/api/v1/books/scan", post(library::scan))
         .route("/api/v1/books/{id}", get(library::detail))
         .route("/api/v1/books/{id}/corrections",get(corrections::list).put(corrections::change))

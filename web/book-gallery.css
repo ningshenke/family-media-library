@@ -750,7 +750,7 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
 .previousIssues button span { font-size:13px; font-variant-numeric:tabular-nums; color:var(--muted); }
 
 .seriesSave button { display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:9px 19px; }
-.seriesSave svg,#readingMenu svg {
+.seriesSave svg,#readingMenu svg:not(.bookLandscape) {
   width:18px; height:18px; flex:none; stroke:currentColor; stroke-width:1.8;
   fill:none; stroke-linecap:round; stroke-linejoin:round;
 }
@@ -1468,7 +1468,7 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 }
 #home .issuePageList.illustrated .issueArt img { width:100%; height:100%; object-fit:cover; object-position:50% 18%; }
 #home .issueArt .spineTitle { display:none; }
-#home .issueArt .bookLandscape { width:100%; height:100%; }
+#home .issueArt .bookLandscape { width:100%; }
 #home .issueArt::after {
   position:absolute; content:""; inset:0; box-shadow:inset 0 0 0 1px #031a1b14; background:none;
 }
@@ -1889,6 +1889,73 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 @media(min-height:720px) and (max-width:640px) {
   #issueBrowser .issueHero { grid-template-columns:clamp(74px,22vw,104px) minmax(0,1fr); }
   #issueBrowser .issueStart .primary { font-size:15px; }
+}
+
+
+/* Keep the issue legible before its private preview has decoded, including
+   very wide tiles, a compact reading log and duplicate issue numbers. */
+#home .issueArt .bookLandscape, .issueTiles .issueArt .bookLandscape { height:55%; }
+.issueArt .issueStamp {
+  position:absolute; inset:0; display:grid; place-items:center; container-type:size;
+  color:var(--type); pointer-events:none;
+}
+.issueArt .issueStamp > span {
+  white-space:nowrap; font:700 min(27cqh,30cqw,calc(128cqw / var(--digits)))/1.2 var(--serif);
+  font-variant-numeric:tabular-nums; padding-bottom:25cqh;
+}
+.issueArt:not(:has(img)) + [data-pages] > span { display:none; }
+.issueArt:not(:has(img)) + [data-pages]::after { content:attr(data-pages); font-size:13px; font-weight:500; }
+.issueArt:not(:has(img)) + [data-pages] { max-width:100%; overflow-wrap:anywhere; }
+.issueTiles.withArt button:has(small:not([hidden])) .issueArt .bookLandscape { height:38%; }
+.issueTiles.withArt button:has(small:not([hidden])) .issueStamp > span { padding-bottom:0; }
+#home .issuePageList button:has(.copyBadge) .issueArt .bookLandscape { height:38%; }
+#home .issuePageList button:has(.copyBadge) .issueStamp > span { padding-bottom:0; }
+.issueArt .issueStamp em { font:600 .62em var(--serif); }
+.issueArt:has(.bookCover) .issueStamp { display:none; }
+.issueTiles .issueArt .spineTitle { display:none; }
+.jacketChoice { display:inline-flex; align-items:center; justify-content:center; gap:4px; }
+.jacketChoice svg { width:16px; height:16px; stroke:currentColor; stroke-width:1.8; fill:none; }
+#readingMenu .jacketChoice {
+  width:100%; min-height:48px; justify-content:space-between;
+  padding:6px 12px; border:0; border-radius:12px; color:var(--accent); background:var(--soft);
+}
+#issueBrowser .issueOptions .jacketChoice svg { display:none; }
+#issueBrowser .issueOptions .jacketChoice { background:var(--soft); border:0; font-size:14px; }
+@media(max-width:550px) {
+  #issueBrowser .issueOptions:has(.jacketChoice) { flex-wrap:wrap; justify-content:space-between; }
+  #issueBrowser .issueOptions:has(.jacketChoice) .issueFilters { flex:1 0 100%; }
+  #issueBrowser .issueOptions .jacketChoice { padding-inline:14px; }
+}
+#readingMenu:has(.jacketEditor) { padding:clamp(14px,4vw,24px); }
+#readingMenu:has(.jacketEditor) p { margin-bottom:12px; }
+.jacketEditor { display:grid; grid-template-columns:minmax(0,1fr); gap:11px; }
+.jacketStage {
+  background:linear-gradient(150deg,var(--soft),var(--paper)); border-radius:16px;
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:clamp(10px,2.9vh,22px) 9px;
+}
+.jacketStage .jacket {
+  flex:none; width:min(48%,19dvh,156px); aspect-ratio:2/3; margin:0;
+  box-shadow:0 10px 16px -7px #102c3170,0 1px 3px #102c3130;
+}
+.jacketStage button {
+  display:grid; place-items:center; color:var(--accent); background:var(--surface);
+  border-radius:50%; width:44px; min-height:44px; padding:0; border:1px solid var(--line);
+}
+.jacketStage button:disabled { opacity:.42; }
+.jacketStage button:enabled:hover { background:var(--soft); }
+.jacketEditor select { width:100%; min-width:0; min-height:46px; margin:0; font-size:16px; text-overflow:ellipsis; }
+.jacketStatus { text-align:center; color:var(--ink); font-size:14px; overflow-wrap:anywhere; }
+.jacketEditor small { text-align:center; line-height:1.6; font-size:13px; color:var(--muted); }
+.jacketActions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:4px; }
+.jacketActions button { min-height:46px; flex:1 1 auto; }
+.jacketActions button.primary { flex-grow:2; }
+@media(orientation:landscape) and (max-height:540px) and (min-width:580px) {
+  #readingMenu:has(.jacketEditor) { width:min(700px,94vw); }
+  .jacketEditor { grid-template-columns:44% minmax(0,1fr); gap:6px 16px; }
+  .jacketStage { grid-row:1 / span 6; padding:6px; }
+  .jacketStage .jacket { width:min(45%,30dvh); }
+  .jacketEditor>:not(.jacketStage) { grid-column:2; }
 }
 
 /* Direct issue lookup and the current device's offline range. */

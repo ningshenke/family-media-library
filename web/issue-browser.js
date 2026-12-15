@@ -160,12 +160,12 @@ const issueBrowser = (() => {
       top.append(info);
       const art = cover ?? chapters[0];
       const artAction = cover ? button("",()=>open(cover.index)) : resume;
-      releaseCover = bookCovers.mount(top,art.book,title,artAction,Boolean(cover));
+      releaseCover = bookCovers.mount(top,group.art.book,title,artAction,group.previewPdf);
       const picture=top.querySelector(".bookCover");
       picture?.addEventListener("load",()=>{
         if(picture.src.startsWith("blob:"))top.style.setProperty("--series-art",'url("'+picture.src+'")');
       },{once:true});
-      if (cover) top.querySelector(".jacket").setAttribute("aria-label","查看封面");
+      if (cover) top.querySelector(".jacket").setAttribute("aria-label",group.jacket?.book?"查看原封面":"查看封面");
       const meta=art.book.metadata;
       if(meta?.author)total.textContent=meta.author+" · "+count;
       // The list intentionally omits long descriptions. Fetch only the open
@@ -493,6 +493,7 @@ const issueBrowser = (() => {
       }
     }
     panel.append(filters,order);
+    if(!inReader && group.jacket)panel.append(room.jacketButton(group,index,close));
     dialog.append(top,controls,panel,rail,grid,bottom);
     if(canMap)dialog.append(overview);
     if(!inReader)dialog.append(exit);
@@ -601,7 +602,7 @@ const issueBrowser = (() => {
       if(illustrated){
         gallery=bookCovers.issueGallery(grid);
         for(const tile of grid.querySelectorAll("button[data-index]"))
-          gallery.add(tile,chapters[Number(tile.dataset.index)].book);
+          gallery.add(tile,chapters[Number(tile.dataset.index)].book,tile.dataset.number);
       }
     }
     function middleTile(){
@@ -651,7 +652,8 @@ const issueBrowser = (() => {
         const name = c.label.replace(/^第\s*0*(\d+)\s*[話话回]/,"第 $1 话");
         const duplicate=totals.get(c.number)>1;
         const caption=duplicate ? "第 "+c.number+" 话 · "+ranks.get(c) : name;
-        tile.append(element("span",caption,"issueName"));
+        const simple=!duplicate && caption==="第 "+c.number+" 话";
+        tile.append(bookCovers.issueCaption(caption,"issueName",simple && c.book.pages));
         if(duplicate)tile.dataset.copy=c.book.title;
         if(position!=null && c.book.pages>0){
           const within=here && inReader ? 0 : (c.book.imageY || 0)/10000;

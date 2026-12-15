@@ -33,6 +33,33 @@ def exercise(root, args):
             tap_control(adb, "text", text)
 
         wait_for(lambda: find("漫画选项"), "home")
+        def choice():
+            return client.call("/comic-series?gallery=1")[0]["jacket"]["book"]
+
+        tap("漫画选项")
+        tap("我的封面")
+        wait_for(lambda: find("第006话") and find("保存封面"), "personal cover")
+        tap("下一张封面")
+        wait_for(lambda: find("本话共 2 页") and find("第007话"), "decoded preview")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: not find("保存封面"), "cancel preview")
+        assert choice() is None
+        tap("漫画选项")
+        tap("我的封面")
+        tap("下一张封面")
+        wait_for(lambda: find("本话共 2 页") and find("第007话"), "second preview")
+        tap("保存封面")
+        wait_for(lambda: choice() == chapters[6]["book"], "server-side cover")
+        enter_room(adb, origin)
+        wait_for(lambda: find("漫画选项"), "restart with custom cover")
+        tap("漫画选项")
+        tap("我的封面")
+        wait_for(lambda: find("正在使用这张封面") and find("第007话"), "retained personal choice")
+        tap("恢复默认")
+        wait_for(lambda: choice() is None and find("漫画选项"), "restore default")
+        assert client.call(path)["revision"] == 1
+        assert client.call("/books/" + chapters[6]["book"])["revision"] == 0
+        print("PASS APK preview, cancel, change cover, restart, reset without reading", flush=True)
         assert not find("全库")
         tap_control(adb, "class", "android.widget.EditText")
         wait_for(lambda: find("全库"), "home search scopes")

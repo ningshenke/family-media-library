@@ -39,6 +39,8 @@ pub struct Series {
     chapters: Vec<Chapter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     preview: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    jacket: Option<jacket::Jacket>,
 }
 
 fn chapter(name: &str, book: String, directory: bool) -> Option<Chapter> {
@@ -77,13 +79,19 @@ pub async fn list(
     let books = store.books.clone();
     store
         .work(move |db| {
-            user(db, &key)?;
+            let uid = user(db, &key)?.id;
             let offline = (options.offline == Some(1)).then_some(books.as_path());
-            groups(db, offline, options.gallery == Some(1)).map(Json)
+            let gallery = options.gallery == Some(1);
+            let mut items = groups(db, offline, gallery)?;
+            if gallery {
+                jacket::attach(db, uid, &mut items)?;
+            }
+            Ok(Json(items))
         })
         .await
 }
 
+pub(crate) mod jacket;
 pub(crate) mod search;
 
 fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> Result<Vec<Series>> {
@@ -174,6 +182,7 @@ fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> R
             folder,
             chapters,
             preview,
+            jacket: None,
         });
     }
     Ok(series)

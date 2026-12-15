@@ -106,7 +106,7 @@ const homeShelf = (() => {
     let note;
     if(book) {
       const open=button(title,()=>bookGallery.details(item),"arrivalName");
-      releases.push(bookCovers.mount(card,item.cover,title,open,!!item.group));
+      releases.push(bookCovers.mount(card,item.cover,title,open,item.group?.previewPdf));
       card.append(open);
       const b=item.book;
       note=item.group ? item.group.chapters.filter(c=>c.number!==null).length+" 话" :
@@ -664,9 +664,8 @@ const resumeDesk = (() => {
     card.setAttribute("aria-label","继续阅读《"+title+"》 "+detail);
     const info=element("span","","mediaInfo");
     info.append(element("strong",title),element("span",detail,"mediaContext"));
-    const cover=group?.chapters.find(c=>c.number===null);
     card.append(info,room.icon("right"));
-    releases.push(bookCovers.mount(card,cover?.book||book,title,null,!!cover));
+    releases.push(bookCovers.mount(card,group?.art.book||book,title,null,group?.previewPdf));
     return card;
   }
   function show() {
