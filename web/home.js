@@ -545,6 +545,8 @@ const resumeDesk = (() => {
       work.textContent=title || "";
       work.title=work.textContent;
       option.setAttribute("aria-describedby",work.id);
+      const jump=strip.querySelector('[data-jump="'+kind+'"]');
+      jump.title=[kinds[kind],work.textContent].filter(Boolean).join(" · ");
     }
   }
   function placeChoices(){
@@ -552,6 +554,14 @@ const resumeDesk = (() => {
     const group=strip.querySelector(".resumeKinds");
     const choices=group.querySelector(".resumeChoices");
     const focused=group.contains(document.activeElement);
+    const recent=strip.querySelector(".recentListLink");
+    if(recent){
+      const restore=recent===document.activeElement;
+      if(narrowStrip.matches)strip.append(recent);
+      else strip.prepend(recent);
+      recent.querySelector("svg").replaceWith(room.icon(narrowStrip.matches?"history":"right"));
+      if(restore)recent.focus({preventScroll:true});
+    }
     if(narrowStrip.matches){
       const picker=element("details","","flyout resumePicker");
       const summary=element("summary");
@@ -564,7 +574,8 @@ const resumeDesk = (() => {
       group.replaceChildren(picker);
       for(const tab of choices.children){
         const kind=tab.dataset.resume;
-        const jump=element("button",shortLabel(kind),"resumeJump");
+        const jump=element("button","","resumeJump");
+        jump.append(room.icon(kind==="books"?"library":kind));
         jump.dataset.jump=kind;
         jump.setAttribute("aria-label","首页"+shortLabel(kind));
         jump.setAttribute("aria-controls","homeResume");
@@ -588,6 +599,8 @@ const resumeDesk = (() => {
   function mountStrip(){
     strip=element("div");
     strip.id="resumeStrip";
+    strip.setAttribute("role","group");
+    strip.setAttribute("aria-label","切换续读和续播及首页布局");
     const group=element("div","","resumeKinds");
     const choices=element("div","","resumeChoices");
     choices.setAttribute("role","group");
@@ -683,13 +696,13 @@ const resumeDesk = (() => {
         open.replaceChildren(element("span","最近使用"),room.icon("right"));
         open.setAttribute("aria-haspopup","dialog");
       }
-      if(play.hidden)slot.prepend(open);
+      if(play.hidden || (switching && !narrowStrip.matches))slot.prepend(open);
       else slot.append(open);
     }
     const recent=slot?.querySelector(".recentListLink");
     if(recent && recent.classList.contains("withClock")!==switching){
       recent.classList.toggle("withClock",switching);
-      recent.querySelector("svg").replaceWith(room.icon(switching?"history":"right"));
+      recent.querySelector("svg").replaceWith(room.icon(switching && narrowStrip.matches?"history":"right"));
     }
     play.dataset.rows=$("watchShelfCards").childElementCount;
   }

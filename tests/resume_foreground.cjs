@@ -6,13 +6,26 @@ async page => {
   await idle();
   if(!await id("homeResume").evaluate(n=>n.firstElementChild.id==="homeReading"))throw Error("reading not promoted");
   await page.setViewportSize({width:1280,height:820});
-  // The reading-first layout spans the full row, with playback below it.
-  // The two-column layout is used when a movie or audio leads.
+  // The leading row includes the current book and the other recent book.
+  // Both must precede the playback cards when the remote book becomes newer.
+  await page.waitForFunction(()=>document.querySelector("#homeReading > #otherReading button")?.offsetWidth>0);
   await id("watchShelf").locator(".mediaResume").first().waitFor();
-  const book=await id("lastReading").boundingBox(), videos=await id("watchShelf").boundingBox();
-  if(book.y+book.height>=videos.y || Math.abs(book.width-videos.width)>2 ||
-     Math.abs(book.x-videos.x)>2 || await id("watchShelf").locator(".spotlight").count())
-    throw Error("newer book did not regain the leading desktop row");
+  const ready=await page.evaluate(()=>{
+    const rect=s=>document.querySelector(s).getBoundingClientRect();
+    const row=rect("#homeReading"),other=rect("#otherReading"),book=rect("#lastReading");
+    const videos=rect("#watchShelf"),media=rect("#watchShelf .mediaResume");
+    const reachable=s=>{
+      const b=rect(s);
+      return document.querySelector(s).contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+    };
+    return book.width>other.width && book.right<other.left && Math.abs(book.top-other.top)<2 &&
+      Math.abs(book.left-row.left)<2 && Math.abs(other.right-row.right)<2 &&
+      row.bottom<=videos.top+1 && media.top>Math.max(book.bottom,other.bottom) &&
+      Math.abs(row.width-videos.width)<2 && Math.abs(row.x-videos.x)<2 &&
+      reachable("#lastReading .primary") && reachable("#otherReading button") &&
+      reachable("#watchShelf .mediaResume") && !document.querySelector("#watchShelf .spotlight");
+  });
+  if(!ready)throw Error("newer book did not regain the leading desktop row");
   await page.setViewportSize({width:360,height:740});
   const open=()=>id("home").getByRole("button",{name:"最近使用"}).click();
   const dialog=id("recentActivity");

@@ -70,7 +70,7 @@ body[data-panel=account] #status:not(:empty) { position:fixed; top:14px; right:4
 }
 #navigation svg { width:20px; height:20px; }
 #navigation button:hover,.offlineLinks a:hover,.flyout > div > :is(button,a):hover { background:var(--tint,#f2f6f4); }
-#navigation [aria-current=page] { background:var(--solid,var(--accent)); color:#fff; font-weight:650; }
+#navigation button[aria-current=page] { background:var(--solid,var(--accent)); color:#fff; font-weight:650; }
 #navigation #moreViews { display:none; }
 #extraViews button[data-view=sources], .offlineLinks { margin-top:17px; }
 #extraViews::before { content:""; order:1; margin:17px 12px; height:1px; background:var(--line); }

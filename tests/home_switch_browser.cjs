@@ -66,6 +66,33 @@ async page=>{
   await $("#filmWork").waitFor();await page.keyboard.press("Escape");await selected("videos");
   await click(".recentListLink");await $("#recentActivity").waitFor();await page.keyboard.press("Escape");
   check(await $(".recentListLink").evaluate(b=>b===document.activeElement),"history did not return focus");
+  // Moving the history link between the cover and the desktop heading
+  // must keep both keyboard focus and the chosen work.
+  for(const width of [1120,390]){
+    await page.setViewportSize({width,height:844});
+    await page.waitForFunction(()=>matchMedia("(max-width:720px)").matches===
+      !!document.querySelector(".resumePicker"));
+    check(await $(".recentListLink").evaluate(b=>document.activeElement===b &&
+      (innerWidth>720?b===b.parentElement.firstElementChild:b===b.parentElement.lastElementChild)),
+      "history lost focus or order at "+width);
+    await selected("videos");
+    if(width>900){
+      const current=$('#navigation [data-view="shelf"][aria-current="page"]');
+      for(const scheme of ["dark","light"]){
+        await page.emulateMedia({colorScheme:scheme});
+        await current.hover();
+        check(await current.evaluate(n=>{
+          const style=getComputedStyle(n);
+          const light=css=>css.match(/\d+/g).slice(0,3).reduce((sum,channel,i)=>{
+            const v=channel/255;
+            return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+          },0);
+          const fg=light(style.color),bg=light(style.backgroundColor);
+          return n.matches(":hover") && (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)>=4.5;
+        }),"current page unreadable on hover in "+scheme);
+      }
+    }
+  }
   for(const [width,height] of [[320,568],[380,710],[568,320],[844,390],[1120,800],[390,844]]){
     await page.setViewportSize({width,height});
     if(width<=720){

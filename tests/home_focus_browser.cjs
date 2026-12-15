@@ -21,6 +21,46 @@ async page=>{
     await click(".resumeLayout summary");
     await click('.resumeLayout [data-mode="'+name+'"]');
   };
+  // The switcher sits over the cover on tall phones. Check the click
+  // targets beneath it as well, including the tighter second-book layout.
+  const checkCard=async(width,kind)=>{
+    const issue=await page.evaluate(kind=>{
+      const strip=document.getElementById("resumeStrip");
+      const panel=document.querySelector(kind==="books"?"#lastReading":".spotlight");
+      const top=strip.getBoundingClientRect(), frame=panel.getBoundingClientRect();
+      if(Math.abs(top.top-frame.top)>1 || Math.abs(top.left-frame.left)>1 ||
+          Math.abs(top.right-frame.right)>1)return "picker outside hero";
+      const active=document.querySelector('#navigation [aria-current="page"]');
+      if(active?.dataset.view!=="shelf")return "page changed";
+      for(const icon of strip.querySelectorAll(".resumeJump:not([hidden])")){
+        const work=document.getElementById(icon.getAttribute("aria-describedby"));
+        if(!icon.querySelector("svg path") || !icon.getAttribute("aria-label") ||
+           !work?.textContent || !icon.title.includes(work.textContent))return "unnamed shortcut";
+      }
+      for(const n of panel.querySelectorAll(".readingSwitch button,.homeSeriesTitle,.mediaInfo,.resumeAction,.resumeChoice,.mediaArt:not(.homePoster)")){
+        if(!n.offsetWidth)continue;
+        const r=n.getBoundingClientRect();
+        if(r.top<top.bottom-1 || r.bottom>frame.bottom+1)return n.className+" overlaps picker or clipped";
+        if(n.matches("button") && !n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))
+          return "cannot tap "+n.className;
+      }
+    },kind);
+    check(!issue,width+" "+kind+" "+issue);
+  };
+  for(const [width,height] of [[320,568],[390,844],[610,830]]){
+    await size(width,height);
+    for(const kind of ["books","videos","headset","music"]){
+      await click('[data-jump="'+kind+'"]');
+      await checkCard(width,kind);
+      if(kind==="books"){
+        const name=await find("#lastReading h2").innerText();
+        await click('.readingSwitch [data-direction="right"]');
+        check(await find("#lastReading h2").innerText()!==name,"next book did not change");
+        await checkCard(width,kind);
+        await click('.readingSwitch [data-direction="left"]');
+      }
+    }
+  }
   for(const width of [320,360,375,376,390,430,446,500,620,719,721,760,960,1280]){
     await size(width);
     for(const menu of ["shelfOptions","bookActions"]){
@@ -59,6 +99,7 @@ async page=>{
       const expected=kind==="books"?"#lastReading":'.mediaResume[data-kind="'+kind+'"]';
       check(await main.locator(":is(#lastReading,.mediaResume):visible").count()===1 &&
         await main.locator(expected).isVisible(),"wrong focus "+width+" "+kind);
+      if(width<=720)await checkCard(width,kind);
       check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"scroll "+width);
     }
   }
