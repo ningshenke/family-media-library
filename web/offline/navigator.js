@@ -175,6 +175,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     const forward=scrollY>lastY;
     lastY=scrollY;
     if(!manual)return;
+    textTools.closeExtra();
     scheduleScrollSave();
     flow.advance(forward);
   },{passive:true});
@@ -1143,7 +1144,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const jump=el("openProgress");
     jump.firstElementChild.textContent=label;
     jump.firstElementChild.dataset.range=partial ? "下载" : "全书";
-    jump.querySelector("strong").textContent=title;
+    jump.querySelector("strong").textContent=title.replace(/\s+/gu," ");
     jump.querySelector("small").textContent=span ? location.lastElementChild.textContent : partial ? "下载范围" : "全书进度";
     jump.title=title+" · "+(partial?"下载范围 ":"全书 ")+label+" · 点击跳转";
     jump.setAttribute("aria-description",title+" · 调整阅读进度");

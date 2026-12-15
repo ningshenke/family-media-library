@@ -64,6 +64,7 @@ async page=>{
   await deep.locator(".volumeName").click();await idle();
   await $("#text").waitFor({timeout:6000});
   check((await $("#text").innerText()).includes(name) && (await $("#back").innerText()).includes("书架"),"wrong book");
+  if(await $("#nextScreen").isHidden())await click("#moreReading");
   await click("#nextScreen");
   await click("#back");await checkShelf(24);
   const after=await deep.boundingBox();

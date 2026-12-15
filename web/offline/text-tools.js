@@ -19,6 +19,7 @@ const textTools=(()=>{
     list:"M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11",
     edit:"M3 6h9M3 12h6M3 18h4m10-10 3 3m-1-5 3 3-10 10-4 1 1-4Z",
     tools:"M3 6h6m4 0h8M3 18h10m4 0h4M9 4h4v4H9Zm4 12h4v4h-4Z",
+    up:"M5 15l7-7 7 7",
     close:"M6 6l12 12M6 18 18 6"
   };
   const svg=key=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
@@ -195,12 +196,58 @@ const textTools=(()=>{
       }).finally(()=>{speech.inert=false;});
     }
   };
+  // Compact reading keeps the way back and the current chapter at hand.
+  // Reuse the same commands and measured screen boundary on both surfaces.
+  const more=document.createElement("button");
+  more.id="moreReading";
+  more.type="button";
+  more.setAttribute("aria-controls","readingExtras previousScreen nextScreen");
+  more.innerHTML=svg("up")+"<span></span>";
+  const extra=document.createElement("div");
+  extra.id="readingExtras";
+  const narrow=matchMedia("(max-width:609.98px), (max-width:72.499rem) and (min-height:461px)");
+  function expand(open){
+    const dock=el("readingDock");
+    const focused=document.activeElement;
+    dock.classList.toggle("moreOpen",open);
+    more.setAttribute("aria-expanded",String(open));
+    more.querySelector("span").textContent=open?"收起":"更多";
+    more.title=open?"收起快捷栏":"更多阅读操作";
+    more.setAttribute("aria-label",more.title);
+    if(!open && (extra.contains(focused) || focused?.matches("#previousScreen,#nextScreen")) &&
+       more.offsetHeight)more.focus({preventScroll:true});
+  }
+  function compact(){
+    if(!mounted)return;
+    el("readingDock").classList.toggle("compactReading",narrow.matches);
+    expand(false);
+  }
+  function toggleExtra(){
+    if(!mounted || !more.offsetHeight)return false;
+    expand(more.getAttribute("aria-expanded")!=="true");
+    return true;
+  }
+  function closeExtra(){
+    if(!mounted || more.getAttribute("aria-expanded")!=="true")return false;
+    expand(false);
+    return true;
+  }
+  more.onclick=toggleExtra;
+  narrow.addEventListener("change",compact);
+  const monitor=new MutationObserver(()=>{
+    if(!el("findJumps").hidden || !el("screenClock").hidden)closeExtra();
+  });
   function setShortcuts(dock){
     dock.prepend(shortcuts);
     move(el("back"),shortcuts);
-    move(el(offline?"title":"readBook"),shortcuts);
-    shortcuts.append(quickSearch,quickSpeech);
-    move(el("enterReadingFocus"),shortcuts);
+    shortcuts.append(extra);
+    move(el(offline?"title":"readBook"),extra);
+    extra.append(quickSearch,quickSpeech);
+    move(el("enterReadingFocus"),extra);
+    dock.append(more);
+    compact();
+    for(const id of ["findJumps","screenClock"])
+      monitor.observe(el(id),{attributes:true,attributeFilter:["hidden"]});
   }
   // WebView can report its offline voices after the surface was mounted.
   function speechAvailability(){quickSpeech.hidden=!speech || speech.hidden;}
@@ -254,6 +301,9 @@ const textTools=(()=>{
     mounted=false;
     el("toolTitle").textContent="阅读工具";
     while(undo.length)undo.pop()();
+    monitor.disconnect();
+    more.remove();
+    el("readingDock").classList.remove("compactReading","moreOpen");
     shortcuts.remove();
     actions.replaceChildren();
     cancelAnimationFrame(frame);
@@ -384,5 +434,5 @@ const textTools=(()=>{
   // Back button also restores the speech controls to the reading surface.
   for(const id of ["openEdition","speechStart","speechSelection","speechBackground","downloadSpeak","pin"])
     el(id)?.addEventListener("click",()=>{if(mounted)toggle(false);},true);
-  return {mount,reset,toggle,search,notify,bindSelection,linkNote,styleEditor,active:()=>mounted,close:()=>toggle(false)};
+  return {mount,reset,toggle,toggleExtra,closeExtra,search,notify,bindSelection,linkNote,styleEditor,active:()=>mounted,close:()=>toggle(false)};
 })();

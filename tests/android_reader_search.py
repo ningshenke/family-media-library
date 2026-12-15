@@ -31,6 +31,17 @@ def exercise(root, args):
         def shortcut(title):
             tap_matching(lambda n: title in (n.get("text") or n.get("content-desc") or ""), title)
 
+        def has(label):
+            return any(label in (n.get("text") or n.get("content-desc") or "") for n in controls(adb))
+
+        wait_for(lambda: has("更多阅读操作"), "one row by default")
+        assert not has("朗读设置")
+        width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+        adb("shell", "input", "tap", str(width // 2), str(height // 2))
+        wait_for(lambda: has("收起快捷栏"), "centre tap shows shortcuts")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: has("更多阅读操作"), "system back folds shortcuts without leaving the book")
+        shortcut("更多阅读操作")
         shortcut("朗读设置")
         wait_for(lambda: any("语速" in n.get("text", "") for n in controls(adb)), "voice settings")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")

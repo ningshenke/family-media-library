@@ -13,7 +13,7 @@ async page=>{
     await $("#name").fill(name);
     await $("#password").fill(FIXTURE_PASSWORD);
     await click("#enter");
-    await click($("#books .book,#lastReading").getByRole("button",{name:/^(继续)?阅读$/}).first());
+    await click($("#books .volumeName:visible, #lastReading .primary:visible").first());
     await $("#text").waitFor({timeout:5000});
     await click("#openTypeset");
     await wait(()=>readingPresets.snapshot().ready);
@@ -52,6 +52,7 @@ async page=>{
     await page.setViewportSize({width:320,height:568});
     await login("馆员");
     await click("#closeTypeset");
+    await click("#moreReading");
     await click("#nextScreen");
     const anchor=()=>page.evaluate(async()=>{
       const {revision,page,offset}=await api("/books/"+reading.book.id);

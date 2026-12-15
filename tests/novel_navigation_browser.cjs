@@ -52,6 +52,13 @@ async page=>{
   await filter.press("Enter");await $("#readingSheet").waitFor({state:"hidden"});await idle();
   const chapter=await checkpoint();
   check(chapter.page===242 && chapter.offset===0 && (await $("#text").innerText()).includes("月下归舟"),"jump by ordinal");
+  check(await $("#openProgress").evaluate(b=>b.scrollWidth<=b.clientWidth+1 &&
+    document.getElementById("undoJump").offsetWidth>=40 && document.getElementById("readingDock").offsetHeight<=58),
+    "percent overflows beside the undo button");
+  await click("#moreReading");
+  check(await $("#readingDock").evaluate(b=>b.offsetHeight<=112 && b.scrollWidth<=b.clientWidth+1),
+    "narrow turn controls wrap beside undo");
+  await click("#moreReading");
   await click("#openProgress");
   const initial=await $(".journeyValue").textContent();
   check(await range.inputValue()==="0" && await $(".journeyRemaining").isVisible(),"chapter start");

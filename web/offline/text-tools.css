@@ -457,7 +457,7 @@ html[data-reading-focus] #readingShortcuts,
   html[data-reading-theme]:not([data-reading-focus]) #reader #speechTransport.speechFloating {
     bottom:calc(114px + env(safe-area-inset-bottom));
   }
-  html[data-reading-theme]:not([data-reading-focus]) #readingDock:has(#findJumps:not([hidden])) #readingShortcuts {
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock:not(.compactReading):has(#findJumps:not([hidden])) #readingShortcuts {
     display:none;
   }
 }
@@ -500,6 +500,98 @@ html[data-reading-focus] #readingShortcuts,
   }
   html:not([data-reading-focus]) #readingDock #openProgress small { display:none; }
   html:not([data-reading-focus]) #readingDock #openProgress span { grid-area:2/1; font-size:12px; }
+}
+/* One persistent row on handsets. Title, voice and screen controls only
+   take space on request. The article keeps its line when this panel opens. */
+#readingDock #moreReading { display:none; }
+#readingExtras { display:contents; }
+html[data-reading-theme]:not([data-reading-focus]) #readingDock.compactReading {
+  --side:clamp(44px,11.5vw,60px);
+  --buttons:var(--side) var(--side) minmax(0,1fr);
+  --tail:var(--side) var(--side) var(--side);
+  grid-template-columns:var(--buttons) var(--tail);
+  gap:0; padding-inline:clamp(2px,1.3vw,12px);
+}
+html[data-reading-theme]:not([data-reading-focus]) #readingDock.compactReading:has(#undoJump:not([hidden])) {
+  grid-template-columns:var(--buttons) var(--side) var(--tail);
+}
+html[data-reading-theme]:not([data-reading-focus]) #readingDock.compactReading:has(#findJumps:not([hidden])) {
+  --tail:var(--side) var(--side);
+}
+html[data-reading-theme]:not([data-reading-focus]) #readingDock.compactReading #readingShortcuts {
+  display:contents;
+}
+html:not([data-reading-focus]) #readingDock.compactReading :is(#previousScreen,#nextScreen,#readingExtras) {
+  display:none;
+}
+html:not([data-reading-focus]) #readingDock.compactReading.moreOpen :is(#previousScreen,#nextScreen,#readingExtras) {
+  display:flex; order:-2; min-height:48px; color:var(--accent); margin-bottom:4px;
+}
+html:not([data-reading-focus]) #readingDock.compactReading #readingExtras {
+  grid-column:2/-2; grid-row:1; align-items:center; min-width:0;
+  border-bottom:1px solid var(--rule);
+}
+#readingDock.compactReading.moreOpen #previousScreen { grid-area:1/1; }
+#readingDock.compactReading.moreOpen #nextScreen { grid-area:1/-2; }
+html:not([data-reading-focus]) #readingDock.compactReading #readingExtras :is(#title,#readBook) {
+  text-align:left; font-size:15px; margin:0 5px;
+}
+html:not([data-reading-focus]) #readingDock.compactReading #readingExtras button {
+  padding:2px 6px; font-size:13px; min-height:44px;
+}
+html:not([data-reading-focus]) #readingDock.compactReading #readingShortcuts #back {
+  position:relative; padding:0; font-size:0; gap:0; justify-self:stretch; min-width:0;
+}
+#readingDock.compactReading #back::before {
+  content:""; width:11px; height:11px; border:solid currentColor; border-width:0 0 2px 2px;
+  transform:translateX(-2px) rotate(45deg);
+}
+#readingDock.compactReading #back::after {
+  content:""; position:absolute; width:17px; height:2px; border-radius:1px; background:currentColor;
+}
+html:not([data-reading-focus]) #readingDock.compactReading:not(:has(#findJumps:not([hidden]))) #moreReading,
+html:not([data-reading-focus]) #readingDock.compactReading :is(#openChapters,#openTypeset,#toggleTools) {
+  display:flex; flex-direction:column; gap:2px; padding:2px 0;
+  font:500 12px/16px var(--book-sans); color:var(--ink);
+}
+html:not([data-reading-focus]) #readingDock.compactReading :is(#openChapters,#openTypeset,#toggleTools,#moreReading) svg {
+  display:block; width:19px; height:19px;
+}
+#readingDock.compactReading #moreReading[aria-expanded=true] svg { transform:rotate(180deg); }
+html:not([data-reading-focus]) #readingDock.compactReading.moreOpen #moreReading[aria-expanded] {
+  color:var(--accent); background:var(--tint);
+}
+html:not([data-reading-focus]) #readingDock.compactReading #openProgress {
+  padding-inline:4px; background:transparent; border-radius:8px;
+}
+html:not([data-reading-focus]) #readingDock.compactReading #openProgress:hover { background:var(--tint); }
+html:not([data-reading-focus]) #readingDock.compactReading #openProgress strong {
+  color:var(--ink); font-weight:600; font-size:clamp(13px,3.35vw,15px);
+}
+html:not([data-reading-focus]) #readingDock.compactReading #openProgress span::after { display:none; }
+html:not([data-reading-focus]) #readingDock.compactReading #openProgress span { font-weight:500; }
+html:not([data-reading-focus]) #readingDock.compactReading #openProgress span::before { content:attr(data-range) " "; }
+html:not([data-reading-focus]) #readingDock.compactReading #screenClock { font-size:12px; padding-inline:0; gap:3px; }
+html:not([data-reading-focus]) #readingDock.compactReading button:focus-visible {
+  outline:2px solid var(--accent); outline-offset:-2px;
+}
+html[data-reading-theme]:not([data-reading-focus]):has(#readingDock.compactReading:not(.moreOpen) #findJumps[hidden])
+  :is(#readingNotice,#reader #speechTransport.speechFloating) { bottom:calc(65px + env(safe-area-inset-bottom)); }
+@media(max-width:380px) {
+  #readingDock.compactReading #openProgress strong { font-size:13px; }
+  html:not([data-reading-focus]) #readingDock.compactReading #openProgress { padding-inline:2px; }
+  html:not([data-reading-focus]) #readingDock.compactReading #screenClock svg { display:none; }
+  html:not([data-reading-focus]) #readingDock.compactReading:has(#undoJump:not([hidden])) #screenClock { flex-direction:column; }
+}
+
+@media(max-width:350px) {
+  /* Leave room for a two-digit percentage and the jump-back action. */
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock.compactReading:has(#undoJump:not([hidden])) {
+    --side:41px;
+  }
+  html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious).leadLine::first-line {
+    font-size:1.1em;
+  }
 }
 #readerActions.voiceSettings .actionLinks,
 #readerActions.voiceSettings .toolRow:not(:has(:is(#speechTools,#downloadSpeech))),

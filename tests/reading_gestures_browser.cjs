@@ -20,7 +20,17 @@ async page=>{
       await el("text").waitFor();await idle();
     }
     await open("渡口");
-    await tap(195,375);await el("readingSheet").waitFor();
+    const location=()=>page.evaluate(()=>[scrollY,reading.page,reading.offset].join());
+    const at=await location();
+    const row=()=>el("moreReading").getAttribute("aria-expanded");
+    await tap(195,375);await el("searchInBook").waitFor({timeout:3000});
+    if(await row()!=="true" || await location()!==at)throw Error("Centre tap moved text");
+    await tap(195,375);await el("searchInBook").waitFor({state:"hidden",timeout:3000});
+    if(await row()!=="false" || await location()!==at)throw Error("Second tap moved text");
+    await tap(195,375);await tap(195,375);await page.waitForTimeout(460);
+    if(await row()!=="false" || await location()!==at)throw Error("Double tap toggled the toolbar");
+    await page.evaluate(()=>getSelection()?.removeAllRanges());
+    await el("moreReading").click();await el("openTypeset").click();await el("readingSheet").waitFor();
     if(!await el("typesetPane").isVisible())throw Error("Missing typesetting controls");
     await el("closeTypeset").click();
     await el("enterReadingFocus").click();

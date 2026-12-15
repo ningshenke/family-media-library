@@ -108,6 +108,7 @@ async page=>{
   }
   await page.setViewportSize({width:360,height:650});
   await click("#closeTypeset");
+  await click("#moreReading");
   const [,last]=await visible();
   await click("#nextScreen");
   const [start,end]=await visible();
@@ -187,6 +188,7 @@ async page=>{
       parseFloat(getComputedStyle(document.querySelector("#text")).letterSpacing)===2 &&
       document.querySelector("#text .paraIndent").getBoundingClientRect().width>=39),"layout not restored offline");
     await checkLargeType(true);
+    await click("#moreReading");
     await click("#nextScreen");
     check(await page.evaluate(async()=>{
       const p=await one("positions",owner,current.id);

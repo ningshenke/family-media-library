@@ -41,6 +41,16 @@ def exercise(root, args):
 
     enter_room(adb, origin, offline=True)
     tap("打开《山海夜航》")
+    wait_for(lambda: visible("目录"), "local compact toolbar")
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+    def shortcuts():
+        return any("收起快捷栏" in (n.get("text") or n.get("content-desc") or "") for n in controls(adb))
+
+    assert not shortcuts()
+    adb("shell", "input", "tap", str(width // 2), str(height // 2))
+    wait_for(shortcuts, "offline shortcuts")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: not shortcuts() and visible("目录"), "back to compact offline reader")
     tap("工具")
     wait_for(lambda: visible("阅读工具"), "local reading tools")
     tap("离线朗读")
@@ -52,7 +62,6 @@ def exercise(root, args):
     tap("滚动连读")
     tap("左手")
     tap("专注阅读")
-    width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
     adb("shell", "input", "tap", str(width // 7), str(height // 2))
     time.sleep(.8)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")

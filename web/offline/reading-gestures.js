@@ -95,13 +95,14 @@ const readingGestures = (() => {
       reveal();
       exitButton()?.focus({preventScroll:true});
     } else if (previous && align) {
-      byId(previous==="edition"?"enterEditionFocus":"enterReadingFocus")?.focus({preventScroll:true});
+      const anchor=byId(previous==="edition"?"enterEditionFocus":"enterReadingFocus");
+      (anchor?.offsetHeight ? anchor : byId("moreReading"))?.focus({preventScroll:true});
     }
   }
   function back() {
     if (otherDialog()) return false;
     if (typeof comicPage!=="undefined" && comicPage.back()) return true;
-    if (!mode()) return false;
+    if (!mode()) return textTools.closeExtra();
     setFocus(undefined);
     return true;
   }
@@ -191,14 +192,25 @@ const readingGestures = (() => {
         if(dir)step(dir);
         else if(text && focused)toggleTools();
         else if(focused)reveal();
-        else byId("openTypeset").click();
+        else if(!textTools.toggleExtra() && byId("findJumps").hidden)byId("openTypeset").click();
       },320);
     },{passive:false});
     if(clickCenter)surface.addEventListener("click",e=>{
-      if(!comicPdf(surface) && mode() && active() && !e.target.closest?.("[data-reading-note]") && !targetBlocked(e.target) && !selected() &&
+      if(!comicPdf(surface) && active() && !e.target.closest?.("[data-reading-note]") && !targetBlocked(e.target) && !selected() &&
           !e.sourceCapabilities?.firesTouchEvents && e.pointerType!=="touch" && performance.now()-lastTouch>500) {
-        if(prose && root.dataset.readingTheme)toggleTools();
-        else reveal();
+        if(prose && root.dataset.readingTheme){
+          if(mode())toggleTools();
+          else if(e.detail===1){
+            const box=surface.getBoundingClientRect(),x=(e.clientX-box.left)/box.width;
+            if(x>=.28 && x<=.72){
+              const first=surface.firstChild;
+              win.clearTimeout(timer);
+              timer=win.setTimeout(()=>{
+                if(active() && !selected() && !mode() && first===surface.firstChild)textTools.toggleExtra();
+              },320);
+            }
+          }else win.clearTimeout(timer);
+        }else if(mode())reveal();
       }
     });
   }

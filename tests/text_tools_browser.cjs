@@ -38,7 +38,7 @@ async page=>{
   async function checkTools(local){
     check(!await id("toc").isVisible() && await id("openChapters").isVisible(),"duplicate contents");
     check((await position())[1]<120,"tools before text");
-    await press("nextScreen");
+    await press("moreReading");await press("nextScreen");
     for(const [width,height] of [[390,844],[320,568],[740,360],[1160,720]]){
       await page.setViewportSize({width,height});
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -46,7 +46,7 @@ async page=>{
       await open();
       check(await id("undoJump").isHidden(),"ordinary screen turn created a jump");
       check(await id("readerActions").evaluate(el=>el.open && el.scrollWidth<=el.clientWidth+1 &&
-        Array.from(document.querySelectorAll("#readingDock > button:not([hidden])")).every(b=>{
+        Array.from(document.querySelectorAll("#readingDock > button:not([hidden])")).filter(b=>b.offsetHeight).every(b=>{
           const r=b.getBoundingClientRect();
           return r.width>=42 && r.left>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1;
         })),"tools overflow "+width);

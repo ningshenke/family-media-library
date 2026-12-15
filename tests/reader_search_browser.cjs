@@ -66,6 +66,14 @@ async page=>{
     await page.waitForFunction(()=>document.querySelector("#showMatches span").textContent==="200 / 300");
     const hit=await stored(local);
     check(!same(initial,hit) && await $("#findJumps").isVisible(),prefix+"select");
+    await page.setViewportSize({width:320,height:568});await visibleMark();
+    check(await page.evaluate(()=>{
+      const rect=id=>document.getElementById(id).getBoundingClientRect();
+      const row=rect("back");
+      return row.width>=40 && row.height>=40 && rect("openProgress").width>95 &&
+        rect("findJumps").bottom<=row.top+1 && rect("readingDock").height<=112 &&
+        ["openChapters","openProgress","openTypeset","toggleTools"].every(id=>rect(id).top===row.top);
+    }),prefix+"compact search moved the return control");
     await click("#nextMatch");await visibleMark();
     check(!same(hit,await stored(local)),prefix+"boundary");
     await click("#prevMatch");
