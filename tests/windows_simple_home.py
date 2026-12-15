@@ -32,7 +32,20 @@ def exercise(root, host):
             result = run(Path(__file__).with_name("simple_home_browser.cjs"))
             assert "simpleOK" in result.split("### Ran Playwright code")[0]
         assert state() == before
-        print("PASS two rows, rotation, upload menu, folded shortcuts, style persistence and member isolation")
+        print("PASS two rows, rotation, upload menu, folded shortcuts, style persistence and member isolation", flush=True)
+
+        for title in ("青鸟", "星河长明", "夜航手札", "冬日来信"):
+            client.call("/books/" + ids[title] + "/progress", "PUT", dict(page=1, offset=3, revision=0))
+        layout = client.call("/me/home-layout")
+        layout["layout"]["pinned"] = ["books/" + group[7]["book"], "books/" + ids["青鸟"]]
+        layout["layout"]["hidden"] = ["books/" + ids["冬日来信"]]
+        client.call("/me/home-layout", "PUT", layout)
+        before = state()
+        with browser_session(guest.base, root, login["password"]) as run:
+            result = run(Path(__file__).with_name("home_companions.cjs"))
+            assert "companionsOK" in result.split("### Ran Playwright code")[0]
+        assert state() == before
+        print("PASS pinned and hidden reading shortcuts, ordered full shelf and original member positions")
 
 
 if __name__ == "__main__":

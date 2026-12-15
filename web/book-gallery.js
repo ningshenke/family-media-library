@@ -495,10 +495,13 @@ const bookGallery=(()=>{
     visibility();
     layoutShelf(true);
   }
+  function readingKeys(){
+    return new Set([...$("homeReading").querySelectorAll("#otherReading button:not([hidden])")].map(item=>item.readingKey));
+  }
   function syncFeature(){
     const lead=!$("homeResume").classList.contains("mediaFirst");
-    if(preview && $("books").childElementCount && $("collection").matches(".simpleHome,.deskHome") && preview.lead!==lead)
-      layoutShelf(true);
+    if(preview && $("books").childElementCount && $("collection").matches(".simpleHome,.deskHome") &&
+       (preview.lead!==lead || preview.others!==readingKeys().size))layoutShelf(true);
   }
   function turnShelf(direction){
     if(!preview || expanded || $("shelfPages").hidden || $("bookPanel").open)return;
@@ -527,15 +530,24 @@ const bookGallery=(()=>{
     const {nodes,last}=preview;
     const simple=$("collection").classList.contains("simpleHome");
     const size=simple ? limit*2 : limit;
-    // Only omit a featured work from the short preview. Do not match by
-    // title, conflate shared files or change the ordered full shelf.
+    // Keep the full shelf in the member's original order. In the preview,
+    // give works without their own shortcut first choice of the available
+    // space. They still appear in the same order relative to each other.
     const lead=!$("homeResume").classList.contains("mediaFirst");
-    if(preview.simple!==simple || preview.wide!==wide || preview.lead!==lead){
+    const keys=readingKeys();
+    if(preview.simple!==simple || preview.wide!==wide || preview.lead!==lead || preview.others!==keys.size){
       preview.wide=wide;
       preview.simple=simple;
       preview.lead=lead;
+      preview.others=keys.size;
       preview.items=(simple || wide) && lead && last && !last.solo ? preview.works.filter(w=>
         w.group ? w.group!==last.group || !last.issue : w.book.id!==last.id) : preview.works;
+      if(keys.size && preview.items!==preview.works){
+        const fresh=[],alsoReading=[];
+        for(const work of preview.items)
+          (keys.has(work.group || work.book.id) ? alsoReading : fresh).push(work);
+        preview.items=fresh.concat(alsoReading);
+      }
     }
     const works=preview.items;
     preview.limit=size;
@@ -560,8 +572,15 @@ const bookGallery=(()=>{
       if(!card){
         card=tile(work,false,false);
         nodes.set(work,card);
+      }
+      // Reused tiles can change order when switching from preview to the
+      // complete shelf. Moving only new nodes would leave old tiles behind.
+      if(card!==before){
+        const focus=card.contains(document.activeElement)?document.activeElement:null;
         grid.insertBefore(card,before);
-      }else before=card.nextElementSibling;
+        focus?.focus({preventScroll:true});
+      }
+      before=card.nextElementSibling;
     }
     $("shelfFoot").hidden=toggle.hidden=pages<2 && !expanded;
     const paging=pages>1 && !expanded;

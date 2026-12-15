@@ -52,7 +52,18 @@ def exercise(root, args):
         wait_for(lambda: any("灯下客。晚风" in n.get("text", "") for n in controls(adb)), "middle novel")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: find("继续阅读"), "home")
-        print("PASS tap resumes selected novel and system Back restores home")
+        print("PASS tap resumes selected novel and system Back restores home", flush=True)
+        def shortcut():
+            return next((n.get("bounds") for n in controls(adb)
+                         if n.get("text", "").startswith("继续阅读《春山》")), None)
+
+        left, top, right, bottom = map(int, re.findall(r"\d+", wait_for(shortcut, "second reading shortcut")))
+        assert bottom > top and right > left
+        adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+        wait_for(lambda: any("春山。晚风" in n.get("text", "") for n in controls(adb)), "one tap opens companion")
+        saved = client.call(paths["春山"])
+        assert (saved["page"], saved["offset"]) == (0, 14)
+        print("PASS direct reading shortcut opened the correct saved page and offset", flush=True)
 
 
 if __name__ == "__main__":

@@ -581,3 +581,81 @@ body:has(#homeEditor[open]) { overflow:hidden; }
 #collection.deskHome #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries) .primary { height:48px; padding-inline:24px; font-size:16px; }
 #collection.deskHome #homeResume:not(.mediaFirst) #lastReading:has(.currentIssue)+#homeIssues.mixedIssues:not(.showShortcuts) { display:none; }
 #collection.deskHome #home #homeResume:not(.mediaFirst) #lastReading:not(.soloSeries):has(+ #homeIssues:not([hidden],.mixedIssues),+ #homeIssues.showShortcuts) { border-radius:19px 19px 0 0; }
+
+/* Continue reading from the front page without paging the bookshelf. */
+#home #otherReading .readAmount { display:none; }
+#home #homeReading > #otherReading {
+  margin:0; min-width:0; gap:0; align-self:stretch;
+}
+#home #homeReading > #otherReading button {
+  grid-template-columns:auto minmax(0,1fr) auto;
+  min-width:0; gap:14px; padding:8px; border-radius:10px;
+}
+#home #homeReading > #otherReading .previousCopy { gap:4px; }
+#home #homeReading > #otherReading .previousCopy strong { font-size:16px; }
+#home #homeReading > #otherReading button > svg { display:none; }
+#home #homeReading > #otherReading .readAmount {
+  display:block; font-size:13px; color:var(--accent); font-weight:600; align-self:center;
+}
+#home #homeReading > #otherReading .currentChapter:not([hidden]) + span { display:none; }
+#home #homeReading > #otherReading .currentChapter { color:var(--muted); }
+#home #homeReading > #otherReading progress { width:100%; margin-top:3px; height:4px; }
+#home #homeReading > #otherReading .jacket { width:50px; height:70px; }
+#collection.deskHome #homeReading:has(> #otherReading:not([hidden])) {
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(272px,30%,380px);
+  column-gap:clamp(18px,2vw,36px); align-items:stretch;
+}
+#collection.deskHome #homeReading > #otherReading {
+  grid-area:1/2; grid-template-columns:minmax(0,1fr); grid-template-rows:auto;
+  grid-auto-rows:1fr;
+}
+#collection.deskHome #homeReading > #otherReading h2 { margin:2px 8px 6px; }
+#collection.deskHome #homeReading > #otherReading button:not([hidden]) + button:not([hidden]) {
+  border-top:1px solid var(--line); border-top-left-radius:0; border-top-right-radius:0;
+}
+#collection.deskHome #homeReading > #otherReading:not(:has(button:not([hidden]) ~ button:not([hidden]))) .jacket {
+  width:clamp(75px,7vw,98px); height:auto; aspect-ratio:5/7;
+}
+#collection.deskHome #homeReading:has(> #otherReading:not([hidden])) #homeIssues { grid-area:2/1/3/-1; }
+#collection.deskHome #home #homeReading:has(> #otherReading:not([hidden])) #lastReading {
+  min-width:0; padding:24px clamp(22px,2.4vw,42px); gap:9px; min-height:286px;
+  background-position:center,center,65% center;
+}
+#collection.deskHome #homeReading:has(> #otherReading:not([hidden])) #lastReading:not(.soloSeries) .readingSwitch {
+  top:22px; right:22px; bottom:auto;
+}
+#collection.deskHome #homeReading:has(> #otherReading:not([hidden])) #lastReading:not(.soloSeries) .recentHead { min-height:44px; }
+#collection.deskHome #homeReading:has(> #otherReading:not([hidden])) #lastReading:not(.soloSeries) h2 {
+  font-size:clamp(30px,2.8vw,43px); max-width:94%;
+}
+#collection.deskHome #homeReading:has(> #otherReading:not([hidden])) #lastReading:not(.soloSeries) .readingPosition {
+  width:100%; gap:4px 12px;
+}
+#collection.deskHome #homeReading:has(> #otherReading:not([hidden])) #lastReading:not(.soloSeries) .homeProgress { width:180px; }
+#collection.simpleHome #home #homeReading > #otherReading {
+  grid-template-columns:repeat(auto-fit,minmax(min(45%,200px),1fr)); gap:6px; margin:4px 0 0;
+}
+#collection.simpleHome #homeReading > #otherReading h2,
+#collection.simpleHome #home #homeReading > #otherReading :is(.readAmount,progress) { display:none; }
+#collection.simpleHome #home #homeReading > #otherReading button {
+  min-height:54px; grid-template-columns:auto minmax(0,1fr); gap:9px; padding:5px 2px;
+}
+#collection.simpleHome #home #homeReading > #otherReading .jacket { width:32px; height:44px; }
+#collection.simpleHome #home #homeReading > #otherReading .previousCopy { gap:1px; }
+#collection.simpleHome #home #homeReading > #otherReading .previousCopy strong { font-size:14px; }
+#collection.simpleHome #home #homeReading > #otherReading .previousCopy span { font-size:12px; }
+#collection.simpleHome #home #homeReading:has(> #otherReading:not([hidden])) #lastReading:not(.soloSeries) {
+  padding:6px 17px 13px; margin-bottom:3px; gap:0;
+}
+#collection.simpleHome #home #homeReading:has(> #otherReading:not([hidden])) #lastReading .bookFoot { margin-top:3px; }
+#collection.simpleHome.previewShelf:has(#homeReading > #otherReading:not([hidden])) #books.shelfGallery .galleryTile .jacket { aspect-ratio:5/6; }
+
+#collection.simpleHome #homeReading > #otherReading .spineTitle { display:none; }
+#collection.simpleHome #homeReading > #otherReading .bookLandscape { height:80%; }
+#collection.simpleHome #homeReading:has(> #otherReading:not([hidden])) #lastReading:not(.readingSeries) .readingPosition {
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:0 12px; align-items:center;
+}
+#collection.simpleHome #homeReading:has(> #otherReading:not([hidden])) #lastReading .currentChapter { grid-column:1/-1; }
+#collection.simpleHome #homeReading:has(> #otherReading:not([hidden])) #lastReading:not(.readingSeries) .homeProgress {
+  margin:0; width:100%;
+}

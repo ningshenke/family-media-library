@@ -7,6 +7,12 @@ async page=>{
   page.on("pageerror",e=>errors.push(e.message));
   const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   const click=async b=>{await idle();await b.click({timeout:4500});await idle();};
+  const details=async volume=>{
+    const jacket=volume.locator(".jacket");
+    await jacket.evaluate(n=>n.scrollIntoView({block:"center"}));
+    await jacket.click({button:"right",timeout:4500});
+    await id("bookPanel").waitFor({timeout:4000});
+  };
   const settle=()=>page.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
   const screen=async width=>{await page.setViewportSize({width,height:844});await settle();};
   const count=()=>id("books").locator(".volume:visible").count();
@@ -35,14 +41,15 @@ async page=>{
   await click(id("lastReading").getByRole("button",{name:"下一本"}));
   const chosen=await label();
   await choose("large");
-  check(await count()===2 && await label()===chosen,"large covers changed the active work");
+  // The simple phone home shows two rows, with two large books per row.
+  check(await count()===4 && await label()===chosen,"large covers changed the active work");
   await options.evaluate(el=>el.scrollIntoView({block:"center"}));
   const top=(await options.boundingBox()).y;
   await changeView();
   check(await count()===8 && await label()===chosen && Math.abs((await options.boundingBox()).y-top)<2,
     "layout switch reset shelf position");
   await changeView();await settle();
-  check(await count()===2 && await id("shelfDensity").inputValue()==="large","lost preferred size");
+  check(await count()===4 && await id("shelfDensity").inputValue()==="large","lost preferred size");
   await click(id("expandShelf"));
   const card=book("青鸟");
   await card.scrollIntoViewIfNeeded();
@@ -55,7 +62,7 @@ async page=>{
   await card.locator("img.bookCover:visible").waitFor({timeout:5500});
   check(await card.locator("img").evaluate(n=>n.naturalWidth>0) &&
     await card.locator(".spineTitle").isHidden(),"cached corrupt thumbnail hid real cover");
-  await click(card.locator(".volumeMenu"));
+  await details(card);
   await click(id("bookDetails").getByRole("button",{name:"编辑资料"}));
   await id("coverPreview").locator("img.coverThumbnail").waitFor({timeout:4800});
   corrupt=true;
@@ -96,7 +103,7 @@ async page=>{
     check(!problem,problem+" at "+width);
   }
   await screen(390);
-  await click(book(title).locator(".volumeMenu"));
+  await details(book(title));
   check(await id("bookPanelTitle").innerText()===title &&
     await signature(id("bookOverview").locator(".jacket"))===stamp,"details lost identity");
   await click(id("closeBookPanel"));
@@ -107,7 +114,7 @@ async page=>{
   await page.reload();await options.waitFor({timeout:6000});await settle();
   check(await id("shelfDensity").inputValue()==="compact","list setting not retained");
   await changeView();await settle();
-  check(await count()===2 && await id("shelfDensity").inputValue()==="large","large setting not retained");
+  check(await count()===4 && await id("shelfDensity").inputValue()==="large","large setting not retained");
   await click(page.locator('#navigation [data-view="library"]'));
   check(await page.locator("#books.compactShelf").count()===1,"library preference not retained");
   check(await signature(cover)===stamp,"identity changed with view or reload");

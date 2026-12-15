@@ -91,6 +91,7 @@ const room = (() => {
     if(section.classList.contains("simpleHome")===brief && section.classList.contains("deskHome")===wide)return;
     section.classList.toggle("simpleHome",brief);
     section.classList.toggle("deskHome",wide);
+    placeReads();
     if(user && collection==="shelf" && !$("home").hidden)bookGallery.refreshHome();
   }
   function loadPin(){
@@ -1299,25 +1300,69 @@ const room = (() => {
     item.title=title+" · "+detail;
     return item;
   }
+  // Keep one mounted copy per work, including the current member's cover.
+  // Moving it across the breakpoint must not reread the library or reset
+  // a manga jump, a player or the choice in the reading carousel.
+  const tallHome=matchMedia("(min-height:560px)");
+  function placeReads(){
+    const list=$("otherReading");
+    if(!list.childElementCount)return;
+    const home=$("homeResume"), section=$("collection");
+    const small=section.classList.contains("simpleHome") && tallHome.matches;
+    const side=section.classList.contains("deskHome") && !home.classList.contains("quickResume");
+    const inline=(small || side) && !home.matches(".mediaFirst,.singleResume");
+    const parent=inline?$("homeReading"):$("home");
+    const focus=list.contains(document.activeElement)?document.activeElement:null;
+    if(list.parentElement!==parent){
+      if(inline)parent.append(list);
+      else home.after(list);
+    }
+    list.firstElementChild.textContent=inline?"还在读":"最近读过";
+    let count=0;
+    for(const item of list.querySelectorAll("button")){
+      item.hidden=inline ? count>=(small?2:3) : item.classList.contains("onShelf") || count>=3;
+      if(!item.hidden)count++;
+    }
+    list.hidden=!count;
+    if(focus){
+      const next=focus.hidden ? list.querySelector("button:not([hidden])") || $("lastReading").querySelector(".primary") : focus;
+      next?.focus({preventScroll:true});
+    }
+  }
+  tallHome.addEventListener("change",()=>{
+    placeReads();
+    bookGallery.syncFeature();
+  });
   function otherBooks(recent,last){
     const list=$("otherReading");
-    // The current work has a banner. Shelved works have their own section.
-    // Use one previous position per remaining work, including unshelved books.
+    let extra=0,offShelf=0;
     for(const book of recent){
-      if(book===last || book.onShelf)continue;
+      if(book===last)continue;
       const issue=comicSeries.context(book);
       const group=comicSeries.groupFor(book);
-      if(group?.chapters.some(c=>c.book.onShelf))continue;
+      const shelved=book.onShelf || group?.chapters.some(c=>c.book.onShelf);
+      // Keep the three most recent works plus the classic home's shortcuts
+      // for books without a shelf entry. Never repeat another issue.
+      if(extra>=3 && (shelved || offShelf>=3))continue;
+      extra++;
+      if(!shelved)offShelf++;
       const title=group?group.folder.split("/").at(-1):book.title;
       const page="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
       const detail=issue?issue.group.chapters[issue.index].label+" · "+page:group?"共用进度 · "+page:page;
       const item=readingShortcut(book,issue,title,detail);
       item.dataset.book=book.id;
-      if(!list.childElementCount)list.append(element("h2","最近读过"));
+      // A shared file with no known issue does not stand for the whole series.
+      item.readingKey=issue?.group || book.id;
+      if(shelved)item.classList.add("onShelf");
+      if(group && !issue)item.setAttribute("aria-haspopup","dialog");
+      const meter=item.querySelector("progress");
+      const percent=personalShelf.percent(meter.value);
+      item.setAttribute("aria-label","继续阅读《"+title+"》 "+detail+" · "+meter.getAttribute("aria-label")+" "+percent);
+      item.append(element("span",percent,"readAmount"));
+      if(!list.childElementCount)list.append(element("h2"));
       list.append(item);
-      if(list.childElementCount===4)break;
     }
-    list.hidden=!list.childElementCount;
+    placeReads();
   }
   // One history row per content ID. Different files with the same number
   // still need separate targets, even if only one of them was read.
@@ -1496,5 +1541,5 @@ const room = (() => {
     ($("folderParent").hidden ? $("folderToggle") : $("folderParent")).click();
     return true;
   }
-  return { init, panel, empty, recent, icon, jacketButton, issueLog, issueOverview, resumeBook, saveSeries, libraryBack, swipe };
+  return { init, panel, empty, recent, icon, jacketButton, issueLog, issueOverview, resumeBook, placeReads, saveSeries, libraryBack, swipe };
 })();

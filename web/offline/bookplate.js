@@ -50,6 +50,59 @@ document.body.insertAdjacentHTML("afterbegin", `<svg id="bookLandscapes" width="
       </g>
       <path fill="var(--lake)" opacity=".65" d="M122 74Q84 83 107 90T79 130H22Q108 102 92 93T122 74Z"/>
     </g>
+    <g id="inkBeacon">
+      <circle cx="54" cy="58" r="34" fill="var(--sun)"/>
+      <path fill="var(--mist)" d="M0 56 35 75 64 70 99 80 180 47V130H0Z"/>
+      <path fill="var(--lake)" d="M0 84H180V130H0Z"/>
+      <path fill="var(--sun)" d="M24 84H83L53 87 73 90 44 94 68 97 49 99 61 102 54 109 29 96 49 93 32 90 55 88Z"/>
+      <path fill="var(--hill)" d="M180 61 140 71 132 82 88 86 112 90 180 89Z"/>
+      <path fill="var(--pine)" d="M180 69 139 81 101 79 77 91 85 99 45 110 0 106V130H180Z"/>
+      <path fill="var(--paper)" d="m117 38-7 45 23-3-6-42Z"/>
+      <path fill="var(--hill)" d="m123 40 3 41 7-1-6-42Zm-10 21 16-5 1 8-18 5Z"/>
+      <path fill="var(--pine)" d="M112 36h20l-3 5h-14Zm2-9 8-8 8 8v10h-16ZM118 71h4v13h-4Z"/>
+      <path fill="var(--sun)" d="M117 28h10v7h-10Z"/>
+      <path fill="var(--sun)" opacity=".38" d="M120 30 0 6v30l120-3Z"/>
+      <use href="#inkBirds" x="36" y="22"/>
+      <path d="M89 108h28l-10 3h30M6 94h18" stroke="var(--lake)" stroke-width="1.6" fill="none"/>
+    </g>
+    <g id="inkBridge">
+      <circle cx="123" cy="46" r="25" fill="var(--sun)"/>
+      <path fill="var(--mist)" d="M0 39Q15 48 41 56L78 43 145 68 180 54V130H0Z"/>
+      <path fill="var(--paper)" d="M9 53h32v27H9Zm31 3h23v22H40Zm86 6h31v23h-31Zm31-10h23v32h-23Z"/>
+      <path fill="var(--hill)" d="M0 56 21 36 43 51 55 43 71 59H39v-3Zm119 7 19-15 14 8 16-19 12 13v5h-20v8ZM23 60h5v14h-5ZM148 67h4v8h-4Z"/>
+      <path fill="var(--lake)" d="M0 78H180V130H0Z"/>
+      <path fill="var(--sun)" d="M76 87h43l-22 4 10 3-26 1 12-5Zm-4 15h29l-17 4Z"/>
+      <path fill="var(--pine)" d="M0 75C52 77 56 58 90 58s43 19 90 17v14h-66c-3-30-45-30-48 0H0Z"/>
+      <path stroke="var(--pine)" d="M0 71C52 73 56 54 90 54s43 19 90 17M55 63v8m70-8v8M90 54v7" stroke-width="2" fill="none"/>
+      <path fill="var(--hill)" opacity=".62" d="M0 94h64l-33 7 28 5-59 10Zm180-2h-66l19 6-10 5 57 15Z"/>
+      <path fill="var(--pine)" d="M0 112Q33 97 64 122L108 130H0Zm111-1q26 6 47-1l-10 9h-27Z"/>
+      <use href="#inkBirds" x="65" y="22"/>
+    </g>
+    <g id="inkOrbit">
+      <circle cx="87" cy="75" r="50" fill="var(--pine)"/>
+      <circle cx="87" cy="75" r="44" fill="none" stroke="var(--lake)" stroke-width="1"/>
+      <g transform="rotate(-27 87 75)">
+        <ellipse cx="87" cy="75" rx="85" ry="20" fill="none" stroke="var(--hill)" stroke-width="3"/>
+        <circle cx="87" cy="75" r="29" fill="var(--sun)"/>
+        <path d="M85 46A29 29 0 1 1 59 82Q100 90 85 46Z" fill="var(--hill)"/>
+        <path d="M2 75a85 20 0 0 0 170 0" fill="none" stroke="var(--paper)" stroke-width="2"/>
+        <circle cx="146" cy="89" r="5" fill="var(--sun)"/>
+      </g>
+      <path fill="var(--sun)" d="m35 20 2 9 8 2-8 2-2 9-2-9-8-2 8-2Zm108 64 2 8 8 2-8 2-2 8-2-8-8-2 8-2ZM93 6l1 5 5 1-5 1-1 5-1-5-5-1 5-1Z"/>
+      <path fill="var(--pine)" d="M0 115 57 127 133 121 180 101V130H0Z"/>
+    </g>
+    <g id="inkLeaf">
+      <path fill="var(--hill)" d="M0 98Q35 60 92 84T180 64V130H0Z"/>
+      <circle cx="108" cy="55" r="37" fill="var(--sun)"/>
+      <path fill="var(--mist)" d="M0 78Q22 77 69 96T180 62V130H0Z"/>
+      <path fill="var(--lake)" d="M66 87q21-2 59-2l-19 3 18 3-37 1Z"/>
+      <g stroke="var(--pine)" fill="none">
+        <path d="M8 130Q28 56 65 11M34 130Q40 69 91 49M156 130q-10-54 24-87" stroke-width="4"/>
+        <path d="M29 72Q54 46 100 41M44 41Q28 23 5 27M153 104Q135 75 120 72" stroke-width="1.6"/>
+      </g>
+      <path fill="var(--pine)" d="M44 40Q16 64 0 56Q23 42 44 40Q24 40 6 19Q28 20 44 40ZM60 53Q86 29 119 41Q95 46 72 48Q99 52 107 70Q92 68 60 53ZM47 84Q68 70 98 80Q72 90 47 84Q77 90 80 112Q64 105 47 84ZM155 103Q151 70 128 60Q128 79 155 103Q129 86 107 94Q132 108 155 103ZM0 105Q59 130 104 115T180 95V130H0Z"/>
+      <use href="#inkBirds" x="132" y="15"/>
+    </g>
   </defs>
 </svg>`);
 
@@ -63,8 +116,13 @@ function drawBookplate(art, id, title) {
   scene.setAttribute("preserveAspectRatio", "none");
   scene.classList.add("bookLandscape");
   const drawing = document.createElementNS(ns, "use");
-  const scenes = ["#inkFerry", "#inkSummit", "#inkPagoda"];
-  drawing.setAttribute("href", scenes[(seed >>> 8) % scenes.length]);
+  const scenes = ["#inkFerry", "#inkSummit", "#inkPagoda", "#inkBeacon", "#inkBridge", "#inkOrbit", "#inkLeaf"];
+  // Keep the established palette, but vary the scene independently. Never
+  // derive it from a mutable filename, title or the order on this shelf.
+  let pattern=2166136261;
+  for(const ch of id)pattern=Math.imul(pattern^ch.charCodeAt(0),16777619)>>>0;
+  drawing.setAttribute("href", scenes[(pattern >>> 16) % scenes.length]);
+  if(pattern & 256)drawing.setAttribute("transform","translate(180 0) scale(-1 1)");
   scene.append(drawing);
   // The full title stays in the library and accessible name. Reserve a
   // separate line for the volume so neighboring books remain distinguishable.

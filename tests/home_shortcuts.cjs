@@ -90,21 +90,32 @@ async page=>{
     return "discoverOK";
   }
   await $("#otherReading").waitFor({timeout:5000});
-  const others=$("#otherReading button");
+  const others=$("#otherReading button:visible");
   for(const width of [320,390,768,1120,1440]){
     await page.setViewportSize({width,height:780});
     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    check(await others.count()===(width>=1100?3:2),"shortcut count "+width);
     check(await page.evaluate(()=>{
       const hero=document.querySelector("#lastReading");
       const img=getComputedStyle(hero).backgroundImage;
       return img.includes("river-evening.webp") && document.documentElement.scrollWidth<=innerWidth &&
-        [...document.querySelectorAll("#otherReading button")].every(b=>{
+        [...document.querySelectorAll("#otherReading button:not([hidden])")].every(b=>{
           const r=b.getBoundingClientRect();
           return r.width>130 && r.height>=44 && r.right<=innerWidth && b.scrollWidth<=b.clientWidth;
         });
     }),"layout "+width);
   }
-  check(await others.count()===2,"another issue, featured or shelved book repeated");
+  check(await others.count()===3 && (await others.first().innerText()).includes("在架"),"missing shelf position");
+  check(await page.evaluate(()=>{
+    const hero=document.querySelector("#lastReading").getBoundingClientRect();
+    const rows=document.querySelector("#otherReading").getBoundingClientRect();
+    return rows.left>=hero.right && rows.top===hero.top && rows.height<=hero.height+1;
+  }),"desktop shortcuts not beside current work");
+  await others.last().focus();
+  await page.setViewportSize({width:390,height:844});
+  await wait(()=>document.querySelector("#otherReading button:not([hidden])")===document.activeElement);
+  await page.setViewportSize({width:1440,height:820});
+  await wait(()=>document.querySelectorAll("#otherReading button:not([hidden])").length===3);
   const start=await hero();
   const revision=()=>page.evaluate(()=>JSON.stringify(library.map(b=>[b.id,b.progressRevision,b.onShelf])));
   const before=await revision();
@@ -113,16 +124,18 @@ async page=>{
   check(await gesture(target,-120) && (await hero()).includes("在架"),"swipe left did not switch");
   check(await gesture(target,112) && await hero()===start,"swipe right did not return");
   check(await revision()===before && !await $("#reader").isVisible(),"swiping changed a book");
-  check((await others.nth(1).locator(".currentChapter").innerText()).includes("雨后"),"missing recent chapter");
+  check((await others.last().locator(".currentChapter").innerText()).includes("雨后"),"missing recent chapter");
   const rows=await others.allInnerTexts();
-  check(rows[0].includes("云海行舟") && rows[0].includes("第003话") &&
-    rows[1].includes("风起"),"order or work grouping");
+  check(rows[0].includes("在架") && rows[1].includes("云海行舟") && rows[1].includes("第003话") &&
+    rows[2].includes("风起"),"order or work grouping");
   await click($("#lastReading .readingSwitch [data-direction=right]"));
   check((await $("#lastReading h2").innerText()).includes("在架"),"lost shelved work in carousel");
   await click($("#lastReading .readingSwitch [data-direction=right]"));
   check((await $("#lastReading h2").innerText()).includes("云海行舟") &&
     !(await $("#otherReading").innerText()).includes("云海行舟"),"featured title repeated");
-  await click(others.filter({hasText:"风起"}));
+  const resume=others.filter({hasText:"风起"});
+  check((await resume.getAttribute("aria-label")).includes("江畔".repeat(26)),"shortened accessible title");
+  await resume.focus();await page.keyboard.press("Enter");
   await wait(()=>document.querySelector("#text").innerText.includes("缓缓穿过"));
   check(await page.evaluate(()=>reading.page===0 && reading.offset===57),"resume offset lost");
   await click($("#back"));await $("#lastReading h2").filter({hasText:"风起"}).waitFor({timeout:5000});
