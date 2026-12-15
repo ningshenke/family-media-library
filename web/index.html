@@ -795,6 +795,7 @@
           <button data-filter="movie" aria-pressed="false">电影</button>
           <button data-filter="series" aria-pressed="false">剧集</button>
           <label><input id="favoriteVideosOnly" type="checkbox">我的收藏</label>
+          <button id="filmLayout" type="button" aria-controls="videoList">列表</button>
         </div>
         <section id="videoIntro" aria-labelledby="firstFilmTitle" hidden>
           <div class="filmPrints" aria-hidden="true"><i></i><i data-icon="play"></i><i></i></div>
@@ -887,12 +888,19 @@
         </section>
         <div class="filmTitles">
           <h2>我的片库 <span id="filmCount" role="status"></span></h2>
+          <select id="filmState" aria-label="观看进度">
+            <option value="all">全部进度</option>
+            <option value="unseen">未看</option>
+            <option value="started">在看</option>
+            <option value="finished">已看完</option>
+          </select>
           <select id="filmSort" aria-label="片库排序">
             <option value="library">片库顺序</option><option value="added">最近入库</option>
             <option value="recent">最近观看</option><option value="title">按片名</option><option value="year">按年份</option>
           </select>
         </div>
         <div id="videoList"></div>
+        <button type="button" id="filmMore" aria-controls="videoList" hidden></button>
         <dialog id="versionEditor" aria-labelledby="versionHeading">
           <h2 id="versionHeading">整理影片版本</h2>
           <label>合并后的片名<input id="versionTitle" maxlength="160"></label>

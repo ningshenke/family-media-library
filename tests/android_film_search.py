@@ -89,6 +89,17 @@ def exercise(root, args):
         wait_for(lambda: find("我的片库"), "Back to filtered gallery")
         wait_for(filtered, "restored episode filter")
         print("PASS Android scoped search, two Back actions, precise episode, season switch, playback, Back and independent positions")
+        tap("切换到列表")
+        wait_for(lambda: find("切换到海报墙"), "gallery list view")
+        tap("播放《群山来信》 · 第 1 季 第 2 集")
+        wait_for(lambda: progress(1) > 500, "matching episode shortcut")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: find("切换到海报墙"), "return to list")
+        wait_for(filtered, "search after playback")
+        assert progress(2) == 17000
+        tap("切换到海报墙")
+        wait_for(lambda: find("切换到列表"), "return to poster view")
+        print("PASS list mode, precise quick play, search on return and poster mode")
 
 
 if __name__ == "__main__":
