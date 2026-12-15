@@ -26,6 +26,7 @@
     <script src="/edition-text.js" defer></script>
     <script src="/edition.js" defer></script>
     <script src="/annotations.js" defer></script>
+    <script src="/notebook.js" defer></script>
     <script src="/notebook-restore.js" defer></script>
     <script src="/text-finder.js" defer></script>
     <script src="/text-projection.js" defer></script>
@@ -92,6 +93,7 @@
     <link rel="stylesheet" href="/cinema.css" />
     <link rel="stylesheet" href="/offline/listening.css" />
     <link rel="stylesheet" href="/home-layout.css" />
+    <link rel="stylesheet" href="/notebook.css" />
     <script src="/home-layout.js" defer></script>
     <script src="/home.js" defer></script>
     <script src="/room.js" defer></script>
@@ -164,6 +166,17 @@
     </header>
     <main>
       <div id="roomBar" hidden>
+        <div id="notebookHead">
+          <button id="notesBack" data-icon="left" aria-label="返回书架"></button>
+          <h1 id="notebookTitle" tabindex="-1">我的笔记</h1>
+          <details class="flyout" id="noteFiles">
+            <summary data-icon="dots" aria-label="导出与恢复笔记" title="导出与恢复笔记"></summary>
+            <div>
+              <button id="exportNotes" data-icon="download">导出当前结果</button>
+              <button id="restoreNotes" data-icon="upload">从 JSON 恢复</button>
+            </div>
+          </details>
+        </div>
       <span id="homeMark" hidden>
         <svg aria-hidden="true"><use href="#homeLogo"/></svg>家庭库
       </span>
@@ -388,7 +401,7 @@
               <summary aria-label="更多书籍操作" title="更多书籍操作" data-icon="dots"></summary>
               <div id="moreBookActions">
                 <button id="editHome" data-icon="order" hidden>整理首页</button>
-                <button id="showNotes" data-icon="note">我的笔记</button>
+                <button id="showNotes" data-icon="note" aria-label="我的笔记" title="我的笔记"><span>我的笔记</span></button>
                 <button id="showBookmarks" data-icon="bookmark">我的书签</button>
                 <button id="batchBooksOpen" data-icon="library" hidden>批量编辑资料</button>
                 <button id="refresh" data-icon="refresh">刷新</button>
@@ -488,21 +501,37 @@
           <div id="bookDetails"></div>
         </dialog>
       </section>
-      <section id="noteLibrary" hidden>
-        <button id="notesBack" class="quiet">← 返回书架</button>
-        <h1>我的笔记</h1>
-        <form id="noteFilter">
-          <label>书籍<select id="noteBook"><option value="">全部书籍</option></select></label>
-          <label>类型<select id="noteKind"><option value="">全部类型</option><option value="highlight">高亮</option><option value="note">批注</option><option value="bookmark">书签</option></select></label>
-          <label>精确标签<input id="noteTag" maxlength="32"></label>
-          <label>查找笔记<input type="search" id="noteTerm" maxlength="128" placeholder="书名、摘录、批注或标签"></label>
-          <button>查找</button>
+      <section id="noteLibrary" aria-labelledby="notebookTitle" hidden>
+        <form id="noteFilter" role="search" aria-label="搜索我的笔记">
+          <div class="noteSearch">
+            <label data-icon="search"><span class="visuallyHidden">查找笔记</span>
+              <input type="search" id="noteTerm" maxlength="128" placeholder="搜书名、摘录、批注" enterkeyhint="search">
+            </label>
+            <button class="primary">查找</button>
+            <button type="button" id="noteScope" data-icon="sliders" aria-label="筛选书籍和标签" title="筛选书籍和标签" aria-expanded="false" aria-controls="noteFields"></button>
+          </div>
+          <div id="noteFields" hidden>
+            <label>书籍<select id="noteBook"><option value="">全部书籍</option></select></label>
+            <label>精确标签<input id="noteTag" maxlength="32" placeholder="输入标签名"></label>
+            <button>应用筛选</button>
+          </div>
+          <div id="noteCriteria" hidden></div>
         </form>
-        <section id="bookReview" hidden>
-          <h2>我的书评</h2><p id="reviewExcerpt"></p><button id="editReview" class="quiet">写书评</button>
-        </section>
-        <div class="noteActions"><button id="exportNotes">导出当前结果</button><button id="restoreNotes">从 JSON 恢复</button></div>
-        <div id="personalNotes" class="readerList" aria-live="polite"></div>
+        <div id="notebookPages">
+          <div id="noteKind" role="group" aria-label="笔记类型">
+            <button data-kind="" aria-pressed="true">全部</button>
+            <button data-kind="bookmark" aria-pressed="false">书签</button>
+            <button data-kind="highlight" aria-pressed="false">高亮</button>
+            <button data-kind="note" aria-pressed="false">批注</button>
+          </div>
+          <section id="bookReview" hidden>
+            <div><h2>我的书评</h2><button id="editReview" class="quiet">写书评</button></div>
+            <p id="reviewExcerpt"></p>
+          </section>
+          <div id="personalNotes"></div>
+          <p id="noteCount" role="status"></p>
+          <button id="nextNotes" hidden>更多笔记</button>
+        </div>
       </section>
       <dialog id="restoreDialog" aria-labelledby="restoreHeading">
         <h2 id="restoreHeading">恢复我的笔记</h2>
@@ -621,11 +650,6 @@
         <div class="noteActions"><button id="copyNotes">复制内容</button><a id="downloadNotes" download>下载文件</a><button id="closeExport">关闭</button></div>
         <p id="exportStatus" role="status"></p>
       </dialog>
-      <section id="bookmarkLibrary" hidden>
-        <button id="backToShelf" class="quiet">← 返回书架</button>
-        <h1>我的书签</h1>
-        <div id="personalMarks" class="readerList" aria-live="polite"></div>
-      </section>
       <section id="nasLibrary" hidden>
         <h1>家庭网络存储</h1>
         <a href="/offline/?media=nas">下载到离线影音</a>

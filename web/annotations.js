@@ -82,17 +82,11 @@ function paintNotes(article) {
   }
 }
 
-function noteRow(item, personal) {
+function noteRow(item) {
   const row = element("div", "", "noteRow");
   const location = positionLabel(item.page,item.offset,item.displayPage ?? item.page);
-  const open = button("", async () => {
-    if (!personal && reading?.book.id === item.book) return turn(item.page,item.offset,item);
-    const books = await api("/books");
-    const book = books.find(b => b.id === item.book);
-    if (!book) throw Error("原书暂不可用。");
-    await openBook(book,{...item,fromNotes:true});
-  }, "resultButton");
-  open.append(element("span",(personal ? item.title + " · " : "") + location + " · " + noteColors[item.color], "meta"),
+  const open = button("", () => turn(item.page,item.offset,item), "resultButton");
+  open.append(element("span",location + " · " + noteColors[item.color], "meta"),
     element("span",item.quote,"ink ink-"+item.color));
   if (item.note) open.append(element("span",item.note));
   if (item.tags.length) open.append(element("small",item.tags.map(tag => "#" + tag).join("　")));
@@ -114,13 +108,13 @@ function noteRow(item, personal) {
 
 function showPageNotes() {
   const list = $("pageNoteList");
-  list.replaceChildren(...reading.annotations.map(item => noteRow(item,false)));
+  list.replaceChildren(...reading.annotations.map(item => noteRow(item)));
   if (!list.childElementCount) list.textContent = "还没有笔记。选中一段正文即可添加。";
 }
 
 async function refreshNotes() {
   if (editionView) await paintEditionNotes(editionView);
-  if (!reading) return loadPersonalNotes();
+  if (!reading) return refreshNotebook();
   const state = reading, page = state.page;
   const entries = await pageAnnotations(state.book.id,page);
   if (state !== reading || page !== state.page) return;
@@ -130,69 +124,11 @@ async function refreshNotes() {
   renderPassage(result,offset,target,false);
 }
 
-let noteFilter={q:"",tag:"",kind:"",book:""}, selectedReview=null;
-
-async function openNoteLibrary() {
-  const account=user;
-  reading=null;
-  panel("noteLibrary");
-  const books=await api("/me/notebook/books");
-  if(user!==account || $("noteLibrary").hidden)return;
-  $("noteBook").replaceChildren(new Option("全部书籍",""));
-  for(const book of books){
-    const option=new Option(book.title+(book.hasReview?" · 有书评":""),book.id);
-    option.dataset.title=book.title;
-    $("noteBook").add(option);
-  }
-  $("noteBook").value=noteFilter.book;
-  if (!$("noteBook").value) noteFilter.book="";
-  $("noteTerm").value=noteFilter.q;
-  $("noteTag").value=noteFilter.tag;
-  $("noteKind").value=noteFilter.kind;
-  await loadPersonalNotes();
-}
-
 function showReview(review) {
   selectedReview=review;
   $("bookReview").hidden=!review;
   $("reviewExcerpt").textContent=review?.body || "";
   $("editReview").textContent=review?.body ? "编辑书评" : "写书评";
-}
-
-function bookmarkNote(item) {
-  const row=element("div","","noteRow");
-  const open=button("",()=>visitBookmark({...item,fromNotes:true},false),"resultButton");
-  open.append(element("span",item.title+" · 书签 · "+positionLabel(item.page,item.offset,item.displayPage ?? item.page),"meta"),
-    element("span",item.quote));
-  if(item.anchor!=="matched"){
-    open.disabled=true;
-    open.append(element("small",item.anchor==="changed"?"此处正文已变化":"原书暂不可用"));
-  }
-  row.append(open,button("删除",async()=>{
-    if(!window.confirm("删除这条书签？"))return;
-    await api("/me/bookmarks/"+item.id,"DELETE");
-    await loadPersonalNotes();
-  },"quiet"));
-  return row;
-}
-
-async function loadPersonalNotes(before=null) {
-  const request=++libraryRequest,book=noteFilter.book;
-  const params=new URLSearchParams(noteFilter);
-  if(before)params.set("before",before);
-  if(!before)showReview(null);
-  const [batch,review]=await Promise.all([api("/me/notebook?"+params),
-    !before && book ? api("/books/"+book+"/review") : null]);
-  if(request!==libraryRequest || $("noteLibrary").hidden)return;
-  const list=$("personalNotes");
-  if(!before){
-    list.replaceChildren();
-    showReview(review);
-  }
-  list.querySelector(".loadMore")?.remove();
-  for(const item of batch.items)list.append(item.kind==="bookmark"?bookmarkNote(item):noteRow(item,true));
-  if(!list.childElementCount)list.textContent="当前筛选下没有笔记或书签。";
-  if(batch.next)list.append(button("更多笔记",()=>loadPersonalNotes(batch.next),"loadMore"));
 }
 
 function editReview() {
@@ -327,7 +263,7 @@ function renderExport() {
 
 function clearPrivateNotes() {
   libraryRequest++;
-  noteFilter={q:"",book:"",tag:"",kind:""};
+  resetNotebook();
   showReview(null);
   $("noteBook").replaceChildren();
   $("reviewBody").value=$("noteTag").value=$("reviewHeading").textContent=$("reviewError").textContent="";
@@ -340,8 +276,7 @@ function clearPrivateNotes() {
 }
 
 function initNotes() {
-  $("showNotes").onclick = () => action(openNoteLibrary);
-  $("notesBack").onclick = () => action(() => loadCollection("shelf"));
+  initNotebook();
   textTools.bindSelection(rememberSelection,item=>action(()=>quickHighlight(item)));
   $("newNote").onclick=()=>{
     const item=reading?.noteSelection;
@@ -349,12 +284,6 @@ function initNotes() {
   };
   $("noteForm").onsubmit = e => {e.preventDefault(); action(saveNote);};
   $("cancelNote").onclick = () => $("noteEditor").close();
-  function applyFilters(){
-    noteFilter={q:$("noteTerm").value.trim(),tag:$("noteTag").value.trim(),kind:$("noteKind").value,book:$("noteBook").value};
-    return loadPersonalNotes();
-  }
-  $("noteFilter").onsubmit=e=>{e.preventDefault();action(applyFilters);};
-  for(const id of ["noteKind","noteBook"])$(id).onchange=()=>action(applyFilters);
   $("editReview").onclick=editReview;
   $("reviewForm").onsubmit=e=>{e.preventDefault();action(saveReview);};
   $("cancelReview").onclick=()=>$("reviewDialog").close();

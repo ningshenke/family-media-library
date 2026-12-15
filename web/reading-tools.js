@@ -197,34 +197,20 @@ async function* searchOnline(query, signal) {
   if(!signal.aborted)yield {progress:""};
 }
 
-async function openBookmarkLibrary() {
-  reading = null;
-  panel("bookmarkLibrary");
-  await loadBookmarks(null);
-}
-
-async function visitBookmark(item, fromLibrary) {
-  if (reading?.book.id === item.book) return turn(item.page, item.offset, item);
-  const books = await api("/books");
-  const book = books.find((entry) => entry.id === item.book);
-  if (!book) throw Error("原书暂不可用；将原件放回书库并扫描后可重试。");
-  await openBook(book, { ...item, fromLibrary });
-}
-
 async function loadBookmarks(book, before = null) {
-  const list = $(book ? "marks" : "personalMarks");
+  const list = $("marks");
   const owner = user;
   const request = String(Number(list.dataset.request || 0) + 1);
   list.dataset.request = request;
   const params = new URLSearchParams();
-  if (book) params.set("book", book);
+  params.set("book", book);
   if (before) params.set("before", String(before));
   if (!before) list.textContent = "正在读取…";
   const batch = await api("/me/bookmarks?" + params);
   if (
     owner !== user ||
     request !== list.dataset.request ||
-    (book && reading?.book.id !== book)
+    reading?.book.id !== book
   )
     return;
   if (!before) list.replaceChildren();
@@ -232,12 +218,12 @@ async function loadBookmarks(book, before = null) {
   for (const item of batch.items) {
     const row = element("div", "", "bookmarkRow");
     const location = positionLabel(item.page, item.offset, item.displayPage ?? item.page);
-    const chapter = book && textTools.active() && currentChapter(reading,item.page,item.offset)?.title;
+    const chapter = textTools.active() && currentChapter(reading,item.page,item.offset)?.title;
     const title = chapter ? chapter + " · " + location : location;
-    const open = button("", () => visitBookmark(item, !book), "resultButton");
+    const open = button("", () => turn(item.page, item.offset, item), "resultButton");
     open.disabled = !item.available;
     open.append(
-      element("span", (book ? "" : item.title + " · ") + title, "meta"),
+      element("span", title, "meta"),
       element("span", item.quote),
     );
     if (!item.available) open.append(element("small", "原书暂不可用"));
@@ -255,7 +241,7 @@ async function loadBookmarks(book, before = null) {
     list.append(row);
   }
   if (!batch.items.length && !before)
-    list.textContent = book ? "这本书还没有书签。" : "还没有书签。";
+    list.textContent = "这本书还没有书签。";
   if (batch.next)
     list.append(
       button("更多书签", () => loadBookmarks(book, batch.next), "loadMore"),
@@ -263,8 +249,6 @@ async function loadBookmarks(book, before = null) {
 }
 
 function initReadingTools() {
-  $("showBookmarks").onclick = () => action(openBookmarkLibrary);
-  $("backToShelf").onclick = () => action(() => loadCollection("shelf"));
   onlineFinder = createTextFinder({
     scan: searchOnline,
     scope: () => reading && "本书正文",

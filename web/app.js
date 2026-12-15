@@ -126,7 +126,6 @@ async function resetSession() {
   delete $("text").readerProjection;
   correctionEditor.page();
   clearReadingTools();
-  $("personalMarks").replaceChildren();
   $("member").reset();
   $("uploads").replaceChildren();
   $("files").value = "";
@@ -155,7 +154,6 @@ function panel(name) {
     "collection",
     "statistics",
     "familyResults",
-    "bookmarkLibrary",
     "noteLibrary",
     "manage",
     "reader",
@@ -261,7 +259,6 @@ async function openBook(book, target = null) {
     defaultToc: detail.toc,
     toc: readingToc(detail),
     returnToSearch: Boolean(target?.fromSearch),
-    returnToBookmarks: Boolean(target?.fromLibrary),
     returnToNotes: Boolean(target?.fromNotes),
   };
   if (Number.isInteger(detail.correctionRevision)) {
@@ -300,7 +297,7 @@ async function openBook(book, target = null) {
   state.selectChapter = chapterPicker(state.toc, $("toc"), $("tocGroup"), page, false);
   $("readBook").textContent = book.title;
   comicSeries.show(state);
-  $("back").textContent = state.returnToSearch ? "← 返回搜索结果" : familySearch.fullShelf() && !state.returnToNotes && !state.returnToBookmarks ? "← 返回书架" : "← 返回书房";
+  $("back").textContent = state.returnToSearch ? "← 返回搜索结果" : state.returnToNotes ? "← 返回笔记" : familySearch.fullShelf() ? "← 返回书架" : "← 返回书房";
   panel("reader");
   const resume=target?.page==null && offset>0 && document.documentElement.dataset.readingTheme;
   await drawPage(result, offset, resume ? {...target,resume:true} : target);
@@ -510,8 +507,8 @@ $("navigation").onclick = (event) => {
         $("audioScanInfo").textContent = "";
         return listening.show(view === "music");
       }
-      if (view === "noteLibrary") return openNoteLibrary();
-      if (view === "bookmarkLibrary") return openBookmarkLibrary();
+      if (view === "noteLibrary") return openNoteLibrary({});
+      if (view === "bookmarkLibrary") return openNoteLibrary({kind:"bookmark"});
       if (view === "statistics") { reading=null; panel("statistics"); return statistics.open(); }
       if (view === "sources") { reading = null; return panel("sources"); }
       if (view === "videos") return showVideos();
@@ -541,7 +538,6 @@ async function leaveReader() {
   if (editionView) return editionBack();
   if (reading?.returnToSearch) return familySearch.back();
   if (reading?.returnToNotes) return openNoteLibrary();
-  if (reading?.returnToBookmarks) return openBookmarkLibrary();
   return loadCollection();
 }
 $("back").onclick = () => {

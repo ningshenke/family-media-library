@@ -30,6 +30,7 @@ const room = (() => {
     upload: "M12 16V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     download: "M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     film: "M3 4h18v16H3ZM7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4",
+    highlight: "M3 20h9M5 16l5 2 11-11-5-5L5 13v3ZM13 5l5 5",
     note: "M16 4H5v16h14v-8M10 14l1-4 8-8 3 3-8 8Z",
     shelfAdd: "M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5ZM9 10h6m-3-3v6",
     swap: "M3 8h17l-4-4m5 12H4l4 4",
@@ -1537,6 +1538,19 @@ const room = (() => {
     }
   }
   function libraryBack(){
+    if(!$("noteLibrary").hidden){
+      const menu=document.querySelector("#noteLibrary .flyout[open], #noteFiles[open]");
+      if(menu){
+        menu.open=false;
+        menu.querySelector("summary").focus({preventScroll:true});
+        return true;
+      }
+      if($("noteScope").offsetWidth && !$("noteFields").hidden){
+        $("noteScope").click();
+        return true;
+      }
+      return false;
+    }
     if(!$("audioBooks").hidden){
       if($("cancelAudioSwitch").offsetWidth || $("audioPlayer").open)return false;
       if(busy)return true;

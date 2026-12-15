@@ -844,6 +844,11 @@ const bookGallery=(()=>{
     releaseCover=bookCovers.mount(top,cover,title,go,group?.previewPdf);
     const actions=element("div","","overviewActions");
     actions.append(go);
+    if (!group && ["txt","epub","kindle","pdf"].includes(book.format)) {
+      const notes=button("本书笔记",()=>{close();return openNoteLibrary({book:book.id});});
+      notes.prepend(room.icon("note"));
+      actions.append(notes);
+    }
     const alternate=comicSeries.alternate(book,issueOf(w),close);
     if (alternate) actions.append(alternate);
     const link=element("a","下载");
@@ -1083,6 +1088,9 @@ const shelfSelection=(()=>{
     const desktop=home && $("collection").classList.contains("deskHome");
     const compact=smallLibrary.matches && !shelf && !$("books").hidden;
     const menu=$("bookActions"),more=$("moreBookActions"),summary=menu.querySelector("summary");
+    const notebook=$("showNotes");
+    if(shelf && notebook.parentElement===more)menu.before(notebook);
+    if(!shelf && notebook.parentElement!==more)$("showBookmarks").before(notebook);
     const start=$("pickStart"),folder=$("folderToggle"),upload=$("bookUploadEntry");
     // Move the original controls to keep permissions, task state and handlers.
     // Folder browsing always keeps the return button directly accessible.

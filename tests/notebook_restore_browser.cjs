@@ -2,7 +2,7 @@ async page=>{
   const el=id=>page.locator("#"+id);
   await page.setViewportSize({width:390,height:844});
   await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
-  await el("showNotes").click();await el("restoreNotes").click();
+  await el("showNotes").click();await el("noteFiles").locator("summary").click();await el("restoreNotes").click();
   await el("restoreFile").setInputFiles(FIXTURE_DIRECTORY+"/FamilyNotesFixture.json");
   const rows=el("restoreRows").locator("section");
   await rows.nth(2).waitFor();

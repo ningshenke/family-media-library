@@ -66,7 +66,26 @@ def exercise(root, args):
         wait_for(lambda: any("第163章" in n.get("text", "") for n in controls(adb)), "restored chapter")
         saved = client.call(path)
         assert saved["offset"] == 0 and saved["revision"] == 4
-        print("PASS reopen results without focus, return to chapter 163 on screen and server")
+        print("PASS reopen results without focus, return to chapter 163 on screen and server", flush=True)
+
+        client.call(path + "/bookmarks", "POST", dict(page=80, offset=0))
+        back = lambda: adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        back()
+        shortcut("我的笔记")
+        tap_control(adb, "text", "书签")
+        wait_for(lambda: has("第81章"), "bookmark excerpt")
+        assert client.call(path)["page"] == 162
+        shortcut("第81章")
+        wait_for(lambda: client.call(path)["page"] == 80, "open bookmarked chapter")
+        back()
+        wait_for(lambda: has("我的笔记") and has("第81章"), "return to bookmarked text in list")
+        shortcut("筛选书籍和标签")
+        wait_for(lambda: has("应用筛选"), "search options")
+        back()
+        wait_for(lambda: has("第81章") and not has("应用筛选"), "system Back dismisses filter first")
+        back()
+        wait_for(lambda: has("继续阅读"), "back to shelf")
+        print("PASS notebook, bookmark navigation, filter dismissal and return to shelf")
 
 
 if __name__ == "__main__":

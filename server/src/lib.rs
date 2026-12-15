@@ -106,6 +106,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/room.js", get(|| async { javascript(include_str!("../../web/room.js")) }))
         .route("/book-gallery.js", get(|| async { javascript(include_str!("../../web/book-gallery.js")) }))
         .route("/book-gallery.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/book-gallery.css")) }))
+        .route("/notebook.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/notebook.css")) }))
         .route("/bookplate.js",get(|| async {javascript(include_str!("../../web/offline/bookplate.js"))}))
         .route("/bookplate.css", get(|| async {
             ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/offline/bookplate.css"))
@@ -302,6 +303,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/speech/options",get(speech::options))
         .route("/api/v1/books/{id}/speech",post(speech::synthesize))
         .route("/annotations.js", get(|| async { javascript(include_str!("../../web/annotations.js")) }))
+        .route("/notebook.js", get(|| async { javascript(include_str!("../../web/notebook.js")) }))
         .route("/api/v1/books/{id}/narration", post(narration::start))
         .route("/api/v1/narration/passage", post(narration::passage))
         .route("/api/v1/narration/position", put(narration::checkpoint))

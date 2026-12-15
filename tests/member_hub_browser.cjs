@@ -107,8 +107,9 @@ async page=>{
   expect(await entry("music").getAttribute("aria-current")==="page","search returns to unpinned music");
   await click(entry("audioBooks"));
   expect(await entry("audioBooks").getAttribute("aria-current")==="page","pinned view");
-  await go("bookmarkLibrary");
-  await click(id("backToShelf"));
+  await go("bookmarkLibrary","noteLibrary");
+  expect(await page.locator('#noteKind [data-kind="bookmark"]').getAttribute("aria-pressed")==="true","bookmark shortcut");
+  await click(id("notesBack"));
   await go("noteLibrary");
   await click(id("notesBack"));
   await go("statistics");
