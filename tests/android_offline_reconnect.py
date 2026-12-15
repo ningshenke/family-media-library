@@ -99,8 +99,30 @@ def exercise(root, args):
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait_for(lambda: visible("排版"), "back from bookmark list")
     enter_room(adb, origin, offline=True)
+
+    def tap_visible(label):
+        def find():
+            return next((n.get("bounds") for n in controls(adb)
+                         if label in (n.get("text") or n.get("content-desc") or "")), None)
+
+        x, y, right, bottom = map(int, re.findall(r"\d+", wait_for(find, label)))
+        adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+
+    tap_visible("离线笔记")
+    tap("书签")
+    wait_for(lambda: visible("待同步"), "unsynced bookmark in local notebook")
+    tap_visible("第 2 页")
+    wait_for(lambda: current_page() == (1, forward), "bookmark location after restart")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: visible("待同步"), "back to notebook")
+    tap_visible("筛选书籍和标签")
+    wait_for(lambda: visible("应用筛选"), "notebook options")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: not visible("应用筛选") and visible("待同步"), "back dismisses filters")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
     tap("打开《山海夜航》")
     wait_for(lambda: current_page() == (1, forward), "offline forward progress after restart")
+    print("PASS cold local notebook, opening unsynced bookmark and system Back", flush=True)
     tap("工具")
     tap("本书书签")
     wait_for(lambda: any("待同步" in node.get("text", "") for node in controls(adb)), "recovered bookmark")

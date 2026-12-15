@@ -1,5 +1,5 @@
 /* Local collection, transfer queue and space manager. Keep reading pages independent. */
-body:has(#shelf:not([hidden]),#media:not([hidden]),#choose:not([hidden])), #spaceDialog,#setDialog {
+body:has(#shelf:not([hidden]),#media:not([hidden]),#choose:not([hidden]),#localNotebook:not([hidden])), #spaceDialog,#setDialog {
   --paper:#f6f6f1; --surface:#fff; --ink:#172e2a; --hint:#546b63; --wash:#e3efe8;
   --line:#dbe4df; --action:#196151; --row:#eef2ee; --base:#fff;
   color:var(--ink); background:var(--paper);
@@ -247,7 +247,7 @@ body:has(#spaceDialog[open],#setDialog[open]) { overflow:hidden; }
   #spaceList { overflow:visible; }
   .spaceEnd { position:sticky; bottom:-16px; padding:8px 0; background:var(--paper); }
 }
-:where(html[data-appearance=dark]) body:has(#shelf:not([hidden]),#media:not([hidden]),#choose:not([hidden])),
+:where(html[data-appearance=dark]) body:has(#shelf:not([hidden]),#media:not([hidden]),#choose:not([hidden]),#localNotebook:not([hidden])),
 :where(html[data-appearance=dark]) #spaceDialog,
 :where(html[data-appearance=dark]) #setDialog {
   --paper:#111a1a; --surface:#1a2727; --ink:#e7f1ed; --hint:#acc0bb; --action:#87dec1;
@@ -780,4 +780,64 @@ body:has(#media:not([hidden])) #message { margin:0; font-size:14px; color:var(--
   #media #mediaHeader #mediaAdd { padding-inline:8px; min-width:72px; }
   #media #mediaCollection #savedTypes button { font-size:13px; }
   #featureCopy p { max-width:85%; }
+}
+
+/* A fifth shortcut keeps personal records available without choosing a book. */
+#shelf .shelfTools, #shelf.oneComic .shelfTools {
+  grid-template-columns:repeat(3,minmax(0,1fr)) repeat(2,minmax(0,.78fr));
+}
+@media (min-width:870px) and (max-width:1210px) {
+  #shelf .shelfTools button { gap:4px; font-size:13px; white-space:nowrap; }
+  #shelf .shelfTools svg { width:17px; height:17px; }
+}
+@media (max-width:680px) and (min-height:500px) {
+  #shelf .shelfTools, #shelf.oneComic .shelfTools { grid-template-columns:repeat(5,minmax(0,1fr)); }
+}
+@media (max-width:400px) and (max-height:499px) {
+  #shelf .shelfTools button { font-size:12px; }
+  #shelf .shelfTools button svg { display:none; }
+}
+
+body:has(#localNotebook:not([hidden])) {
+  --accent:#196151; --muted:#536861; --soft:#e3efe8; --serif:"Source Han Serif SC","Noto Serif CJK SC",SimSun,serif;
+}
+html[data-appearance=dark] body:has(#localNotebook:not([hidden])) {
+  --accent:#87dec1; --muted:#acc0bb; --soft:#26413a;
+}
+body:has(#localNotebook:not([hidden])) header { display:none; }
+body:has(#localNotebook:not([hidden])) main { max-width:76rem; padding-top:0; padding-bottom:calc(32px + env(safe-area-inset-bottom)); }
+body:has(#localNotebook:not([hidden])) #message { overflow-wrap:anywhere; font-size:14px; }
+body:has(#localNotebook:not([hidden])) #message:empty { display:none; }
+#localNotebook { min-height:100dvh; }
+.localNoteHeading {
+  display:flex; gap:10px; align-items:center; min-height:76px; max-width:1140px;
+  margin:0 auto 22px; border-bottom:1px solid var(--line);
+}
+.localNoteHeading h1 { font:700 22px/1.3 system-ui,sans-serif; flex:none; outline:none; margin:0; }
+.localNoteHeading #noteAccount { margin-left:auto; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted); font-size:14px; }
+.localNoteHeading svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+#localNotebook #refreshNotebook { background:none; border:0; padding:0; width:44px; height:44px; display:grid; place-items:center; color:var(--accent); flex:none; }
+.localHidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+#localNotebook :is(input,select,button) { min-width:0; font-size:14px; }
+#localNotebook #noteTerm { padding:0; font-size:16px; }
+#localNotebook #noteScope { display:flex; align-items:center; justify-content:center; }
+#localNotebook .entry .resultButton { display:grid; min-height:44px; text-align:left; font-size:16px; color:var(--ink); }
+#localNotebook .entry .resultButton:disabled { opacity:1; }
+#localNotebook .entry .resultButton:disabled .entryLocation { color:var(--notice,#915116); }
+#localNotebook .entryBook { font-size:14px; }
+#localNotebook .localState { margin-left:auto; white-space:nowrap; color:var(--notice,#915116); font-size:13px; }
+#localNotebook :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#localNotebook #noteTerm:focus-visible { outline:0; }
+#localNotebook #localNoteTitle:focus { outline:0; }
+#localNotebook #noteKind button { font-size:16px; }
+#localNotebook #notesBack { min-width:44px; }
+#localNotebook #noteFilter .primary { background:var(--action); color:var(--base); border-color:transparent; }
+@media(min-width:1101px) and (min-height:540px) {
+  #localNotebook #noteScope { display:none; }
+}
+@media(max-width:680px) {
+  .localNoteHeading { min-height:68px; margin-bottom:12px; gap:6px; border-bottom:none; }
+  .localNoteHeading h1 { font-size:20px; }
+  #localNotebook .entryHead { gap:9px; }
+  #localNotebook .entryTags button { min-height:40px; }
 }

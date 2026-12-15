@@ -1,0 +1,196 @@
+"use strict";
+
+// Read only the signed-in owner's published downloads and their annotations.
+// The viewer reads the actual page lazily and verifies it before any write.
+function createLocalNotebook(){
+  const batch=40;
+  let filter=emptyNoteFilter(),rows=[],limit=batch,version=0,anchor=null;
+  const visible=()=>viewName==="localNotebook" && !!owner && sameLogin();
+  const icon=downloadShelf.icon;
+  const view=createNotebookView({
+    element:node,icon,run,getScope:()=>filter,applyNoteScope:apply,
+    button:(text,fn,cls)=>{
+      const b=button(text,fn);
+      if(cls)b.className=cls;
+      return b;
+    },
+    keyOf:item=>item.key,locationOf:item=>item.position,visit,decorate
+  });
+  function decorate(head,item){
+    if(item.status)head.append(node("span",item.status,"localState"));
+  }
+  function describe(book,raw,bookmark){
+    const inside=includesPage(book.plan,raw.page);
+    const reason=!inside?"此页未下载":raw.anchor==="changed"?"原文已变化":
+      comicFormat(book.format) || book.imagePublication?"请在原版中查看":"";
+    const status=raw.conflict?"同步冲突":raw.localOnly?"本机草稿":raw.sending?"等待确认":
+      raw.dirty || raw.change?"待同步":"";
+    const kind=bookmark?"bookmark":raw.note?"note":"highlight";
+    // Server IDs and local draft keys can change during acknowledgement.
+    // A draft explicitly kept after conflict remains distinct from its peer.
+    const key=JSON.stringify([book.id,bookmark?"bookmark":"note",raw.page,raw.offset,
+      raw.endOffset,raw.localOnly?raw.key:""]);
+    return {key,raw,kind,status,reason,book:book.id,gen:book.gen,title:book.title,
+      quote:raw.quote,note:raw.note || "",tags:raw.tags || [],color:raw.color,
+      anchor:reason?"unavailable":"matched",position:labelPos(raw,book),
+      chapter:inside?chapterAt(book.toc,raw.page,raw.offset,book.imagePublication)?.title:null};
+  }
+  async function snapshot(account){
+    const [books,notes]=await transaction(["books","notes"],"readonly",s=>Promise.all([
+      read(s.books.getAll(prefix(account))),read(s.notes.getAll(prefix(account)))
+    ]));
+    const byId=new Map(books.map(b=>[b.id,b]));
+    const records=[];
+    for(const note of notes){
+      const book=byId.get(note.id);
+      if(book && note.dirty!=="delete")records.push(describe(book,note,false));
+    }
+    for(const book of books){
+      for(const mark of localBookmarks.rows(book)){
+        if(mark.change!=="remove")records.push(describe(book,mark,true));
+      }
+    }
+    const recent=id=>byId.get(id).openedAt || byId.get(id).downloaded || 0;
+    records.sort((a,b)=>Number(!!b.status)-Number(!!a.status) || recent(b.book)-recent(a.book) ||
+      a.book.localeCompare(b.book) || a.raw.page-b.raw.page || a.raw.offset-b.raw.offset);
+    const available=new Set(records.map(item=>item.book));
+    const names=books.filter(b=>available.has(b.id)).map(b=>({id:b.id,title:b.title}));
+    return {records,names};
+  }
+  function matches(item,term){
+    if(filter.book && item.book!==filter.book || filter.kind && item.kind!==filter.kind ||
+        filter.tag && !item.tags.includes(filter.tag))return false;
+    return !term || [item.title,item.quote,item.note,...item.tags].some(text=>foldNoteText(text || "").includes(term));
+  }
+  function draw({more=false,restore=null}={}){
+    const term=foldNoteText(filter.q),items=rows.filter(item=>matches(item,term));
+    const list=$("personalNotes");
+    if(!more)list.replaceChildren();
+    const at=restore?items.findIndex(item=>item.key===restore.key):-1;
+    if(at>=limit)limit=Math.ceil((at+1)/batch)*batch;
+    let first;
+    for(const item of items.slice(list.childElementCount,limit)){
+      const row=view.entry(item);
+      first??=row;
+      list.append(row);
+    }
+    $("nextNotes").hidden=items.length<=limit;
+    $("noteCount").textContent=items.length?(items.length>limit?"已显示 "+limit+" / ":"共 ")+items.length+" 条":"";
+    if(!items.length){
+      const box=node("div","","emptyNotes");
+      const scoped=Object.values(filter).some(Boolean);
+      box.append(icon("bookmark"),node("strong",scoped?"没有符合条件的记录":"本机还没有阅读笔记"));
+      if(scoped)box.append(button("查看全部笔记",()=>apply(emptyNoteFilter())));
+      else box.append(node("p","下载书籍后，书签、高亮和批注会显示在这里。"));
+      list.append(box);
+    }
+    if(more)first?.querySelector(".entryBook").focus();
+    if(at>=0){
+      const row=list.children[at],open=row.querySelector(".resultButton");
+      (open.disabled?row.querySelector(".entryBook"):open).focus({preventScroll:true});
+      window.scrollBy(0,row.getBoundingClientRect().top-Math.max(0,Math.min(restore.top,innerHeight/2)));
+    }else if(restore)tell("记录已更新，请在当前结果中重新选择。");
+  }
+  function apply(next){
+    filter=next;
+    if(next.kind==="bookmark")filter.tag="";
+    limit=batch;
+    tell();
+    view.scope();
+    view.fields(false);
+    draw();
+    window.scrollTo(0,0);
+  }
+  async function reload(restore=null){
+    if(!visible())return;
+    const account=owner,ticket=++version;
+    const data=await snapshot(account);
+    if(!visible() || owner!==account || version!==ticket)return;
+    rows=data.records;
+    const options=[new Option("全部书籍","")];
+    for(const book of data.names){
+      const option=new Option(book.title,book.id);
+      option.dataset.title=book.title;
+      options.push(option);
+    }
+    if(filter.book && !data.names.some(b=>b.id===filter.book))
+      options.push(new Option("此书暂无记录",filter.book));
+    $("noteBook").replaceChildren(...options);
+    view.scope();
+    draw({restore});
+  }
+  function reset(){
+    version++;
+    rows=[];
+    anchor=null;
+    limit=batch;
+    filter=emptyNoteFilter();
+    view.fields(false);
+    $("noteTag").value=$("noteTerm").value="";
+    for(const id of ["personalNotes","noteBook","noteCriteria","noteAccount","noteCount"])$(id).replaceChildren();
+    $("nextNotes").hidden=true;
+  }
+  async function open(restore=null){
+    if(!owner || !sameLogin())return;
+    if(!restore)reset();
+    current=activePage=selection=null;
+    resetOfflinePdf();
+    panel("localNotebook");
+    $("noteAccount").textContent=$("account").textContent;
+    $("localNoteTitle").focus({preventScroll:true});
+    window.scrollTo(0,0);
+    tell();
+    await reload(restore);
+  }
+  async function visit(item,row){
+    if(!visible() || !rows.includes(item))return;
+    const account=owner;
+    anchor={key:item.key,top:row.getBoundingClientRect().top};
+    try{
+      await openBook({id:item.book,owner:account,gen:item.gen},null,false,item);
+    }catch(error){
+      if(account===owner && sameLogin())await resume();
+      throw error;
+    }
+  }
+  async function resume(){
+    const restore=anchor;
+    anchor=null;
+    await open(restore);
+  }
+  // Invoked in the position write transaction. Rechecking the excerpt alone
+  // cannot detect a removal and a new mark at the same place in another tab.
+  async function verify(item,book,notes){
+    if(item.book!==book.id || item.gen!==book.gen || owner!==book.owner || !sameLogin())
+      throw Error("本机下载已变化，请重新选择。");
+    const raw=item.raw;
+    const live=item.kind==="bookmark"
+      ? localBookmarks.rows(book).find(m=>m.id===raw.id && m.token===raw.token)
+      : await read(notes.get([book.owner,book.id,raw.key]));
+    if(!live || live.change==="remove" || live.dirty==="delete" || live.page!==raw.page ||
+        live.offset!==raw.offset || live.endOffset!==raw.endOffset || live.quote!==raw.quote ||
+        live.revision!==raw.revision || live.stamp!==raw.stamp || !sameLogin())
+      throw Error("这条记录已变化，请重新选择。");
+  }
+  function back(){
+    if(!visible() || !$("noteScope").offsetWidth || $("noteFields").hidden)return false;
+    $("noteScope").click();
+    $("noteScope").focus({preventScroll:true});
+    return true;
+  }
+  for(const el of document.querySelectorAll("#localNotebook [data-symbol]"))el.prepend(icon(el.dataset.symbol));
+  $("localNotes").onclick=()=>run(()=>open());
+  $("notesBack").onclick=()=>run(async()=>{
+    reset();
+    tell();
+    await shelf();
+    $("localNotes").focus();
+  });
+  $("refreshNotebook").onclick=()=>run(async()=>{tell();await reload();});
+  $("nextNotes").onclick=()=>run(()=>{limit+=batch;draw({more:true});});
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape" && visible() && !busy && !document.querySelector("dialog[open]") &&
+       !e.target.matches("input,select") && !back())$("notesBack").click();
+  });
+  return {reset,verify,back,resume,returning:()=>!!anchor};
+}

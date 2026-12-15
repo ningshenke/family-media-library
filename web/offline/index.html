@@ -58,6 +58,9 @@
     <script src="/offline/downloads.js" defer></script>
     <link rel="stylesheet" href="/offline/book-picker.css" />
     <script src="/offline/book-picker.js" defer></script>
+    <link rel="stylesheet" href="/offline/notebook.css" />
+    <script src="/offline/note-list.js" defer></script>
+    <script src="/offline/local-notebook.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
     <link rel="stylesheet" href="/offline/text-tools.css" />
@@ -80,6 +83,7 @@
           <button id="catalog" data-symbol="book">下载书籍</button>
           <button id="seriesCatalog" data-symbol="comic" disabled>下载漫画</button>
           <button id="mediaOpen" data-symbol="video">离线影音</button>
+          <button id="localNotes" data-symbol="note" aria-label="离线笔记" disabled>笔记</button>
           <button id="sync" data-symbol="sync" aria-label="同步进度与笔记" title="同步进度、笔记和漫画封面">同步</button>
         </div>
         <div id="taskArea" hidden>
@@ -207,6 +211,42 @@
           <div id="mediaSaved"></div>
           <p id="mediaEmpty" role="status"></p>
           <button id="savedReset" hidden>清除筛选</button>
+        </div>
+      </section>
+      <section id="localNotebook" hidden aria-labelledby="localNoteTitle">
+        <div class="localNoteHeading">
+          <button id="notesBack" data-symbol="left" aria-label="返回离线书房"></button>
+          <h1 id="localNoteTitle" tabindex="-1">离线笔记</h1>
+          <span id="noteAccount"></span>
+          <button id="refreshNotebook" data-symbol="refresh" title="重新读取本机记录" aria-label="重新读取本机记录"></button>
+        </div>
+        <div id="noteLibrary">
+          <form id="noteFilter" role="search" aria-label="搜索我的笔记">
+            <div class="noteSearch">
+              <label data-symbol="search"><span class="localHidden">查找笔记</span>
+                <input type="search" id="noteTerm" maxlength="128" placeholder="搜书名、摘录、批注" enterkeyhint="search">
+              </label>
+              <button class="primary">查找</button>
+              <button type="button" id="noteScope" data-symbol="sliders" aria-label="筛选书籍和标签" title="筛选书籍和标签" aria-expanded="false" aria-controls="noteFields"></button>
+            </div>
+            <div id="noteFields" hidden>
+              <label>书籍<select id="noteBook"><option value="">全部书籍</option></select></label>
+              <label>精确标签<input id="noteTag" maxlength="32" placeholder="输入标签名"></label>
+              <button>应用筛选</button>
+            </div>
+            <div id="noteCriteria" hidden></div>
+          </form>
+          <div id="notebookPages">
+            <div id="noteKind" role="group" aria-label="笔记类型">
+              <button data-kind="" aria-pressed="true">全部</button>
+              <button data-kind="bookmark" aria-pressed="false">书签</button>
+              <button data-kind="highlight" aria-pressed="false">高亮</button>
+              <button data-kind="note" aria-pressed="false">批注</button>
+            </div>
+            <div id="personalNotes"></div>
+            <p id="noteCount" role="status"></p>
+            <button id="nextNotes" hidden>更多笔记</button>
+          </div>
         </div>
       </section>
       <section id="choose" hidden>

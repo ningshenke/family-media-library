@@ -5,6 +5,12 @@
 const downloadShelf=(()=>{
   const names={all:"全部",book:"书籍",comic:"漫画",video:"影片",music:"音乐",audiobook:"有声书"};
   const paths={
+    note:"M16 4H5v16h14v-8M10 14l1-4 8-8 3 3-8 8Z",
+    bookmark:"M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5Z",
+    highlight:"M3 20h9M5 16l5 2 11-11-5-5L5 13v3ZM13 5l5 5",
+    sliders:"M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+    left:"m15 5-7 7 7 7",right:"m9 5 7 7-7 7",close:"M6 6l12 12M6 18 18 6",
+    refresh:"M3 11a9 9 0 1 1 2 7M3 4v7h7",
     book:"M12 6C8 3 5 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-3-1-6-1-10 2v15",
     comic:"M3 4h18v16H3zM3 12h18M12 4l-3 8m6 0 2 8",
     video:"M3 4h18v16H3zM10 9l5 3-5 3z",

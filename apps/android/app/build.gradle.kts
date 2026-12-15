@@ -9,8 +9,8 @@ android {
         applicationId = "dev.readerrs.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 232
-        versionName = "0.249.0"
+        versionCode = 233
+        versionName = "0.250.0"
     }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/offlineAssets"))
     compileOptions {
@@ -38,6 +38,7 @@ val offlineAssets = tasks.register<Sync>("prepareOfflineAssets") {
     from(pdf.resolve("legacy/build")) { include("pdf.min.mjs", "pdf.worker.min.mjs"); into("pdfjs/6.5.438/lib") }
     from(pdf) { include("cmaps/*", "iccs/*", "wasm/*", "standard_fonts/*", "LICENSE"); into("pdfjs/6.5.438") }
     from(rootProject.file("../../web/edition.js"))
+    from(rootProject.file("../../web/notebook.css"))
     from(rootProject.file("../../web/offline")) { exclude("worker.js") }
     from(rootProject.file("../../web/vendor/js-sha256/sha256.js"))
     from(rootProject.file("../../web/vendor/js-sha256/LICENSE.txt")) { rename { "sha256-LICENSE.txt" } }

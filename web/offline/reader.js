@@ -79,15 +79,17 @@ function panel(name) {
     offlineHit = null;
     comicReader.close();
   }
-  for (const id of ["shelf", "choose", "reader", "resolve","media"])
+  for (const id of ["shelf", "choose", "reader", "resolve","media","localNotebook"])
     $(id).hidden = id !== name;
   document.title =
-    name === "reader" ? "离线阅读" : name === "media" ? "离线影音" : "离线书房";
+    name === "localNotebook" ? "离线笔记" : name === "reader" ? "离线阅读" : name === "media" ? "离线影音" : "离线书房";
 }
 function lockShelf() {
   reconnect.reset();
   ++shelfRequest;
   downloadShelf.reset();
+  localNotebook.reset();
+  $("localNotes").disabled=true;
   comicStrip.reset();
   seriesQueue.reset();
   offlineSeries.reset();
@@ -416,13 +418,17 @@ async function downloadBook(initial, signal) {
   }
 }
 
-async function openBook(book, edge, paged=false) {
+async function openBook(book, edge, paged=false, entryNote=null) {
   offlineFinder.reset();
-  current = await one("books", owner, book.id);
-  if (!current) throw Error("下载已移除。");
-  const pos = await one("positions", owner, book.id),
-    inside = includesPage(current.plan, pos.page);
-  if (!paged && !edge && inside && pos.imageY != null && stripSource.supports(current))
+  const account=owner;
+  const [download,pos]=await Promise.all([one("books",account,book.id),one("positions",account,book.id)]);
+  if(owner!==account || !sameLogin())return;
+  if(!download || !pos)throw Error("下载已移除。");
+  if(entryNote && (entryNote.gen!==download.gen || !includesPage(download.plan,entryNote.raw.page)))
+    throw Error("下载范围已变化，请重新选择。");
+  current=download;
+  const inside = includesPage(current.plan, pos.page);
+  if (!entryNote && !paged && !edge && inside && pos.imageY != null && stripSource.supports(current))
     return offlineSeries.strip(current);
   $("readStrip").hidden=!stripSource.supports(current);
   resetOfflinePdf();
@@ -434,6 +440,8 @@ async function openBook(book, edge, paged=false) {
   $("title").textContent = current.series ? current.series.label+" · "+current.series.title : book.title;
   if (paged && inside) comicTravel.remember(current,pos);
   await offlineSeries.reader(current);
+  if(current!==download || owner!==account || !sameLogin())return;
+  if(entryNote)$("back").textContent="← 返回离线笔记";
   comicPage.set(comicFormat(current.format) ? "image" : "");
   $("toc").replaceChildren(
     ...current.toc.map(
@@ -451,6 +459,17 @@ async function openBook(book, edge, paged=false) {
       current.toc.map(ch=>includesPage(current.plan,ch.page)?ch:{...ch,page:numberAt(current.plan,0),offset:0}),
       page=>includesPage(current.plan,page));
   } else bookNavigator.close();
+  if(entryNote){
+    const item=entryNote.raw;
+    if(offlinePdf?.pdf?.reflow)offlinePdf.showPdfQuote=true;
+    const target=entryNote.kind==="bookmark"?{bookmark:item}:{noteJump:item};
+    await turnPage(item.page,item.offset,{...target,position:pos,entryNote});
+    if(current===download && owner===account && sameLogin()){
+      bookNavigator.startReading(true);
+      await rememberOpen(download);
+    }
+    return;
+  }
   const saved=pos.revision || pos.dirty;
   const entry=current.plan.anchor;
   const anchor=!edge && (!inside || !saved) && entry && includesPage(current.plan,entry.page) ? entry : null;
@@ -498,7 +517,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
   // article and its in-memory anchor intact if the write is rejected.
   if (!book.imagePublication) {
     page.scrollPosition=target?.previewRange ? target.position :
-      await saveLocalPosition(owner, book.id, number, offset,{gen:book.gen,expected:target?.position});
+      await saveLocalPosition(owner, book.id, number, offset,{gen:book.gen,expected:target?.position,entryNote:target?.entryNote});
   }
   if (current !== book || owner !== book.owner || !sameLogin()) return;
   textTools.close();
@@ -525,7 +544,8 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
   const chapter = chapterAt(current.toc,number,offset,current.imagePublication);
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
-  await paintPage(offset,target?.resume,note);
+  const excerpt=target?.entryNote && target?.bookmark?.quote;
+  await paintPage(offset,target?.resume,excerpt?{endOffset:offset+Array.from(excerpt).length}:note);
   if(picture){
     $("text").hidden=$("write").parentElement.hidden=$("notes").hidden=true;
     comicReader.show(picture,number,current.title);
@@ -878,6 +898,7 @@ async function start() {
   readingPresets.connect(owner,sessionToken,call);
   if(!id.online)reconnect.request();
   $("seriesCatalog").disabled=false;
+  $("localNotes").disabled=false;
   $("mediaOpen").disabled=false;
   if (id.activityVersion>=1) activityMeter.connect(owner,sessionToken,id.nasActivityVersion);
   $("account").textContent = id.name;
@@ -960,6 +981,7 @@ async function start() {
   else if (!id.online) tell(offlineNotice);
 }
 downloadShelf.init();
+const localNotebook=createLocalNotebook();
 offlineMedia.init();
 $("signOut").onclick = () =>
   run(async () => {
@@ -980,7 +1002,9 @@ $("catalog").onclick = () => run(() => bookPicker.choose());
 for (const id of ["chooseBack", "back", "resolveBack"])
   $(id).onclick = () => run(async()=>{
     await bookNavigator.finish();
-    return editionView ? editionBack() : shelf();
+    if(editionView)return editionBack();
+    if(id==="back" && localNotebook.returning())return localNotebook.resume();
+    return shelf();
   });
 const offlineFinder = createTextFinder({
   scan: searchDownload,

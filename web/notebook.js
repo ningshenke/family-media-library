@@ -2,17 +2,11 @@
 
 // The entry point chooses a scope. Reader Back restores the same query and
 // loaded pages, even when a bookmark and a highlight share a numeric ID.
-const emptyNoteFilter=()=>({q:"",tag:"",kind:"",book:""});
+let noteView;
 let noteFilter=emptyNoteFilter(), selectedReview=null;
 let noteOrigin="shelf", notePages=1, noteAnchor=null, nextNotes=null;
-const noteSidebar=matchMedia("(min-width:1101px) and (min-height:540px)");
-const noteLabels={bookmark:"书签",highlight:"高亮",note:"批注"};
 const noteKey=item=>(item.kind==="bookmark"?"b":"n")+item.id;
 
-function showNoteFields(open){
-  $("noteFields").hidden=!open && !noteSidebar.matches;
-  $("noteScope").setAttribute("aria-expanded",String(open));
-}
 function resetNotebook(){
   noteFilter=emptyNoteFilter();
   noteOrigin="shelf";
@@ -21,31 +15,11 @@ function resetNotebook(){
   $("noteCriteria").replaceChildren();
   $("noteCount").textContent="";
   $("noteFiles").open=false;
-  showNoteFields(false);
+  noteView.fields(false);
 }
 function renderNoteScope(){
-  const {q,kind,book,tag}=noteFilter;
-  $("noteBook").value=book;
-  $("noteTag").value=tag;
-  $("noteTerm").value=q;
-  $("noteTag").parentElement.hidden=kind==="bookmark";
-  $("noteTerm").placeholder=kind==="bookmark"?"搜书名或摘录":"搜书名、摘录、批注";
-  for(const btn of $("noteKind").children)btn.setAttribute("aria-pressed",String(btn.dataset.kind===kind));
-  highlightView(kind==="bookmark"?"bookmarkLibrary":"noteLibrary");
-  const criteria=$("noteCriteria");
-  criteria.replaceChildren();
-  function chip(field,title){
-    const clear=button("",()=>applyNoteScope({...noteFilter,[field]:""}));
-    clear.type="button";
-    clear.title="移除筛选 · "+title;
-    clear.setAttribute("aria-label",clear.title);
-    clear.append(element("span",title),room.icon("close"));
-    criteria.append(clear);
-  }
-  if(book)chip("book",$("noteBook").selectedOptions[0]?.dataset.title || "此书");
-  if(tag)chip("tag","#"+tag);
-  if(q)chip("q","“"+q+"”");
-  criteria.hidden=!criteria.childElementCount;
+  noteView.scope();
+  highlightView(noteFilter.kind==="bookmark"?"bookmarkLibrary":"noteLibrary");
 }
 async function openNoteLibrary(scope){
   const fresh=!!scope;
@@ -54,7 +28,7 @@ async function openNoteLibrary(scope){
     noteFilter={...emptyNoteFilter(),...scope};
     noteAnchor=null;
     notePages=1;
-    showNoteFields(false);
+    noteView.fields(false);
   }
   const account=user,request=++libraryRequest;
   reading=null;
@@ -94,30 +68,7 @@ async function openNoteLibrary(scope){
   await refreshNotebook(!fresh);
 }
 
-function markQuery(host,value){
-  const q=noteFilter.q;
-  if(!q){host.textContent=value;return;}
-  // Match the server's ASCII case folding without changing original offsets.
-  const fold=s=>s.replace(/[A-Z]/g,c=>c.toLowerCase());
-  const text=fold(value),needle=fold(q);
-  let at=0,start;
-  while((start=text.indexOf(needle,at))!==-1){
-    host.append(value.slice(at,start),element("mark",value.slice(start,start+q.length)));
-    at=start+q.length;
-  }
-  host.append(value.slice(at));
-}
-function notebookEntry(item){
-  const row=element("article","","entry");
-  row.dataset.key=noteKey(item);
-  row.dataset.kind=item.kind;
-  const head=element("div","","entryHead");
-  const label=noteLabels[item.kind];
-  const badge=element("span",label,"entryKind");
-  badge.prepend(room.icon(item.kind==="bookmark"?"bookmark":item.kind==="note"?"note":"highlight"));
-  const scope=button("",()=>applyNoteScope({...noteFilter,book:item.book}),"entryBook");
-  scope.title="查看《"+item.title+"》的笔记";
-  markQuery(scope,item.title);
+function entryMenu(head,item,label){
   const menu=element("details","","flyout entryMenu");
   menu.ontoggle=()=>{
     if(menu.open)menu.toggleAttribute("data-above",menu.getBoundingClientRect().bottom>innerHeight-230);
@@ -139,44 +90,14 @@ function notebookEntry(item){
     notice(label+"已删除。");
   }));
   menu.append(summary,actions);
-  head.append(badge,scope,menu);
-  const open=button("",async()=>{
-    const book=(await api("/books")).find(b=>b.id===item.book);
-    if(!book)throw Error("原书暂不可用。");
-    noteAnchor={key:row.dataset.key,top:row.getBoundingClientRect().top};
-    try{await openBook(book,{...item,fromNotes:true});}
-    catch(error){noteAnchor=null;throw error;}
-  },"resultButton");
-  const quote=element("span","","entryQuote");
-  quote.dataset.color=item.color || "";
-  markQuery(quote,item.quote);
-  open.append(quote);
-  if(item.note){
-    const thought=element("span","","entryThought");
-    markQuery(thought,item.note);
-    open.append(thought);
-  }
-  const place=element("span","","entryLocation");
-  const location=positionLabel(item.page,item.offset,item.displayPage ?? item.page);
-  if(item.anchor==="matched"){
-    place.textContent=[item.chapter,location].filter(Boolean).join(" · ");
-    place.append(room.icon("right"));
-  }else{
-    open.disabled=true;
-    place.textContent=location+" · "+(item.anchor==="changed"?"此处正文已变化":"原书暂不可用");
-  }
-  open.append(place);
-  row.append(head,open);
-  if(item.tags.length){
-    const tags=element("div","","entryTags");
-    for(const tag of item.tags){
-      const chip=button("",()=>applyNoteScope({...noteFilter,tag}));
-      markQuery(chip,"#"+tag);
-      tags.append(chip);
-    }
-    row.append(tags);
-  }
-  return row;
+  head.append(menu);
+}
+async function visitEntry(item,row){
+  const book=(await api("/books")).find(b=>b.id===item.book);
+  if(!book)throw Error("原书暂不可用。");
+  noteAnchor={key:row.dataset.key,top:row.getBoundingClientRect().top};
+  try{await openBook(book,{...item,fromNotes:true});}
+  catch(error){noteAnchor=null;throw error;}
 }
 
 function failedNotes(retry){
@@ -221,7 +142,7 @@ async function refreshNotebook(restore=false,more=false){
     let first;
     for(const item of items){
       if(seen.has(noteKey(item)))continue;
-      const row=notebookEntry(item);
+      const row=noteView.entry(item);
       list.append(row);
       first??=row;
     }
@@ -260,25 +181,18 @@ async function applyNoteScope(scope){
   noteAnchor=null;
   notePages=1;
   renderNoteScope();
-  showNoteFields(false);
+  noteView.fields(false);
   if(scrollY>0)window.scrollTo(0,0);
   await refreshNotebook();
 }
 function initNotebook(){
-  noteSidebar.addEventListener("change",()=>showNoteFields(false));
+  noteView=createNotebookView({
+    element,button,icon:room.icon,run:action,getScope:()=>noteFilter,applyNoteScope,keyOf:noteKey,
+    locationOf:item=>positionLabel(item.page,item.offset,item.displayPage ?? item.page),
+    visit:visitEntry,decorate:entryMenu
+  });
   $("showNotes").onclick=()=>action(()=>openNoteLibrary({}));
   $("showBookmarks").onclick=()=>action(()=>openNoteLibrary({kind:"bookmark"}));
   $("notesBack").onclick=()=>action(()=>loadCollection(noteOrigin));
-  $("noteScope").onclick=()=>{
-    const show=$("noteFields").hidden;
-    showNoteFields(show);
-    if(show)$("noteBook").focus({preventScroll:true});
-    else renderNoteScope();
-  };
-  const apply=(kind=noteFilter.kind)=>applyNoteScope({q:$("noteTerm").value.trim(),
-    tag:$("noteTag").value.trim(),kind,book:$("noteBook").value});
-  $("noteFilter").onsubmit=e=>{e.preventDefault();action(()=>apply());};
-  $("noteBook").onchange=()=>action(()=>apply());
-  for(const btn of $("noteKind").children)btn.onclick=()=>action(()=>apply(btn.dataset.kind));
   $("nextNotes").onclick=()=>action(()=>refreshNotebook(false,true));
 }

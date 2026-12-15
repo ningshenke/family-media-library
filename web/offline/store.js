@@ -308,8 +308,10 @@ async function eraseBook(snapshot,discardLocal=false) {
     },
   );
 }
-async function saveLocalPosition(owner, id, page, offset, {imageY=null, gen, expected, visit=false}={}) {
-  return transaction(["positions", "books"], "readwrite", async (s) => {
+async function saveLocalPosition(owner, id, page, offset, {imageY=null, gen, expected, visit=false, entryNote}={}) {
+  const stores=["positions","books"];
+  if(entryNote)stores.push("notes");
+  return transaction(stores, "readwrite", async (s) => {
     const book=await read(s.books.get([owner, id]));
     if (!book) throw Error("此下载已被移除");
     if (gen && book.gen!==gen) throw Error("下载已更新，请返回书房重新打开。");
@@ -318,6 +320,7 @@ async function saveLocalPosition(owner, id, page, offset, {imageY=null, gen, exp
     // different, newly pulled position must not be silently overwritten.
     if (expected && !samePos(pos,expected) && !samePos(pos,{page,offset,imageY}))
       throw Error("另一端已更新阅读位置，请返回书房查看。");
+    if(entryNote)await localNotebook.verify(entryNote,book,s.notes);
     if (visit) await read(s.books.put(visited(book)));
     if (samePos(pos,{page,offset,imageY}) && (!book.series || pos.revision || pos.dirty)) return pos;
     const next = { ...pos, page, offset, imageY, dirty: true, stamp: uid() };
