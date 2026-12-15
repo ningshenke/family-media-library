@@ -17,8 +17,10 @@ async page=>{
     "duplicate files counted separately or hidden");
   await work.locator(".episodeLayout").click();
   const cuts=episodes.locator(".filmEpisodePlay").filter({hasText:"第 80 集"});
-  check(await cuts.count()===2 && await cuts.filter({hasText:"看到 0:07"}).count()===1 &&
-    await cuts.filter({hasText:"未看"}).count()===1,"cuts share a position");
+  const watched=cuts.filter({hasText:"0:07 / 0:48"}), unseen=cuts.filter({hasText:"未看"});
+  check(await cuts.count()===2 && await watched.count()===1 && await unseen.count()===1 &&
+    await watched.locator("progress").evaluate(p=>p.value===7000 && p.max===48000) &&
+    !await unseen.locator("progress").count(),"cuts share a position");
   await state("未看 82 集").click();
   await work.locator(".episodeFind input").fill("８０");
   check(await episodes.locator(".episodeEmpty").isVisible(),"alternate edition repeated as unseen");

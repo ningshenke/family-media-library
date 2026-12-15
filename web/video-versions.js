@@ -15,49 +15,6 @@ const videoVersions = (() => {
   function ordered(versions) {
     return [...versions].sort((a,b)=>a.versionGroup.position-b.versionGroup.position);
   }
-  function versionChoice(v,fromSearch){
-    const row=element("div","","versionRow");
-    const name=label(v);
-    const play=button("",()=>openVideo(v,true,true),"playCut");
-    play.disabled=!v.available;
-    const position=finishedVideo(v)?"已看完":v.progress.positionMs ?
-      "看至 "+clockTime(v.progress.positionMs) : "未观看";
-    const line=[v.versionGroup.position===0 && "默认版本",v.mime.slice(6).toUpperCase(),
-      !fromSearch && (v.size/1048576).toFixed(1)+" MiB",v.available?position:"文件暂缺"].filter(Boolean).join(" · ");
-    const text=element("span","");
-    text.append(element("strong",name));
-    if(!fromSearch && v.title!==name)text.append(element("small",v.title));
-    text.append(element("small",line));
-    play.setAttribute("aria-label",(v.available?"播放":"文件暂缺")+" · "+name);
-    play.append(room.icon("play"),text);
-    const star=favoriteControl("此版本",v.favorite,"video",v.id);
-    star.setAttribute("aria-label",star.textContent+" · "+name);
-    star.title=star.getAttribute("aria-label");
-    star.replaceChildren(room.icon("heart"));
-    row.append(play,star);
-    if(!fromSearch){
-      const info=button("",()=>videoMetadata.open(v),"cutInfo");
-      info.title=(user.admin?"编辑影片资料":"影片资料")+" · "+name;
-      info.setAttribute("aria-label",info.title);
-      info.append(room.icon("dots"));
-      row.append(info);
-    }
-    return row;
-  }
-  function card(versions,target,fromSearch=false) {
-    const items=ordered(versions);
-    const box=element("div","","workVersions");
-    const head=element("div","","cutHeading");
-    head.append(element("h3","选择版本"));
-    if(user.admin && !fromSearch)head.append(button("整理版本",()=>edit(items[0])));
-    box.append(head);
-    for(const v of items){
-      const row=versionChoice(v,fromSearch);
-      if(v.id===target?.id)row.classList.add("suggestedCut");
-      box.append(row);
-    }
-    return box;
-  }
   function player(video,versions) {
     const field=$("watchVersionField"), select=$("watchVersion");
     field.hidden=versions.length<2;
@@ -172,5 +129,5 @@ const videoVersions = (() => {
     $("saveVersions").onclick=()=>action(()=>save(false));
     $("splitVersions").onclick=()=>action(()=>save(true));
   }
-  return {init,reset,close,edit,card,player,label,favoriteControl};
+  return {init,reset,close,edit,player,label,favoriteControl};
 })();

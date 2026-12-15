@@ -458,8 +458,8 @@ function queuePosition(s) {
     durationMs,
     Math.max(0, Math.round(s.player.currentTime * 1000)),
   );
-  // Merely opening a finished film at its beginning must not erase the
-  // completion record if autoplay is blocked or the viewer immediately leaves.
+  // Opening at the beginning must not erase progress when autoplay is
+  // blocked or the viewer immediately leaves.
   if(s.awaitingReplay && !positionMs)return s.pending;
   s.awaitingReplay=false;
   s.pending = s.pending
@@ -632,15 +632,16 @@ async function openVideo(video, autoplay = false, replay = false,
   player.id = "movie";
   player.setAttribute("aria-label", video.title);
   const p = data.progress;
+  const restart = replay === "fromStart" || (replay && p.positionMs === p.durationMs);
   const s = {
     id: video.id,
     info:new AbortController(),
     catalogItem:catalog.find(v=>v.id===video.id) || video,
     fromShelf, fromSearch,
     player,
-    resumeAt: replay && p.positionMs === p.durationMs ? 0 : p.positionMs / 1000,
-    awaitingReplay: replay && p.positionMs>0 && p.positionMs===p.durationMs,
-    lastGood: p.positionMs / 1000,
+    resumeAt: restart ? 0 : p.positionMs / 1000,
+    awaitingReplay: restart && p.positionMs>0,
+    lastGood: restart ? 0 : p.positionMs / 1000,
     wantsPlayback: autoplay,
     autoplay,
     speed,
