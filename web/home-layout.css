@@ -455,24 +455,43 @@ body:has(#homeEditor[open]) { overflow:hidden; }
 #collection.simpleHome.previewShelf #books.shelfGallery .galleryTile .volumeArt { margin-bottom:7px; }
 #collection.simpleHome.previewShelf #books.shelfGallery .galleryTile .jacket { aspect-ratio:3/4; }
 #collection.simpleHome.previewShelf #books .galleryTile .volumeText :is(.bookTitle,.volumeName) {
-  display:block; font-size:15px; white-space:nowrap; text-overflow:ellipsis;
-  min-height:0; margin:0; line-height:1.5; padding:0; overflow:hidden; text-align:left;
+  font-size:15px; min-height:0; margin:0; line-height:1.45; padding:0; text-align:left;
 }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeArt .volumeMenu:not(:focus-visible) {
-  opacity:0; pointer-events:none;
+#collection.simpleHome.previewShelf #books .galleryTile .volumeText:has(.volumeResume) .meta { display:none; }
+#collection.previewShelf #books .galleryTile .previewLine {
+  margin:auto -5px -6px 0; min-height:40px; container-type:inline-size;
 }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeText:has(.volumeResume) .meta,
-#collection.simpleHome.previewShelf #books .galleryTile .volumeResume svg { display:none; }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeTools { margin:0; }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeResume {
-  display:flex; gap:4px; align-items:center; justify-content:flex-start; padding:0; margin:0;
-  font-size:13px; line-height:1.45; min-height:26px; height:auto; font-weight:500; color:var(--accent);
+#collection.previewShelf #books .galleryTile .previewLine .volumeMenu {
+  width:40px; height:40px; padding:0 3px 0 0; justify-content:end;
 }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeResume.unstarted { color:var(--muted); }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeResume .volumeStat { font-size:inherit; color:inherit; margin-left:0; }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeResume { flex-wrap:wrap; }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeArt .volumeMenu:focus-visible { opacity:1; }
-#collection.simpleHome.previewShelf #books .galleryTile .volumeStat:not(:empty)::before { content:"· "; }
+#collection.previewShelf #books .galleryTile .previewLine .volumeMenu:not(:hover) svg {
+  width:24px; height:24px; padding:3px; background:transparent; stroke:var(--muted);
+}
+#collection.previewShelf #books .previewLine .volumeTools { margin:0; flex:1; }
+#collection.previewShelf #books .previewLine .volumeResume,
+#collection.previewShelf #books .previewLine .volumeResume.readAt {
+  display:flex; flex:1 1 auto; min-width:0; align-items:center; justify-content:flex-start; gap:4px;
+  padding:0; margin:0; background:none; font-size:13px; line-height:1.4; min-height:40px;
+  white-space:nowrap; font-weight:550; color:var(--accent);
+}
+#collection.previewShelf #books .previewLine .unstarted { color:var(--muted); font-weight:400; }
+#collection.previewShelf #books .previewLine .volumeResume svg { display:none; }
+#collection.previewShelf #books .previewLine .volumeStat {
+  color:inherit; margin-left:0; font-size:inherit; font-weight:inherit;
+}
+#collection.previewShelf #books .previewLine .volumeStat:not(:empty)::before { content:"· "; }
+#collection.previewShelf #books .previewLine .readAt > span:first-child {
+  overflow:hidden; text-overflow:ellipsis;
+}
+@container (max-width:125px) {
+  #collection.previewShelf #books .previewLine .unstarted .volumeStat,
+  #collection.previewShelf #books .previewLine .readPercent { display:none; }
+  #collection.previewShelf #books .previewLine .volumeResume { gap:2px; font-size:12px; }
+}
+@container (max-width:114px) {
+  #collection.previewShelf #books .previewLine .volumeResume:not(.unstarted) .readStatus,
+  #collection.previewShelf #books .previewLine .volumeStat::before { display:none; }
+}
 @media(max-width:365px) {
   #collection.simpleHome.previewShelf .bookHeading { gap:2px; }
   #collection.simpleHome.previewShelf #shelfCount { font-size:12px; }

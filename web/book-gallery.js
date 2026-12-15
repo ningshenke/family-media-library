@@ -217,9 +217,15 @@ const bookGallery=(()=>{
   function compactView() {
     return collection==="shelf" ? $("shelfDensity").value==="compact" : compact;
   }
-  function read(w) {
+  async function read(w) {
     close();
-    return openBook(w.book,{issue:issueOf(w)});
+    const spot=previewPosition(w);
+    if(spot)shelfSpot=spot;
+    try{
+      return await openBook(w.book,{issue:issueOf(w)});
+    }finally{
+      if(spot && shelfSpot===spot && !$("collection").hidden)shelfSpot=null;
+    }
   }
 
   // Keep the work's main picker and its download options. This index is for
@@ -305,9 +311,10 @@ const bookGallery=(()=>{
     return section;
   }
 
-  function tile(w,same,solo) {
+  function tile(w,same,solo,singleBook=false) {
     const {title,book,group,recent,subset}=w;
-    const card=element("article","","book volume"+(group?" seriesVolume":"")+(same?" shelfCurrent":""));
+    const row=same || singleBook;
+    const card=element("article","","book volume"+(group?" seriesVolume":"")+(row?" shelfCurrent":""));
     if(familySearch.fullShelf() || collection==="library")card.workKey=group ? "series/"+group.folder : "book/"+book.id;
     const description=element("div","","volumeText");
     const heading=element("h2",title,"bookTitle");
@@ -354,7 +361,7 @@ const bookGallery=(()=>{
           description.append(summary);
         }
       }
-    } else if (!compactView() && !same) {
+    } else if (!compactView() && !row) {
       const personal=collection==="shelf" && !group;
       const name=personal ? button(title,()=>read(w)) : main;
       name.classList.add("volumeName");
@@ -367,7 +374,6 @@ const bookGallery=(()=>{
       }
       card.classList.add("galleryTile");
       const browsing=collection==="library" || familySearch.fullShelf();
-      if(!browsing)cover.append(menu);
       if(personal){
         // Keep an explicit read action for a single book, including an
         // unread title. Its cover and title open the same saved position.
@@ -383,7 +389,7 @@ const bookGallery=(()=>{
           const label=status==="finished" ? "已读" : where ? "续读" : readingMarkLabels[status] || "未读";
           const progressLabel=where && percent==="0%" ? "第 "+pageOf(book)+" 页" : place;
           main.setAttribute("aria-label",main.textContent+"《"+title+"》，"+progressLabel);
-          main.textContent=label;
+          main.replaceChildren(element("span",label,"readStatus"));
           stat.textContent=progressLabel;
           main.classList.toggle("unstarted",!where || status==="finished");
         }
@@ -391,7 +397,7 @@ const bookGallery=(()=>{
         if(where)description.querySelector(".volumePosition").remove();
         if(!book.metadata?.author){
           info.textContent=readingMarkLabels[book.shelf?.effective] || "";
-          info.hidden=familySearch.fullShelf() || !info.textContent || book.shelf?.effective==="reading" && !!where;
+          info.hidden=familySearch.fullShelf() || !!preview || !info.textContent || book.shelf?.effective==="reading" && !!where;
         }
       }else if (where) {
         const label=group ? recent.number!=null ? "第 "+recent.number+" 话" : "封面" : "第 "+pageOf(book)+" 页";
@@ -426,10 +432,15 @@ const bookGallery=(()=>{
           info.title=info.textContent;
         }
         info.hidden=false;
+      }else{
+        // Leave the whole cover available for reading on touch screens.
+        const row=element("div","","volumeByline previewLine");
+        row.append(personal ? actions : description.querySelector(".readAt") || info,menu);
+        description.append(row);
       }
     }
-    if (!same) {
-      card.releaseCover=bookCovers.mount(cover,w.cover,title,main,group?.previewPdf);
+    card.releaseCover=bookCovers.mount(cover,w.cover,title,main,group?.previewPdf);
+    if (!row) {
       if (!solo) cover.append(meter(w));
       const type=element("span",group ? group.chapters.filter(c=>c.number!=null).length+" 话" : format(book),"volumeFormat");
       cover.append(type);
@@ -458,9 +469,25 @@ const bookGallery=(()=>{
         save.append(room.icon("plus"));
         cover.append(save);
       }
-    } else {
-      cover.append(room.icon("bookmark"));
-      cover.title="最近阅读";
+    } else if(singleBook){
+      card.classList.add("currentBook");
+      info.textContent=[book.metadata?.author,format(book),book.pages+" 页"].filter(Boolean).join(" · ");
+      info.title=info.textContent;
+      main.setAttribute("aria-label",main.textContent+"《"+title+"》");
+      if(same){
+        // The banner already has a large resume button.
+        main.classList.add("volumeName");
+        main.textContent=title;
+        heading.replaceChildren(main);
+        const link=element("a","下载","previewDownload");
+        link.href=download(w);
+        link.setAttribute("aria-label","下载《"+title+"》");
+        link.prepend(room.icon("download"));
+        actions.prepend(link);
+      }else{
+        heading.replaceChildren(button(title,()=>read(w),"volumeName"));
+        if(book.page==null)main.textContent="开始阅读";
+      }
     }
     return card;
   }
@@ -469,6 +496,40 @@ const bookGallery=(()=>{
   // sorted list. An issue still identifies the same shelf entry when another
   // chapter becomes the latest one. Do not write navigation to progress.
   let anchor=null, shelfSpot=null;
+  function previewPosition(work){
+    const card=preview?.nodes.get(work);
+    if(!card || !card.isConnected || $("home").hidden)return null;
+    // On return the newly opened work may have its own banner. A nearby
+    // volume is then a better anchor than the old (now shifted) page index.
+    const items=expanded ? preview.works : preview.items;
+    const i=items.indexOf(work);
+    const near=[work,items[i+1],items[i-1]].filter(Boolean).map(w=>w.book.id);
+    return {view:"home",near,top:card.getBoundingClientRect().top,y:scrollY};
+  }
+  function restorePreview(spot){
+    if(!preview || $("home").hidden)return;
+    layoutShelf(true);
+    const items=expanded ? preview.works : preview.items;
+    for(const id of spot.near){
+      const work=items.find(w=>w.group ? w.subset.some(c=>c.book.id===id) : w.book.id===id);
+      if(!work)continue;
+      anchor=id;
+      layoutShelf(true);
+      const card=preview.nodes.get(work);
+      if(!card)continue;
+      const top=Math.min(innerHeight*.55,Math.max(spot.top,48-card.offsetHeight));
+      const align=()=>window.scrollBy(0,card.getBoundingClientRect().top-top);
+      align();
+      // The recent books and media above the shelf settle asynchronously.
+      // A late response must not pull someone back after they moved on.
+      const y=scrollY;
+      return ()=>{
+        if(y===scrollY && card.isConnected && card.getClientRects().length &&
+          !$("home").hidden && !document.querySelector("dialog[open]"))align();
+      };
+    }
+    window.scrollTo(0,spot.y);
+  }
   function rememberShelf() {
     if ((!familySearch.fullShelf() && collection!=="library") || $("collection").hidden || shelfSelection.active || $("books").hidden) return;
     shelfSpot=null;
@@ -482,6 +543,7 @@ const bookGallery=(()=>{
   function restoreShelf() {
     const spot=shelfSpot;
     shelfSpot=null;
+    if(spot?.view==="home")return restorePreview(spot);
     if (!spot || spot.view!==collection || (collection==="shelf" && !familySearch.fullShelf()) || shelfSelection.active) return;
     // The grid was rebuilt while hidden. Set columns for the current viewport
     // before measuring the work, including after rotating inside the reader.
@@ -498,10 +560,13 @@ const bookGallery=(()=>{
   function readingKeys(){
     return new Set([...$("homeReading").querySelectorAll("#otherReading button:not([hidden])")].map(item=>item.readingKey));
   }
+  function sameKeys(previous,current){
+    return previous?.size===current.size && [...current].every(key=>previous.has(key));
+  }
   function syncFeature(){
     const lead=!$("homeResume").classList.contains("mediaFirst");
     if(preview && $("books").childElementCount && $("collection").matches(".simpleHome,.deskHome") &&
-       (preview.lead!==lead || preview.others!==readingKeys().size))layoutShelf(true);
+       (preview.lead!==lead || !sameKeys(preview.others,readingKeys())))layoutShelf(true);
   }
   function turnShelf(direction){
     if(!preview || expanded || $("shelfPages").hidden || $("bookPanel").open)return;
@@ -535,11 +600,11 @@ const bookGallery=(()=>{
     // space. They still appear in the same order relative to each other.
     const lead=!$("homeResume").classList.contains("mediaFirst");
     const keys=readingKeys();
-    if(preview.simple!==simple || preview.wide!==wide || preview.lead!==lead || preview.others!==keys.size){
+    if(preview.simple!==simple || preview.wide!==wide || preview.lead!==lead || !sameKeys(preview.others,keys)){
       preview.wide=wide;
       preview.simple=simple;
       preview.lead=lead;
-      preview.others=keys.size;
+      preview.others=keys;
       preview.items=(simple || wide) && lead && last && !last.solo ? preview.works.filter(w=>
         w.group ? w.group!==last.group || !last.issue : w.book.id!==last.id) : preview.works;
       if(keys.size && preview.items!==preview.works){
@@ -640,7 +705,8 @@ const bookGallery=(()=>{
       const browse=work.group && !shelf && filters.status==="reading" && !filters.author && !filters.member &&
         !shelfSelection.active && !$("search").value.trim()
         ? {...work,subset:work.group.chapters} : work;
-      grid.append(tile(browse,current && (works.length===1 || compactView()),solo));
+      const singleBook=gallery && !$("home").hidden && works.length===1 && !work.group;
+      grid.append(tile(browse,current && (works.length===1 || compactView()),solo,singleBook));
       if (solo) grid.append(issueIndex(browse));
     }
     layoutShelf(true);
@@ -772,7 +838,7 @@ const bookGallery=(()=>{
       text.append(element("strong",format(book)+" · "+book.pages+" 页"));
       const meta=bookMetadata.describe(book);
       if (meta) text.append(element("p",meta));
-      if (pos) text.append(element("p",pos),meter(w));
+      if (pos) text.append(element("p",pos+" · "+percentage(w)),meter(w));
     }
     const go=button(book.page==null?"开始阅读":"继续阅读",()=>read(w),"primary");
     releaseCover=bookCovers.mount(top,cover,title,go,group?.previewPdf);
@@ -796,7 +862,7 @@ const bookGallery=(()=>{
       host.append(controls);
       issues(w,host);
     } else {
-      const controls=element("div","","actions");
+      const controls=element("div","","actions bookManagement");
       bookTools(controls,book);
       host.append(controls);
       if (book.format==="comic-dir") volumes(book,host);

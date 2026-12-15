@@ -19,12 +19,15 @@ async page=>{
   };
   await page.setViewportSize({width:390,height:844});
   await login("馆员");
-  check(!await $("#resumeStrip:visible").count() && await rows.count()===3,"missing compact preview");
+  check(!await $("#resumeStrip:visible").count() && await rows.count()===6 && !(await rows.allInnerTexts()).join().includes("旅途手记 23"),
+    "expected two rows without a repeated lead");
   const pct=await $("#lastReading .homeProgress span").first().innerText();
-  check(pct==="<1%" && await $("#books .volumeStat").first().innerText()===pct,"inconsistent early reading progress");
+  check(pct==="<1%","incorrect early reading progress");
   check(await page.evaluate(()=>[0,0.007,0.2752,0.999,1].map(personalShelf.percent).join()==="0%,<1%,28%,99%,100%"),
     "rounded progress implied completion");
   await click("#jumpShelf");await checkShelf(24);
+  check(await rows.filter({hasText:"旅途手记 23"}).locator(".volumeStat").innerText()===pct,
+    "inconsistent early reading progress");
   check(await $("#collectionTitle").evaluate(n=>document.activeElement===n),"unwanted keyboard focus");
   for(const [width,height] of [[320,568],[390,844],[568,320],[1280,800],[390,844]]){
     await page.setViewportSize({width,height});

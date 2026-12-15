@@ -209,9 +209,11 @@ async function loadCollection(view = collection, {switchSpace=false} = {}) {
     drawBooks();
     await libraryFolders.display(view);
     panel("collection");
-    bookGallery.restoreShelf();
+    const alignAfterHistory=bookGallery.restoreShelf();
     if (view === "shelf") {
-      homeLayout.loading(loadWatchHistory(true));
+      const history=loadWatchHistory(true);
+      homeLayout.loading(history);
+      if(alignAfterHistory)history.then(alignAfterHistory);
       homeShelf.load();
     }
     else $("watchShelf").hidden = true;

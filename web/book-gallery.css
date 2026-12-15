@@ -67,11 +67,25 @@
 #books.compactShelf .volumeFormat { display:none; }
 #books.compactShelf .bookCover { margin:0; }
 #books .shelfCurrent { grid-column:1/-1; }
-#books .shelfCurrent .volumeArt {
-  display:grid; place-items:center; width:40px; height:52px; border-radius:8px; margin:0;
-  background:var(--soft); color:var(--accent); flex:none;
+#books .shelfCurrent .volumeArt { width:62px; margin:0; flex:none; }
+#books .shelfCurrent .jacket { width:100%; border-radius:4px 8px 8px 4px; }
+#books .currentBook .volumeArt { width:76px; }
+#books .currentBook .volumeName {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  font:inherit; text-align:left; margin:0; padding:0; border:0; color:var(--ink); background:none;
+  white-space:normal; overflow:hidden; overflow-wrap:anywhere;
 }
-.shelfCurrent .volumeArt svg { stroke:currentColor; stroke-width:1.65; fill:none; width:23px; }
+#books .currentBook .previewDownload {
+  display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px;
+  font-size:14px; color:var(--accent); text-decoration:none; padding:0 9px; border-radius:12px;
+}
+#books .currentBook .previewDownload:hover { background:var(--soft); }
+.previewDownload svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; }
+@media(max-width:380px){
+  #books .currentBook .volumeArt { width:60px; }
+  #books .currentBook .previewDownload { padding:0 5px; }
+  #books .currentBook .previewDownload svg { display:none; }
+}
 #books :is(.shelfCurrent,.compactShelf .volume) .volumeText { flex:1; margin:0; }
 #books :is(.shelfCurrent,.compactShelf .volume) .volumeTools { margin:0; flex:none; }
 #books :is(.shelfCurrent,.compactShelf .volume) .volumeTools button:first-child { min-width:68px; }
@@ -104,6 +118,20 @@ body:has(#bookPanel[open]) { overflow:hidden; }
 .overviewActions :is(a,button) { flex:1; min-height:44px; display:grid; place-items:center; padding:0; }
 .overviewActions a { text-decoration:none; border-radius:9px; border:1px solid var(--line); font-size:14px; }
 #bookDetails .actions { margin-bottom:10px; gap:8px; }
+#bookDetails .bookManagement {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  border-top:1px solid var(--line); padding-top:12px; margin:0;
+}
+#bookDetails .bookManagement button { min-height:44px; }
+#bookDetails .bookManagement button:only-of-type { grid-column:1/-1; }
+#bookDetails .bookManagement label.markControl {
+  grid-column:1/-1; display:flex; align-items:center; justify-content:space-between;
+  min-height:44px; margin:0; color:var(--muted);
+}
+#bookDetails .bookManagement .markControl select {
+  min-height:44px; padding-inline:12px; margin:0; font-size:16px;
+  border:0; background-color:var(--soft); color:var(--accent); border-radius:10px;
+}
 #bookDetails .actions :is(label,select) { font-size:14px; margin:3px 0; }
 .volumeFilters { border-top:1px solid var(--line); margin-top:14px; padding-top:16px; }
 .volumeFilters input { width:0; flex:1; min-height:42px; }

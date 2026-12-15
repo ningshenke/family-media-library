@@ -5,6 +5,10 @@ async page=>{
   const click=async locator=>{await idle();await locator.click({timeout:4500});await idle();};
   const button=(area,name)=>area.getByRole("button",{name,exact:true});
   const search=word=>id("search").fill(word);
+  const pickMore=async()=>{
+    await click(id("bookActions").locator("summary"));
+    await click(id("pickMore"));
+  };
   const remove=async()=>{
     check(!await id("pickStart").isVisible(),"Removal exposed on the home page");
     await click(id("bookActions").locator("summary"));
@@ -62,7 +66,7 @@ async page=>{
     await click(id("pickApply"));
     await quick("只收本话");
     check((await id("books").innerText()).includes("在架 1 / 56 话"),"current issue only");
-    await click(id("pickMore"));
+    await pickMore();
     const quickGrid=page.locator("#books .quickGrid");
     const range=page.locator("#books .quickHeading select");
     check(await range.inputValue()==="49–56 话","incorrect initial issue range");
@@ -86,7 +90,9 @@ async page=>{
     await click(button(dialog,"确定"));
     check(await volume("云海行舟").getAttribute("aria-pressed")==="mixed","partial group selection");
     await click(id("pickApply"));
-    check(await id("pickRow").isVisible() && !errors.length,"return to shelf "+errors);
+    check(await id("bookActions").isVisible() && !errors.length,"return to shelf "+errors);
+    await click(id("bookActions").locator("summary"));
+    check(await id("pickMore").isVisible(),"missing picker after returning to shelf");
     return {issuesOK:true};
   }
   const view=name=>page.locator('#navigation [data-view="'+name+'"]');
@@ -128,7 +134,7 @@ async page=>{
     "large title or menu overflow");
   await page.evaluate(()=>document.documentElement.style.removeProperty("font-size"));
   await click(view("shelf"));
-  await click(id("pickMore"));
+  await pickMore();
   check(await id("findFamily").isHidden() && await id("familyQuery").isHidden(),"selection lost on global action");
   for(const width of [320,360,390,720,820,1280]) {
     await page.setViewportSize({width,height:820});
@@ -185,7 +191,7 @@ async page=>{
   await page.evaluate(()=>{window.confirm=message=>message.includes("阅读位置会保留");});
   await click(id("pickApply"));
   await click(button(id("books"),"清除筛选"));
-  await click(id("pickMore"));
+  await pickMore();
   check(await volume("青鸟").isDisabled(),"existing book selectable");
   await click(id("pickAll"));
   await click(id("pickClear"));
@@ -193,7 +199,7 @@ async page=>{
   await click(id("pickAll"));
   await page.keyboard.press("Escape");
   await idle();
-  check(await id("pickRow").isVisible(),"cancel from home");
+  check(await id("bookActions").isVisible() && await id("pickBar").isHidden(),"cancel from home");
   await remove();
   await click(id("pickAll"));
   await click(page.locator("#profileMenu summary"));
