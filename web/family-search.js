@@ -70,9 +70,13 @@ const familySearch = (() => {
     $("searchScope").hidden=browsing || !switchable || (home && !expanded);
     $("findOnShelf").setAttribute("aria-pressed",String(scoped));
     $("scopeFamily").setAttribute("aria-pressed",String(!scoped));
-    $("familyQuery").placeholder=switchable
-      ? ($("jumpShelf").hidden ? "搜索家庭库" : "搜全库")
-      : "搜索书籍、影视、音乐或有声书";
+    // The shelf can relayout in the background after a phone rotation.
+    // Its placeholder must not replace the current media search scope.
+    if(panel!=="audioBooks" && panel!=="videos"){
+      $("familyQuery").placeholder=switchable
+        ? ($("jumpShelf").hidden ? "搜索家庭库" : "搜全库")
+        : "搜索书籍、影视、音乐或有声书";
+    }
     $("bookFind").hidden=!local;
     $("closeShelfSearch").hidden=!scoped && !shared;
     $("findFamily").hidden=(shelf && !browsing) || shelfSelection.active;

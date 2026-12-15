@@ -22,7 +22,7 @@ def exercise(directory, args):
     def back_to_shelf():
         def restored():
             labels = {n.get("text") for n in controls(adb)}
-            return {"我的书架", "我的", "有声书"} <= labels and "家庭管理员" not in labels
+            return {"我的书架", "我的", "收听"} <= labels and "家庭管理员" not in labels
 
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(restored, "shelf with pinned audiobooks")
@@ -34,9 +34,18 @@ def exercise(directory, args):
         sign_in(adb, account)
         tap("我的")
         wait_for(lambda: visible("家庭管理员"), "member panel")
-        tap("将有声书放到底栏")
+        tap("外观与布局")
+        tap("收听默认打开有声书")
         back_to_shelf()
         print("PASS signed client pinned audiobooks and dismissed account panel with Back", flush=True)
+        tap("收听")
+        wait_for(lambda: visible("在听"), "pinned audiobook category")
+        tap("音乐")
+        wait_for(lambda: visible("歌曲"), "music switch")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: visible("在听"), "Back returns to audiobook category")
+        back_to_shelf()
+        print("PASS listening shortcut, switch to music and Back to books then home", flush=True)
         for target in ("我的笔记", "我的书签"):
             tap("我的")
             tap(target)

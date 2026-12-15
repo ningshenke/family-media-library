@@ -117,6 +117,16 @@ const room = (() => {
     const other=entry(useBooks?"music":"audioBooks");
     const list=compact.matches ? $("memberShortcuts") : $("extraViews");
     if(list.firstElementChild!==other)list.prepend(other);
+    // Keep the two real destinations and the member's existing preference.
+    // Only the bottom navigation represents the whole listening section.
+    for(const item of [chosen,other]){
+      const combined=compact.matches && item===chosen;
+      const label=item.dataset.view==="music"?"音乐":"有声书";
+      item.classList.toggle("listenNav",combined);
+      item.replaceChildren(icon(combined?"headset":item.dataset.icon),combined?"收听":label);
+      if(combined)item.setAttribute("aria-description","默认打开"+label);
+      else item.removeAttribute("aria-description");
+    }
     for(const button of $("listenPreference").children)
       button.setAttribute("aria-pressed",String(button.dataset.pin===pinned));
   }
@@ -223,6 +233,10 @@ const room = (() => {
     }
     choice.append(element("span","手机首页"),variants);
     $("memberServices").before(choice);
+    const pref=$("listenPreference");
+    pref.previousElementSibling.textContent="收听默认打开";
+    pref.setAttribute("aria-label","收听默认打开");
+    for(const item of pref.children)item.setAttribute("aria-label","收听默认打开"+item.textContent);
     memberSections();
     homeStyles();
     layout();
@@ -265,7 +279,7 @@ const room = (() => {
       try{localStorage.setItem(pinKey(),pinned);}catch{saved=false;}
       const status=$("preferenceStatus");
       status.classList.toggle("visuallyHidden",saved);
-      status.textContent="底栏已切换到"+control.textContent+(saved?"":"，浏览器无法保存此次偏好");
+      status.textContent="收听默认打开"+control.textContent+(saved?"":"，浏览器无法保存此次偏好");
     };
   }
   function tools(open) {
@@ -1522,6 +1536,12 @@ const room = (() => {
     }
   }
   function libraryBack(){
+    if(!$("audioBooks").hidden){
+      if($("cancelAudioSwitch").offsetWidth || $("audioPlayer").open)return false;
+      if(busy)return true;
+      if(!soundLibrary.back())entry("shelf").click();
+      return true;
+    }
     if($("collection").hidden)return false;
     const menu=document.querySelector("#collection .flyout[open]");
     if(menu){

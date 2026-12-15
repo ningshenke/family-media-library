@@ -46,7 +46,7 @@ def exercise(root, args):
         enter_room(adb, origin)
         sign_in(adb, account)
         wait_for(lambda: bounds("书房导航"), "signed in")
-        tap("音乐")
+        tap("收听")
         tap("继续收听《潮声》")
         wait_for(lambda: playing("潮声"), "native player", 18)
         adb("shell","cmd","media_session","dispatch","pause")

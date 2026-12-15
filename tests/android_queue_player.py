@@ -62,7 +62,7 @@ def exercise(root, args):
 
         enter_room(adb, "http://10.0.2.2:"+str(urlsplit(guest.base).port))
         sign_in(adb, account)
-        tap("音乐")
+        tap("收听")
         tap("继续收听《潮声》")
         wait_for(lambda: active("潮声"), "playing")
         adb("shell", "cmd", "media_session", "dispatch", "pause")

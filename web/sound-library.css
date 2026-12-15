@@ -446,3 +446,81 @@ button.soundJump { text-align:left; flex:1; border:none; min-height:48px; paddin
 .chapterPeek { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .songFeedback { padding:0 4px 7px; font-size:14px; color:var(--accent); }
 .songFeedback:empty { display:none; }
+
+/* The phone's fourth destination opens both listening libraries. */
+#listenSwitch { display:none; }
+@media(max-width:900px) {
+  .soundHead { gap:6px; margin-bottom:5px; }
+  #audioLibraryTitle { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  #listenSwitch {
+    display:flex; gap:2px; margin-right:auto; padding:3px; border-radius:16px; min-width:0;
+    background:var(--tint,#eaf0eb);
+  }
+  #listenSwitch button {
+    min-height:44px; min-width:0; padding:0 clamp(11px,4.5vw,24px); color:var(--muted); border:0;
+    font-size:16px; background:transparent; border-radius:13px; white-space:nowrap;
+  }
+  #listenSwitch [aria-pressed=true] {
+    background:var(--surface,white); box-shadow:0 1px 5px #122d281c; color:var(--accent); font-weight:700;
+  }
+  #listenSwitch button:focus-visible { outline:2px solid var(--accent); }
+  .soundHead #addSound {
+    flex:none; background:var(--soft); color:var(--accent);
+    width:44px; height:44px; padding:0; gap:0; justify-content:center; font-size:0;
+  }
+  .soundHead #addSound svg { width:21px; height:21px; }
+  .soundHead #addSound[aria-expanded=true] { background:var(--solid,var(--accent)); color:white; }
+  #soundOptions summary { width:44px; height:44px; }
+}
+@media(max-width:370px) {
+  #listenSwitch button { padding-inline:11px; }
+}
+#listenRetry { justify-self:center; }
+.listenEmpty {
+  grid-column:1/-1; display:flex; align-items:center; justify-content:center;
+  gap:clamp(38px,6vw,84px); background:var(--tint,#edf2ee);
+  border-radius:22px; padding:clamp(32px,6vw,76px) 32px;
+}
+.listenIntro { max-width:330px; }
+.listenIntro h2 { font:650 clamp(21px,2.2vw,28px)/1.4 var(--serif); margin:0; }
+.listenIntro p { color:var(--muted); line-height:1.75; font-size:15px; margin:10px 0 0; text-wrap:pretty; }
+.listenActions { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; }
+.listenActions button { min-height:44px; border-radius:14px; padding:8px 18px; }
+.listenArt {
+  width:168px; height:124px; flex:none; position:relative; isolation:isolate;
+  filter:drop-shadow(0 12px 8px #0f211d2b);
+}
+.listenArt::before,.listenArt::after { position:absolute; content:""; }
+.listenArt svg {
+  width:40px; height:40px; stroke:#fff8db; fill:none; stroke-width:1.5;
+  stroke-linecap:round; stroke-linejoin:round; position:absolute; left:42px; top:40px;
+}
+[data-view=music] .listenArt::before {
+  right:0; top:3px; height:118px; width:118px; border-radius:50%;
+  background:radial-gradient(circle,#ffe4ac 3%,#dc8563 4% 29%,#263938 30%,transparent 32%),
+    conic-gradient(transparent,#86968c60,transparent 25% 46%,#bac4b355,transparent 80%),
+    repeating-radial-gradient(closest-side,#19282c 0 2px,#263839 2px 3px);
+}
+[data-view=music] .listenArt span {
+  position:absolute; inset:2px auto 2px 2px; width:120px; border-radius:5px; transform:rotate(-6deg);
+  background:radial-gradient(120% 50% at 30% 120%,#103d39 98%,transparent),
+    radial-gradient(110% 50% at 89% 111%,#35766c 98%,transparent),
+    radial-gradient(circle at 75% 25%,#ffdf86 0 9%,transparent 10%),
+    linear-gradient(140deg,#21495b,#88b4a4 60%,#fadd98);
+}
+[data-view=audioBooks] .listenArt::before {
+  width:91px; height:114px; right:14px; top:1px; border-radius:6px 10px 9px 6px;
+  background:linear-gradient(90deg,#854430 8%,#b46b40 9%,#dd9f62);
+  transform:rotate(10deg); box-shadow:inset 0 -4px #8d5836,inset 0 -10px #f5dfb9;
+}
+[data-view=audioBooks] .listenArt span {
+  width:98px; height:122px; position:absolute; left:19px; top:0; transform:rotate(-7deg);
+  border-radius:6px 10px 8px 6px; background:linear-gradient(100deg,#15433d 9%,#397666 10%,#194943);
+  box-shadow:inset 0 -4px #163c35,inset 0 -11px #f5e9c9,6px 0 12px #34180647;
+}
+[data-view=audioBooks] .listenArt svg { left:49px; top:34px; transform:rotate(-7deg); }
+@media(max-width:640px) {
+  .listenEmpty { flex-direction:column; text-align:center; gap:24px; padding:32px 18px; }
+  .listenActions { justify-content:center; }
+  .listenIntro p { max-width:19em; text-wrap:balance; margin-inline:auto; }
+}

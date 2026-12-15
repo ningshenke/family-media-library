@@ -49,7 +49,7 @@ def exercise(root, args):
         enter_room(adb, "http://10.0.2.2:"+str(urlsplit(guest.base).port))
         sign_in(adb, account)
         wait_for(lambda: bounds("我的书架"), "signed in")
-        tap("音乐")
+        tap("收听")
         tap("艺人")
         tap("查看艺人「林川」")
         wait_for(lambda: bounds("全部播放"), "artist sheet")

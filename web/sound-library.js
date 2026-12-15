@@ -84,6 +84,8 @@ const soundLibrary=(()=>{
   function reset(){
     leave();
     queries.fill("");
+    panes.clear();
+    $("listenRetry")?.remove();
     songSort="title";shownSongs=0;
     $("audioList").replaceChildren();
     current=null;
@@ -751,17 +753,79 @@ const soundLibrary=(()=>{
       more.id="musicMore";
       list.append(more);
     }
-    if(!list.childElementCount){
-      const message=!catalog.configured?"请先配置音频目录。":q?"没有找到匹配的内容。":
-        pane==="finished"?"还没有听完的书。":pane==="listening"?"暂无在听的书。":
-        music?"音乐库暂无曲目。":"有声书库暂无内容。";
-      list.append(element("p",message+(user.admin && catalog.configured && !q && (music || pane==="all")?" 可上传音频，或在「…」里扫描目录。":""),"empty"));
+    if(!list.childElementCount && library()){
+      if(!q && (pane==="albums" || pane==="all"))list.append(welcome(catalog.configured));
+      else {
+        const empty=element("div","","empty");
+        empty.append(element("p",q?"没有找到匹配的内容。":pane==="finished"?"还没有听完的书。":
+          pane==="listening"?"暂无在听的书。":"暂无艺人。"));
+        if(q)empty.append(button("清除搜索",async()=>{await search("");familySearch.mediaChanged();}));
+        else if(!music)empty.append(button("查看全部有声书",()=>change("all")));
+        list.append(empty);
+      }
     }
     visibility();
     return catalog.next;
   }
 
+  // The two libraries share a player, never an upload destination or a filter.
+  // Remember the last pane only during this visit to the listening screen.
+  const panes=new Map();
+  let startMode;
+  function switchTo(mode){
+    if(mode===music)return;
+    panes.set(music,pane);
+    return listening.show(mode,{pane:panes.get(mode)});
+  }
+  function back(){
+    if($("soundOptions").open){
+      $("soundOptions").open=false;
+      $("soundOptions").querySelector("summary").focus({preventScroll:true});
+    }else if($("audioUpload").open){
+      $("audioUpload").open=false;
+      $("addSound").focus({preventScroll:true});
+    }else if(music!==startMode){
+      action(()=>switchTo(startMode));
+    }else return false;
+    return true;
+  }
+  function switches(){
+    const group=element("div");
+    group.id="listenSwitch";
+    group.setAttribute("role","group");
+    group.setAttribute("aria-label","收听内容");
+    for(const [key,label] of [["music","音乐"],["audioBooks","有声书"]]){
+      const option=button(label,()=>switchTo(key==="music"));
+      option.dataset.mode=key;
+      option.setAttribute("aria-controls","audioBrowsing");
+      group.append(option);
+    }
+    $("audioLibraryTitle").after(group);
+  }
+  function welcome(configured){
+    const empty=element("section","","listenEmpty");
+    const art=element("div","","listenArt");
+    art.setAttribute("aria-hidden","true");
+    art.append(element("span"),room.icon(music?"music":"headset"));
+    const copy=element("div","","listenIntro");
+    const title=music?"音乐库暂无曲目":"有声书库暂无内容";
+    copy.append(element("h2",title));
+    if(user.admin && configured){
+      copy.append(element("p",music?"上传喜欢的歌曲，或扫描音乐目录，按专辑和艺人收听。":
+        "上传同一本书的音频章节，或扫描有声书目录。下次从上次听到的位置继续。"));
+      const actions=element("div","","listenActions");
+      const add=element("button",music?"上传音乐":"上传章节","primary");
+      add.onclick=()=>{if(!$("audioUpload").open)$("addSound").click();$("audioFolder").focus();};
+      const scan=element("button","扫描目录");
+      scan.onclick=()=>$("scanAudio").click();
+      actions.append(add,scan);
+      copy.append(actions);
+    }else copy.append(element("p",user.admin?"请先配置音频目录。":"请联系家庭管理员添加"+(music?"音乐。":"有声书。")));
+    empty.append(art,copy);
+    return empty;
+  }
   async function change(key){
+    $("listenRetry")?.remove();
     pane=key;
     familySearch.mediaChanged();
     close();
@@ -770,7 +834,9 @@ const soundLibrary=(()=>{
     visibility();
   }
   async function show(mode,restore){
-    const opening=$("audioBooks").hidden || mode!==music;
+    const entering=$("audioBooks").hidden;
+    const opening=entering || mode!==music;
+    if(entering){startMode=mode;panes.clear();}
     if(opening){
       leave();
       music=mode;
@@ -780,6 +846,8 @@ const soundLibrary=(()=>{
       const name=music?"音乐":"有声书";
       $("audioBooks").dataset.view=music?"music":"audioBooks";
       $("audioLibraryTitle").textContent=name;
+      for(const option of $("listenSwitch").children)
+        option.setAttribute("aria-pressed",String(option.dataset.mode===$("audioBooks").dataset.view));
       $("offlineAudioLink").href="/offline/?media="+(music?"music":"audiobook");
       $("scanAudio").textContent="扫描"+name+"目录";
       $("soundTabs").replaceChildren(...(music?tabs:books).map(([key,title])=>{
@@ -787,7 +855,32 @@ const soundLibrary=(()=>{
         tab.dataset.pane=key;
         return tab;
       }));
+      // Remove old actions before any await. A failed request must never
+      // leave songs under the book heading or point uploads at the old root.
+      $("audioList").replaceChildren();
+      $("scanAudio").hidden=$("addSound").hidden=$("musicLists").hidden=true;
+      $("audioUpload").hidden=true;
+      if(!entering){
+        panel("audioBooks");
+        for(const tab of $("soundTabs").children)
+          tab.setAttribute("aria-pressed",String(tab.dataset.pane===pane));
+      }
     }
+    $("listenRetry")?.remove();
+    try{await populate(restore);}
+    catch(error){
+      if(token && !$("audioBooks").hidden && music===mode){
+        const retry=button("重新加载"+(mode?"音乐":"有声书"),()=>show(mode,restore));
+        retry.id="listenRetry";
+        $("soundTabs").after(retry);
+      }
+      throw error;
+    }
+    if(!token)return;
+    panel("audioBooks");
+    if(opening)window.scrollTo(0,0);
+  }
+  async function populate(restore){
     if(music)await musicLists.choose(pane);
     const saved=songs() && restore?.offset;
     let next;
@@ -797,12 +890,13 @@ const soundLibrary=(()=>{
     }else next=await load();
     // Rebuild only the pages the member already opened, before restoring scroll.
     while(music && token && next>loadedOffset && next<=restore?.offset)next=await load(next);
-    if(!token)return;
-    panel("audioBooks");
-    if(opening)window.scrollTo(0,0);
   }
 
   function init(){
+    switches();
+    $("addSound").querySelector("svg").replaceWith(room.icon("upload"));
+    $("addSound").setAttribute("aria-label","上传音频");
+    $("addSound").title="上传音频";
     document.addEventListener("visibilitychange",()=>{
       if(!document.hidden && !$("audioBooks").hidden)refreshRecent();
     });
@@ -818,5 +912,5 @@ const soundLibrary=(()=>{
     $("scanAudio").addEventListener("click",()=>{$("soundOptions").open=false;});
   }
   function trackArt(track){return artwork(track,true,songCovers);}
-  return {init,reset,leave,show,lookup,trackArt,detachTracks:songCovers.detach,markCurrent,offset:()=>songs()?{start:loadedOffset,count:shownSongs}:loadedOffset,search,playback,artwork,details};
+  return {init,reset,leave,show,back,lookup,trackArt,detachTracks:songCovers.detach,markCurrent,offset:()=>songs()?{start:loadedOffset,count:shownSongs}:loadedOffset,search,playback,artwork,details};
 })();

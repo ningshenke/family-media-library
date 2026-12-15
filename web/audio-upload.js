@@ -1,6 +1,6 @@
 "use strict";
 const audioUploads=(()=>{
-  let music=false,batch=null;
+  let music=false,batch=null,alternate=null;
   const endpoint="/audio-uploads";
   function report(message){$("audioUploadInfo").textContent=message;}
   async function tasks(){
@@ -82,13 +82,22 @@ const audioUploads=(()=>{
   }
   function reset(){
     batch?.abort();
+    alternate=null;
     $("audioFiles").value=$("audioFolder").value="";
     $("audioUploadResults").replaceChildren();$("audioUploadTasks").replaceChildren();report("");
   }
   async function show(mode,enabled){
     if(music!==mode){
       $("audioUploadResults").replaceChildren();$("audioUploadTasks").replaceChildren();
-      $("audioFiles").value=$("audioFolder").value="";report("");
+      // Preserve the browser's file input itself. The other kind of audio
+      // can never submit these files, and no local paths go into storage.
+      const input=$("audioFiles"),folder=$("audioFolder");
+      const next=alternate || {input:input.cloneNode(false),folder:""};
+      if(!alternate)next.input.value="";
+      alternate={input,folder:folder.value};
+      input.replaceWith(next.input);
+      folder.value=next.folder;
+      report("");
     }
     music=mode;
     $("audioUpload").hidden=!enabled;

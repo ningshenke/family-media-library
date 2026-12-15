@@ -238,8 +238,16 @@ body[data-panel=reader] main { margin:auto; max-width:1160px; }
   #navigation { flex-direction:row; gap:0; padding:4px 5px calc(4px + env(safe-area-inset-bottom)); }
   #navigation > button, #navigation #moreViews { display:flex; flex:1; flex-direction:column; justify-content:center; height:57px; gap:2px; font-size:12px; padding:0; color:var(--muted); }
   #navigation > button svg { width:50px; height:29px; padding:4px 13px; border-radius:18px; }
-  #navigation > button[aria-current=page], #navigation:has(#memberHub [aria-current=page]) #moreViews { background:transparent; color:var(--accent); font-weight:700; }
-  #navigation > button[aria-current=page] svg, #navigation:has(#memberHub [aria-current=page]) #moreViews svg { background:var(--soft); stroke-width:2.2; }
+  #navigation > button[aria-current=page],
+  body[data-panel=audioBooks] #navigation > .listenNav,
+  body:not([data-panel=audioBooks]) #navigation:has(#memberHub [aria-current=page]) #moreViews {
+    background:transparent; color:var(--accent); font-weight:700;
+  }
+  #navigation > button[aria-current=page] svg,
+  body[data-panel=audioBooks] #navigation > .listenNav svg,
+  body:not([data-panel=audioBooks]) #navigation:has(#memberHub [aria-current=page]) #moreViews svg {
+    background:var(--soft); stroke-width:2.2;
+  }
   #extraViews { display:none; }
 
   /* Personal shortcuts, downloads and per-device navigation */

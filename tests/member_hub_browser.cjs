@@ -16,7 +16,9 @@ async page=>{
   async function checkBar(pinned){
     const tabs=page.locator("#navigation > button:visible");
     const labels=await tabs.allTextContents();
-    expect(labels.join()==="首页,书库,影视,"+pinned+",我的","bottom bar "+labels);
+    expect(labels.join()==="首页,书库,影视,收听,我的","bottom bar "+labels);
+    expect(await tabs.nth(3).getAttribute("data-view")===(pinned==="音乐"?"music":"audioBooks") &&
+      await tabs.nth(3).getAttribute("aria-description")==="默认打开"+pinned,"listening preference");
     expect(await tabs.evaluateAll(nodes=>nodes.every(n=>n.offsetHeight>=44 &&
       n.scrollWidth<=n.clientWidth && n.getBoundingClientRect().bottom<=innerHeight+1)),"reachable tabs");
     expect(await page.locator("#navigation [aria-current=page]").count()===1,"one active destination");
@@ -68,7 +70,36 @@ async page=>{
   await page.reload();
   await id("navigation").waitFor({timeout:6000});
   await checkBar("有声书");
+  await click(entry("audioBooks"));
+  const switchTo=name=>click(page.locator('#listenSwitch [data-mode="'+name+'"]'));
+  const adminActions=page.locator("#audioList .listenActions button");
+  expect(await adminActions.count()===2 && await id("audioLibraryTitle").textContent()==="有声书","book welcome and pin");
+  await click(adminActions.first());
+  await id("audioFolder").fill("测试书");
+  const selectFile=name=>id("audioFiles").setInputFiles(FIXTURE_DIRECTORY+"/"+name);
+  await selectFile("章节.wav");
+  await switchTo("music");
+  expect(await id("audioFolder").inputValue()==="" && !await id("audioFiles").inputValue(),"book draft leaked to music");
+  await click(adminActions.first());
+  await id("audioFolder").fill("测试专辑");
+  await selectFile("曲目.wav");
+  await switchTo("audioBooks");
+  expect(await id("audioFolder").inputValue()==="测试书" && (await id("audioFiles").inputValue()).endsWith("章节.wav"),"book draft lost");
   await go("music","audioBooks");
+  expect(await id("audioFolder").inputValue()==="测试专辑" && (await id("audioFiles").inputValue()).endsWith("曲目.wav"),"album draft lost");
+  expect(await id("navigation").evaluate(nav=>{
+    const color=n=>getComputedStyle(nav.querySelector(n)).color;
+    return color(".listenNav")!==color("#moreViews") && color("#moreViews")===color("[data-view=shelf]");
+  }),"highlighted account instead of listening");
+  for(const [kind,title] of [["music","测试专辑"],["audioBooks","测试书"]]){
+    await switchTo(kind);
+    await click(id("addSound"));
+    await click(id("sendAudio"));
+    await page.waitForFunction(t=>document.querySelector("#audioList").innerText.includes(t) &&
+      !document.querySelector("#sendAudio").disabled,title,{timeout:12000});
+    await idle();
+  }
+  await switchTo("music");
   await id("familyQuery").fill("山水");
   await click(id("mediaScope"));
   await id("backFamilySearch").waitFor({timeout:4000});
@@ -106,6 +137,12 @@ async page=>{
   await closed();
   await login("家人");
   await checkBar("音乐");
+  await click(entry("music"));
+  expect(await id("addSound").isHidden() && await id("scanAudio").isHidden() &&
+    !await adminActions.count() && !await id("audioFiles").inputValue() && !await id("audioFolder").inputValue(),"member saw admin uploads");
+  await switchTo("audioBooks");
+  expect(await id("addSound").isHidden() && await id("scanAudio").isHidden() &&
+    !await adminActions.count() && !await id("audioFiles").inputValue() && !await id("audioFolder").inputValue(),"member saw admin book draft");
   await open("家人",true);
   expect(await id("memberRole").textContent()==="家庭成员","member role");
   await click(id("memberSecurity"));await click(id("logout"));

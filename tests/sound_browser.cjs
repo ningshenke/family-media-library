@@ -109,11 +109,28 @@ async page=>{
     await click(el("closeSound"));await tab("queue");await fit();
     check((await page.locator("#musicListTracks strong").allTextContents()).join(",")==="潮声,纸船,林间","queue contents");
     check(await audio.evaluate(a=>!a.paused && a.dataset.instance==="keep") && grants===1,"song restarted");
+    const switchTo=kind=>click(page.locator('#listenSwitch [data-mode="'+kind+'"]'));
+    await switchTo("audioBooks");await tab("listening");
+    check(await cards.count()===2,"book filter while listening");
+    await switchTo("music");
+    check(await page.locator("#soundTabs [data-pane=queue]").getAttribute("aria-pressed")==="true","lost queue pane");
+    await switchTo("audioBooks");
+    check(await cards.count()===2 && await audio.evaluate(a=>!a.paused && a.dataset.instance==="keep") && grants===1,
+      "lost filter or restarted music");
+    await tab("all");await switchTo("music");
     await click(el("miniNext"));await playing("纸船");await click(el("miniStop"));
     stage="books";
     await click(el("moreViews"));await view("audioBooks");await fit();
     check(await cards.count()===4,"books");
+    await switchTo("music");
+    await page.route("**/api/v1/audiobooks?*",r=>r.abort(),{times:1});
+    await switchTo("audioBooks");
+    check(await el("listenRetry").isVisible() && !await cards.count() && await el("musicLists").isHidden() &&
+      await el("addSound").isHidden(),"failed switch kept previous actions");
+    await click(el("listenRetry"));
+    check(await cards.count()===4 && await el("listenRetry").count()===0,"retry failed");
     await targets();
+    check(await el("familyQuery").getAttribute("placeholder")==="书名或章节名","search hint changed on rotation");
     check(await card("山居笔记").locator(".soundMeter").evaluate(m=>m.value===9000 && m.max===34000),
       "chapter position");
     check(await card("古城记").locator(".soundMeter").isHidden(),"finished item has active progress");
