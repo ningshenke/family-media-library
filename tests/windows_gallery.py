@@ -28,6 +28,7 @@ def library(root, ffmpeg):
     (videos / "私藏/poster.jpg").write_bytes(b"invalid")
     (videos / "cover.png").write_bytes((videos / "群山来信/poster.png").read_bytes())
     poster.save(videos / "长夏-poster.jpg", comment=b"private metadata")
+    Image.new("RGB", (1960, 1080), "#123456").save(videos / "远航-poster.jpg", comment=b"private metadata")
     (videos / "白夜.poster.png").write_bytes(b"broken")
     (videos / "海边-poster.png").write_bytes(b"x" * (8 * 1024 * 1024 + 1))
 
@@ -56,6 +57,18 @@ def exercise(root, args):
         first, films = seed(admin)
         path = "/videos/" + first + "/poster"
         guest.call(path, status=401)
+        guest.call(path+"?banner=true", status=401)
+        reader.call(path+"?banner=true&percent=30", status=403)
+        for query, width in [("", 480), ("?banner=true", 1280)]:
+            req = Request(guest.base + "/api/v1/videos/" + films["远航"] + "/poster" + query,
+                          headers={"Authorization": "Bearer " + reader.token})
+            with HTTP.open(req) as response:
+                assert response.headers["x-poster-source"] == "sidecar"
+                assert "no-store" in response.headers["Cache-Control"]
+                data = response.read()
+                assert b"private metadata" not in data
+                with Image.open(io.BytesIO(data)) as thumb:
+                    assert thumb.width == width and thumb.height <= 720
         for ident in (first, films["长夏"]):
             request = Request(guest.base + "/api/v1/videos/" + ident + "/poster",
                               headers={"Authorization": "Bearer " + reader.token})

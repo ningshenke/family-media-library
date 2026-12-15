@@ -54,8 +54,21 @@ def exercise(root, args):
         assert 0 < saved < 12000 and cut_position(0) == 0
         print("PASS explicit restart and independent cut progress", flush=True)
         tap("影视")
+        edition = "继续观看《群山回响》 导演版"
+        bounds = wait_for(lambda: find(edition), "current cut")
+        left, top, right, bottom = map(int, re.findall(r"\d+", bounds))
+        y = str((top+bottom)//2)
+        adb("shell", "input", "swipe", str(right-80), y, str(left+80), y, "320")
         wait_for(lambda: find("继续观看《群山来信》 第 2 季 第 1 集"), "latest episode")
-        tap("继续观看《群山回响》 导演版")
+        tap("选集 · 群山来信")
+        wait_for(lambda: find("继续观看 · 第 2 季 第 1 集"), "current season from banner")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap("上一部")
+        tap("版本 · 群山回响")
+        wait_for(lambda: find("继续观看 · 导演版"), "cut from banner")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        assert cut_position(1) == saved and cut_position(0) == 0
+        tap(edition)
         wait_for(lambda: cut_position(1) > saved+400, "same version from gallery")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: find("我的片库"), "Back to gallery")

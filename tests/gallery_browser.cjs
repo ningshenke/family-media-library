@@ -15,7 +15,7 @@ async page=>{
     await click(page.locator('button[data-view="videos"]'));
     check(await tiles.count()===9 && await card("群山来信").count()===2,"same name series merged");
     step="responsive layout";
-    for(const width of [320,390,720,820,1280]){
+    for(const width of [320,390,720,721,820,900,1280]){
       await page.setViewportSize({width,height:844});
       await page.waitForFunction(()=>document.querySelector("#videoList .filmTile").offsetWidth>0);
       const fit=await page.evaluate(()=>{
@@ -30,6 +30,12 @@ async page=>{
     check(await id("videoAdmin").isHidden(),"tools open on first visit");
     const recent=id("watchRecentCards").locator(".filmResume:visible");
     check(await recent.count()===2 && (await recent.first().innerText()).includes("群山来信"),"two recent works");
+    await recent.first().locator(".portrait img").waitFor({timeout:4500});
+    check(await recent.first().locator(".portrait img").evaluate(n=>getComputedStyle(n).objectFit==="contain"),
+      "portrait cropped in the banner");
+    await click(page.locator(".filmPanel .inspectFilm").first());
+    check(await id("filmWorkMeta").innerText().then(t=>t.includes("4 集")),"opened other same-name series");
+    await click(id("closeFilmWork"));
     await click(id("openWatchHistory"));
     check(await id("watchHistoryRows").locator("button").count()===2,"full history");
     await page.keyboard.press("Escape");
@@ -84,7 +90,10 @@ async page=>{
     check(await recent.filter({hasText:"星港典藏"}).count()===1,"resume name after merge");
     await click(card("星港典藏").locator(".filmPoster"));
     check(await work.locator(".playCut:visible").count()===2,"direct version choice");
-    await click(work.locator(".cutInfo").first());await id("filmForm").waitFor();await click(id("filmClose"));
+    const firstCut=work.locator(".versionRow").first();
+    await click(firstCut.locator(".episodeTools summary"));
+    await click(button(firstCut,"编辑影片资料"));
+    await id("filmForm").waitFor();await click(id("filmClose"));
     await click(button(work,"整理版本"));
     await page.evaluate(()=>{window.confirm=message=>message.startsWith("拆开「星港典藏」");});
     await click(id("splitVersions"));

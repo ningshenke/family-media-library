@@ -87,7 +87,17 @@ function mediaThumbnails(urlFor,selector,onImage) {
 }
 
 const filmPosters = (()=>{
-  const covers=mediaThumbnails(id=>"/videos/"+id+"/poster",".filmArt");
+  const covers=mediaThumbnails(id=>"/videos/"+id+"/poster",".filmArt:not(.resumeArt)");
+  const banners=mediaThumbnails(id=>"/videos/"+id+"/poster?banner=true",".resumeArt",(box,img)=>{
+    // A tall cover would lose its title when cropped to a wide banner.
+    if(img && img.naturalWidth<img.naturalHeight){
+      box.style.setProperty("--portrait",'url("'+img.src+'")');
+      box.classList.add("portrait");
+    }else{
+      box.style.removeProperty("--portrait");
+      box.classList.remove("portrait");
+    }
+  });
   function art(item, title, wide=false, manager=covers) {
     const box = element("span","","filmArt" + (wide ? " wideArt" : ""));
     box.setAttribute("aria-hidden","true");
@@ -98,7 +108,16 @@ const filmPosters = (()=>{
     if (item.available) { manager.observe(box,item.id); }
     return box;
   }
-  return {art, clear:covers.clear, detach:covers.detach};
+  function banner(item,title){
+    const box=art(item,title,true,banners);
+    box.classList.add("resumeArt");
+    return box;
+  }
+  return {
+    art,banner,
+    clear(){covers.clear();banners.clear();},
+    detach(parent){covers.detach(parent);banners.detach(parent);}
+  };
 })();
 
 const filmLibrary = (() => {
@@ -635,7 +654,7 @@ const filmLibrary = (() => {
     historyControls();
   }
 
-  function resumeCard(item) {
+  function resumeCard(item,featured=false) {
     const replay=item.durationMs>0 && item.positionMs===item.durationMs;
     const verb=!item.available ? "文件暂缺" : replay ? "重新观看" : item.next ? "播放下一集" : "继续观看";
     const title=titleOf(item);
@@ -653,34 +672,86 @@ const filmLibrary = (() => {
     card.setAttribute("aria-label",[verb+"《"+title+"》",caption,time].filter(Boolean).join(" "));
     const info=element("span","","filmCaption");
     info.append(element("strong",title));
-    if (caption) info.append(element("span",caption));
+    if(featured){
+      const label=element("span",[item.series?"剧集":"电影",caption].filter(Boolean).join(" · "),"filmKind");
+      info.prepend(label);
+    }else if (caption) info.append(element("span",caption));
     const line=!item.available ? verb : replay ? "已看完 · 重新观看" : item.next ? verb : "已看 "+time;
-    info.append(element("span",line,"filmTime"));
-    const art=filmPosters.art(item,title,true);
+    const position=item.next ? "上一集已看完" : replay ? "已看完" : time;
+    const at=element("span",featured && item.available ? position : line,"filmTime");
+    info.append(at);
+    const art=featured ? filmPosters.banner(item,title) : filmPosters.art(item,title,true);
     if (item.durationMs>0) {
       const meter=element("progress","");
       meter.max=item.durationMs;
       meter.value=item.positionMs;
       meter.setAttribute("aria-hidden","true");
-      art.append(meter);
+      if(featured)at.prepend(meter);
+      else art.append(meter);
     }
     card.append(art,info);
     if (item.available) {
       const play=element("span","","filmPlay");
       play.append(room.icon("play"));
+      if(featured)play.append(element("span",verb));
       card.append(play);
     }
     return card;
   }
 
-  const wideFilms=matchMedia("(min-width:1240px)");
-  function historyControls() {
+  function resumePanel(item){
+    const panel=element("div","","filmPanel");
+    const card=resumeCard(item,true);
+    const label=item.series?"选集":item.versionGroup?"版本":"详情";
+    const inspect=button("",()=>{
+      // The catalog may have been refreshed or regrouped since history loaded.
+      const row=videoCatalog.find(v=>v.id===item.id);
+      if(!row || keyOf(row)!==keyOf(item))throw Error("影片已移走或重新分组，请刷新片库。");
+      const key=keyOf(row);
+      openWork(describe(key,videoCatalog.filter(v=>keyOf(v)===key),""));
+    },"inspectFilm");
+    inspect.setAttribute("aria-label",label+" · "+titleOf(item));
+    inspect.append(element("span",label),room.icon("right"));
+    panel.append(card,inspect);
+    return panel;
+  }
+
+  // Scroll only the film strip. A change of preview never opens a player.
+  let currentFilm=0;
+  function indicate(index){
+    const cards=$("watchRecentCards");
+    currentFilm=index;
+    const all=cards.classList.contains("allFilms");
+    for(const [i,panel] of [...cards.children].entries()){
+      for(const control of panel.children)control.tabIndex=all || i===index ? 0 : -1;
+    }
+    const number=$("filmNumber");
+    number.textContent=(index+1)+" / "+cards.childElementCount;
+    number.setAttribute("aria-label",number.textContent+"，"+cards.children[index].firstElementChild.title);
+  }
+  function turnFilm(step){
+    const cards=$("watchRecentCards"),n=cards.childElementCount;
+    if(n<2 || $("filmTurn").hidden)return;
+    const index=(currentFilm+step+n)%n;
+    const panel=cards.children[index];
+    const focus=cards.contains(document.activeElement);
+    const details=document.activeElement?.classList.contains("inspectFilm");
+    indicate(index);
+    cards.scrollLeft=panel.offsetLeft;
+    if(focus)panel.querySelector(details || panel.firstElementChild.disabled ? ".inspectFilm" : ".filmResume")
+      .focus({preventScroll:true});
+  }
+  function historyControls(){
     const cards=$("watchRecentCards"),toggle=$("filmShowAll");
-    const max=wideFilms.matches ? 3 : 2;
-    toggle.hidden=cards.childElementCount<=max;
     const expanded=toggle.getAttribute("aria-expanded")==="true";
-    toggle.textContent=expanded ? "收起" : "展开 "+cards.childElementCount+" 部";
-    for(const [i,card] of [...cards.children].entries())card.hidden=!expanded && i>=max;
+    toggle.hidden=cards.childElementCount<2;
+    $("filmTurn").hidden=toggle.hidden || expanded;
+    toggle.textContent=expanded ? "收起" : "展开";
+    toggle.setAttribute("aria-label",expanded?"收起续播列表":"展开全部 "+cards.childElementCount+" 部");
+    cards.classList.toggle("allFilms",expanded);
+    if(!cards.childElementCount)return;
+    indicate(currentFilm);
+    if(!expanded && cards.clientWidth)cards.scrollLeft=cards.children[currentFilm].offsetLeft;
   }
 
   function clearHistory(){
@@ -690,6 +761,11 @@ const filmLibrary = (() => {
       $(id).replaceChildren();
     }
     $("filmShowAll").setAttribute("aria-expanded","false");
+    $("filmTurn").hidden=true;
+    $("filmNumber").replaceChildren();
+    $("filmNumber").removeAttribute("aria-label");
+    $("watchRecentCards").classList.remove("allFilms");
+    currentFilm=0;
     $("filmShowAll").hidden=$("openWatchHistory").hidden=true;
     $("watchMore").onclick=null;
     $("watchHistoryError").textContent="";
@@ -709,7 +785,11 @@ const filmLibrary = (() => {
     const resume=picks.length>0 && !!data.videoWorks;
     $("watchHeading").textContent=resume ? "继续观看" : "最近观看";
     $("openWatchHistory").hidden=!log.childElementCount;
-    $("watchRecentCards").replaceChildren(...(picks.length ? picks : items.slice(0,1)).map(resumeCard));
+    const cards=$("watchRecentCards");
+    filmPosters.detach(cards);
+    cards.replaceChildren(...(picks.length ? picks : items.slice(0,1)).map(resumePanel));
+    currentFilm=0;
+    cards.scrollLeft=0;
     historyControls();
   }
 
@@ -812,13 +892,27 @@ const filmLibrary = (() => {
     $("favoriteVideosOnly").onchange=()=>{filter="all";drawVideos();};
     $("closeFilmWork").onclick=closeWork;
     $("filmWork").onclose=()=>{if(!$("filmWork").open)closeWork();};
-    wideFilms.addEventListener("change",historyControls);
+    const cards=$("watchRecentCards");
+    $("previousFilm").onclick=()=>turnFilm(-1);
+    $("nextFilm").onclick=()=>turnFilm(1);
+    cards.addEventListener("scroll",()=>{
+      if(!cards.clientWidth || cards.classList.contains("allFilms"))return;
+      if(cards.childElementCount<2)return;
+      const index=Math.round(cards.scrollLeft/cards.children[1].offsetLeft);
+      if(index!==currentFilm && cards.children[index])indicate(index);
+    },{passive:true});
+    $("watchRecent").addEventListener("keydown",e=>{
+      if(e.altKey || e.ctrlKey || e.metaKey || $("filmTurn").hidden ||
+         !["ArrowRight","ArrowLeft"].includes(e.key) || $("watchHistory").open)return;
+      e.preventDefault();
+      turnFilm(e.key==="ArrowRight"?1:-1);
+    });
     $("filmShowAll").onclick=()=>{
       const toggle=$("filmShowAll");
       toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
       historyControls();
     };
-    $("openWatchHistory").append(room.icon("right"));
+    $("openWatchHistory").prepend(room.icon("history"));
     $("openWatchHistory").onclick=()=>{
       $("watchHistory").showModal();
       $("watchHistory").scrollTop=0;

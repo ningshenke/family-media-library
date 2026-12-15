@@ -4,7 +4,7 @@ use crate::{
     auth::{session, user},
     covers,
     db::{Error, Result, Store, desktop_volume},
-    media_art::{Still, checked_path, poster},
+    media_art::{Artwork, Still, checked_path, poster},
     video_remux::demuxer,
     video_scan::modified_ns,
     video_worker::Worker,
@@ -228,6 +228,8 @@ async fn capture(
 #[derive(Deserialize)]
 pub struct Sample {
     percent: Option<u8>,
+    #[serde(default)]
+    banner: bool,
 }
 
 pub async fn get(
@@ -240,6 +242,11 @@ pub async fn get(
     let root = store.videos.clone();
     let video = id.clone();
     let percent = sample.percent;
+    let artwork = if sample.banner {
+        Artwork::Banner
+    } else {
+        Artwork::Poster
+    };
     let permit = store
         .cover_work
         .clone()
@@ -291,7 +298,7 @@ pub async fn get(
                     for path in
                         std::iter::once(first.path.clone()).chain(paths.by_ref().map(|p| p.path))
                     {
-                        if let Some(image) = poster(&root, &path, false) {
+                        if let Some(image) = poster(&root, &path, artwork) {
                             kind = "sidecar";
                             picture = Some(image);
                             break;

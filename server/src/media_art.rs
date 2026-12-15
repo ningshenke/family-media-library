@@ -19,7 +19,14 @@ use std::{collections::VecDeque, fs, io::Read, path::Path as FsPath, sync::Mutex
 const LIMIT: u64 = 8 * 1024 * 1024;
 pub(crate) type Still = (&'static str, Vec<u8>);
 
-fn sidecar(file: &FsPath) -> Option<Still> {
+#[derive(Clone, Copy)]
+pub(crate) enum Artwork {
+    Album,
+    Poster,
+    Banner,
+}
+
+fn sidecar(file: &FsPath, kind: Artwork) -> Option<Still> {
     let info = file.symlink_metadata().ok()?;
     if !info.is_file() || info.len() > LIMIT || file.canonicalize().ok()? != file {
         return None;
@@ -30,7 +37,11 @@ fn sidecar(file: &FsPath) -> Option<Still> {
     }
     let mut data = Vec::new();
     handle.take(LIMIT + 1).read_to_end(&mut data).ok()?;
-    covers::thumbnail(data).ok()
+    match kind {
+        Artwork::Banner => covers::video_banner(data),
+        _ => covers::thumbnail(data),
+    }
+    .ok()
 }
 
 // The cache lives in one server instance and holds re-encoded thumbnails
@@ -100,7 +111,8 @@ pub(crate) fn checked_path(
     Some(file)
 }
 
-pub(crate) fn poster(root: &FsPath, file: &FsPath, audio: bool) -> Option<Still> {
+pub(crate) fn poster(root: &FsPath, file: &FsPath, kind: Artwork) -> Option<Still> {
+    let audio = matches!(kind, Artwork::Album);
     let parent = file.parent()?;
     let stem = file.file_stem()?.to_str()?;
     let mut names = if audio {
@@ -118,7 +130,7 @@ pub(crate) fn poster(root: &FsPath, file: &FsPath, audio: bool) -> Option<Still>
     }
     for name in names {
         for ext in ["jpg", "jpeg", "png", "webp"] {
-            if let Some(still) = sidecar(&parent.join(format!("{name}.{ext}"))) {
+            if let Some(still) = sidecar(&parent.join(format!("{name}.{ext}")), kind) {
                 return Some(still);
             }
         }
@@ -131,7 +143,7 @@ pub(crate) fn poster(root: &FsPath, file: &FsPath, audio: bool) -> Option<Still>
 fn player_jpeg(source: crate::audio_guide::Source, cache: &Cache) -> Option<String> {
     let relative = source.path.strip_prefix(&source.root).ok()?.to_str()?;
     let file = checked_path(&source.root, relative, source.size, source.stamp)?;
-    let (_, data) = poster(&source.root, &file, true)
+    let (_, data) = poster(&source.root, &file, Artwork::Album)
         .or_else(|| cache.get(&source.file, &source.id, source.size, source.stamp))?;
     let image = image::load_from_memory(&data).ok()?;
     let mut encoded = Vec::new();
@@ -236,7 +248,7 @@ async fn get(store: Store, id: String, headers: HeaderMap, target: Target) -> Re
             let Some(real) = checked_path(root, &path, size, stamp) else {
                 continue;
             };
-            if let Some(still) = poster(root, &real, true) {
+            if let Some(still) = poster(root, &real, Artwork::Album) {
                 return Ok::<_, Error>(Some(still));
             }
             candidates.push((root, path, digest, size, stamp));

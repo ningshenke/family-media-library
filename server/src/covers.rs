@@ -94,6 +94,13 @@ impl Picture {
     }
 }
 
+/// Re-encode sidecar artwork for a wide playback banner without returning
+/// the source image, private metadata or user-controlled dimensions.
+pub(crate) fn video_banner(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
+    let image = Picture::scaled(bytes, 1280, 720)?;
+    Ok((image.thumb_mime, image.thumb))
+}
+
 pub(crate) fn thumbnail(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
     let image = Picture::decode(bytes)?;
     Ok((image.thumb_mime, image.thumb))

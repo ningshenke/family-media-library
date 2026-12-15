@@ -72,7 +72,9 @@ async page=>{
       time.textContent="已看 1:11:22 / 1:41:50";
       const rect=node=>node.getBoundingClientRect();
       const title=rect(card.querySelector("strong")), clock=rect(time), play=rect(card.querySelector(".filmPlay"));
-      const safe=time.scrollWidth<=time.clientWidth+1 && clock.bottom<=title.top && (clock.right<=play.left || clock.bottom<=play.top);
+      const inspect=rect(card.parentNode.querySelector(".inspectFilm"));
+      const safe=time.scrollWidth<=time.clientWidth+1 && title.bottom<=clock.top && clock.bottom<=play.top &&
+        clock.bottom<=inspect.top && play.right<inspect.left && inspect.right<=rect(card).right;
       time.textContent=value;
       return safe && document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll(".filmTile")].every(tile=>{
         const btn=rect(tile.querySelector(".filmQuickPlay")), pos=tile.querySelector(".filmLocation");

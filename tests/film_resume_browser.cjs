@@ -9,20 +9,53 @@ async page=>{
   await page.setViewportSize({width:390,height:844});
   await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);await click(id("enter"));
   await click(page.locator('button[data-view="videos"]'));
-  check(await recent.count()===2 && await recent.filter({hasText:"群山来信"}).count()===1,"resume count");
+  const strip=id("watchRecentCards"), panels=strip.locator(".filmPanel");
+  const at=async index=>{
+    await page.waitForFunction(i=>{
+      const row=document.querySelector("#watchRecentCards"), panel=row.children[i];
+      return Math.abs(row.scrollLeft-panel.offsetLeft)<2 &&
+        panel.querySelector(".filmResume").tabIndex===0 &&
+        document.querySelector("#filmNumber").textContent.startsWith((i+1)+" / ");
+    },index,{timeout:3500});
+  };
+  const history=()=>page.evaluate(async()=>JSON.stringify(await api("/watch-history?works=true")));
+  const saved=await history();
+  check(await recent.count()===3 && await recent.filter({hasText:"群山来信"}).count()===1,"resume count");
   check((await recent.nth(0).innerText()).includes("导演版") &&
     (await recent.nth(1).innerText()).includes("第 2 季 第 1 集"),"wrong work or cut");
+  await at(0);
+  const inspect=async(index,title,label)=>{
+    const b=panels.nth(index).locator(".inspectFilm");
+    check(await b.innerText()===label,"wrong detail shortcut");
+    await click(b);
+    check(await id("filmWorkTitle").innerText()===title,"wrong work");
+    await page.keyboard.press("Escape");
+    check(await b.evaluate(n=>n===document.activeElement),"focus after detail");
+  };
+  await inspect(0,"群山回响","版本");
+  await page.keyboard.press("ArrowRight");await at(1);
+  await inspect(1,"群山来信","选集");
+  await click(id("nextFilm"));await at(2);
+  await inspect(2,"群山余晖","详情");
+  await click(id("nextFilm"));await at(0);
+  await click(id("previousFilm"));await at(2);
   await click(id("filmShowAll"));
-  check(await recent.count()===3 && (await recent.last().innerText()).includes("群山余晖"),"expand recent");
-  await click(id("filmShowAll"));
+  check(await strip.evaluate(r=>r.scrollWidth<=r.clientWidth+1 && [...r.children].every(n=>
+    n.querySelector(".inspectFilm").tabIndex===0 && n.getBoundingClientRect().right<=innerWidth)) &&
+    (await recent.last().innerText()).includes("群山余晖"),"expand recent");
+  await click(id("filmShowAll"));await at(2);
   for(const width of [320,720,940,1240,390]){
     await page.setViewportSize({width,height:780});
-    await page.waitForFunction(n=>Array.from(document.querySelectorAll("#watchRecentCards .filmResume"))
-      .filter(b=>b.offsetWidth).length===n,width>=1240?3:2,{timeout:3400});
+    await at(2);
     check(await id("watchRecent").evaluate(n=>n.scrollWidth<=n.clientWidth+1 &&
-      [...n.querySelectorAll(".filmResume:not([hidden]) .filmTime")].every(s=>s.scrollWidth<=s.clientWidth+1)),
-      "overflow "+width);
+      [...n.querySelectorAll(".filmTime")].every(s=>s.scrollWidth<=s.clientWidth+1) &&
+      [...n.querySelectorAll(".recentFilms button")].filter(b=>b.offsetWidth).every(b=>{
+        const r=b.getBoundingClientRect();
+        return r.width>=40 && r.height>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      })),"overflow "+width);
   }
+  await click(id("nextFilm"));await at(0);
+  check(await history()===saved,"preview changed history");
   async function play(card,label,seconds) {
     await click(card);
     await page.waitForFunction(t=>{
@@ -37,6 +70,7 @@ async page=>{
     check(await id("videos").isVisible() && await id("watchHistory").isHidden(),"back to gallery");
   }
   await play(recent.filter({hasText:"群山回响"}),"导演版",12);
+  await click(id("nextFilm"));await at(1);
   await play(recent.filter({hasText:"群山来信"}),"第 2 季 第 1 集",17);
   await click(id("openWatchHistory"));
   check(await log.locator(".filmResume").count()===12,"first page");
