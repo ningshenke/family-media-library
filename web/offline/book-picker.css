@@ -5,11 +5,11 @@ body:has(#choose:not([hidden])) main { max-width:43rem; padding-top:8px; }
 body:has(#choose:not([hidden])) #message:empty { display:none; }
 #choose { --danger:#923e1a; line-height:1.5; overflow-wrap:anywhere; color:var(--ink); }
 #choose fieldset { margin:0; border:0; padding:0; min-width:0; }
-#choose :is(button,input,select) { border:1px solid var(--line); background:var(--surface); color:var(--ink);
+:is(#choose,#pickDialog) :is(button,input,select) { border:1px solid var(--line); background:var(--surface); color:var(--ink);
   font:inherit; min-height:44px; border-radius:12px; }
-#choose :focus-visible { outline:2px solid var(--action); outline-offset:2px; }
+:is(#choose,#pickDialog) :focus-visible { outline:2px solid var(--action); outline-offset:2px; }
 #choose button:not(:disabled):active { transform:translateY(1px); }
-#choose .pickHeading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+:is(#choose,#pickDialog) .pickHeading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 #choose h1 { font:650 22px/1.3 system-ui,sans-serif; margin:0; }
 #choose > .pickHeading { position:relative; justify-content:center; min-height:52px; margin-bottom:10px; }
 #choose #chooseBack { position:absolute; left:0; padding:0; display:flex; align-items:center; gap:5px; }
@@ -35,7 +35,7 @@ body:has(#choose:not([hidden])) #message:empty { display:none; }
 #choose #extent:empty,#pickHint:empty,#pickWarning:empty { display:none; }
 #pickPoint { margin-top:5px; font-size:14px; color:var(--action); }
 #pickRange,#pickExisting,#pickRetry { background:var(--surface); padding:15px; border-radius:18px; border:1px solid var(--line); }
-#choose h2 { font:650 17px/1.35 system-ui; margin:0; }
+:is(#choose,#pickDialog) h2 { font:650 17px/1.35 system-ui; margin:0; }
 #choose label { margin:0; color:var(--hint); font-size:14px; }
 #choose :is(#layoutOption,#pdfOption,#pickKeepRow) { display:flex; align-items:center; min-height:44px; gap:9px;
   color:var(--ink); font-size:15px; }
@@ -67,13 +67,35 @@ body:has(#choose:not([hidden])) #message:empty { display:none; }
   color:var(--ink); background:var(--surface); border:0; border-radius:20px; }
 #pickDialog[open] { display:flex; flex-direction:column; }
 #pickDialog::backdrop { background:#091e1b75; }
-#choose #pickQuery { margin-top:6px; font-size:16px; width:100%; background:var(--paper); }
+#pickDialog #pickQuery { margin-top:6px; font-size:16px; width:100%; background:var(--paper); }
 #pickMatches { padding-block:9px; }
-#pickResults { min-height:0; overflow:auto; overscroll-behavior:contain; display:grid; align-content:start; }
+#pickMatches:has(select) {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:6px;
+}
+#pickDialog #pickMatches :is(button,select) {
+  width:100%; min-width:0; color:var(--action); font-size:14px; padding:0 6px; margin:0;
+}
+#pickDialog #pickMatches button:disabled { color:var(--hint); opacity:.6; }
+#pickDialog #pickMatches select { font-variant-numeric:tabular-nums; background:var(--wash); }
+#pickResults {
+  min-height:0; overflow:auto; overscroll-behavior:contain; display:grid; align-content:start;
+  grid-template-columns:minmax(0,1fr); grid-auto-rows:max-content;
+}
 #pickResults button { text-align:left; border:0; border-radius:9px; padding:10px; }
 #pickResults span { color:var(--hint); font-size:13px; margin-top:2px; display:block; }
 #pickResults strong { font-weight:560; }
-#choose #pickResults button:is(:hover,[aria-pressed=true]) { background:var(--wash); color:var(--action); }
+#pickDialog { overflow-wrap:anywhere; --warning:#914310; }
+:where(html[data-appearance=dark]) #pickDialog { --warning:#ffc28a; }
+#pickDialog h2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+#pickDialog #pickQuery { flex:none; }
+#pickDialog #pickResults button[aria-current] { background:var(--wash); box-shadow:inset 3px 0 var(--action); }
+#pickDialog #pickResults button:focus-visible { outline-offset:-2px; }
+#pickDialog #pickClose { flex:none; min-width:52px; }
+#pickDialog #pickResults button { width:100%; min-width:0; line-height:1.4; }
+#pickResults button[aria-current] strong::after { content:" · 上次读到"; color:var(--action); font-size:13px; }
+#pickResults .fragmentChapter span { color:var(--warning); }
+body:has(#pickDialog[open]) { overflow:hidden; }
+#pickDialog #pickResults button:is(:hover,[aria-pressed=true]) { background:var(--wash); color:var(--action); }
 #pickResults button.pickMore { color:var(--action); text-align:center; }
 @media(max-width:425px) {
   #pickRange { padding:12px; }
@@ -83,7 +105,7 @@ body:has(#choose:not([hidden])) #message:empty { display:none; }
 }
 @media(max-width:355px) {
   #choose .pickModes button { padding-inline:8px; }
-  #choose h2 { font-size:16px; }
+  :is(#choose,#pickDialog) h2 { font-size:16px; }
   #choose #download { padding-inline:13px; }
   #pickSummary { font-size:14px; }
   #choose #pickBook { font-size:14px; padding-inline:10px; }
@@ -91,5 +113,15 @@ body:has(#choose:not([hidden])) #message:empty { display:none; }
 @media(max-width:480px) {
   #pickDialog { width:100%; max-width:none; margin:auto auto 0; border-radius:20px 20px 0 0;
     padding-bottom:max(14px,env(safe-area-inset-bottom)); }
+}
+@media(min-width:520px) and (max-height:450px) {
+  #pickDialog[open] {
+    width:min(100vw,52rem); height:100dvh; max-width:100%; max-height:100dvh;
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(190px,40%);
+    grid-template-rows:auto auto minmax(0,1fr); gap:0 14px; padding:6px 12px;
+  }
+  #pickDialog #pickQuery { margin:0; }
+  #pickDialog #pickMatches { grid-column:1/-1; padding-block:5px; }
+  #pickResults { grid-column:1/-1; }
 }
 :where(html[data-appearance=dark]:not([data-reading-theme])) #choose { --danger:#ffb58f; }

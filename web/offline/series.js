@@ -404,10 +404,14 @@ const offlineSeries=(()=>{
   function issueCount(items,series,compact=false){
     const issues=items.filter(b=>b.series.number!=null);
     const count=new Set(issues.map(b=>b.series.number)).size;
+    const complete=new Set(issues.filter(b=>comicCopyComplete(b,{format:b.format,pages:b.series.pages}))
+      .map(b=>b.series.number)).size;
+    const partial=count-complete;
     // Older saved catalogs counted files and may not know the number of
     // distinct issues. Never compare a count of files with a count of numbers.
     const total=series.distinct;
-    const title=count+(compact || !total || count>total ? "" : " / "+total)+" 话";
+    const title=(partial?"完整 ":"")+complete+(compact || !total || count>total ? "" : " / "+total)+" 话"+
+      (partial?" · 另 "+partial+" 话不全":"");
     const versions=issues.length>count ? " · "+issues.length+" 份" : "";
     const cover=items.length>issues.length && !compact ? " · 含封面" : "";
     return title+versions+cover;

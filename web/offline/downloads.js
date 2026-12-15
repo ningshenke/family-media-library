@@ -124,13 +124,24 @@ const downloadShelf=(()=>{
     const inside=seen && includesPage(plan,pos.page);
     const range=!plan.numbers && (plan.first>0 || map?.count>plan.count);
     const info=[];
-    if(range)info.push("已下载第 "+(plan.first+1)+"–"+(plan.first+plan.count)+" 页");
+    const content=book.format==="pdf" ? (book.pdfSource?"含 PDF 原件":"仅文字") :
+      publicationFormat(book.format) ? (book.assetCount?"含出版排版":"仅文字") : "";
+    if(range)info.push("已下载第 "+(plan.first+1)+(plan.count===1?"":"–"+(plan.first+plan.count))+" 页");
+    else if(map?.count===plan.count && !plan.first && !plan.numbers && !comicFormat(book.format))
+      info.push((content==="仅文字"?"整本文字":"整本已下载")+" · "+plan.count+" 页");
+    if(content && (range || content!=="仅文字"))info.push(content);
     const number=seen?displayPageIndex(pos.page,map?.order || (book.imagePublication?plan.numbers:null))+1:0;
     if(seen && !inside){
       info.push("上次在第 "+number+" 页，未下载");
       return {info,outside:true};
     }
-    if(!inside)return {info};
+    if(!inside){
+      const start=plan.anchor || {page:plan.first,offset:0};
+      const first=chapterAt(book.toc || [],start.page,start.offset);
+      if(first?.title && !book.imagePublication && ["txt","epub","kindle"].includes(book.format))
+        info.push(first.page<plan.first?"从「"+first.title+"」中途开始":"从「"+first.title+"」开始");
+      return {info};
+    }
     const total=map?.count || (!plan.first?plan.count:0);
     const chapter=chapterAt(book.toc || [],pos.page,pos.offset,book.imagePublication);
     const sub=pos.imageY==null?"":" · 图内 "+Math.floor(pos.imageY/100)+"%";
@@ -148,6 +159,32 @@ const downloadShelf=(()=>{
       percent=Math.max(0,Math.min(100,100*(before+pos.offset)/Math.max(1,length-1)));
     }
     return {info,percent};
+  }
+  function chapterActions(row,controls,outside){
+    const {book,pos}=row,{navigation,plan}=book;
+    const coverage=savedChapters(book);
+    if(coverage){
+      const directory=button("",()=>bookPicker.directory(book,pos,coverage));
+      directory.className="savedDirectory";
+      directory.setAttribute("aria-haspopup","dialog");
+      directory.append(node("strong","本机目录"),node("span",coverage.label),icon("right"));
+      controls.before(directory);
+    }
+    if(!navigation?.count || plan.numbers || plan.count>=navigation.count || book.assetCount ||
+        row.hasJob || row.sync==="conflict" || !["txt","epub","kindle"].includes(book.format))return;
+    const caption=outside?"补到上次位置":plan.first+plan.count<navigation.count?"下载后续":"下载前文";
+    const fill=button(caption,async()=>{
+      if(owner!==book.owner || !sameLogin())return;
+      try{
+        await bookPicker.choose(book.id,{gen:book.gen,pages:navigation.count});
+      }catch(e){
+        if(!temporaryConnectionError(e))throw e;
+        tell("连接家庭库后可以继续下载。已保存的内容仍可离线阅读。",true);
+      }
+    });
+    fill.className="extendBook";
+    fill.title="先预览下载范围，确认后开始下载";
+    controls.append(fill);
   }
   function decorateBook(row,controls){
     const {el,book,pos}=row;
@@ -175,6 +212,7 @@ const downloadShelf=(()=>{
     details.append(summary);
     if(info.length)details.append(meta);else meta.remove();
     actions(details,...options);
+    chapterActions(row,controls,outside);
     el.append(details);
   }
   function bookCard(row){
@@ -315,6 +353,7 @@ const downloadShelf=(()=>{
   }
   function render({books,jobs:bookJobs,cards,media,estimate,batch,account,jackets,positions,notes}){
     const groups=new Map(), copies=[];
+    const pendingBooks=new Set(bookJobs.map(job=>job.id));
     const queued=new Set(batch?.items.slice(batch.index).map(item=>item.id));
     for(const b of books){
       const {el,pos,protection,sync}=cards.get(b.id);
@@ -326,7 +365,7 @@ const downloadShelf=(()=>{
       row.words+=" "+fold([b.title,b.series?.label,b.format].join(" "));
       row.bytes+=bytes(b);
       if(b.series)(row.issues??=[]).push(b);
-      if(!b.series){row.book=b;row.pos=pos;}
+      if(!b.series){row.book=b;row.pos=pos;row.hasJob=pendingBooks.has(b.id) || queued.has(b.id);}
       else (row.parts??=[]).push({el:cards.get(b.id).part,conflict:sync==="conflict",order:b.series.order});
       groups.set(el,row);
       copies.push({book:b,jacket:b.series && jackets.get(b.series.key),title:b.series?title+" · "+b.series.label:title,kind,bytes:bytes(b),

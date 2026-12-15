@@ -10,7 +10,7 @@ async page=>{
   page.on("pageerror",err=>errors.push(err.message));
   let stage="prepare";
   try{
-    const origin=new URL(page.url()).origin;
+    const origin=await page.evaluate(()=>location.origin);
     await page.setViewportSize({width:390,height:844});
     await id("name").fill("馆员");await id("password").fill(FIXTURE_PASSWORD);
     await press("enter");await id("collection").waitFor();
@@ -23,6 +23,11 @@ async page=>{
       await press("download");
       await cards.filter({hasText:title}).waitFor({timeout:8500});
     }
+    stage="extend toward saved point";
+    await book.getByRole("button",{name:"补到上次位置"}).click({timeout:4500});await idle();
+    check((await id("pickSummary").innerText()).includes("3–172") && await id("pickKeep").isChecked(),
+      "missing intermediate pages or saved chapter");
+    await press("chooseBack");
     stage="partial range";
     await page.context().setOffline(true);
     await page.reload();

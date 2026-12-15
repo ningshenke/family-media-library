@@ -334,6 +334,19 @@ body:has(#shelf:not([hidden])) #account:empty { display:none; }
 #books .deviceMeter progress::-webkit-progress-value { background:var(--action); border-radius:6px; }
 #books .deviceMeter progress::-moz-progress-bar { background:var(--action); border-radius:6px; }
 #books .bookDownload > details { margin:0; }
+#shelf #books .savedDirectory {
+  display:flex; justify-content:flex-start; align-items:center; gap:8px;
+  grid-column:1/-1; min-height:42px; width:100%; padding:6px 10px; margin:4px 0 0;
+  background:var(--wash); color:var(--action); border:0; border-radius:10px; text-align:left;
+  font-size:14px; font-variant-numeric:tabular-nums;
+}
+#books .savedDirectory strong { flex:none; font-weight:600; }
+#books .savedDirectory svg { margin-left:auto; width:16px; height:16px; flex:none; }
+#shelf #books .extendBook { color:var(--action); background:var(--surface); }
+#books .bookDownload:has(.savedDirectory) > .actions:has(> :only-child) {
+  grid-column:1/-1; grid-row:auto; display:grid; margin-top:6px;
+}
+#books .bookDownload:has(.savedDirectory) { grid-template-rows:auto auto auto; }
 #books .bookDownload > details:not([open]) { height:0; }
 #books .bookDownload > details > summary {
   position:absolute; top:4px; right:6px; padding:0; display:flex; align-items:center; justify-content:center;

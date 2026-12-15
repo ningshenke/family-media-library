@@ -22,7 +22,7 @@ async page=>{
     await page.setViewportSize({width:390,height:844});
     await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);
     await click(el("enter"));await el("collection").waitFor();await idle();
-    const base=new URL(page.url()).origin;
+    const base=await page.evaluate(()=>location.origin);
     const ids=await page.evaluate(async()=>(await api("/comic-series"))[0].chapters.map(x=>x.book));
     await page.goto(base+"/offline/");
     await click(el("seriesCatalog"));
@@ -99,6 +99,27 @@ async page=>{
       }
       return true;
     },ids),"unused issues marked as visited");
+    stage="partial copies";
+    await page.context().setOffline(false);
+    const shorten=async id=>{
+      await page.goto(base+"/offline/?book="+id);
+      await el("pickByPage").waitFor();await click(el("pickByPage"));
+      await el("last").fill("2");
+      if(await el("pickKeep").isChecked())await click(el("pickKeep"));
+      await page.evaluate(()=>{window.confirm=text=>text.includes("旧副本");});
+      await click(el("download"));
+      await page.waitForFunction(()=>document.getElementById("message").textContent.startsWith("已下载《"),null,{timeout:12000});
+      await ready();
+      check(await page.evaluate(async id=>(await one("books",owner,id)).plan.count===2,id),"partial not stored");
+    };
+    await shorten(ids[4]);
+    check((await card.innerText()).includes("已下载 6 / 6 话"),"one complete copy is enough");
+    await shorten(ids[1]);
+    await page.context().setOffline(true);await page.reload();await ready();
+    check((await card.innerText()).includes("完整 5 / 6 话 · 另 1 话不全"),"partial copy counted as complete");
+    await click(card.locator(".localDirectoryOpen"));
+    await panel.waitFor();await idle();
+    check((await panel.innerText()).includes("完整 5 / 6 话 · 另 1 话不全"),"directory and shelf disagree "+(await panel.innerText()).slice(0,200));
     check(!errors.length,errors.join(" / "));
     return "offlineReachOK";
   }catch(e){

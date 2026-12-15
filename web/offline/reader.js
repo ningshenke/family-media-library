@@ -418,14 +418,25 @@ async function downloadBook(initial, signal) {
   }
 }
 
-async function openBook(book, edge, paged=false, entryNote=null) {
+async function openBook(book, edge, paged=false, entry=null) {
+  const chapter=entry?.kind==="chapter" ? entry : null;
+  const entryNote=chapter ? null : entry;
+  if(book.owner!==owner || !sameLogin())return;
   offlineFinder.reset();
   const account=owner;
   const [download,pos]=await Promise.all([one("books",account,book.id),one("positions",account,book.id)]);
   if(owner!==account || !sameLogin())return;
   if(!download || !pos)throw Error("下载已移除。");
-  if(entryNote && (entryNote.gen!==download.gen || !includesPage(download.plan,entryNote.raw.page)))
+  if(entry && (entry.gen!==download.gen || !includesPage(download.plan,entry.raw.page)))
     throw Error("下载范围已变化，请重新选择。");
+  if(chapter){
+    const ch=download.toc[chapter.index],old=book.toc[chapter.index];
+    if(!ch || ch.page!==old.page || ch.offset!==old.offset || ch.title!==old.title ||
+        !chapter.pos || !samePos(pos,chapter.pos) || Boolean(pos.conflict)!==Boolean(chapter.pos.conflict)){
+      await renderShelf();
+      throw Error("目录或阅读位置已变化，请重新选章。");
+    }
+  }
   current=download;
   const inside = includesPage(current.plan, pos.page);
   if (!entryNote && !paged && !edge && inside && pos.imageY != null && stripSource.supports(current))
@@ -471,10 +482,10 @@ async function openBook(book, edge, paged=false, entryNote=null) {
     return;
   }
   const saved=pos.revision || pos.dirty;
-  const entry=current.plan.anchor;
-  const anchor=!edge && (!inside || !saved) && entry && includesPage(current.plan,entry.page) ? entry : null;
+  const initial=current.plan.anchor;
+  const anchor=chapter?.raw ?? (!edge && (!inside || !saved) && initial && includesPage(current.plan,initial.page) ? initial : null);
   const offset=anchor?.offset ?? (!edge && inside ? pos.offset : 0);
-  const preview=!edge && !inside && saved && (document.documentElement.dataset.readingTheme ||
+  const preview=!edge && !inside && saved && !chapter && (document.documentElement.dataset.readingTheme ||
     comicFormat(current.format) || current.format==="pdf");
   tell(preview?"上次位置不在下载范围内。翻屏或跳转后才会更新进度。":"");
   await turnPage(

@@ -17,6 +17,13 @@ def exercise(root, args):
     def tap(text):
         tap_control(adb, "text", text)
 
+    def tap_label_containing(text):
+        # The scroll container's accessible text includes every chapter title.
+        label = wait_for(lambda: next((n.get("text") for n in controls(adb)
+                                       if n.get("class") == "android.widget.Button"
+                                       and text in n.get("text", "")), None), text)
+        tap_control(adb, "text", label, button=True)
+
     def visible(text):
         return any(text in node.get("text", "") for node in controls(adb))
 
@@ -34,12 +41,32 @@ def exercise(root, args):
         print("PASS reading position shortcut", flush=True)
         tap("开始下载")
         wait_for(lambda: visible("已下载第 163–172 页"), "saved pages")
+        tap("下载后续")
+        wait_for(lambda: visible("完整 20 章") and visible("新增 10 页"), "extension preview")
+        tap("我的下载")
+        wait_for(lambda: visible("已下载第 163–172 页"), "unchanged after cancel")
+        tap_label_containing("完整 10 章")
+        wait_for(lambda: visible("10 个章节"), "short directory")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap("下载后续")
+        tap("整本")
+        tap("开始下载")
+        wait_for(lambda: visible("完整 245 章"), "whole directory")
         assert client.call(path)["page"] == 162
     enter_room(adb, origin, offline=True)
     tap("打开《青山渡》")
     wait_for(lambda: visible("暮色沿着石阶"), "downloaded text")
     wait_for(lambda: visible("第163章"), "restored chapter")
     print("PASS cold start with server stopped, page 163 and text", flush=True)
+    enter_room(adb, origin, offline=True)
+    tap_label_containing("完整 245 章")
+    wait_for(lambda: visible("下一组") and visible("第163章"), "downloaded directory at previous chapter")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for(lambda: visible("离线阅读") and not visible("下一组"), "Back to downloads")
+    tap_label_containing("完整 245 章")
+    tap_label_containing("第166章")
+    wait_for(lambda: visible("第166章") and visible("暮色沿着石阶"), "direct chapter jump")
+    print("PASS offline directory, system Back, chapter 166 and text", flush=True)
 
 
 if __name__ == "__main__":

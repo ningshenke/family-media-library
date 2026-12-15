@@ -11,12 +11,56 @@ function chapterPages(toc, from, to, count) {
   };
 }
 
+// Chapter ordinals refer to the full personal directory. The local copy
+// has titles only for chapters touching the saved pages. Use the next start
+// in the full directory to distinguish a complete last chapter from a prefix.
+function chapterCoverage(chapters,count,first,last) {
+  let start=-1,end=-1;
+  for(let i=0;i<chapters.length;i++){
+    const chapter=chapters[i],next=chapters[i+1];
+    if(chapter.page>=last)break;
+    if(next && (next.page<first-1 || next.page===first-1 && !next.offset))continue;
+    if(start<0)start=i;
+    end=i;
+  }
+  if(start<0)return null;
+  const head=chapters[start].page<first-1;
+  const tail=chapterPages(chapters,end,end,count).last>last;
+  const length=end-start+1;
+  const parts=Math.min(length,Number(head)+Number(tail));
+  const label=[length>parts && "完整 "+(length-parts)+" 章",parts && "不完整 "+parts+" 章"].filter(Boolean).join(" · ");
+  return {start,end,head,tail,label};
+}
+
+function textDirectory(book,toc,count){
+  return ["txt","epub","kindle"].includes(book.format) && !book.imagePublication &&
+    toc.length>0 && toc.every((c,i)=>Number.isInteger(c.page) && c.page>=0 && c.page<count &&
+      Number.isInteger(c.offset??0) && (c.offset??0)>=0 &&
+      (!i || c.page>toc[i-1].page || (c.page===toc[i-1].page && (c.offset||0)>=(toc[i-1].offset||0))));
+}
+
+function savedChapters(book){
+  const {navigation:map,plan,toc}=book;
+  if(!map?.chapters?.length || !toc?.length || plan.numbers || book.imagePublication ||
+    !["txt","epub","kindle"].includes(book.format))return null;
+  const all=map.chapters.map(([page,offset])=>({page,offset}));
+  if(!textDirectory(book,all,map.count))return null;
+  const span=chapterCoverage(all,map.count,plan.first+1,plan.first+plan.count);
+  // A legacy download or an interrupted TOC refresh can have unmatched
+  // title and location tables. Keep page-based reading available then.
+  if(!span || span.end-span.start+1!==toc.length || toc.some((c,i)=>{
+    const entry=all[span.start+i];
+    return c.page!==entry.page || (c.offset||0)!==(entry.offset||0);
+  }))return null;
+  return span;
+}
+
 function createBookPicker() {
   const dialog=$("pickDialog"), query=$("pickQuery"), results=$("pickResults");
   const select=$("catalogBook"), first=$("first"), last=$("last");
   const fold=value=>String(value).normalize("NFKC").toLowerCase().trim();
   let books=[], entries=[], chosen, chapters=[], at=-1, from=0, to=0;
-  let artUrl;
+  let artUrl,local;
   function releaseArt(){
     if(artUrl)URL.revokeObjectURL(artUrl);
     artUrl=null;
@@ -37,10 +81,12 @@ function createBookPicker() {
   const meta=b=>[b.metadata?.author,b.format.toUpperCase(),b.pages+" 页"].filter(Boolean).join(" · ");
   const fixed=()=>$("withPdf").checked || $("withLayout").checked;
   const slice=(i,n)=>Math.min(i+n-1,chapters.length-1);
+  const batchSize=40;
   function reset(){
     releaseArt();
     if(dialog.open)dialog.close();
-    books=[];entries=[];matches=[];chapters=[];chosen=null;target=null;
+    books=[];entries=[];matches=[];chapters=[];chosen=null;target=null;local=null;
+    $("pickTitle").textContent="";
     select.replaceChildren();results.replaceChildren();query.value="";
     for(const id of ["pickMeta","pickCover","pickPoint","pickSummary","pickHint","pickOld",
         "pickWarning","pickMatches","pickCount","pickContinue","pickNext","extent"])$(id).replaceChildren();
@@ -68,20 +114,64 @@ function createBookPicker() {
   }
   function search(){
     const terms=fold(query.value).split(/\s+/);
-    const list=target==="book"?entries:chapters;
+    const list=target==="book"?entries:local?.entries || chapters;
     const ordinal=target!=="book" && /^\d+$/.test(terms[0]) && terms.length===1 ? Number(terms[0]) : 0;
     matches=terms[0] ? list.filter(item=>terms.every(t=>item.text.includes(t)) || item.i===ordinal-1) : list;
-    if(ordinal>0 && ordinal<=list.length)matches=[list[ordinal-1],...matches.filter(item=>item.i!==ordinal-1)];
+    if(ordinal>0){
+      const index=matches.findIndex(item=>item.i===ordinal-1);
+      if(index>0)matches.unshift(...matches.splice(index,1));
+    }
     const unit=target==="book"?" 本书":" 个章节";
     $("pickMatches").textContent=matches.length ? matches.length+unit : "没有找到，换个关键词试试";
-    shown=0;results.replaceChildren();more();results.scrollTop=0;
+    if(local && matches.length>batchSize){
+      const range=node("select"),prev=node("button","上一组"),next=node("button","下一组");
+      range.id="localGroup";
+      range.setAttribute("aria-label","本机章节范围");
+      const resume=!terms[0] && local.current!=null ? matches.findIndex(item=>item.i===local.current) : -1;
+      for(let i=0;i<matches.length;i+=batchSize){
+        const last=Math.min(matches.length,i+batchSize)-1;
+        const label=terms[0] ? "结果 "+(i+1)+"–"+(last+1) :
+          "目录 "+(matches[i].i+1)+"–"+(matches[last].i+1);
+        const selected=resume>=i && resume<=last;
+        range.add(new Option(label+(selected?" · 上次":""),String(i),false,selected));
+      }
+      function group(step){
+        range.selectedIndex+=step;
+        prev.disabled=range.selectedIndex===0;
+        next.disabled=range.selectedIndex===range.length-1;
+        showMatches(Number(range.value));
+      }
+      prev.onclick=()=>group(-1);next.onclick=()=>group(1);range.onchange=()=>group(0);
+      $("pickMatches").replaceChildren(prev,range,next);
+      if(resume<0)range.selectedIndex=0;
+      group(0);
+    }else showMatches(0);
+  }
+  function showMatches(start){
+    shown=start;results.replaceChildren();more();results.scrollTop=0;
+    if(local && !query.value)requestAnimationFrame(()=>{
+      if(dialog.open && local)results.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
+    });
   }
   function more(){
     const fragment=document.createDocumentFragment();
-    const end=Math.min(matches.length,shown+40);
+    const end=Math.min(matches.length,shown+batchSize);
     for(;shown<end;shown++){
-      const {i}=matches[shown],row=node("button");
+      const item=matches[shown],{i}=item,row=node("button");
       row.dataset.index=i;
+      if(local){
+        const {book,pos}=local;
+        const {title,part,page,offset}=item;
+        row.append(node("strong",title),node("span","目录 "+(i+1)+" · 第 "+(page+1)+" 页 · "+part));
+        if(part!=="完整")row.classList.add("fragmentChapter");
+        if(i===local.current)row.setAttribute("aria-current","location");
+        row.onclick=()=>run(async()=>{
+          dialog.close();
+          await openBook(book,null,false,{kind:"chapter",gen:book.gen,raw:{page,offset},index:item.index,pos});
+        });
+        fragment.append(row);
+        continue;
+      }
       const catalog=target==="book",b=books[i],ch=chapters[i];
       const title=catalog?b.title:ch.title;
       const current=catalog?select.value===b.id:i===(target==="from"?from:to);
@@ -102,20 +192,43 @@ function createBookPicker() {
       };
       fragment.append(row);
     }
-    if(shown<matches.length){
+    if(!local && shown<matches.length){
       const next=node("button","显示更多","pickMore");
       next.onclick=()=>{next.remove();more();};
       fragment.append(next);
     }
     results.append(fragment);
   }
+  function directory(book,pos,span){
+    const entries=book.toc.map((c,index)=>{
+      const i=span.start+index;
+      const head=i===span.start && span.head,tail=i===span.end && span.tail;
+      const part=head && tail ? "仅中段" : head ? "仅末段" : tail ? "仅开头" : "完整";
+      return {i,index,title:c.title,text:fold(c.title),part,page:head?book.plan.first:c.page,offset:head?0:c.offset||0};
+    });
+    const current=pos && (pos.revision || pos.dirty) && includesPage(book.plan,pos.page) ?
+      chapterAt(entries,pos.page,pos.offset)?.i : null;
+    local={book,pos,entries,current};
+    target="local";query.value="";
+    $("pickTitle").textContent=book.title+" · 本机目录";
+    $("pickClose").textContent="关闭";
+    query.placeholder="章名或全书目录序号";
+    search();dialog.showModal();$("pickClose").focus();
+  }
+  dialog.addEventListener("close",()=>{
+    if(!local || dialog.open)return;
+    local=null;matches=[];target=null;
+    query.value="";results.replaceChildren();
+    $("pickTitle").textContent=$("pickMatches").textContent="";
+  });
   function open(which){
     target=which;query.value="";
+    $("pickClose").textContent="取消";
     $("pickTitle").textContent=which==="book"?"选择书籍":which==="from"?"选择起始章":"选择结束章";
     query.placeholder=which==="book"?"书名、作者、系列或标签":"章名或目录序号";
     search();dialog.showModal();query.focus();
   }
-  async function loadBook(){
+  async function loadBook(extend){
     const account=owner,book=books[select.selectedIndex];
     releaseArt();
     chosen=null;chapters=[];
@@ -133,9 +246,7 @@ function createBookPicker() {
       const point=position?.dirty || position?.revision>detail.revision ? position : detail;
       const seen=Boolean(point.dirty || point.revision);
       const toc=readingToc(detail);
-      if(["txt","epub","kindle"].includes(book.format) && !detail.imagePublication &&
-          toc.every((c,i)=>Number.isInteger(c.page) && c.page>=0 && c.page<count &&
-            (!i || c.page>toc[i-1].page || (c.page===toc[i-1].page && (c.offset||0)>=(toc[i-1].offset||0))))){
+      if(textDirectory({...book,imagePublication:detail.imagePublication},toc,count)){
         chapters=toc.map((c,i)=>({...c,i,text:fold(c.title)}));
       }
       chosen={account,book:{...book,pages:count},detail,count,point,seen,stored};
@@ -169,10 +280,27 @@ function createBookPicker() {
       $("pickSettings").hidden=false;
       first.max=last.max=count;
       chooseMode("whole");
+      if(extend){
+        if(!old || stored.gen!==extend.gen || fixed() || old.numbers || count!==extend.pages)
+          throw Error("本机副本已变化，请返回书房后重选。");
+        if(seen && !includesPage(old,point.page)){
+          if(chapters.length && at>=0)quick(at);
+          else quickPages(point.page);
+        }else if(end<count){
+          if(chapters.length && chosen.next>=0)quick(chosen.next);
+          else quickPages(end);
+        }else if(old.first>0){
+          const previous=chapterAt(chapters,old.first-1,Number.MAX_SAFE_INTEGER)?.i ?? -1;
+          if(previous<0)quickPages(Math.max(0,old.first-20),old.first);
+          else {to=previous;from=Math.max(0,to-9);chooseMode("chapter");}
+        }
+      }
       tell();
     }catch(e){
       if(owner!==account || !sameLogin())return;
-      $("pickPoint").textContent="目录读取失败";
+      chosen=null;
+      $("pickSettings").hidden=true;
+      $("pickPoint").textContent="请重新选择下载范围";
       $("pickRetry").hidden=false;
       $("pickRetry").querySelector("span").textContent=e.message || "请检查连接后重试。";
     }finally{
@@ -184,14 +312,15 @@ function createBookPicker() {
     if(mode==="whole"){first.value=1;last.value=chosen.count;}
     update();
   }
+  function quickPages(start,end=Math.min(chosen.count,start+20)){
+    first.value=start+1;last.value=end;
+    chooseMode("page");
+  }
   function quick(start){
     if(chapters.length){
       from=start;to=slice(start,10);
       chooseMode("chapter");
-    }else{
-      first.value=start+1;last.value=Math.min(chosen.count,start+20);
-      chooseMode("page");
-    }
+    }else quickPages(start);
   }
   function losesLayout(stored){
     return stored && (stored.pdfSource && !$("withPdf").checked ||
@@ -258,7 +387,14 @@ function createBookPicker() {
     const words=chosen.prefix ? chosen.prefix[b]-chosen.prefix[a-1] : 0;
     $("pickSummary").textContent=span===count?"整本 · "+count+" 页":pages(a,b)+" · 共 "+span+" 页";
     const hints=[];
-    if(byChapter)hints.push((to-from+1)+" 章，按整页保存");
+    const saved=chapterCoverage(chapters,count,a,b);
+    if(saved)hints.push(saved.label);
+    if(old && !old.numbers && range.canMerge && !range.removes){
+      const added=span-old.count;
+      hints.push(added>0?"新增 "+added+" 页":"范围未变");
+    }
+    if(byChapter && saved && (saved.end-saved.start+1)!==to-from+1 && !range.canMerge)
+      hints.push("含同页章节");
     if(words && !full)hints.push("约 "+words.toLocaleString("zh-CN")+" 字");
     if(full)hints.push($("withPdf").checked?"含 PDF 原件":"含出版排版");
     $("pickHint").textContent=hints.join(" · ");
@@ -298,8 +434,8 @@ function createBookPicker() {
   select.onchange=()=>run(loadBook);
   $("download").onclick=()=>run(start);
   return {
-    reset,
-    async choose(id){
+    reset,directory,
+    async choose(id,extend){
       const account=(await identify()).owner;
       const rows=await call("/books");
       if(!sameLogin() || owner!==account)return;
@@ -308,7 +444,7 @@ function createBookPicker() {
       catalog(rows,id);
       panel("choose");
       tell();
-      await loadBook();
+      await loadBook(extend);
     }
   };
 }
