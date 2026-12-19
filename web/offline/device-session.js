@@ -84,7 +84,7 @@ const readerDeviceSession = (() => {
         requireCurrent(prior, token);
         if (prior?.generation === generation && prior.profile?.owner === profile.owner &&
             prior.profile.name === profile.name && prior.profile.tag === profile.tag && prior.profile.activityVersion === profile.activityVersion &&
-            prior.profile.nasActivityVersion === profile.nasActivityVersion) return prior;
+            prior.profile.nasActivityVersion === profile.nasActivityVersion && prior.profile.notePages === profile.notePages) return prior;
         return record;
       });
       if (localStorage.getItem(sessionKey) !== token) throw Error("当前账号已切换。");

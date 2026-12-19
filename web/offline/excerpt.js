@@ -32,7 +32,7 @@ function mountExcerptPicker(){
   const chosen=words.firstElementChild, rest=words.lastElementChild;
   const less=el("Less"),plus=el("Plus"),count=modal.querySelector("output");
   const segmenter=typeof Intl.Segmenter==="function" ? new Intl.Segmenter(undefined,{granularity:"grapheme"}) : null;
-  const limit=4096, pages=13;
+  const limit=4096;
   let active;
   function close(){
     active?.abort.abort();
@@ -75,7 +75,7 @@ function mountExcerptPicker(){
       }
     }else s.edges=s.chars.map((_,i)=>i+1);
     s.stop=s.chars.length>=limit?"单条最多 4096 字":
-      s.parts.length>=pages?"已到本次可选范围末尾":s.source.boundary(page+1);
+      s.parts.length>=textNotePages?"已到本次可选范围末尾":s.source.boundary(page+1);
   }
   function reveal(){
     if(!active)return;

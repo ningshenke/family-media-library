@@ -3,7 +3,7 @@
 // The active article owns progress and narration. Following text can be
 // selected without changing that position. Clip the earlier page in a
 // stable slot so a slow response cannot move the visible text.
-function mountTextFlow({run,go,peek,finish,continued,layout}){
+function mountTextFlow({run,go,peek,neighbor,finish,continued,layout}){
   const article=document.getElementById("text");
   const toggle=document.getElementById("scrollReading");
   const key="reader.text.scrollThrough";
@@ -175,17 +175,19 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
   document.addEventListener("selectionchange",()=>{
     for(const part of after.item?.parts || [])paint(part);
   });
-  async function refreshPreview(page){
+  async function refreshPreview(page,initial){
+    // An edit after the batch arrived takes priority over prefetched marks.
+    if(initial===undefined && after.item)after.item.notesChanged=true;
     const part=previewPage(page);
     if(!part)return;
     const request=part.request={};
-    const notes=await textTools.notesFor(page,after.item.request.signal);
+    const notes=initial ?? await textTools.notesFor(page,after.item.request.signal);
     if(previewPage(page)!==part || part.request!==request)return;
     part.notes=notes;
     part.pending=true;
     paint(part);
   }
-  function appendPart(item,page,raw,projection){
+  function appendPart(item,page,raw,projection,notes){
     const block=document.createElement("span");
     block.className="screenPart";
     if(!joined() && page===item.page && item.side.preview.classList.contains("leadLine")){
@@ -202,7 +204,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     item.parts.push({page,raw,projection,block});
     // A temporary annotation failure must not hide the text. Before writing,
     // the note action can fetch missing records again and check for duplicates.
-    refreshPreview(page).catch(()=>{});
+    refreshPreview(page,item.notesChanged ? null : notes ?? null).catch(()=>{});
   }
   function show(item,{raw,projection}){
     if(item!==item.side.item)return;
@@ -255,12 +257,13 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     if(item?.phase!=="ready" || item.extending || item.failed)return;
     const last=item.parts.at(-1);
     const next=last.page+1;
-    if(!continues(next) || item.parts.length>=12 ||
+    if(!continues(next) || item.parts.length>=textScreenPages-1 ||
        firstReadingLine(after.preview,edge) || after.preview.getBoundingClientRect().top>=edge)return;
     item.extending=true;
-    peek(next,item.request.signal).then(({raw,projection})=>{
+    neighbor(next,1,item.request.signal,item.ahead??=new Map(),continues).then(({raw,projection,notes})=>{
       if(item!==after.item)return;
-      appendPart(item,next,raw,projection);
+      item.ahead.delete(next);
+      appendPart(item,next,raw,projection,notes);
       item.extending=false;
       layout();
     }).catch(()=>{
@@ -296,17 +299,23 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     const lines=readingLines(article);
     const last=lines.findLast(line=>line.bottom<=top+2);
     let carry=last ? last.bottom-bounds.top : 0;
+    // After a jump into a heading or its first body line, include enough
+    // space to show the heading on the preceding screen. Otherwise the
+    // forward mask can hide exactly the lines we are trying to reach.
+    if(last && joined()){
+      const body=openingBody(article,lines);
+      if(body>=0 && lines[body].bottom>last.bottom)carry=lines[body].bottom-bounds.top;
+    }
     // With a full screen of earlier lines in this article, the ordinary
     // intra-page turn can use its actual DOM without fetching more text.
     if(last && last.bottom-Math.round(bounds.top)>height)return null;
     let best=last?{page:current.page,offset:0,raw:current.raw}:null;
-    for(let back=1;back<=12;back++){
+    for(let back=1;back<textScreenPages;back++){
       const page=current.page-back;
       if(page<0 || !current.continues(page))break;
       let previous;
       try{
-        if(!pages.has(page))pages.set(page,await peek(page,signal));
-        previous=pages.get(page);
+        previous=await neighbor(page,-1,signal,pages,current.continues);
       }catch(error){
         if(!best || signal?.aborted)throw error;
         break;
@@ -322,8 +331,17 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
         // Measure on the same pixel grid as the displayed page. Rounding
         // only after testing a fit can leave the bottom glyph clipped.
         const shift=bounds.top-top-rect.top;
-        const i=rows.findIndex((_,i)=>bottom+shift-readingLineTop(rows,i,rect.top,shift)<=height);
+        let i=rows.findIndex((_,i)=>bottom+shift-readingLineTop(rows,i,rect.top,shift)<=height);
         if(i<0)break;
+        // The previous turn must leave a title and its first line together
+        // for the next reverse turn, just as deferredHeading does going on.
+        if(i && joined()){
+          const body=openingBody(probe,rows);
+          if(i<=body && rows[body].bottom-rect.top<=height){
+            if(body+1<rows.length)i=body+1;
+            else if(best)break;
+          }
+        }
         let offset=0;
         if(i){
           const line=firstReadingLine(probe,(rows[i-1].bottom+rows[i].top)/2);
@@ -341,6 +359,14 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     return best;
   }
 
+  function openingBody(block,rows){
+    if(!block.classList.contains("leadLine"))return -1;
+    const last=block.querySelectorAll(".chapterTitleRun");
+    if(!last.length)return -1;
+    const end=last[last.length-1].getBoundingClientRect().bottom;
+    return rows.findIndex(row=>row.top>=end);
+  }
+
   // Keep a new chapter title with its first body line. The bottom mask
   // and the destination of the next turn must agree on the same break.
   function deferredHeading(edge){
@@ -355,11 +381,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
       // A narrow screen can wrap one title over several visual lines.
       // A note can split the title into several spans. Find the body
       // after the last one, even if it starts on another storage page.
-      const title=block.querySelectorAll(".chapterTitleRun");
-      const last=title[title.length-1];
-      if(!last)return null;
-      const end=last.getBoundingClientRect().bottom;
-      let body=rows.find(row=>row.top>=end);
+      let body=rows[openingBody(block,rows)];
       if(!body){
         if(!source.continues(page+1) || !source.sameChapter(page,page+1))return null;
         const following=item.parts[i+1];

@@ -1,5 +1,10 @@
 "use strict";
 
+// A screen stops at the measured line break. Bound requests as well, since
+// corrections can remove every visible character from consecutive pages.
+const textScreenPages=64;
+let textNotePages=textScreenPages;
+
 // Offsets count Unicode scalar values. A selection inside replacement text refers
 // to the entire original span. At a hidden span the selection edge chooses its side.
 function textProjection(raw, items, page) {

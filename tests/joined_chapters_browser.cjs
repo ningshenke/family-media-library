@@ -88,6 +88,80 @@ async page=>{
     }
     return pages.map(stats);
   }
+  // The short chapter fixture fits more than thirteen complete storage
+  // pages on a phone. Verify the actual glyphs under both toolbar layouts.
+  if(info.toc.length===74){
+    const requests=[];
+    page.on("request",r=>{
+      if(r.url().endsWith("/offline/pages") && r.method()==="POST")
+        requests.push(r.postDataJSON());
+    });
+    const filled=async(local=false)=>{
+      await idle();
+      await page.waitForFunction(()=>{
+        const dock=document.getElementById("readingDock");
+        const edge=dock.offsetHeight?dock.getBoundingClientRect().top:innerHeight;
+        return document.querySelector("#flowText .screenPart:last-child")?.getBoundingClientRect().bottom>=edge;
+      },null,{timeout:14000});
+      const x=await read(local);whole(x);
+      check(x.space<72 && x.visible.endsWith("小荷。"),"short chapter clipped or blank",stats(x));
+      return x;
+    };
+    const move=async(dir,from,local=false)=>{
+      await page.keyboard.press(dir>0?"PageDown":"PageUp");
+      const x=await filled(local);
+      const [a,b]=dir>0?[from,x]:[x,from];
+      check(next(a.last+1)===b.first,"lost title or repeated line",stats(a),stats(b));
+      return x;
+    };
+    await configure(15,1.55);await size(430,932);await start();
+    await click("#openTypeset");await click("#switchFocus");
+    const first=await filled();
+    check(first.first===0 && first.last>=prefix[14]-1,"old thirteen-page cap",stats(first));
+    const before=requests.length;
+    let dropped=false;
+    await page.route(url=>url.pathname.endsWith("/offline/pages"),r=>{
+      dropped=true;
+      return r.abort();
+    },{times:1});
+    const second=await move(1,first), third=await move(1,second);
+    check(dropped && requests.slice(before).some(r=>r.previewNotes && r.pages.length===8),
+      "missing grouped fetch or single-page fallback");
+    await page.reload();await click("#lastReading .primary");
+    const restored=await filled();
+    check(restored.first===third.first && restored.revision===third.revision,"reload changed progress");
+    const prior=await move(-1,restored);
+    await move(-1,prior);
+    await size(900,1350);await start();
+    const tall=await filled();
+    check(tall.first===0 && tall.last>=prefix[20]-1,"tall screen",stats(tall));
+    await span(0,0,14,3);
+    await click("#selectionNote");
+    check(await $("#noteQuote").textContent()===chars.slice(0,prefix[14]+3).join(""),"long joined quote");
+    await $("#noteBody").fill("十五章");await click("#noteForm .primary");
+    const mark=$("#flowText .screenPart").nth(13).locator("[data-reading-note]").first();
+    await mark.waitFor();
+    // A fresh batch must include a note whose first character is before it.
+    await page.reload();await click("#lastReading .primary");
+    await mark.waitFor();await filled();
+    await click("#toggleTools");await click("#downloadBook");await click("#download");
+    const local=$("#books").getByRole("button",{name:"离线阅读",exact:true});
+    await local.waitFor({timeout:20000});await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+    await page.context().setOffline(true);
+    try{
+      await page.reload();await local.click();await mark.waitFor();
+      const a=await filled(true);
+      await move(-1,await move(1,a,true),true);
+      await span(0,1,15,2,true);await click("#selectionNote");
+      check(await $("#quote").textContent()===chars.slice(1,prefix[15]+2).join(""),"offline selection");
+      await $("#note").fill("离线十六章");await click("#noteForm .primary");
+      await page.waitForFunction(async()=> (await list("notes",owner,current.id)).some(n=>n.parts?.length===16));
+      await click("#back");await local.waitFor();
+    }finally{await page.context().setOffline(false);}
+    await $("#localFlags").waitFor({state:"hidden",timeout:19000});
+    check(!errors.length,errors);
+    return "shortOK";
+  }
   await $("#flowText .screenPart").nth(1).waitFor();
   const initial=await read();whole(initial);
   check(await $("#joinChapters").isChecked() && initial.parts>=3 && initial.space<40 &&

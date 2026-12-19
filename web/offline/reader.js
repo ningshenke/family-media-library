@@ -915,6 +915,8 @@ async function start() {
   }
   const id = await identify(true);
   owner = id.owner;
+  // Older servers can only verify an excerpt across thirteen storage pages.
+  textNotePages=Number.isInteger(id.notePages) && id.notePages>=13 ? Math.min(id.notePages,textScreenPages) : 13;
   readingPresets.connect(owner,sessionToken,call);
   if(!id.online)reconnect.request();
   $("seriesCatalog").disabled=false;

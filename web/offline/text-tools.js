@@ -428,6 +428,7 @@ const textTools=(()=>{
     const item=bookNavigator.previewSelection() || hooks.capture();
     if(!item || item.crossPage)return clearSelection();
     if(id==="selectionPoint")hooks.bookmark(item);
+    else if(item.parts?.length>textNotePages)notify("当前服务最多支持跨 "+textNotePages+" 个书库页的摘记，请缩短选区或更新服务。",true);
     else if(item.endOffset-item.offset<=4096){
       if(id==="selectionExtend" && !excerpts.open(item,hooks))notify("原文位置已变化，请重新选字。",true);
       if(id==="selectionHighlight")hooks.highlight(item);

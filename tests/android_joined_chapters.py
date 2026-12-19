@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import secrets
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from android_comic_release import controls, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk, tap_control
@@ -117,6 +117,32 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
         wait_for(lambda: at() > third, "small type continued past original screen")
         print("PASS volume turn fits less in large type, shrinking preserves saved character", flush=True)
+
+        if args.resize:
+            # A tall display and small type expose the old fixed page limit.
+            text = "\n".join(f"第{i}章 夏\n小荷。" for i in range(1, 75))
+            path = "/books/" + client.call("/books?" + urlencode({"name": "莲塘.txt"}), "POST", text.encode())["id"]
+            client.call(path + "/shelf", "PUT", dict(on=True), 204)
+            client.call(path + "/progress", "PUT", dict(page=0, offset=0, revision=0))
+            enter_room(adb, origin)
+            wait_for(lambda: visible("莲塘"), "new short chapters on home")
+            tap_control(adb, "text", "继续阅读")
+            wait_for(toolbar, "short chapters dock")
+            try:
+                adb("shell", "wm", "size", f"{width}x{height + 1000}")
+                wait_for(lambda: (toolbar() or 0) > full + 800, "taller dock")
+                wait_for(lambda: any("第14章" in n.get("text", "") for n in controls(adb)), "fourteenth title")
+                assert at() == (0, 0)
+                adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+                wait_for(lambda: at()[0] >= 14, "turn past thirteenth chapter")
+                target = at()
+                assert target[1] == 0
+                wait_for(toolbar, "tall screen turned")
+                adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+                wait_for(lambda: at() == (0, 0), "back to first chapter")
+                print("PASS tall screen first unread chapter and reverse", target, flush=True)
+            finally:
+                adb("shell", "wm", "size", "reset")
 
 
 if __name__ == "__main__":

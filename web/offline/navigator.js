@@ -33,7 +33,7 @@ function bookNavigation(detail) {
   return {count:detail.pages,chapters:toc.map(c=>[c.page,c.offset||0]),units:detail.pageUnits || []};
 }
 
-function mountBookNavigator(host, run, go, saveScroll, peek) {
+function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
   host.innerHTML = `<div class="journeyChapterLine" hidden>
       <label>本章进度 <span class="journeyRemaining"></span><output class="journeyChapterValue"></output>
         <input class="journeyChapterRange" aria-label="本章进度" type="range" min="0" max="100" step="0.1"></label>
@@ -66,7 +66,28 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     }
     return true;
   });
-  const flow=mountTextFlow({run,go,finish,peek,layout:menu.trackLine,continued:()=>{
+  // A handful of very short chapters can be read in one request. Keep the
+  // cache local to a single preview or reverse turn, never across books.
+  async function neighbor(page,step,signal,cache,continues){
+    if(cache.has(page))return cache.get(page);
+    if(peekBatch && map && !map.order && map.units.length===map.count){
+      const pages=[];
+      for(let p=page;pages.length<8 && continues(p) && !cache.has(p) && map.units[p]<=48;p+=step)
+        pages.push(p);
+      if(pages.length>=3){
+        try{
+          const items=await peekBatch(pages,signal,step>0);
+          for(const item of items)cache.set(item.page,item);
+        }catch(error){
+          // A failed speculative neighbor must not block the requested page.
+          if(signal?.aborted)throw error;
+        }
+      }
+    }
+    if(!cache.has(page))cache.set(page,await peek(page,signal));
+    return cache.get(page);
+  }
+  const flow=mountTextFlow({run,go,finish,peek,neighbor,layout:menu.trackLine,continued:()=>{
     // Drawing the adjacent article disarms the original gesture. The wheel
     // or finger may still be moving when its position write completes.
     lastY=scrollY;
@@ -1456,9 +1477,13 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const edge=readingViewport().bottom;
     bookNavigator.fit(edge);
     const following=el("flowText");
-    const cut=rect.bottom>edge ? firstReadingLine(article,edge) :
-      following && !following.hidden && following.getBoundingClientRect().top<edge && firstReadingLine(following,edge);
-    const y=bookNavigator.deferredHeading(edge)?.top ?? (cut && cut.getBoundingClientRect().top);
+    // A title can extend below the adjacent newline, or an emoji below
+    // the rest of its row. Use the same full glyph bounds as nextScreen
+    // instead of binary-searching runs whose bottoms are not monotone.
+    const surface=rect.bottom>edge ? article :
+      following && !following.hidden && following.getBoundingClientRect().top<edge ? following : null;
+    const y=bookNavigator.deferredHeading(edge)?.top ??
+      (surface && readingLines(surface).find(row=>row.bottom>edge)?.top);
     const mask=y>readingTop() && y<edge?Math.ceil(edge-y+1)+"px":"0px";
     dock.style.setProperty("--partial-line",mask);
     article.style.setProperty("--partial-line",mask);

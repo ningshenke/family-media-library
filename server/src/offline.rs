@@ -25,7 +25,7 @@ pub async fn identity(State(store): State<Store>, headers: HeaderMap) -> Result<
                 |r| r.get(0),
             )?;
             Ok(Json(
-                json!({"version":1,"activityVersion":1,"nasActivityVersion":1,"instance":instance,"account":account.id,"name":account.name}),
+                json!({"version":1,"notePages":crate::annotations::NOTE_PAGES,"activityVersion":1,"nasActivityVersion":1,"instance":instance,"account":account.id,"name":account.name}),
             ))
         })
         .await
@@ -37,6 +37,8 @@ pub struct Batch {
     comic_images: bool,
     #[serde(default, rename = "publicationImages")]
     publication_images: bool,
+    #[serde(default, rename = "previewNotes")]
+    preview_notes: bool,
     pages: Vec<u32>,
     #[serde(default)]
     known: Vec<Option<String>>,
@@ -74,6 +76,24 @@ pub async fn pages(
                 return Err(Error::bad("请更新离线书房或 Android 应用后下载漫画图页"));
             }
             let mut q = tx.prepare("SELECT body FROM pages WHERE book=? AND number=?")?;
+            let mut result = json!({});
+            if batch.preview_notes {
+                let first = batch.pages[0];
+                let last = batch.pages[batch.pages.len() - 1];
+                if batch.pages.len() > 8
+                    || !batch
+                        .pages
+                        .windows(2)
+                        .all(|pair| pair[0].checked_add(1) == Some(pair[1]))
+                {
+                    return Err(Error::bad("接读只支持连续的 1 到 8 页"));
+                }
+                if let Some(notes) =
+                    crate::annotations::preview_notes(&tx, uid, &book, first, last)?
+                {
+                    result["notes"] = json!(notes);
+                }
+            }
             let mut items = Vec::with_capacity(batch.pages.len());
             for (index, page) in batch.pages.into_iter().enumerate() {
                 let text: String = q
@@ -89,7 +109,8 @@ pub async fn pages(
                 }
                 items.push(item);
             }
-            Ok(Json(json!({"pages":items})))
+            result["pages"] = Value::Array(items);
+            Ok(Json(result))
         })
         .await
 }

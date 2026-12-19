@@ -19,6 +19,15 @@ const bookNavigator=mountBookNavigator($("bookNavigator"),action,(...args)=>turn
   const result=await api("/books/"+state.book.id+"/pages/"+page,"GET",undefined,signal);
   if(reading!==state || result.page!==page)throw Error("阅读页已改变。");
   return {raw:result.text,projection:textProjection(result.text,state.corrections?.items,page)};
+},async(pages,signal,previewNotes)=>{
+  const state=reading;
+  const result=await api("/books/"+state.book.id+"/offline/pages","POST",{pages,previewNotes},signal);
+  if(reading!==state || signal?.aborted || result.pages.length!==pages.length)throw Error("阅读页已改变。");
+  return result.pages.map(({page,text},i)=>{
+    if(page!==pages[i] || typeof text!=="string")throw Error("接读页不完整。");
+    const notes=result.notes?.filter(n=>n.anchor==="matched" && notePart(n,page));
+    return {page,raw:text,projection:textProjection(text,state.corrections?.items,page),notes};
+  });
 });
 
 readingGestures.init({run:action,turn:turnAdjacent,checkpoint:bookNavigator.checkpoint});

@@ -56,7 +56,9 @@ impl Style {
 // exclusive, counted from the start of the first storage page. Page breaks
 // add no characters. Reconstruct the fragments from the current original,
 // never from a client's cached or corrected rendering.
-pub(crate) const FOLLOWING: u32 = 12;
+// Includes the first page plus the short runs a full text screen can join.
+pub(crate) const NOTE_PAGES: u32 = 64;
+pub(crate) const FOLLOWING: u32 = NOTE_PAGES - 1;
 
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -173,6 +175,8 @@ pub async fn create(
 pub struct Filter {
     book: Option<String>,
     page: Option<u32>,
+    #[serde(skip)]
+    preview_end: Option<u32>,
     #[serde(rename = "fromPage")]
     from_page: Option<u32>,
     #[serde(rename = "throughPage")]
@@ -218,7 +222,7 @@ fn list_rows(db: &Connection, uid: i64, filter: &Filter, limit: i64) -> Result<V
          CASE WHEN ?7 IS NOT NULL THEN substr(p.body,1,a.offset) END,
          (SELECT j.key FROM epub_layouts e,json_each(e.page_order) j WHERE e.book=a.book AND j.value=a.page)
          FROM annotations a JOIN catalog b ON b.id=a.book LEFT JOIN pages p ON p.book=a.book AND p.number=a.page
-         WHERE a.user_id=?1 AND (?2 IS NULL OR a.book=?2) AND (?3 IS NULL OR a.page=?3 OR
+         WHERE a.user_id=?1 AND (?2 IS NULL OR a.book=?2) AND (?3 IS NULL OR a.page BETWEEN ?3 AND coalesce(?9,?3) OR
             (a.page BETWEEN ?3-{FOLLOWING} AND ?3-1 AND a.end_offset>length(p.body)
              AND EXISTS(SELECT 1 FROM book_access WHERE book=a.book AND owner IN(0,?1))
              AND a.end_offset>(SELECT sum(length(body)) FROM pages WHERE book=a.book AND number>=a.page AND number<?3)))
@@ -235,7 +239,8 @@ fn list_rows(db: &Connection, uid: i64, filter: &Filter, limit: i64) -> Result<V
             filter.before.unwrap_or(i64::MAX),
             limit,
             filter.from_page,
-            filter.through_page
+            filter.through_page,
+            filter.preview_end
         ],
         |r| {
             let raw: String = r.get(9)?;
@@ -282,6 +287,25 @@ fn list_rows(db: &Connection, uid: i64, filter: &Filter, limit: i64) -> Result<V
         }
     }
     Ok(items)
+}
+
+// An inclusive preview also needs notes that start before its first page.
+// If there are too many notes, the reader uses normal paginated queries.
+pub(crate) fn preview_notes(
+    db: &Connection,
+    uid: i64,
+    book: &str,
+    start: u32,
+    end: u32,
+) -> Result<Option<Vec<Annotation>>> {
+    let filter = Filter {
+        book: Some(book.to_owned()),
+        page: Some(start),
+        preview_end: Some(end),
+        ..Filter::default()
+    };
+    let notes = list_rows(db, uid, &filter, 41)?;
+    Ok((notes.len() <= 40).then_some(notes))
 }
 
 pub async fn list(
