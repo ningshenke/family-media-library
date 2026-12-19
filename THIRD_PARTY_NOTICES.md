@@ -42,3 +42,33 @@ Docker 镜像使用 Debian 的 libass 0.17.1 绘制 ASS / SSA，使用 Noto Sans
 Windows 桌面客户端通过 Microsoft WebView2 SDK 连接本机的 WebView2 运行时。MSI 随附 SDK 的加载器、.NET 控件及原始许可。WiX 3.14.1 用于构建安装包。组件版本及下载摘要见 `apps/windows/build.ps1`。[Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) · [WiX 工具集](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm)
 
 Windows 主机随包提供 Node.js 24.13.0 x64、锁定版本的 PDF.js 及其 Windows 画布组件。Node.js 及其所用组件的许可保存在安装目录 Host/Node-LICENSE.txt，PDF.js 的 Apache-2.0 许可随 PDF 运行资源提供。[Node.js 许可](https://github.com/nodejs/node/blob/v24.13.0/LICENSE) · [PDF.js](https://github.com/mozilla/pdf.js)
+
+## 书目传输
+
+Rust 服务使用 tower-http 0.6.11 的 gzip 中间件压缩较大的书目响应。该组件使用 MIT 许可证。
+
+Copyright (c) 2019-2021 Tower Contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

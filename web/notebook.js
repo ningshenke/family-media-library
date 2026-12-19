@@ -93,7 +93,7 @@ function entryMenu(head,item,label){
   head.append(menu);
 }
 async function visitEntry(item,row){
-  const book=(await api("/books")).find(b=>b.id===item.book);
+  const book=await visibleBook(item.book);
   if(!book)throw Error("原书暂不可用。");
   noteAnchor={key:row.dataset.key,top:row.getBoundingClientRect().top};
   try{await openBook(book,{...item,fromNotes:true});}

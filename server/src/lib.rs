@@ -26,11 +26,11 @@ mod episode_names;
 mod epub;
 mod epub_fonts;
 mod family_search;
+mod file_organizer;
 mod film_lookup;
 mod format;
 mod home;
 mod home_layout;
-mod file_organizer;
 mod kindle;
 mod kindle_html;
 mod library;
@@ -93,6 +93,7 @@ use axum::{
 };
 pub use library::scan_offline;
 use serde_json::{Value, json};
+use tower_http::compression::{CompressionLayer, CompressionLevel, predicate::SizeAbove};
 
 fn javascript(source: &'static str) -> ([(header::HeaderName, &'static str); 1], &'static str) {
     (
@@ -370,7 +371,14 @@ pub fn router(store: db::Store) -> Router {
         .route("/registration.js",get(||async {javascript(include_str!("../../web/registration.js"))}))
         .route("/backups.js",get(||async {javascript(include_str!("../../web/backups.js"))}))
         .route("/opds-input.js",get(||async {javascript(include_str!("../../web/opds-input.js"))}))
-        .route("/api/v1/books", get(reading_status::list).post(library::upload))
+        // Large personal shelves can still contain the entire library. Limit
+        // compression to negotiated catalog reads, leaving uploads, account
+        // responses and media byte ranges untouched.
+        .route("/api/v1/books", get(reading_status::list)
+            .layer::<_, std::convert::Infallible>(CompressionLayer::new()
+                .quality(CompressionLevel::Fastest)
+                .compress_when(SizeAbove::new(1024)))
+            .post(library::upload))
         .route("/api/v1/comic-series", get(comic_series::list))
         .route("/api/v1/me/comic-jacket", axum::routing::put(comic_series::jacket::save).layer(axum::extract::DefaultBodyLimit::max(16384)))
         .route("/api/v1/books/scan", post(library::scan))

@@ -189,13 +189,30 @@ async function showAccount() {
   registration.entry(status);
   $("enter").disabled = false;
 }
+async function collectionData(view) {
+  if (view === "shelf") {
+    // A local checkpoint may exist before the first progress write succeeds.
+    // Never expose its book, device identity or position in this request.
+    const recovery = stripRecovery.hasPending() ? "&recovery=1" : "";
+    const data = await api("/books?view=home" + recovery);
+    if (!Array.isArray(data)) return data;
+    // A previous server simply ignores the new query parameters.
+    return {books:data, series:await api("/comic-series?gallery=1")};
+  }
+  const [books,series] = await Promise.all([api("/books"),api("/comic-series?gallery=1")]);
+  return {books,series};
+}
+async function visibleBook(id) {
+  const books = await api("/books?only=" + encodeURIComponent(id));
+  return books.find(b=>b.id===id);
+}
 async function loadCollection(view = collection, {switchSpace=false} = {}) {
   const section = $("collection");
   if(view===collection)bookGallery.rememberShelf();
   section.inert = true;
   try {
     const account=token;
-    const [books, series, home] = await Promise.all([api("/books"), api("/comic-series?gallery=1"),
+    const [{books,series}, home] = await Promise.all([collectionData(view),
       view==="shelf"?homeLayout.request():null,updateBookTasks()]);
     if (account!==token) return;
     bookGallery.close();

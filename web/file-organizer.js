@@ -367,16 +367,18 @@
     action(async()=>{
       await bookNavigator.finish();
       await leaveVideo();
-      const cached=library.find(b=>b.id===f.id);
-      if(dirty || document.body.dataset.panel!=="collection" ||
-          f.kind==="books" && (!cached || cached.title!==f.title || cached.format!==f.format)){
+      if(dirty || document.body.dataset.panel!=="collection"){
         await loadCollection("shelf");
       }
       if(point.session!==token || !user)return;
       origin=point;
       try{
         if(f.kind==="videos")return await openVideo(f,false,false,false);
-        const book=library.find(b=>b.id===f.id);
+        // The home snapshot intentionally omits older, unshelved titles.
+        const cached=library.find(b=>b.id===f.id);
+        const book=cached && cached.title===f.title && cached.format===f.format
+          ? cached : await visibleBook(f.id);
+        if(point.session!==token || !user)return;
         if(!book)throw Error("文件已移出或隐藏，请刷新。");
         await openBook(book);
       }catch(e){

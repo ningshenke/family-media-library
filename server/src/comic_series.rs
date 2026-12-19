@@ -116,6 +116,25 @@ pub async fn list(
 pub(crate) mod jacket;
 pub(crate) mod search;
 
+pub(crate) fn home_gallery(db: &rusqlite::Connection, uid: i64) -> Result<Vec<Series>> {
+    let mut series = groups(db, None, true)?;
+    jacket::attach(db, uid, &mut series)?;
+    Ok(series)
+}
+
+impl Series {
+    pub(crate) fn members(&self) -> impl Iterator<Item = &str> {
+        self.chapters
+            .iter()
+            .map(|c| c.book.as_str())
+            .chain(self.preview.as_deref())
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        self.folder.rsplit('/').next().unwrap_or_default()
+    }
+}
+
 pub(crate) fn issue_titles(db: &rusqlite::Connection) -> Result<BTreeMap<String, String>> {
     let mut titles = BTreeMap::new();
     for series in groups(db, None, false)? {

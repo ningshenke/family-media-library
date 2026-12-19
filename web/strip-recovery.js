@@ -168,6 +168,14 @@ const stripRecovery = (() => {
   return {
     connect:(key,request)=>identifying=identify(key,request),
     ready:()=>identifying?.catch(()=>{}),
+    hasPending(){
+      try{
+        // Identity discovery runs concurrently with the home request. If it
+        // hasn't finished yet, err on the side of loading recovery candidates.
+        const start=prefix() || "reader.strip.pending.v1.";
+        return Object.keys(localStorage).some(key=>key.startsWith(start));
+      }catch{return true;}
+    },
     visible:()=>!$("collection").hidden && !$("stripPending").hidden,
     journal,show,disconnect
   };

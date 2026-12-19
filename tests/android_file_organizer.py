@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import secrets
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from android_comic_release import controls, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk
@@ -25,10 +25,21 @@ def exercise(root, args):
 
     with windows_host(root, args.host, setup=True) as (guest, code):
         login = dict(name="mobile", password=secrets.token_hex(12))
-        client, path = sample(guest, code, login)
+        client, _ = sample(guest, code, login)
+
+        def upload(title):
+            query = urlencode({"name": title + ".txt"})
+            text = "第一章 出发\n" + (title + "，路边的花开了。") * 80
+            return client.call("/books?" + query, "POST", text.encode())["id"]
+
+        # Open a book not present in the initial home response.
+        book = upload("出行笔记")
+        for i in range(13):
+            upload(f"远行见闻{i}")
+        assert all(b["id"] != book for b in client.call("/books?view=home")["books"])
         route = "/me/organizer"
         home = client.call(route)
-        item = dict(kind="books", id=path.split("/")[-1])
+        item = dict(kind="books", id=book)
         change = dict(op="create", category="tag", name="夜读", files=[item])
         client.call(route, "PUT", dict(owner=home["owner"], revision=home["revision"], change=change))
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
@@ -45,17 +56,18 @@ def exercise(root, args):
             adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap("夜读 1 项")
         tap("隐藏标签")
-        wait_for(lambda: not client.call("/books"), "file hidden on server")
+        wait_for(lambda: not client.call("/books?only=" + book), "file hidden on server")
         print("PASS phone detail view, tag and cross-client hide", flush=True)
-        for title in ("隐藏区", "恢复标签 · 夜读", "全部文件", "打开 海上行记"):
+        for title in ("隐藏区", "恢复标签 · 夜读", "全部文件", "打开 出行笔记"):
             tap(title)
         wait_for(lambda: any(n.get("text") == "排版" for n in controls(adb)), "reading")
-        assert client.call("/books")[0]["id"] == item["id"]
+        assert client.call("/books?only=" + book)[0]["id"] == book
         print("PASS restore tag and open novel on phone", flush=True)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: any(n.get("text") == "关闭我的文件" or n.get("content-desc") == "关闭我的文件"
                              for n in controls(adb)), "system back to files")
-        print("PASS system Back returns to personal files", flush=True)
+        assert any(b["id"] == book and b["page"] == 0 for b in client.call("/books?view=home")["books"])
+        print("PASS system Back returns to personal files and old book enters recent reading", flush=True)
 
 
 if __name__ == "__main__":

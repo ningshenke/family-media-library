@@ -5,7 +5,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
@@ -114,17 +114,97 @@ pub fn snapshot(db: &Connection, uid: i64, book: &str) -> Result<ShelfState> {
     .ok_or_else(|| Error(StatusCode::NOT_FOUND, "未找到这本书".into()))
 }
 
-pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
+#[derive(Deserialize)]
+pub struct ListOptions {
+    view: Option<String>,
+    only: Option<String>,
+    recovery: Option<u8>,
+}
+
+// The home page needs every shelf filter, reading position and complete comic
+// series, but only displays twelve new works. Select the IDs first, before the
+// cover, layout, metadata and progress joins. Keep all checks on the same
+// connection as the account-specific hidden-file views.
+fn home(db: &Connection, uid: i64, recovery: bool) -> Result<Vec<crate::comic_series::Series>> {
+    let series = crate::comic_series::home_gallery(db, uid)?;
+    db.execute_batch("CREATE TEMP TABLE home_books(id TEXT PRIMARY KEY) WITHOUT ROWID")?;
+    {
+        let mut add = db.prepare("INSERT OR IGNORE INTO home_books VALUES (?)")?;
+        for group in &series {
+            for id in group.members() {
+                add.execute([id])?;
+            }
+        }
+    }
+    // The series and folded preview volumes are already present. Fetch the
+    // newest twelve *other* books, even if a long series was imported last.
+    // Check visibility before LIMIT, including private OPDS copies.
+    db.execute(
+        "INSERT INTO home_books
+         SELECT x.id FROM books x WHERE x.id NOT IN (SELECT id FROM home_books)
+         AND EXISTS (SELECT 1 FROM book_access WHERE book=x.id AND owner IN(0,?1))
+         ORDER BY x.rowid DESC LIMIT 12",
+        [uid],
+    )?;
+    if !series.is_empty() {
+        // An older standalone work can have the same title as a new series.
+        // Keep a representative so the arrival card still names the folder.
+        let titles: Vec<_> = series.iter().map(|s| s.name()).collect();
+        db.execute(
+            &format!(
+                "{CATALOG} INSERT OR IGNORE INTO home_books
+             SELECT MIN(b.id) FROM catalog b WHERE b.title IN (SELECT value FROM json_each(?2))
+             AND b.id NOT IN (SELECT id FROM home_books)
+             AND EXISTS (SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1))
+             GROUP BY b.title"
+            ),
+            params![uid, json!(titles).to_string()],
+        )?;
+    }
+    db.execute(
+        "INSERT OR IGNORE INTO home_books SELECT book FROM shelf WHERE user_id=?1
+         UNION ALL SELECT book FROM progress WHERE user_id=?1",
+        [uid],
+    )?;
+    if recovery {
+        // A pending offline strip checkpoint can predate its first server
+        // progress row. Don't send any local identifiers to discover it.
+        db.execute(
+            "INSERT OR IGNORE INTO home_books SELECT id FROM books
+             WHERE format IN ('pdf','cbz','comic-dir')",
+            [],
+        )?;
+    }
+    Ok(series)
+}
+
+pub async fn list(
+    State(store): State<Store>,
+    Query(options): Query<ListOptions>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
     let key = session(&headers)?;
     store
         .work(move |db| {
-            let uid = user(db, &key)?.id;
-            crate::file_organizer::browse(db, uid)?;
-            let mut q = db.prepare(&format!(
-                "{CATALOG} {BOOKS}
-            WHERE EXISTS (SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1)) ORDER BY b.title,b.id"
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            crate::file_organizer::browse(&tx, uid)?;
+            let mut series = None;
+            let mut args = vec![rusqlite::types::Value::Integer(uid)];
+            let scope = if let Some(id) = options.only {
+                args.push(rusqlite::types::Value::Text(id));
+                "b.id=?2 AND"
+            } else if options.view.as_deref() == Some("home") {
+                series = Some(home(&tx, uid, options.recovery == Some(1))?);
+                "b.id IN (SELECT id FROM home_books) AND"
+            } else {
+                ""
+            };
+            let mut q = tx.prepare(&format!(
+                "{CATALOG} {BOOKS} WHERE {scope}
+                 EXISTS (SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1)) ORDER BY b.title,b.id"
             ))?;
-            let rows = q.query_map([uid], |r| {
+            let rows = q.query_map(rusqlite::params_from_iter(args), |r| {
                 let shelf = state(r)?;
                 let metadata: Value = crate::metadata::decode(r.get(12)?)?;
                 Ok(json!({
@@ -135,7 +215,15 @@ pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json
                     "libraryOrder":r.get::<_,i64>(19)?, "imageY":r.get::<_,Option<u32>>(18)?, "onShelf": shelf.on_shelf, "shelf": shelf, "metadata":metadata, "cover":crate::covers::row_state(r,13)?
                 }))
             })?;
-            Ok(Json(json!(rows.collect::<rusqlite::Result<Vec<_>>>()?)))
+            let books = Value::Array(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+            drop(q);
+            tx.commit()?;
+            let Some(series) = series else {
+                return Ok(Json(books));
+            };
+            let mut result = json!({ "series": series });
+            result["books"] = books;
+            Ok(Json(result))
         })
         .await
 }

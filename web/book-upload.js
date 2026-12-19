@@ -215,8 +215,9 @@ async function performBookUpload(files, resume = null) {
       if (user === account) {
         await updateBookTasks();
         if (!$("collection").hidden) {
-          const [books,series] = await Promise.all([api("/books"),api("/comic-series?gallery=1")]);
-          if (user !== account || $("collection").hidden) return;
+          const view = collection;
+          const {books,series} = await collectionData(view);
+          if (user !== account || collection !== view || $("collection").hidden) return;
           library = books;
           comicSeries.load(series, books);
           drawBooks();
