@@ -539,15 +539,17 @@ html:not([data-reading-focus]) #readingDock.compactReading #readingExtras :is(#t
 html:not([data-reading-focus]) #readingDock.compactReading #readingExtras button {
   padding:2px 6px; font-size:13px; min-height:44px;
 }
-html:not([data-reading-focus]) #readingDock.compactReading #readingShortcuts #back {
-  position:relative; padding:0; font-size:0; gap:0; justify-self:stretch; min-width:0;
-}
-#readingDock.compactReading #back::before {
-  content:""; width:11px; height:11px; border:solid currentColor; border-width:0 0 2px 2px;
-  transform:translateX(-2px) rotate(45deg);
-}
-#readingDock.compactReading #back::after {
-  content:""; position:absolute; width:17px; height:2px; border-radius:1px; background:currentColor;
+@media(max-width:720px), (max-width:72.499rem) and (min-height:461px){
+  html:not([data-reading-focus]) #readingDock #readingShortcuts #back {
+    position:relative; padding:0; font-size:0; gap:0; justify-self:stretch; min-width:0;
+  }
+  #readingDock #back::before {
+    content:""; width:11px; height:11px; border:solid currentColor; border-width:0 0 2px 2px;
+    transform:translateX(-2px) rotate(45deg);
+  }
+  #readingDock #back::after {
+    content:""; position:absolute; width:17px; height:2px; border-radius:1px; background:currentColor;
+  }
 }
 html:not([data-reading-focus]) #readingDock.compactReading:not(:has(#findJumps:not([hidden]))) #moreReading,
 html:not([data-reading-focus]) #readingDock.compactReading :is(#openChapters,#openTypeset,#toggleTools) {
@@ -644,3 +646,58 @@ html[data-reading-theme]:not([data-reading-focus]):has(#readingDock.compactReadi
 #readerActions #marks .resultButton :is(.meta,small) { font:13px/1.6 var(--book-sans); color:var(--accent); }
 #readerActions #marks .resultButton .meta { -webkit-line-clamp:1; }
 #readerActions #marks .resultButton small { font-weight:600; }
+
+/* Keep chapter jumps labelled and visually separate from screen arrows. */
+#readingDock .chapterLinks:not([hidden]) {
+  display:flex; flex:none; align-items:center; border-radius:10px; background:var(--tint);
+}
+#readingDock .chapterLinks::before {
+  content:""; order:1; height:16px; width:1px; background:var(--line);
+}
+#readingDock .chapterLinks button:last-child { order:2; }
+#readingDock :is(#readingExtras,#focusQuick) .chapterLinks button {
+  min-width:44px; min-height:44px; padding:0 8px; font:500 13px/1.2 var(--book-sans);
+  color:var(--accent); white-space:nowrap;
+}
+#readingDock .chapterLinks button:disabled { opacity:.44; cursor:default; }
+#focusQuick .focusHeading:has(.chapterLinks:not([hidden])) {
+  grid-template-columns:minmax(0,1fr) auto auto; gap:8px;
+}
+#readingDock #focusQuick .chapterLinks { background:transparent; }
+@media(max-width:609.98px) {
+  #readingDock.compactReading #readingExtras:has(.chapterLinks:not([hidden])) :is(#readBook,#title) { display:none; }
+  #readingDock.compactReading #readingExtras .chapterLinks { margin-right:auto; }
+  #readingDock :is(#readingExtras,#focusQuick) .chapterLinks button { padding:0 5px; }
+}
+@media(max-width:360px) {
+  html:not([data-reading-focus]) #readingDock.compactReading #readingExtras .chapterLinks button { padding:0 2px; }
+  html:not([data-reading-focus]) #readingDock.compactReading #readingExtras:has(.chapterLinks:not([hidden])) :is(#searchInBook,#readAloud) {
+    min-width:40px; padding:0;
+  }
+  html:not([data-reading-focus]) #readingDock.compactReading #readingExtras #enterReadingFocus { padding-inline:3px; }
+}
+@media(min-width:72.5rem) and (min-height:461px){
+  #readingDock #readingShortcuts .chapterLinks { width:100%; flex-direction:column; }
+  #readingDock #readingShortcuts .chapterLinks::before { height:1px; width:60%; }
+}
+@media(min-width:610px) and (max-height:460px) {
+  html:not([data-reading-focus]) #readingDock:not(:has(#findJumps:not([hidden]))) #readingExtras .chapterLinks {
+    order:1;
+  }
+  @media(max-width:720px){
+    html:not([data-reading-focus]) #readingDock #readingShortcuts #back { width:44px; }
+  }
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock:has(.chapterLinks:not([hidden])):not(:has(#findJumps:not([hidden]))) {
+    grid-template-columns:auto 42px 1fr minmax(0,2fr) 1fr 1fr 42px auto 44px auto;
+  }
+  html[data-reading-theme]:not([data-reading-focus]) #readingDock:has(.chapterLinks:not([hidden])):not(:has(#findJumps:not([hidden]))):has(#undoJump:not([hidden])) {
+    grid-template-columns:auto 42px 1fr minmax(0,2fr) 42px 1fr 1fr 42px auto 44px auto;
+  }
+  #readingDock #readingExtras .chapterLinks button { padding:0 3px; }
+}
+@media(min-width:540px) and (max-height:460px){
+  html[data-reading-theme][data-reading-focus=page].showFocusExit #readingDock:not(:has(#findJumps:not([hidden]))) #focusQuick:has(.chapterLinks:not([hidden])) {
+    grid-template-columns:minmax(0,1fr) minmax(226px,.8fr); gap:5px;
+  }
+  #readingDock #focusQuick .chapterLinks button { padding:0 3px; }
+}

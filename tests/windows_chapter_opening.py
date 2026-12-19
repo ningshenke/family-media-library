@@ -40,4 +40,4 @@ if __name__ == "__main__":
             with browser_session(guest.base, root, login["password"]) as run:
                 result = run(Path(__file__).with_name("chapter_opening_boundary.cjs"))
                 assert "boundaryOK" in result.split("### Ran Playwright code")[0]
-            print("PASS heading preview, retry, screen overlap, chapter and offline boundaries")
+            print("PASS heading preview, retry, first unread line, chapter and offline boundaries")

@@ -12,7 +12,7 @@ let busy = false,
 const transfers = new Map();
 let offlineHit = null, offlineOffset = 0;
 const bookNavigator=mountBookNavigator($("bookNavigator"),run,
-  (page,offset,options)=>turnPage(page,offset,{...options,position:activePage?.scrollPosition}),async(page,offset)=>{
+  (page,offset,options,_,signal)=>turnPage(page,offset,{...options,position:activePage?.scrollPosition},false,signal),async(page,offset)=>{
   const book=current, rendered=activePage;
   if(!book || page!==rendered?.number)return;
   rendered.scrollPosition=await saveLocalPosition(owner,book.id,page,offset,{

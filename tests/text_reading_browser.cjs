@@ -3,9 +3,9 @@ async page=>{
   const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
   async function click(selector){await $(selector).first().click();await idle();}
   function check(ok,message){if(!ok)throw Error(message);}
-  async function visible(){
-    return page.evaluate(()=>{
-      const text=document.querySelector("#text");
+  async function visible(selector="#text"){
+    return page.evaluate(selector=>{
+      const text=document.querySelector(selector);
       const bottom=document.querySelector("#readingDock").getBoundingClientRect().top;
       const caret=document.createRange(), chars=[];
       const nodes=document.createTreeWalker(text,NodeFilter.SHOW_TEXT);
@@ -21,7 +21,7 @@ async page=>{
         }
       }
       return [chars[0],chars.at(-1)];
-    });
+    },selector);
   }
   async function checkLargeType(offline){
     await page.setViewportSize({width:650,height:300});
@@ -42,10 +42,12 @@ async page=>{
     const gap=(a,b)=>Array.from(a.text).slice(a.last+1,b.first).join("").trim();
     let prev=await read(), crossed=false;
     for(let i=0;i<45;i++){
+      const [,through]=await visible("#flowText");
       await click("#nextScreen");
       const next=await read();
       if(next.page!==prev.page){
-        check(next.page===1 && next.first===0 && !gap(prev,{first:Infinity}),"missed page end");
+        const unshown=Array.from(next.text).slice((through??-1)+1,next.first).join("").trim();
+        check(next.page===1 && next.first>(through??-1) && !unshown && !gap(prev,{first:Infinity}),"missed page end");
         crossed=true;break;
       }
       check(next.last>prev.last && !gap(prev,next),"missed or repeated text at "+prev.last);
@@ -112,7 +114,8 @@ async page=>{
   const [,last]=await visible();
   await click("#nextScreen");
   const [start,end]=await visible();
-  check(start>0 && start<last && end>last,"first screen skipped or repeated");
+  check(start>last && end>start && await page.evaluate(([last,start])=>
+    !Array.from(reading.text).slice(last+1,start).join("").trim(),[last,start]),"first screen skipped or repeated");
   const saved=await page.evaluate(()=>api("/books/"+reading.book.id));
   check(saved.page===0 && saved.offset>0 && saved.offset<=start,"lost the first visible line");
   await click("#openTypeset");

@@ -11,9 +11,9 @@ async page=>{
     await click("#openProgress");await click('[data-unit="page"]');
     await $(".journeyNumber").fill(String(n));await click(".journeyForm button");
   };
-  // Independently count Unicode scalars on the last fully visible line.
+  // Independently find the first Unicode scalar on the next screen.
   // A line can contain both ordinary text and emoji.
-  const overlap=()=>$("#flowText").evaluate(el=>{
+  const firstUnread=()=>$("#flowText").evaluate(el=>{
     const range=document.createRange(),node=el.firstChild;
     const dock=document.getElementById("readingDock");
     const edge=dock.offsetHeight?dock.getBoundingClientRect().top:innerHeight;
@@ -21,8 +21,8 @@ async page=>{
     for(const c of node.data){
       range.setStart(node,at);at+=c.length;range.setEnd(node,at);
       const rect=range.getBoundingClientRect();
-      if(rect.bottom>edge)break;
       if(rect.top>mid){start=index;mid=(rect.top+rect.bottom)/2;}
+      if(rect.bottom>edge)return start;
       index++;
     }
     return start;
@@ -47,12 +47,13 @@ async page=>{
   }
   check((await saved()).revision===1,"resize/prefetch wrote progress");
   await click("#moreReading");
-  const expected=await overlap();
+  const expected=await firstUnread();
   await click("#nextScreen");
   const after=await saved();
   check(expected>0 && after.page===1 && after.offset===expected,
-    "screen did not continue with the last full line "+expected+" / "+after.offset);
-  check(await $("#readingFlow").isHidden(),"unwanted preview on ordinary page");
+    "screen did not start at the first unread line "+expected+" / "+after.offset);
+  await $("#readingFlow.screenFill #flowText").waitFor();
+  check(await $("#flowJump").isHidden() && !await $("#scrollReading").isChecked(),"unexpected divider or preference");
   await jump(original.toc[1].page+1);
   check((await $("#text").textContent()).includes("空章") && await $("#readingFlow").isHidden(),"crossed chapter");
   await jump(1);await ready();await click("#flowJump");
@@ -61,7 +62,7 @@ async page=>{
   await jump(1);await ready();
   await page.mouse.move(130,310);await page.mouse.wheel(0,210);
   await page.waitForFunction(()=>reading.page===1);await idle();
-  check((await saved()).offset>0 && await $("#readingFlow").isHidden(),"scroll did not commit body position");
+  check((await saved()).offset>0 && !await $("#scrollReading").isChecked(),"scroll did not commit body position");
   await jump(1);await ready();
   for(const selector of ["#toggleTools","#downloadBook","#pickByPage"])await click(selector);
   await $("#first").fill("1");await $("#last").fill("2");await click("#download");

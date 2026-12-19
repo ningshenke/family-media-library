@@ -66,12 +66,67 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     }
     return true;
   });
-  const flow=mountTextFlow({run,go,finish,peek,continued:()=>{
+  const flow=mountTextFlow({run,go,finish,peek,layout:menu.trackLine,continued:()=>{
     // Drawing the adjacent article disarms the original gesture. The wheel
     // or finger may still be moving when its position write completes.
     lastY=scrollY;
     scheduleScrollSave();
   }});
+  function endVisible(edge){
+    const last=flow.lastPreviewPage();
+    return last!=null && !readable(last+1) && flow.nextScreen(edge)?.page===last+1;
+  }
+  const screens=[];
+  function readable(page){
+    return page>=0 && (available ? available(page) : page<map.count);
+  }
+  // Remember actual screen starts so going back across a storage boundary
+  // restores what the reader saw. Never put these in the explicit jump trail.
+  async function screen(dir,signal,canContinue,turnAdjacent){
+    const article=document.getElementById("text");
+    const expected=position;
+    await finish();
+    if(!position || position!==expected || signal?.aborted)return;
+    const edge=readingHeight();
+    const from={page:position.page,offset:position.offset,top:article.getBoundingClientRect().top};
+    const layout=[article.clientWidth,innerHeight,article.dataset.face,
+      ...["size","leading","tracking","indent","gap"].map(key=>article.style.getPropertyValue("--book-"+key))].join("|");
+    const prior=screens.at(-1);
+    if(prior && (prior.to!==position || prior.offset!==from.offset || prior.layout!==layout))screens.length=0;
+    const restore=dir<0 && screens.at(-1)?.from;
+    const next=dir>0 && flow.nextScreen(edge);
+    readingGestures.hideTools();
+    if(restore){
+      await go(restore.page,restore.offset,{resume:true},null,signal);
+      if(position?.page===restore.page && position.offset===restore.offset){
+        shiftReadingSurface(article,article.getBoundingClientRect().top-restore.top);
+        screens.pop();
+        if(screens.length)screens.at(-1).to=position;
+      }
+      return;
+    }
+    if(stepReadingScreen(article,dir,false,edge)){
+      await checkpoint();
+    }else{
+      const page=next ? next.page : from.page+dir;
+      if(!readable(page) || (canContinue && !canContinue()))return;
+      if(next){
+        await go(page,next.offset,{resume:true,flowAnchor:raw=>{
+          if(next.raw!=null && next.raw!==raw)throw Error("正文已变化，请重新翻屏。");
+          return next.offset;
+        }},null,signal);
+      }else{
+        await turnAdjacent(dir,signal);
+        if(signal?.aborted || position?.page!==page)return;
+        stepReadingScreen(article,dir,true);
+        await checkpoint();
+      }
+    }
+    if(dir>0 && position && (position.page!==from.page || position.offset!==from.offset)){
+      screens.push({from,to:position,offset:position.offset,layout});
+      if(screens.length>64)screens.shift();
+    }
+  }
   const trail=[],back=find("Back"),undo=document.getElementById("undoJump");
   function renderTrail(){
     const last=trail.at(-1);
@@ -434,7 +489,8 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     const end=missing ? (heading && !map.partial ? "已到下载范围末尾，联网后可下载后续" : "已到下载范围末尾") :
       !map.partial && next>=map.count ? "已读至全书末尾" : "";
     const start=page>0 && available && !available(page-1)?"已到下载范围开头":"";
-    flow.update(page,raw,start,end,menu.titleAt,heading);
+    flow.update(page,raw,start,end,menu.titleAt,heading,
+      next=>readable(next) && menu.sameChapter(page,next));
   }
   function display(page,offset,length){
     const fraction=fractionAt(page,offset,length);
@@ -453,6 +509,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
       (i+offset/Math.max(1,length-1))/map.count;
   }
   function close(){
+    screens.length=0;
     flow.reset();
     menu.reset();
     pending=null;clearTrail();
@@ -465,6 +522,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     syncPaper();
   }
   function open(data,toc,includes=null){
+    screens.length=0;
     flow.open();
     stopGesture();
     pending=null;clearTrail();
@@ -484,7 +542,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     units[2].title=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();menu.mount(toc);
   }
-  return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,
+  return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,screen,fit:flow.fit,typeset:flow.typeset,endVisible,
     startReading:menu.startReading,locateMatch:menu.locateMatch,decorate:menu.decorate};
 }
 
@@ -544,8 +602,9 @@ function readingLines(article){
 
 function readingHeight(){
   const dock=document.getElementById("readingDock");
-  return document.documentElement.dataset.readingFocus || !dock.offsetHeight ?
-    innerHeight : Math.max(1,dock.getBoundingClientRect().top);
+  const view=window.visualViewport;
+  const bottom=view && view.scale<=1.02 ? Math.min(innerHeight,view.offsetTop+view.height) : innerHeight;
+  return Math.max(1,Math.floor(dock.offsetHeight ? Math.min(bottom,dock.getBoundingClientRect().top) : bottom));
 }
 
 // When search, speech or other tools are expanded above a new page,
@@ -556,10 +615,10 @@ function positionReadingStart(){
   window.scrollTo(0,document.documentElement.dataset.readingTheme && y>readingHeight()*.45 ? y : 0);
 }
 
-// Keep a line of context when there is also room for new text. When going
-// back across a server page boundary, show the last screen of that page.
-function stepReadingScreen(article,dir,entering=false,shown=0){
-  const bounds=article.getBoundingClientRect(), height=readingHeight();
+// Align to the first unread complete line, including when the viewport
+// ends just before the final line in a storage page.
+function stepReadingScreen(article,dir,entering=false,height=readingHeight()){
+  const bounds=article.getBoundingClientRect();
   const lines=readingLines(article);
   if(!lines.length)return false;
   function top(i){
@@ -575,19 +634,10 @@ function stepReadingScreen(article,dir,entering=false,shown=0){
   let target;
   if(entering){
     target=dir>0 ? 0 : endingAt(lines.length-1);
-    if(shown>0){
-      const next=lines.findIndex(line=>line.bottom-bounds.top>shown);
-      // The heading preview already showed the page start. Keep one
-      // familiar line even when only a short passage remains.
-      if(next>1)target=next-1;
-    }
   }else if(dir>0){
     const next=lines.findIndex(line=>line.bottom>height);
     if(next<0)return false;
     target=next;
-    if(next>1 && lines[next-1].top>=0 && top(next-1)>2 &&
-        lines[next].bottom-top(next-1)<=height-2)target--;
-    target=Math.min(target,endingAt(lines.length-1));
   }else{
     if(bounds.top>=-2)return false;
     const first=lines.findIndex(line=>line.top>=0);
@@ -664,11 +714,15 @@ function shiftReadingSurface(surface,delta) {
   // across focus changes or font edits let users scroll past the last line.
   const target=Math.max(0,scrollY+delta);
   const reader=document.getElementById("reader");
-  const current=parseFloat(reader.style.getPropertyValue("--focus-tail")) || 0;
+  // When a continuation is present, give the spare room to the end of
+  // the preview instead of inserting blank space before its first line.
+  const fill=reader.querySelector("#readingFlow.screenFill");
+  const tail=fill || reader;
+  const current=parseFloat(tail.style.getPropertyValue("--focus-tail")) || 0;
   const needed=Math.max(0,Math.ceil(current+target+innerHeight-document.scrollingElement.scrollHeight));
   if(needed!==current){
-    if(needed)reader.style.setProperty("--focus-tail",needed+"px");
-    else reader.style.removeProperty("--focus-tail");
+    if(needed)tail.style.setProperty("--focus-tail",needed+"px");
+    else tail.style.removeProperty("--focus-tail");
   }
   window.scrollTo(scrollX,target);
 }
@@ -874,6 +928,9 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     article.style.setProperty("--book-indent",data.indent+"em");
     article.style.setProperty("--book-tracking",data.tracking+"em");
     article.dataset.face=data.face;
+    // Fit the preview before aligning the saved line, including on a large
+    // decrease in font size at the scrollbar limit.
+    bookNavigator.typeset();
     alignLine();
     trackLine();
     presets.draw();
@@ -1116,31 +1173,75 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const rect=article.getBoundingClientRect();
     const bottom=readingHeight();
     el("previousScreen").disabled=el("prev").disabled && rect.top>=-2;
-    el("nextScreen").disabled=el("next").disabled &&
-      (rect.bottom<=bottom || !readingLines(article).some(line=>line.bottom>bottom));
+    el("nextScreen").disabled=bookNavigator.endVisible(bottom) || (el("next").disabled &&
+      (rect.bottom<=bottom || !readingLines(article).some(line=>line.bottom>bottom)));
   }
   const chromeSize=new ResizeObserver(trackLine);
   chromeSize.observe(dock);
   function preview(page,offset) {
     const chapter=chapterAt(toc,page,offset);
     const label=el("chapterPreview");
-    label.textContent=chapter?.title || "第 "+(page+1)+" 页";
-    label.title=label.textContent;
+    const title=chapter?.title || "第 "+(page+1)+" 页";
+    if(label.textContent!==title){
+      label.textContent=label.title=title;
+      label.scrollTop=0;
+    }
   }
-  function stepChapter(direction) {
+  const chapterButtons=[el("previousChapter"),el("nextChapter")];
+  function stepChapter(direction){
     const chapter=toc[current+direction];
-    if(!chapter)return;
+    if(!chapter || document.body.hasAttribute("aria-busy"))return;
     dismiss();
+    textTools.closeExtra();
+    readingGestures.hideTools();
     run(()=>go(chapter.page,chapter.offset||0));
   }
-  el("previousChapter").onclick=()=>stepChapter(-1);
-  el("nextChapter").onclick=()=>stepChapter(1);
+  function chapterLinks(prefix){
+    const pair=document.createElement("div");
+    pair.className="chapterLinks";
+    pair.setAttribute("role","group");
+    pair.setAttribute("aria-label","切换章节");
+    for(const [index,button] of chapterButtons.entries()){
+      const link=document.createElement("button");
+      link.type="button";
+      link.id=prefix+(index ? "NextChapter" : "PreviousChapter");
+      link.textContent=button.textContent;
+      pair.append(link);
+    }
+    return pair;
+  }
+  const links=[chapterLinks("quick"),chapterLinks("focus")];
+  el("focusQuick").querySelector(".focusHeading").append(links[1]);
+  const controls=chapterButtons.map((button,i)=>[button,...links.map(pair=>pair.children[i])]);
+  for(const [i,group] of controls.entries()){
+    for(const button of group){
+      button.onclick=()=>stepChapter(i ? 1 : -1);
+      button.setAttribute("aria-keyshortcuts",i ? "]" : "[");
+    }
+  }
+  document.addEventListener("keydown",event=>{
+    if(!root.dataset.readingTheme || event.defaultPrevented || event.ctrlKey || event.metaKey ||
+       event.altKey || event.shiftKey || event.isComposing || event.repeat || el("reader").hidden ||
+       event.target.isContentEditable || event.target.closest?.("input,textarea,select") ||
+       document.querySelector("dialog[open]") || !getSelection()?.isCollapsed)return;
+    const i=["[","]"].indexOf(event.key);
+    if(i<0 || chapterButtons[i].disabled)return;
+    event.preventDefault();
+    stepChapter(i ? 1 : -1);
+  });
   function progress(page,offset,fraction,partial,span){
     preview(page,offset);
     const chapter=chapterAt(toc,page,offset);
     current=chapter?toc.indexOf(chapter):-1;
-    el("previousChapter").disabled=current<=0;
-    el("nextChapter").disabled=current+1>=toc.length;
+    for(const [i,group] of controls.entries()){
+      const neighbor=toc[current+(i ? 1 : -1)];
+      const title=neighbor ? neighbor.title+"  ("+(i ? "]" : "[")+")" : "";
+      for(const button of group){
+        button.disabled=!neighbor;
+        button.title=title;
+      }
+    }
+    for(const pair of links)pair.hidden=chapterButtons.every(b=>b.disabled);
     el("chapterPreview").parentElement.hidden=!toc.length;
     const percent=fraction==null?null:Math.max(0,Math.min(100,100*fraction));
     const label=percent==null?"进度":Number(percent.toFixed(1))+"%";
@@ -1211,6 +1312,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     // Blank the fragment cut by the toolbar. It will appear in full on
     // the next screen. The overlay never takes part in text layout.
     const edge=readingHeight();
+    bookNavigator.fit(edge);
     const following=el("flowText");
     const cut=rect.bottom>edge ? firstReadingLine(article,edge) :
       following && !following.hidden && following.getBoundingClientRect().top<edge && firstReadingLine(following,edge);
@@ -1224,6 +1326,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     frame=requestAnimationFrame(rememberLine);
   }
   window.addEventListener("scroll",trackLine,{passive:true});
+  window.visualViewport?.addEventListener("resize",trackLine);
+  window.addEventListener("resize",trackLine);
   window.addEventListener("resize",()=>{
     if(match && article.contains(match) && !el("findJumps").hidden)locateMatch();
   });
@@ -1247,6 +1351,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   function mount(chapters){
     toc=chapters;current=-1;reverse=false;
     textTools.mount();
+    el("readingExtras").insertBefore(links[0],el("searchInBook"));
     // A late preview can put half a line under the dock without resizing
     // either the article or dock. Measure again when it becomes visible.
     chromeSize.observe(el("flowText"));
@@ -1284,5 +1389,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     return chapter?.page===page && !chapter.offset && !!raw.trim() &&
       raw.trim()===chapter.title?.trim() && chapterAt(toc,page+1,Infinity)===chapter;
   }
-  return {mount,reset,dismiss,anchor,titleAt,soleHeading,startReading,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
+  function sameChapter(page,next){
+    return chapterAt(toc,page,Infinity)===chapterAt(toc,next,Infinity);
+  }
+  return {mount,reset,dismiss,anchor,titleAt,soleHeading,sameChapter,trackLine,startReading,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
 }

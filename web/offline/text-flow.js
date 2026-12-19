@@ -3,7 +3,7 @@
 // Only the active article owns selection, notes, narration and progress.
 // Keep one neighbouring page on either side. The upper slot has a stable
 // height, so the visible text doesn't move when a slow response arrives.
-function mountTextFlow({run,go,peek,finish,continued}){
+function mountTextFlow({run,go,peek,finish,continued,layout}){
   const article=document.getElementById("text");
   const toggle=document.getElementById("scrollReading");
   const key="reader.text.scrollThrough";
@@ -51,7 +51,7 @@ function mountTextFlow({run,go,peek,finish,continued}){
       side.item?.request.abort();
       side.item=null;
       side.box.hidden=side.preview.hidden=true;
-      side.box.classList.remove("boundary","chapterOpening");
+      side.box.classList.remove("boundary","chapterOpening","screenFill");
       side.preview.replaceChildren();
       side.jump.textContent=side.jump.title="";
       side.jump.disabled=true;
@@ -72,6 +72,7 @@ function mountTextFlow({run,go,peek,finish,continued}){
     }
     const item={side,page,phase:"waiting",request:new AbortController()};
     side.item=item;
+    box.style.setProperty("--focus-tail","0px");
     jump.textContent=back?"上一页":"下一页";
     if(known?.page===page)show(item,known);
     else observer.observe(box);
@@ -87,16 +88,16 @@ function mountTextFlow({run,go,peek,finish,continued}){
     after.box.classList.toggle("chapterOpening",heading && !end);
     prepare(after,page+1,end,known);
   }
-  function update(page,raw,start,end,titleAt,heading){
+  function update(page,raw,start,end,titleAt,heading,continues){
     const from=source;
-    const item=[before.item,after.item].find(i=>i?.phase==="opening" && i.page===page);
-    source={page,raw,start,end,titleAt,heading};
+    const item=[before.item,after.item].find(i=>i?.phase==="opening" && (i.active?.page ?? i.page)===page);
+    source={page,raw,start,end,titleAt,heading,continues};
     // Reuse the outgoing page for a seamless reversal. A later turn still
     // reads the real page and checks it against the displayed copy.
     let known;
     if(item && from && article.readerProjection){
       item.destination=source;
-      if(item.top!=null)item.top=Math.min(0,item.side.preview.getBoundingClientRect().top);
+      if(item.top!=null)item.top=Math.min(0,(item.active.block || item.side.preview).getBoundingClientRect().top);
       known={page:from.page,raw:from.raw,projection:article.readerProjection};
     }
     toggle.checked=textChoice(key)==="on";
@@ -114,6 +115,7 @@ function mountTextFlow({run,go,peek,finish,continued}){
     const {jump,preview,back}=item.side;
     if(item!==item.side.item)return;
     item.phase="retry";
+    item.side.box.classList.remove("screenFill");
     jump.disabled=false;
     jump.textContent=reason+" · 点此重试";
     const y=jump.getBoundingClientRect().top;
@@ -125,8 +127,6 @@ function mountTextFlow({run,go,peek,finish,continued}){
   function show(item,{raw,projection}){
     if(item!==item.side.item)return;
     const {preview,jump,back}=item.side;
-    item.raw=raw;
-    item.projection=projection;
     preview.textContent=projection.text;
     const heading=projection.text.split("\n",1)[0].trim();
     const lead=!!heading && heading===source.titleAt(item.page,0)?.trim();
@@ -134,7 +134,10 @@ function mountTextFlow({run,go,peek,finish,continued}){
     markBookParagraphs(preview,item.page===0 && !lead);
     preview.hidden=false;
     typeset(preview);
+    item.parts=[{page:item.page,raw,projection}];
     item.phase="ready";
+    if(!back && !toggle.checked && !source.heading)item.side.box.classList.add("screenFill");
+    layout();
     jump.disabled=false;
     jump.textContent=!back && source.heading ? "进入正文" : (back?"回到第 ":"第 ")+(item.page+1)+" 页";
     jump.title=back?"回到上一页末段":"从这一页开始阅读";
@@ -152,6 +155,62 @@ function mountTextFlow({run,go,peek,finish,continued}){
       retry(item,back?"上一页暂时不可用":"下一页暂时不可用");
     }
   }
+  // In paged reading, fill unused space with the next runs of this chapter.
+  // The visible end is measured from the laid-out characters, never from
+  // the number of characters stored on a server page.
+  function fit(edge){
+    if(!source || toggle.checked || source.end)return;
+    const {page,heading,continues}=source;
+    if(!after.item && !heading && continues(page+1)){
+      const line=firstReadingLine(article,edge);
+      if(line || article.getBoundingClientRect().top>=edge)return;
+      after.box.classList.add("screenFill");
+      prepare(after,page+1);
+    }
+    const item=after.item;
+    if(item?.phase!=="ready" || item.extending || item.failed)return;
+    const last=item.parts.at(-1);
+    const next=last.page+1;
+    if(!continues(next) || item.parts.length>=12 ||
+       firstReadingLine(after.preview,edge) || after.preview.getBoundingClientRect().top>=edge)return;
+    item.extending=true;
+    peek(next,item.request.signal).then(({raw,projection})=>{
+      if(item!==after.item)return;
+      const block=document.createElement("span");
+      block.className="screenPart";
+      block.textContent=projection.text;
+      markBookParagraphs(block,false);
+      after.preview.append(block);
+      item.parts.push({page:next,raw,projection,block});
+      item.extending=false;
+      layout();
+    }).catch(()=>{
+      // Previously loaded text remains usable. A turn can retry this page
+      // through the ordinary reader with its normal error handling.
+      item.failed=true;
+    });
+  }
+
+  function nextScreen(edge){
+    const item=after.item,preview=after.preview;
+    if(item?.phase!=="ready" || preview.hidden || preview.getBoundingClientRect().top>=edge)return null;
+    const lines=readingLines(preview);
+    const first=lines.findIndex(line=>line.bottom>edge);
+    if(first===0 || !lines.length)return null;
+    if(first<0)return {page:item.parts.at(-1).page+1,offset:0};
+    const line=firstReadingLine(preview,(lines[first-1].bottom+lines[first].top)/2);
+    if(!line)return null;
+    return locationAt(item,line);
+  }
+  function locationAt(item,line){
+    const {preview}=item.side;
+    const part=item.parts.find(p=>p.block?.contains(line.startContainer)) || item.parts[0];
+    const span=document.createRange();
+    span.selectNodeContents(part.block || preview);
+    span.setEnd(line.startContainer,line.startOffset);
+    const offset=part.projection.source(Array.from(span.toString()).length);
+    return {page:part.page,offset,raw:part.raw,block:part.block};
+  }
   function available(item){
     return item===item.side.item && !document.hidden && !document.querySelector("dialog[open]") &&
       !document.documentElement.classList.contains("showFocusExit") &&
@@ -167,28 +226,31 @@ function mountTextFlow({run,go,peek,finish,continued}){
   // UTF-16 DOM range through the corrected text to the original scalar index.
   function anchor(item,raw){
     if(!available(item) || !crossed(item))return null;
-    if(raw!==item.raw)throw Error("相邻页内容已变化，请重试。");
     const {preview}=item.side;
-    item.top=preview.getBoundingClientRect().top;
     const line=firstReadingLine(preview);
+    const at=line ? locationAt(item,line) : item.parts[0];
+    if(item.active.page!==at.page)return null;
+    if(raw!==at.raw)throw Error("相邻页内容已变化，请重试。");
+    item.top=(at.block || preview).getBoundingClientRect().top;
     if(!line || item.top>=0)return 0;
-    const range=document.createRange();
-    range.selectNodeContents(preview);
-    range.setEnd(line.startContainer,line.startOffset);
-    const offset=item.projection.source(Array.from(range.toString()).length);
-    return Math.max(0,Math.min(Array.from(raw).length-1,offset));
+    return Math.max(0,Math.min(Array.from(raw).length-1,at.offset));
   }
   function activate(item,explicit){
     if(item.phase!=="ready" || document.body.hasAttribute("aria-busy"))return;
     if(!explicit && (!available(item) || !crossed(item)))return;
+    item.active=null;
+    item.top=null;
     item.phase="opening";
     run(async()=>{
       try{
         await finish();
         if(item!==item.side.item)return;
         if(explicit)await go(item.page,0);
-        else if(available(item) && crossed(item))
-          await go(item.page,0,{flowAnchor:raw=>anchor(item,raw)});
+        else if(available(item) && crossed(item)){
+          const line=firstReadingLine(item.side.preview);
+          item.active=line ? locationAt(item,line) : item.parts[0];
+          await go(item.active.page,0,{flowAnchor:raw=>anchor(item,raw)});
+        }
         if(item.destination && item.destination===source && article.getClientRects().length){
           if(explicit && item.side.back)stepReadingScreen(article,-1,true);
           if(item.top!=null)shiftReadingSurface(article,article.getBoundingClientRect().top-item.top);
@@ -204,6 +266,7 @@ function mountTextFlow({run,go,peek,finish,continued}){
   function redraw(){
     const top=article.getBoundingClientRect().top;
     display();
+    layout();
     if(article.getClientRects().length)
       shiftReadingSurface(article,article.getBoundingClientRect().top-top);
   }
@@ -221,11 +284,11 @@ function mountTextFlow({run,go,peek,finish,continued}){
     saveTextChoice(key,toggle.checked?"on":"off");
     redraw();
   };
-  new MutationObserver(()=>{
+  function syncType(){
     typeset(before.preview);
     typeset(after.preview);
-  }).observe(article,{attributes:true,attributeFilter:["style","data-face"]});
-  return {reset,update,open(){
+  }
+  return {reset,update,fit,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
     reset();
     const scoped=readingPresets.key(key);
     if(scoped)restoreReadingTheme(scoped,()=>{if(readingPresets.key(key)===scoped)restore();});

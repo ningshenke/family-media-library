@@ -1,0 +1,40 @@
+"""Check phone-sized screens over short and long TXT storage pages."""
+import argparse
+from pathlib import Path
+import secrets
+import tempfile
+from urllib.parse import urlencode
+
+from browser_session import browser_session
+from notebook import Client
+from windows_comic_upgrade import windows_host
+
+
+def sample(guest, code, login):
+    token = guest.call("/auth/setup", "POST", dict(login, code=code))["token"]
+    client = Client(guest.base, token)
+    # Alternate full pages and four-scalar tails. Include supplementary characters.
+    paragraph = "".join(f"{i:03}春风渡口🌙" for i in range(63))
+    assert len(paragraph) == 504
+    text = "第一章 归途\n" + (paragraph + "\n") * 9 + "第二章 渡口\n船来了。"
+    name = urlencode({"name": "山水长卷.txt"})
+    path = "/books/" + client.call("/books?" + name, "POST", text.encode())["id"]
+    client.call(path + "/shelf", "PUT", dict(on=True), 204)
+    assert client.call(path)["pageUnits"][1:5] == [500, 4, 500, 4]
+    client.call(path + "/progress", "PUT", dict(page=0, offset=0, revision=0))
+    return client, path
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        login = dict(name="馆员", password=secrets.token_hex(14))
+        with windows_host(root, args.host, setup=True) as (guest, code):
+            sample(guest, code, login)
+            with browser_session(guest.base, root, login["password"]) as run:
+                result = run(Path(__file__).with_name("screen_pages_browser.cjs"))
+                assert "pagesOK" in result.split("### Ran Playwright code")[0]
+        print("PASS screen coverage, reverse, long phone, landscape, focus, chapter jump and offline restart")

@@ -328,37 +328,19 @@ const readingGestures = (() => {
       }
     }
     const text=surface.id==="text" && root.dataset.readingTheme;
-    let shown;
-    if(text){
-      const opening=dir>0 && document.querySelector(".chapterOpening #flowText:not([hidden])");
-      if(opening){
-        const dock=byId("readingDock");
-        const edge=dock.offsetHeight ? dock.getBoundingClientRect().top : innerHeight;
-        const rect=opening.getBoundingClientRect();
-        shown={text:opening.textContent,width:opening.clientWidth,height:Math.min(edge,rect.bottom)-rect.top};
-      }
-      if(mode())hideTools();
-      if(stepReadingScreen(surface,dir))return controls.checkpoint();
-    }else{
-      const rect=surface.getBoundingClientRect();
-      const distance=dir>0 ? rect.bottom-innerHeight : -rect.top;
-      if(distance>(surface.id==="text"?2:18)){
-        window.scrollBy(0,dir*Math.min(Math.round(innerHeight*.86),Math.ceil(distance)));
-        return;
-      }
+    if(text)return bookNavigator.screen(dir,signal,canContinue,controls.turn);
+    const rect=surface.getBoundingClientRect();
+    const distance=dir>0 ? rect.bottom-innerHeight : -rect.top;
+    if(distance>(surface.id==="text"?2:18)){
+      window.scrollBy(0,dir*Math.min(Math.round(innerHeight*.86),Math.ceil(distance)));
+      return;
     }
     if(byId(dir>0?"next":"prev").disabled)return;
     if(canContinue && !canContinue())return;
     await controls.turn(dir,signal);
     if(signal?.aborted)return;
     if(byId("reader").hidden || byId("editionDialog")?.open || !surface.getClientRects().length)return;
-    if(text){
-      // Don't repeat a screenful of the chapter opening. If the layout
-      // or contents changed during the turn, err on the side of overlap.
-      const same=shown && surface.clientWidth===shown.width && surface.textContent===shown.text;
-      stepReadingScreen(surface,dir,true,same ? shown.height : 0);
-      await controls.checkpoint();
-    }else surface.scrollIntoView({block:dir>0?"start":"end"});
+    surface.scrollIntoView({block:dir>0?"start":"end"});
   }
 
   function init(config) {
@@ -434,7 +416,7 @@ const readingGestures = (() => {
     byId("enterEditionFocus").onclick=()=>setFocus("edition");
     byId("exitEditionFocus").onclick=()=>setFocus(undefined);
   }
-  return {init,sheet,editionControls,back,reveal,textStep,timedReading,comicTap,
+  return {init,sheet,editionControls,back,reveal,hideTools,textStep,timedReading,comicTap,
     close:()=>setFocus(undefined,false),
     editionClosed:()=>{if(mode()==="edition")setFocus(undefined,false);},
     focused:()=>Boolean(mode())};

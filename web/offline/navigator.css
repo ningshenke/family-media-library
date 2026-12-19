@@ -54,6 +54,9 @@ html:has(#reader:not([hidden])) { overscroll-behavior-x:contain; }
 
 /* Keep an edge bounce from carrying a reversed scroll across the page
    boundary while the next article is still being read from disk or HTTP. */
+/* The reader restores a character explicitly. Browser scroll anchoring can
+   otherwise restore a previous page's scrollY as the continuation loads. */
+html[data-reading-theme] { overflow-anchor:none; }
 html[data-reading-theme]:has(#readingFlow:not([hidden])) { overscroll-behavior-y:none; }
 /* Keep a fixed slot above the current text. Crop the preceding page from
    the top so the last lines always sit just above the page divider. */
@@ -89,6 +92,18 @@ html[data-reading-theme] #reader .chapterOpening #flowText { margin-top:0; }
 html[data-reading-theme][data-reading-focus=page] #reader:has(#readingFlow:not([hidden])) #text {
   min-height:0; padding-bottom:0;
 }
+/* For screen turns a storage boundary is invisible. Keep the first
+   continuation line on the same baseline grid as the active article. */
+html[data-reading-theme] main:has(#readingFlow.screenFill) { padding-bottom:0; }
+#reader #readingFlow.screenFill { padding:0 0 var(--focus-tail,0px); }
+#reader #readingFlow.screenFill #flowJump { display:none; }
+html[data-reading-theme] #reader #text:has(+ #readingFlow.screenFill) { margin-bottom:0; }
+/* Keep a complete line of the active article reachable even at the
+   scrollbar limit. Otherwise a font change can lose its source anchor. */
+html[data-reading-theme] #reader #readingFlow.screenFill #flowText {
+  margin-block:0; height:calc(100dvh - 1lh);
+}
+#flowText .screenPart { display:block; }
 /* The text reader shares one set of controls online and in the offline shell. */
 #readingDock, #readingSheet:not([open]) { display:none; }
 html[data-reading-theme] {
@@ -129,7 +144,10 @@ html[data-reading-theme][data-reading-focus=page] #reader #text::after {
 /* The area below the last sentence must accept the same taps and swipes
    as the paragraph, even when resuming at the end of a page. */
 html[data-reading-theme][data-reading-focus=page] #reader article:is(#text,#flowText,#flowPrevious) {
-  margin-block:8px; box-sizing:content-box; padding-bottom:var(--focus-tail,0);
+  margin-block:8px; box-sizing:content-box;
+}
+html[data-reading-theme][data-reading-focus=page] #reader article#text {
+  padding-bottom:var(--focus-tail,0);
 }
 html[data-reading-theme]:not([data-reading-focus]) #readingDock,
 html[data-reading-theme][data-reading-focus=page].showFocusExit #readingDock {
@@ -420,8 +438,11 @@ html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px s
   display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:6px; margin:0 0 9px;
 }
 #readingSheet #chapterPreview {
-  text-align:center; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
-  color:var(--ink); font-weight:600;
+  text-align:center; overflow-wrap:anywhere; line-height:1.4; max-height:5.6em;
+  overflow:auto; color:var(--ink); font-weight:600;
+}
+@media (max-height:500px) {
+  #readingSheet #chapterPreview { max-height:2.8em; }
 }
 #readingSheet .chapterStep button { color:var(--accent); padding-inline:8px; background:var(--tint); }
 #readingSheet .chapterStep button:disabled { opacity:.48; cursor:default; }

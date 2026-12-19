@@ -36,9 +36,26 @@ async page=>{
     await el("enterReadingFocus").click();
     await page.waitForFunction(()=>document.documentElement.dataset.readingFocus==="page" && !document.querySelector("#back").offsetHeight);
     stage="first screen";
+    const lastVisible=await el("text").evaluate(article=>{
+      const nodes=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
+      const range=document.createRange();
+      let index=0,last=-1;
+      while(nodes.nextNode()){
+        let p=0;
+        for(const ch of nodes.currentNode.data){
+          range.setStart(nodes.currentNode,p);p+=ch.length;range.setEnd(nodes.currentNode,p);
+          const rect=range.getBoundingClientRect();
+          if(rect.width && rect.bottom<=innerHeight)last=index;
+          index++;
+        }
+      }
+      return last;
+    });
     await swipe(310,78);await page.waitForFunction(()=>reading.page===0 && reading.offset>0);await idle();
     const first=await page.evaluate(()=>({scroll:scrollY,offset:reading.offset,page:reading.page}));
-    if(first.scroll<=0 || first.scroll>740)throw Error("Skipped a screen");
+    const gap=await el("text").evaluate((a,[last,next])=>
+      Array.from(a.textContent).slice(last+1,next).join("").trim(),[lastVisible,first.offset]);
+    if(first.scroll<=0 || first.offset<=lastVisible || gap)throw Error("Skipped or repeated a line");
     stage="selection";
     await el("text").evaluate(a=>{
       const nodes=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
@@ -52,12 +69,30 @@ async page=>{
     const saved=await page.evaluate(()=>api("/books/"+reading.book.id));
     if(saved.page!==first.page || saved.offset!==first.offset)throw Error("Viewport position did not reach server");
     stage="boundary";
-    for(let n=0;n<8 && !await page.evaluate(()=>reading.page>0);n++){await swipe(310,78);await idle();}
+    // A gesture near the end of a page may land on the continuation.
+    // Wait for its text to arrive instead of touching the empty loading slot.
+    const ready=()=>page.waitForFunction(()=>
+      document.elementFromPoint(60,380)?.closest("#text,#flowText") &&
+      document.elementFromPoint(310,380)?.closest("#text,#flowText"));
+    const starts=[first.offset];
+    for(let n=0;n<8;n++){
+      await ready();
+      const from=starts.at(-1);
+      await swipe(310,78);
+      await page.waitForFunction(off=>reading.page>0 || reading.offset>off,from);
+      await idle();
+      if(await page.evaluate(()=>reading.page>0))break;
+      starts.push(await page.evaluate(()=>reading.offset));
+    }
     await page.waitForFunction(()=>reading.page===1);
-    await swipe(75,308);await page.waitForFunction(()=>reading.page===0 && reading.offset>0);await idle();
+    const backTo=async off=>{
+      await page.waitForFunction(off=>reading.page===0 && reading.offset===off,off);
+      await idle();
+    };
+    await swipe(75,308);await backTo(starts.pop());
     stage="edge and center";
-    await tap(60,380);
-    await page.waitForFunction(off=>reading.offset<off,first.offset);await idle();
+    await ready();await tap(60,380);await backTo(starts.pop() ?? 0);
+    stage="tap center";await ready();
     await tap(195,375);
     await page.waitForFunction(()=>document.documentElement.classList.contains("showFocusExit"));
     await el("exitReadingFocus").click();await idle();

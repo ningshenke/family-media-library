@@ -43,7 +43,17 @@ def exercise(root, args):
 
         wait_for(advanced, "volume key moved into the opening passage")
         assert not visible("进入正文")
-        print("PASS Android heading preview, focus tray, volume turn and server position")
+        first = client.call(path)
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        wait_for(lambda: client.call(path)["page"] > first["page"], "turn across a storage page")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+
+        def returned():
+            saved = client.call(path)
+            return (saved["page"], saved["offset"]) == (first["page"], first["offset"])
+
+        wait_for(returned, "reverse volume turn restored the first visible character")
+        print("PASS Android heading preview, focus tray, volume turns and exact return")
 
 
 if __name__ == "__main__":
