@@ -221,9 +221,7 @@ async function performBookUpload(files, resume = null) {
           if (user !== account || collection !== view || $("collection").hidden || library!==current) return;
           if(data.layoutRevision!=null && data.layoutRevision!==homeLayout.revision())return loadCollection(view);
           if(data.shelfGaps && !shelfPreview.enabled())return loadCollection(view,{full:true});
-          shelfPreview.reset(data);
-          library = data.books;
-          comicSeries.load(data.series, library);
+          bookGallery.adopt(data);
           drawBooks();
           await libraryFolders.display(collection);
         }

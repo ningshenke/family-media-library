@@ -12,6 +12,108 @@ const bookGallery=(()=>{
     b.format.toUpperCase();
   const download=w=>w.group ? issueDownload(w.group,w.book.id) : "/offline/?book="+encodeURIComponent(w.book.id);
 
+  // The server orders whole works before taking a page. A page may contain
+  // several files per work, including a separate jacket or preview volume.
+  let volume=null, transfer=null, debounce=null;
+  function cancelPage(){
+    clearTimeout(debounce);
+    transfer?.abort();
+    transfer=null;
+    $("books").inert=false;
+    $("books").removeAttribute("aria-busy");
+    for(const id of ["volumesTop","volumesBottom"]) $(id).inert=false;
+  }
+  function state(){
+    return {order:$("libraryOrder").value,query:$("search").value.trim(),
+      kind:filters.kind,reading:Number(filters.status==="reading")};
+  }
+  function samePage(options){
+    return volume && Object.keys(options).every(k=>options[k]===volume.options[k]);
+  }
+  async function request(full=false, page, signal){
+    const options=state();
+    const params=new URLSearchParams({view:"library"});
+    // Whole-result selection and the advanced dialog use the complete list
+    // for live counts. A pending strip checkpoint can refer to any issue.
+    if(!full && !shelfSelection.active && !stripRecovery.hasPending() &&
+       !filters.author && !filters.member && (!filters.status || filters.status==="reading") &&
+       options.query.length<=512){
+      const same=samePage(options);
+      params.set("volume",page ?? (same ? volume.page : 0));
+      if(page==null && same && shelfSpot?.view==="library" && shelfSpot.key)
+        params.set("anchor",shelfSpot.key);
+      for(const [key,value] of Object.entries(options))if(value)params.set(key,value);
+    }
+    const data=await api("/books?"+params,"GET",undefined,signal);
+    // Earlier servers ignore view=library and return the original array.
+    if(Array.isArray(data))return {books:data,series:await api("/comic-series?gallery=1","GET",undefined,signal)};
+    unpackGallery(data);
+    if(data.volume)data.volume.options=options;
+    return data;
+  }
+  function adopt(data){
+    cancelPage();
+    volume=data.volume || null;
+    shelfPreview.reset(data);
+    library=data.books;
+    comicSeries.load(data.series,library);
+  }
+  async function complete(){
+    if(!volume)return;
+    const account=token, before=library;
+    const data=await request(true);
+    if(account!==token || before!==library)throw Error("书库已变化，请重试。");
+    adopt(data);
+    if(!$("collection").hidden)drawBooks();
+  }
+  function refreshPage(next,delay=0){
+    cancelPage();
+    const active=transfer=new AbortController(),account=token;
+    const pageTurn=next!=null;
+    const previous=volume.options;
+    const grid=$("books");
+    grid.inert=true;
+    grid.setAttribute("aria-busy","true");
+    for(const id of ["volumesTop","volumesBottom"]) $(id).inert=true;
+    notice();
+    debounce=setTimeout(async()=>{
+      try{
+        const data=await request(false,next??0,active.signal);
+        if(transfer!==active || account!==token || collection!=="library" || $("collection").hidden)return;
+        adopt(data);
+        drawBooks();
+        if(pageTurn){
+          const top=$("volumesTop");
+          if(!top.hidden){
+            top.scrollIntoView({block:"start"});
+            top.focus({preventScroll:true});
+          }else window.scrollTo(0,0);
+        }
+      }catch(error){
+        if(active.signal.aborted || transfer!==active || token!==account)return;
+        cancelPage();
+        // The list remains a usable snapshot on a failed turn. Never pair
+        // stale rows with the newly requested filter, keyword or page number.
+        $("search").value=previous.query;
+        $("libraryOrder").value=previous.order;
+        filters={...defaults(),kind:previous.kind,status:previous.reading?"reading":""};
+        drawBooks();
+        notice("书库加载失败，已保留原来的结果。"+error.message,true);
+      }finally{
+        if(transfer===active)cancelPage();
+      }
+    },delay);
+  }
+  function needsPage(){
+    if(!volume || collection!=="library")return false;
+    if(samePage(state())){
+      if(transfer)cancelPage();
+      return false;
+    }
+    refreshPage(null,state().query===volume.options.query?0:160);
+    return true;
+  }
+
   function close() {
     pending?.abort();
     pending=null;
@@ -21,6 +123,7 @@ const bookGallery=(()=>{
     for (const id of ["bookOverview","bookDetails"]) $(id).replaceChildren();
   }
   function reset() {
+    cancelPage();volume=null;
     close();
     shelfSelection.reset();
     expanded=false;
@@ -61,7 +164,7 @@ const bookGallery=(()=>{
     $("collection").classList.toggle("personal",collection==="shelf");
     familySearch.bookScope();
     const shelf=collection==="shelf";
-    shelfSelection.controls(shelf,shelf ? library.some(b=>b.onShelf) : library.length>0);
+    shelfSelection.controls(shelf,shelf ? library.some(b=>b.onShelf) : !!volume || library.length>0);
   }
   function init() {
     shelfSelection.init();
@@ -103,7 +206,7 @@ const bookGallery=(()=>{
     }
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
     $("closeBookPanel").onclick=close;
-    $("refineBooks").onclick=refine;
+    $("refineBooks").onclick=()=>volume ? action(async()=>{await complete();refine();}) : refine();
     $("bookFilters").onclose=()=>{if(!$("bookFilters").open)clearDraft();};
     $("libraryOrder").onchange=drawBooks;
     $("bookDensity").onclick=()=>{
@@ -796,9 +899,10 @@ const bookGallery=(()=>{
       collection==="library" ? [filters,$("libraryOrder").value] : [personalShelf.status(),
         ...["shelfAuthor","shelfKind","shelfGroup","shelfSort","shelfOrder"].map(id=>$(id).value)]]);
     if(scope!==batchScope){batchIndex=0;batchScope=scope;}
-    const pages=Math.ceil(works.length/batchSize);
+    const pages=Math.ceil((volume?.total??works.length)/(volume?.pageSize??batchSize));
     if(pages<=1){batchIndex=0;return works;}
-    if(shelfSpot?.view===collection && shelfSpot.key){
+    if(volume)batchIndex=volume.page;
+    else if(shelfSpot?.view===collection && shelfSpot.key){
       const at=works.findIndex(w=>(w.group?"series/"+w.group.folder:"book/"+w.book.id)===shelfSpot.key);
       if(at>=0)batchIndex=Math.floor(at/batchSize);
     }
@@ -807,6 +911,7 @@ const bookGallery=(()=>{
     top.setAttribute("aria-label","书目翻页，第 "+(batchIndex+1)+" 页，共 "+pages+" 页");
     function go(next){
       if(busy || !Number.isInteger(next) || next<0 || next>=pages || next===batchIndex)return;
+      if(volume)return refreshPage(next);
       batchIndex=next;
       drawBooks(library.find(b=>b.id===$("lastReading").dataset.book));
       top.scrollIntoView({block:"start"});
@@ -824,7 +929,7 @@ const bookGallery=(()=>{
       jump.onsubmit=e=>{e.preventDefault();go(field.valueAsNumber-1);};
       bar.append(prev,jump,next);bar.hidden=false;
     }
-    return works.slice(batchIndex*batchSize,(batchIndex+1)*batchSize);
+    return volume ? works : works.slice(batchIndex*batchSize,(batchIndex+1)*batchSize);
   }
 
   function draw(grid,works,last,seek) {
@@ -839,16 +944,19 @@ const bookGallery=(()=>{
       $("bookDensity").replaceChildren(room.icon(compact?"grid":"list"),element("span",label));
       $("bookDensity").setAttribute("aria-label","切换到"+label);
     }
-    const byTitle=(a,b)=>names.compare(a.title,b.title) || a.position-b.position;
-    const author=w=>w.book.metadata?.author || "";
-    const descending=shelf && $("shelfOrder").value==="desc";
-    if (sort==="title") works.sort((a,b)=>descending ? byTitle(b,a) : byTitle(a,b));
-    else if (shelf) works.sort((a,b)=>a.position-b.position);
-    else if (sort==="added") works.sort((a,b)=>b.order-a.order || byTitle(a,b));
-    else if (sort==="author") works.sort((a,b)=>Number(!author(a))-Number(!author(b)) ||
-      names.compare(author(a),author(b)) || byTitle(a,b));
-    else works.sort((a,b)=>(b.book.shelf?.lastReadAt??0)-(a.book.shelf?.lastReadAt??0) || byTitle(a,b));
-    $("libraryCount").textContent=works.length+" 部";
+    // Never reorder a server page independently of its neighbors.
+    if(!volume){
+      const byTitle=(a,b)=>names.compare(a.title,b.title) || a.position-b.position;
+      const author=w=>w.book.metadata?.author || "";
+      const descending=shelf && $("shelfOrder").value==="desc";
+      if (sort==="title") works.sort((a,b)=>descending ? byTitle(b,a) : byTitle(a,b));
+      else if (shelf) works.sort((a,b)=>a.position-b.position);
+      else if (sort==="added") works.sort((a,b)=>b.order-a.order || byTitle(a,b));
+      else if (sort==="author") works.sort((a,b)=>Number(!author(a))-Number(!author(b)) ||
+        names.compare(author(a),author(b)) || byTitle(a,b));
+      else works.sort((a,b)=>(b.book.shelf?.lastReadAt??0)-(a.book.shelf?.lastReadAt??0) || byTitle(a,b));
+    }
+    $("libraryCount").textContent=(volume?.total??works.length)+" 部";
     $("shelfCount").textContent=shelfPreview.total(works)+" 部";
     const gallery=shelf && !shelfSelection.active && !compactView();
     grid.classList.toggle("shelfGallery",gallery);
@@ -859,12 +967,14 @@ const bookGallery=(()=>{
     $("libraryOrder").parentElement.title=$("libraryOrder").selectedOptions[0].text;
     $("bookDensity").title=$("bookDensity").getAttribute("aria-label");
     shelfSelection.prepare(works);
-    const counts=new Map();
-    for (const work of works) counts.set(work.title,(counts.get(work.title)||0)+1);
-    for(const work of works)work.duplicate=work.group && counts.get(work.title)>1;
+    if(!volume){
+      const counts=new Map();
+      for (const work of works) counts.set(work.title,(counts.get(work.title)||0)+1);
+      for(const work of works)work.duplicate=work.group && counts.get(work.title)>1;
+    }
     for (const work of pageVolumes(works)) {
       const current=last && (work.group ? last.group===work.group : last.id===work.book.id);
-      const solo=!shelf && works.length===1 && work.group && work.subset.some(c=>c.number!=null);
+      const solo=!shelf && (volume?.total??works.length)===1 && work.group && work.subset.some(c=>c.number!=null);
       // On the reading tab the shortcut should open the current chapter,
       // but the directory should also let readers advance to unread ones.
       const browse=work.group && !shelf && filters.status==="reading" && !filters.author && !filters.member &&
@@ -1214,13 +1324,13 @@ const bookGallery=(()=>{
       // A result is a work, not a file. A keyword may identify several issues
       // of one series, and another shelf or account must never affect counts.
       const scope=shelf?"我的书架":"家庭书库";
-      const available=filtered ? comicSeries.works(shelf?library.filter(b=>b.onShelf):library,query).length : 0;
+      const available=volume?.available ?? (filtered ? comicSeries.works(shelf?library.filter(b=>b.onShelf):library,query).length : 0);
       if(available){
         title=scope+"里找到了 "+available+" 部作品";
         detail="当前筛选条件隐藏了搜索结果。";
         add("清除筛选并查看",reset,true);
       }else{
-        const kept=filtered ? works(eligible,"").length : 0;
+        const kept=volume?.kept ?? (filtered ? works(eligible,"").length : 0);
         title=scope+"中没有匹配的作品";
         detail=kept?"去掉关键词，当前筛选下有 "+kept+" 部作品。":"试试更短的书名、作者或标签。";
         add("清除关键词",clearTerm);
@@ -1242,12 +1352,13 @@ const bookGallery=(()=>{
     grid.append(box);
   }
   function works(eligible,query) {
+    if(volume)return comicSeries.volumeWorks(eligible,volume.rows);
     if(collection==="library")return matching(eligible,query,filters);
     const selected=$("shelfKind").value;
     const found=comicSeries.works(eligible,query);
     return selected ? found.filter(w=>w.kind===selected) : found;
   }
-  return {draw,works,noResults,init,reset,close,visibility,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
+  return {draw,works,noResults,init,reset,close,visibility,request,complete,adopt,cancelPage,needsPage,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
     expanded:()=>expanded,
     fold(){expanded=false;anchor=shelfSpot=null;batchIndex=0;shelfPreview.first();}};
 })();
@@ -1285,7 +1396,7 @@ const shelfSelection=(()=>{
     bookGallery.allKinds();
     $("search").value="";
     const account=token;
-    await loadCollection("library");
+    await loadCollection("library",{full:true});
     if (account===token) begin(true);
   }
   async function cancel() {
@@ -1334,7 +1445,7 @@ const shelfSelection=(()=>{
       if (!$("chosenBooks").open) $("chosenBooks").replaceChildren();
     };
     smallLibrary.addEventListener("change",()=>placeActions(collection==="shelf"));
-    $("pickStart").onclick=()=>action(async()=>{await shelfPreview.complete();begin();});
+    $("pickStart").onclick=()=>action(async()=>{await shelfPreview.complete();await bookGallery.complete();begin();});
     $("pickMore").onclick=()=>action(browse);
     $("pickCancel").onclick=()=>action(cancel);
     $("pickAll").onclick=()=>action(()=>change(visible,![...visible].every(id=>chosen.has(id))));

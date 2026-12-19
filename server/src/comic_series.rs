@@ -12,9 +12,9 @@ use std::{collections::BTreeMap, path::Path};
 
 #[derive(Serialize)]
 pub struct Chapter {
-    book: String,
-    label: String,
-    number: Option<u32>,
+    pub(crate) book: String,
+    pub(crate) label: String,
+    pub(crate) number: Option<u32>,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     download: Option<Download>,
 }
@@ -35,10 +35,10 @@ struct Download {
 
 #[derive(Serialize)]
 pub struct Series {
-    folder: String,
-    chapters: Vec<Chapter>,
+    pub(crate) folder: String,
+    pub(crate) chapters: Vec<Chapter>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    preview: Option<String>,
+    pub(crate) preview: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     jacket: Option<jacket::Jacket>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -155,6 +155,15 @@ pub(crate) fn index_for_organizer(db: &rusqlite::Connection) -> Result<()> {
 }
 
 fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> Result<Vec<Series>> {
+    // Avoid an indexed lookup per location in large text-only libraries.
+    let possible: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM books WHERE format IN ('pdf','cbz','comic-dir'))",
+        [],
+        |row| row.get(0),
+    )?;
+    if !possible {
+        return Ok(Vec::new());
+    }
     let root = offline.and_then(|books| books.canonicalize().ok());
     let mut query = db.prepare("SELECT l.path,l.book,b.format,b.pages FROM shared_locations l JOIN books b ON b.id=l.book WHERE b.format IN ('pdf','cbz','comic-dir') ORDER BY l.path")?;
     let mut groups: BTreeMap<String, Vec<Chapter>> = BTreeMap::new();

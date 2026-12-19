@@ -76,8 +76,8 @@ const libraryFolders = (() => {
           if (entry.folder) return load(entry.path, 0);
           let book = library.find((b) => b.id === entry.book);
           if (!book) {
-            library = await api("/books");
-            book = library.find((b) => b.id === entry.book);
+            await bookGallery.complete();
+            book = library.find((b) => b.id === entry.book) ?? await visibleBook(entry.book);
           }
           if (!book) throw Error("书籍已变动，请刷新书库。");
           await openBook(book);

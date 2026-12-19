@@ -155,7 +155,7 @@ function panel(name) {
   room.panel(name);
   activityMeter.setBook(name==="reader" ? reading?.book.id : null);
   familySearch.panelChanged(name);
-  if (name!=="collection") {bookGallery.close();shelfSelection.reset();}
+  if (name!=="collection") {bookGallery.cancelPage();bookGallery.close();shelfSelection.reset();}
   if (name!=="audioBooks") soundLibrary.leave();
   if (name!=="statistics") statistics.close();
   if (name !== "manage") {backupPanel.close(); registration.close();}
@@ -300,8 +300,7 @@ async function collectionData(view,{full=false,focus=shelfPreview.focus()}={}) {
     // A previous server simply ignores the new query parameters.
     return {books:data, series:await api("/comic-series?gallery=1")};
   }
-  const [books,series] = await Promise.all([api("/books"),api("/comic-series?gallery=1")]);
-  return {books,series};
+  return bookGallery.request(full);
 }
 async function visibleBook(id) {
   const books = await api("/books?only=" + encodeURIComponent(id));
@@ -309,12 +308,13 @@ async function visibleBook(id) {
 }
 async function loadCollection(view = collection, {switchSpace=false,full=false,focus,seek} = {}) {
   const section = $("collection");
+  bookGallery.cancelPage();
   if(view===collection)bookGallery.rememberShelf();
   section.inert = true;
   try {
     const account=token;
     const selected=seek!=null ? $("lastReading").dataset.book : null;
-    let [data, home] = await Promise.all([collectionData(view,{full:full||switchSpace,focus}),
+    let [data, home] = await Promise.all([collectionData(view,{full:full||(view==="shelf" && switchSpace),focus}),
       view==="shelf"?homeLayout.request():null,updateBookTasks()]);
     if (account!==token) return;
     // Another device may have pinned an older book between these two reads.
@@ -325,9 +325,7 @@ async function loadCollection(view = collection, {switchSpace=false,full=false,f
     bookGallery.close();
     shelfSelection.reset();
     homeShelf.clear();
-    shelfPreview.reset(data);
-    library = data.books;
-    comicSeries.load(data.series, library);
+    bookGallery.adopt(data);
     stripRecovery.show();
     homeLayout.reset(home);
     collection = view;
@@ -363,6 +361,7 @@ function button(text, handler, cls) {
   return el;
 }
 function drawBooks(selected,seek) {
+  if(bookGallery.needsPage())return;
   bookCovers.clearCards();
   const grid = $("books");
   grid.replaceChildren();

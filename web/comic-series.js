@@ -183,6 +183,29 @@ const comicSeries = (() => {
     return subset.reduce((a,b)=>b.book.page!=null &&
       (a.book.page==null || (b.book.shelf?.lastReadAt??0)>(a.book.shelf?.lastReadAt??0)) ? b : a,start);
   }
+  function groupWork(group,subset,position) {
+    const recent=latest(subset);
+    return {group,subset,recent,book:recent.book,cover:group.art.book,
+      order:group.chapters.reduce((n,c)=>Math.max(n,c.book.libraryOrder||0),0),
+      position,title:title(group),kind:"comic"};
+  }
+  function singleWork(book,preview,position) {
+    return {book,title:preview ? book.title+" · 分话首图" : book.title,
+      cover:book,position,order:book.libraryOrder||0,
+      kind:comicFormat(book.format) ? "comic" : book.format==="pdf" ? "pdf" : "text"};
+  }
+  // A shared file can belong to two series on different pages. Only the
+  // server knows which series, preview and filtered issue subset belong here.
+  function volumeWorks(books,rows){
+    const singles=new Map(books.map(book=>["book/"+book.id,book]));
+    const folders=new Map(groups.map(group=>["series/"+group.folder,group]));
+    return rows.map(({key,subset,duplicate,preview},position)=>{
+      const group=folders.get(key);
+      if(!group)return singleWork(singles.get(key),preview,position);
+      const selected=subset ? subset.map(i=>group.chapters[i]) : group.chapters;
+      return {...groupWork(group,selected,position),duplicate};
+    });
+  }
   // Shelf status and tag filters have already been applied. Match titles and
   // issue numbers only inside that selection, including for a folder search.
   function works(eligible,query) {
@@ -210,17 +233,11 @@ const comicSeries = (() => {
       // Keep separately shelved and in-progress preview books directly accessible.
       if (group.preview && !group.preview.onShelf && group.preview.page==null)
         grouped.add(group.preview.id);
-      const recent=latest(subset);
-      result.push({group,subset,recent,book:recent.book,cover:group.art.book,
-        order:chapters.reduce((n,c)=>Math.max(n,c.book.libraryOrder||0),0),
-        position:subset.reduce((n,c)=>Math.min(n,matches.get(c.book.id)),Infinity),
-        title:title(group),kind:"comic"});
+      result.push(groupWork(group,subset,subset.reduce((n,c)=>Math.min(n,matches.get(c.book.id)),Infinity)));
     }
     for (const book of eligible) {
       if (grouped.has(book.id) || !bookMetadata.matches(book,query)) continue;
-      const title=previews.has(book.id) ? book.title+" · 分话首图" : book.title;
-      result.push({book,title,cover:book,position:matches.get(book.id),order:book.libraryOrder||0,
-        kind:comicFormat(book.format) ? "comic" : book.format==="pdf" ? "pdf" : "text"});
+      result.push(singleWork(book,previews.has(book.id),matches.get(book.id)));
     }
     return result;
   }
@@ -336,5 +353,5 @@ const comicSeries = (() => {
     }
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,groupFor,locate,works,latest,readingSummary,missedWithin,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
+  return {reset,load,context,groupFor,locate,works,volumeWorks,latest,readingSummary,missedWithin,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
 })();

@@ -1,3 +1,5 @@
+mod volumes;
+
 use crate::metadata::CATALOG;
 use crate::{
     auth::{session, user},
@@ -121,6 +123,11 @@ pub struct ListOptions {
     recovery: Option<u8>,
     preview: Option<u32>,
     compact: Option<u8>,
+    volume: Option<u32>,
+    order: Option<String>,
+    anchor: Option<String>,
+    kind: Option<String>,
+    reading: Option<u8>,
     pick: Option<u32>,
     query: Option<String>,
     selected: Option<String>,
@@ -367,12 +374,20 @@ pub async fn list(
             }
             crate::file_organizer::browse(&tx, uid)?;
             let mut gallery = None;
+            let mut window = None;
             let mut partial = false;
             let mut gaps = Vec::new();
             let mut args = vec![rusqlite::types::Value::Integer(uid)];
             let scope = if let Some(id) = options.only {
                 args.push(rusqlite::types::Value::Text(id));
                 "b.id=?2 AND"
+            } else if options.view.as_deref() == Some("library") {
+                let mut series = crate::comic_series::home_gallery(&tx, uid)?;
+                if let Some(page) = options.volume {
+                    window = volumes::select(&tx, uid, &options, page, &mut series)?;
+                }
+                gallery = Some((series, None));
+                if window.is_some() { "b.id IN (SELECT id FROM volume_books) AND" } else { "" }
             } else if options.view.as_deref() == Some("home") {
                 let compact = options.compact == Some(1) && options.preview.is_some();
                 gallery = Some(home(&tx, uid, options.recovery == Some(1), compact)?);
@@ -423,6 +438,11 @@ pub async fn list(
             if let Some(revision) = revision {
                 result["layoutRevision"]=json!(revision);
                 result["historyPartial"]=json!(partial);
+            }
+            if let Some(window) = window {
+                result["volume"] = window;
+            }
+            if options.view.as_deref() == Some("library") || result.get("layoutRevision").is_some() {
                 pack_gallery(&mut result, &mut books);
             }
             result["books"] = Value::Array(books);

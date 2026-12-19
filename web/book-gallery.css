@@ -2521,3 +2521,8 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 }
 #bookOverview strong { font-size:14px; font-weight:500; color:var(--accent); }
 #bookOverview p { font-size:14px; }
+
+#books[aria-busy="true"] {
+  opacity: .65;
+  transition: opacity .12s ease .18s;
+}

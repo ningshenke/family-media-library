@@ -182,6 +182,7 @@ const familySearch = (() => {
     if (hit.type === "nasfile" || hit.type === "naswork") {
       await nasLibrary.openHit(hit);
     } else if (hit.type === "comic") {
+      if(!comicSeries.locate(hit))await bookGallery.complete();
       const issue=comicSeries.locate(hit);
       if(!issue)throw Error("合集目录已变化，请刷新首页后再搜索。");
       await openBook(issue.group.chapters[issue.index].book,{issue,fromSearch:true});
