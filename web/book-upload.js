@@ -219,6 +219,7 @@ async function performBookUpload(files, resume = null) {
           const current=library;
           const data = await collectionData(view);
           if (user !== account || collection !== view || $("collection").hidden || library!==current) return;
+          if(data.layoutRevision!=null && data.layoutRevision!==homeLayout.revision())return loadCollection(view);
           if(data.shelfGaps && !shelfPreview.enabled())return loadCollection(view,{full:true});
           shelfPreview.reset(data);
           library = data.books;

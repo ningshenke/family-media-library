@@ -29,6 +29,17 @@ body:has(#homeEditor[open]) { overflow:hidden; }
 #homeEditor .editorTabs { background:var(--tint,#eaf2ee); border-radius:14px; padding:3px; gap:0; }
 #homeEditor .editorTabs button { flex:1; min-width:0; color:var(--ink); padding-inline:0; }
 #homeEditor .editorTabs [aria-pressed=true],#homeEditor .editorFoot .primary { background:var(--solid,var(--accent)); color:white; }
+#homeEditor .editorFind {
+  flex:none; box-sizing:border-box; width:100%; margin:12px 0 0; padding:9px 13px;
+  font:400 16px/1.4 system-ui,sans-serif; color:var(--ink); background:var(--paper);
+  border:1px solid var(--line); border-radius:12px;
+}
+#homeEditor .editorFind:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media(max-height:540px) {
+  #homeEditor { padding-block:6px; height:98dvh; max-height:98dvh; }
+  #homeEditor .editorNote:not(.editorList *) { display:none; }
+  #homeEditor .editorFind { margin-top:4px; }
+}
 #homeEditor .editorList {
   flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
   padding:0 1px 10px; scroll-padding:10px; scrollbar-width:thin;

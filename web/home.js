@@ -759,7 +759,7 @@ const resumeDesk = (() => {
     dismiss.append(room.icon("close"));
     top.append(title);
     if(homeLayout.enabled()){
-      const edit=button("整理首页",()=>{ close();homeLayout.open(); },"editRecent");
+      const edit=button("整理首页",()=>{ close();return homeLayout.open(); },"editRecent");
       edit.setAttribute("aria-haspopup","dialog");
       top.append(edit);
     }

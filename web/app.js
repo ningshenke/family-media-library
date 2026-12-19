@@ -203,9 +203,10 @@ async function showAccount() {
 // Keep runs compressed until a row is actually requested. A numeric slot
 // identifies a missing book's position, never an ID or a progress record.
 const shelfPreview=(()=>{
-  let gaps=[],focus=0;
+  let gaps=[],focus=0,historyPartial=false;
   function reset(data={}){
     gaps=data.shelfGaps || [];
+    historyPartial=!!data.historyPartial;
     focus=data.focus || 0;
   }
   function enabled(){
@@ -260,17 +261,41 @@ const shelfPreview=(()=>{
     if(gaps.length)await loadCollection("shelf",{full:true});
   }
   return {reset,index,merge,complete,enabled,partial:()=>!!gaps.length,
+    historyPartial:()=>historyPartial,
     focus:()=>focus,first(){focus=0;},
     total:works=>gaps.reduce((n,g)=>n+g.count,works.length)};
 })();
 
+// Unpack before any consumer sees the catalogue. A series index is local to
+// the response. The rest of the app (including offline storage) uses book IDs.
+function unpackGallery(data){
+  if(!data.columns)return;
+  const expand=(fields,row)=>{
+    if(!Array.isArray(row))return row;
+    const value={};
+    for(let i=0;i<fields.length;i++)value[fields[i]]=row[i];
+    return value;
+  };
+  const {book,shelf,cover}=data.columns;
+  const books=data.books;
+  for(let i=0;i<books.length;i++){
+    const item=books[i]=expand(book,books[i]);
+    item.shelf=expand(shelf,item.shelf);
+    item.cover=expand(cover,item.cover);
+  }
+  for(const group of data.series)for(const issue of group.chapters){
+    if(Number.isInteger(issue.book))issue.book=books[issue.book].id;
+  }
+  delete data.columns;
+}
 async function collectionData(view,{full=false,focus=shelfPreview.focus()}={}) {
   if (view === "shelf") {
     // A local checkpoint may exist before the first progress write succeeds.
     // Never expose its book, device identity or position in this request.
     const recovery = stripRecovery.hasPending() ? "&recovery=1" : "";
     const windowed=!full && shelfPreview.enabled();
-    const data = await api("/books?view=home" + recovery + (windowed ? "&preview="+focus : ""));
+    const data = await api("/books?view=home" + recovery + (windowed ? "&preview="+focus+"&compact=1" : ""));
+    unpackGallery(data);
     if (!Array.isArray(data)) return {...data,focus:windowed?focus:0};
     // A previous server simply ignores the new query parameters.
     return {books:data, series:await api("/comic-series?gallery=1")};
@@ -289,9 +314,14 @@ async function loadCollection(view = collection, {switchSpace=false,full=false,f
   try {
     const account=token;
     const selected=seek!=null ? $("lastReading").dataset.book : null;
-    const [data, home] = await Promise.all([collectionData(view,{full:full||switchSpace,focus}),
+    let [data, home] = await Promise.all([collectionData(view,{full:full||switchSpace,focus}),
       view==="shelf"?homeLayout.request():null,updateBookTasks()]);
     if (account!==token) return;
+    // Another device may have pinned an older book between these two reads.
+    if(data.layoutRevision!=null && data.layoutRevision!==home?.revision){
+      data=await collectionData(view,{full:true});
+      if(account!==token)return;
+    }
     bookGallery.close();
     shelfSelection.reset();
     homeShelf.clear();

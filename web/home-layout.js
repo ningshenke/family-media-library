@@ -79,6 +79,7 @@ const homeLayout=(()=>{
   const kindFor=key=>key.startsWith("books/")?"books":key.startsWith("music/")?"music":
     key.startsWith("headset/")?"headset":"videos";
   async function open(){
+    if(shelfPreview.historyPartial())await loadCollection("shelf",{full:true});
     const base=state;
     await loaded;
     if(!base || base!==state || modal.open)return;
@@ -108,9 +109,14 @@ const homeLayout=(()=>{
       draft=defaults();mode="works";draw("已恢复默认，点保存后生效。");
     });
     foot.append(resetButton,reload,save);
+    const search=element("input","","editorFind");
+    search.type="search";
+    search.placeholder="搜索作品名、章节或曲名";
+    search.setAttribute("aria-label","搜索首页作品");
+    search.oninput=()=>draw();
     const choices={works:"作品",order:"排序",hidden:"已隐藏"};
     for(const [id,label] of Object.entries(choices)){
-      const tab=button(label,()=>{mode=id;draw();});
+      const tab=button(label,()=>{mode=id;search.value="";draw();});
       tab.dataset.section=id;
       tabs.append(tab);
     }
@@ -122,6 +128,9 @@ const homeLayout=(()=>{
         b.setAttribute("aria-pressed",String(b.dataset.section===mode));
         if(b.dataset.section==="hidden")b.textContent="已隐藏 "+draft.hidden.length;
       }
+      search.hidden=mode==="order" || (catalog.size+draft.hidden.length<12 && !search.value);
+      const term=search.value.trim().toLocaleLowerCase();
+      const matches=key=>!term || catalog.get(key)?.some(part=>part.toLocaleLowerCase().includes(term));
       list.replaceChildren();
       save.disabled=!reload.hidden || JSON.stringify(draft)===JSON.stringify(base.layout);
       announce(message);
@@ -136,14 +145,15 @@ const homeLayout=(()=>{
           for(const key of draft.pinned)row(key,true);
         }
       }else if(mode==="hidden"){
-        for(const key of draft.hidden)row(key);
-        if(!draft.hidden.length)list.append(element("p","还没有隐藏的作品。","editorNote"));
+        for(const key of draft.hidden.filter(matches))row(key);
+        if(!list.childElementCount)list.append(element("p",term?"没有匹配的隐藏作品。":"还没有隐藏的作品。","editorNote"));
       }else{
-        if(draft.pinned.length){
+        const pinned=draft.pinned.filter(matches);
+        if(pinned.length){
           list.append(element("h3","已置顶"));
-          for(const key of draft.pinned)row(key);
+          for(const key of pinned)row(key);
         }
-        const rest=[...catalog.keys()].filter(k=>!draft.pinned.includes(k) && !draft.hidden.includes(k));
+        const rest=[...catalog.keys()].filter(k=>!draft.pinned.includes(k) && !draft.hidden.includes(k) && matches(k));
         if(rest.length){
           list.append(element("h3","最近使用"));
           // Keep large personal histories inexpensive on mobile.
@@ -161,7 +171,7 @@ const homeLayout=(()=>{
             }
           }
           more();
-        }else if(!draft.pinned.length)list.append(element("p","这里会列出可以继续阅读或播放的作品。","editorNote"));
+        }else if(!pinned.length)list.append(element("p",term?"没有匹配的作品。":"这里会列出可以继续阅读或播放的作品。","editorNote"));
       }
       list.scrollTop=0;
     }
@@ -241,11 +251,11 @@ const homeLayout=(()=>{
         announce(error.message);
       }finally{saving=false;modal.removeAttribute("aria-busy");}
     }
-    modal.replaceChildren(head,hint,tabs,list,status,foot);
+    modal.replaceChildren(head,hint,tabs,search,list,status,foot);
     modal.oncancel=e=>{if(saving)e.preventDefault();};
     draw();modal.showModal();
   }
-  entry.onclick=()=>{get("bookActions").open=false;open();};
+  entry.onclick=()=>{get("bookActions").open=false;action(open);};
   function recovery(empty){
     const link=get("restoreHome");
     if(!empty || !layout.hidden.length){link?.remove();return;}

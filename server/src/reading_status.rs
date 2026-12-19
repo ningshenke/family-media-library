@@ -120,13 +120,110 @@ pub struct ListOptions {
     only: Option<String>,
     recovery: Option<u8>,
     preview: Option<u32>,
+    compact: Option<u8>,
 }
 
-// The home page needs every shelf filter, reading position and complete comic
-// series, but only displays twelve new works. Select the IDs first, before the
+// Keep the complete set of layout choices and series first. They must not
+// consume the 24 independent slots needed by Recent, even when every visible
+// shortcut is hidden or hundreds of issues have been read more recently.
+fn recent(db: &Connection, uid: i64) -> Result<String> {
+    let (revision, layout) = crate::home_layout::load(db, uid)?;
+    let (pinned, hidden) = layout.reading_priority()?;
+    db.execute(
+        "INSERT OR IGNORE INTO home_books
+         SELECT book FROM progress WHERE user_id=?1 AND book IN
+           (SELECT value FROM json_each(?2) UNION ALL SELECT value FROM json_each(?3))",
+        params![uid, pinned, hidden],
+    )?;
+    // Match the stable client sort on lastReadAt, then catalogue title and ID.
+    // Keep the newest checkpoint even if marked finished, so the background
+    // home refresh can tell that the client has already seen it.
+    let mut q = db.prepare(&format!(
+        "{CATALOG} SELECT p.book,m.mark IS 'finished'
+         FROM progress p JOIN catalog b ON b.id=p.book
+         LEFT JOIN shelf_marks m ON m.book=p.book AND m.user_id=?1
+         LEFT JOIN book_last_opened v ON v.book=p.book AND v.user_id=?1
+         WHERE p.user_id=?1 AND p.book NOT IN (SELECT id FROM home_books)
+           AND EXISTS (SELECT 1 FROM book_access WHERE book=p.book AND owner IN(0,?1))
+         ORDER BY MAX(COALESCE(v.opened_at,0),p.updated_at) DESC,b.title,b.id"
+    ))?;
+    let mut rows = q.query([uid])?;
+    let mut keep = Vec::new();
+    let mut slots = 24;
+    while let Some(row) = rows.next()? {
+        if !row.get::<_, bool>(1)? {
+            slots -= 1;
+        } else if !keep.is_empty() {
+            continue;
+        }
+        keep.push(row.get::<_, String>(0)?);
+        if slots == 0 {
+            break;
+        }
+    }
+    drop(rows);
+    let mut add = db.prepare("INSERT INTO home_books VALUES (?)")?;
+    for id in keep {
+        add.execute([id])?;
+    }
+    Ok(revision)
+}
+
+// A long series still needs every chapter for picking, shelf grouping and
+// resuming. Send the repeated field names once and reference each book by its
+// row in this response only. Durable identifiers always remain strings.
+fn pack_gallery(result: &mut Value, books: &mut [Value]) {
+    let Some(groups) = result["series"].as_array_mut().filter(|g| !g.is_empty()) else {
+        return;
+    };
+    let ids: std::collections::HashMap<_, _> = books
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| Some((b["id"].as_str()?, i)))
+        .collect();
+    for group in groups {
+        if let Some(chapters) = group["chapters"].as_array_mut() {
+            for chapter in chapters {
+                if let Some(i) = chapter["book"].as_str().and_then(|id| ids.get(id)) {
+                    chapter["book"] = json!(i);
+                }
+            }
+        }
+    }
+    // Optional fields can vary. Leave any row with a different shape intact.
+    for field in ["shelf", "cover", "book"] {
+        let mut keys: Vec<String> = Vec::new();
+        for book in books.iter_mut() {
+            let cell = if field == "book" {
+                book
+            } else {
+                &mut book[field]
+            };
+            let Some(object) = cell.as_object() else {
+                continue;
+            };
+            if keys.is_empty() {
+                keys.extend(object.keys().cloned());
+            }
+            if object.keys().eq(keys.iter())
+                && let Value::Object(map) = cell.take()
+            {
+                *cell = Value::Array(map.into_iter().map(|(_, value)| value).collect());
+            }
+        }
+        result["columns"][field] = json!(keys);
+    }
+}
+
+// The home page displays twelve new works. Select the IDs first, before the
 // cover, layout, metadata and progress joins. Keep all checks on the same
 // connection as the account-specific hidden-file views.
-fn home(db: &Connection, uid: i64, recovery: bool) -> Result<Vec<crate::comic_series::Series>> {
+fn home(
+    db: &Connection,
+    uid: i64,
+    recovery: bool,
+    compact: bool,
+) -> Result<(Vec<crate::comic_series::Series>, Option<String>)> {
     let series = crate::comic_series::home_gallery(db, uid)?;
     db.execute_batch("CREATE TEMP TABLE home_books(id TEXT PRIMARY KEY) WITHOUT ROWID")?;
     {
@@ -162,10 +259,15 @@ fn home(db: &Connection, uid: i64, recovery: bool) -> Result<Vec<crate::comic_se
             params![uid, json!(titles).to_string()],
         )?;
     }
-    db.execute(
-        "INSERT OR IGNORE INTO home_books SELECT book FROM progress WHERE user_id=?1",
-        [uid],
-    )?;
+    let revision = if compact {
+        Some(recent(db, uid)?)
+    } else {
+        db.execute(
+            "INSERT OR IGNORE INTO home_books SELECT book FROM progress WHERE user_id=?1",
+            [uid],
+        )?;
+        None
+    };
     if recovery {
         // A pending offline strip checkpoint can predate its first server
         // progress row. Don't send any local identifiers to discover it.
@@ -175,7 +277,7 @@ fn home(db: &Connection, uid: i64, recovery: bool) -> Result<Vec<crate::comic_se
             [],
         )?;
     }
-    Ok(series)
+    Ok((series, revision))
 }
 
 // Home always includes recent books, complete series, and recovery candidates.
@@ -245,16 +347,25 @@ pub async fn list(
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
             crate::file_organizer::browse(&tx, uid)?;
-            let mut series = None;
+            let mut gallery = None;
+            let mut partial = false;
             let mut gaps = Vec::new();
             let mut args = vec![rusqlite::types::Value::Integer(uid)];
             let scope = if let Some(id) = options.only {
                 args.push(rusqlite::types::Value::Text(id));
                 "b.id=?2 AND"
             } else if options.view.as_deref() == Some("home") {
-                series = Some(home(&tx, uid, options.recovery == Some(1))?);
+                let compact = options.compact == Some(1) && options.preview.is_some();
+                gallery = Some(home(&tx, uid, options.recovery == Some(1), compact)?);
                 if let Some(focus) = options.preview {
                     gaps = shelf_batch(&tx, uid, focus)?;
+                    if compact {
+                        partial = tx.query_row(
+                            "SELECT EXISTS (SELECT 1 FROM progress p WHERE user_id=?1
+                             AND p.book NOT IN (SELECT id FROM home_books)
+                             AND EXISTS (SELECT 1 FROM book_access WHERE book=p.book AND owner IN(0,?1)))",
+                            [uid], |row|row.get(0))?;
+                    }
                 } else {
                     tx.execute(
                         "INSERT OR IGNORE INTO home_books SELECT book FROM shelf WHERE user_id=?1",
@@ -280,17 +391,22 @@ pub async fn list(
                     "libraryOrder":r.get::<_,i64>(19)?, "imageY":r.get::<_,Option<u32>>(18)?, "onShelf": shelf.on_shelf, "shelf": shelf, "metadata":metadata, "cover":crate::covers::row_state(r,13)?
                 }))
             })?;
-            let books = Value::Array(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+            let mut books = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             drop(q);
             tx.commit()?;
-            let Some(series) = series else {
-                return Ok(Json(books));
+            let Some((series,revision)) = gallery else {
+                return Ok(Json(Value::Array(books)));
             };
             let mut result = json!({ "series": series });
             if !gaps.is_empty() {
                 result["shelfGaps"] = json!(gaps);
             }
-            result["books"] = books;
+            if let Some(revision) = revision {
+                result["layoutRevision"]=json!(revision);
+                result["historyPartial"]=json!(partial);
+                pack_gallery(&mut result, &mut books);
+            }
+            result["books"] = Value::Array(books);
             Ok(Json(result))
         })
         .await
