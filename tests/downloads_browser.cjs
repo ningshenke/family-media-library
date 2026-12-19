@@ -98,8 +98,23 @@ async page=>{
     await id("spaceType").selectOption("book");
     await press("spaceToggle");
     check((await id("spaceSelected").innerText()).includes("2 项"),"category selection");
-    page.once("dialog",d=>d.dismiss());
-    await press("spaceRemove");await idle();
+    // Playwright CLI yields control to its caller on a native modal. Reply
+    // once in the fixture page so the same run checks what was actually kept.
+    async function remove(accept,count){
+      await page.evaluate(({accept,count})=>{
+        const original=window.confirm;
+        window.removalPrompt=false;
+        window.confirm=message=>{
+          window.confirm=original;
+          window.removalPrompt=message.startsWith("从这台设备移除所选 "+count+" 项下载") &&
+            message.endsWith("服务器原件会保留。");
+          return accept && window.removalPrompt;
+        };
+      },{accept,count});
+      await press("spaceRemove");await idle();
+      check(await page.evaluate(()=>window.removalPrompt),"unexpected removal prompt");
+    }
+    await remove(false,2);
     check(await id("spaceDialog").isVisible() && await local("林间手记").count()===1,"cancel changed downloads");
     await page.evaluate(async()=>{
       const book=(await list("books",owner)).find(b=>b.title==="山间小路");
@@ -107,8 +122,7 @@ async page=>{
     });
     await id("spaceType").selectOption("music");
     await press("spaceToggle");
-    page.once("dialog",d=>d.accept());
-    await press("spaceRemove");await idle();
+    await remove(true,3);
     check((await id("message").innerText()).includes("已移除 2 项"),"late draft was not protected");
     await page.reload();await local("山间小路").waitFor();await idle();
     check(await shown.count()===4 && !await local("潮声").count() &&

@@ -173,6 +173,8 @@ async function renderShelf() {
     downloadShelf.mediaSnapshot(account),offlineJackets.snapshot(account),
   ]);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
+  await localGroups.prepare(account,books,media);
+  if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   clearShelfCovers();
   $("downloads").replaceChildren();
   $("books").replaceChildren();
@@ -225,7 +227,7 @@ async function renderShelf() {
     );
     $("downloads").append(el);
   }
-  const seriesContainers = offlineSeries.shelf(books,positions,notes);
+  const seriesContainers = offlineSeries.shelf(books.filter(localGroups.visible),positions,notes);
   for (const book of books) {
     const el = card(book.title),
       pos = at.get(book.id),
@@ -301,7 +303,7 @@ async function renderShelf() {
     );
     actions(el, ...controls);
     const container=seriesContainers.get(book.id);
-    (container ?? $("books")).append(el);
+    if(localGroups.visible(book))(container ?? $("books")).append(el);
     cards.set(book.id,{el:container?.parentElement || el,part:el,pos,protection,sync:el.dataset.sync});
   }
   downloadShelf.render({books,jobs,cards,media,estimate,batch,account,jackets,positions,notes});
@@ -883,6 +885,7 @@ async function synchronize(report="always") {
     await syncAll();
   } catch(e) {
     if(owner===account && temporaryConnectionError(e))reconnect.request();
+    if(sameLogin() && owner===account && viewName==="shelf")await renderShelf();
     throw e;
   }
   if (!sameLogin() || owner!==account) return;
@@ -915,6 +918,7 @@ async function start() {
   }
   const id = await identify(true);
   owner = id.owner;
+  localGroups.connect(id);
   // Older servers can only verify an excerpt across thirteen storage pages.
   textNotePages=Number.isInteger(id.notePages) && id.notePages>=13 ? Math.min(id.notePages,textScreenPages) : 13;
   readingPresets.connect(owner,sessionToken,call);

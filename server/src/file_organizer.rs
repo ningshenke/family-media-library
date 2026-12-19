@@ -1,5 +1,6 @@
 //! The file browser groups stable catalog items. It never changes a path,
 //! modifies shared metadata or grants access to an original.
+pub(crate) mod copies;
 pub(crate) mod playback;
 
 use crate::{

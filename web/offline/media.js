@@ -34,7 +34,7 @@ const offlineMedia=(()=>{
   let pending=[],lastSave=Promise.resolve(),chosen=new Map(),syncAgain=false;
   const live=who=>who && who===owner && sameLogin();
   const status=text=>{$("mediaStatus").textContent=text;};
-  const nativeFor=m=>nativeAudio && m.kind!=="video" && (!m.library || navigator.userAgent.includes("FamilyNasOffline/1"));
+  const nativeFor=m=>nativeAudio && (!localGroups.enabled() || navigator.userAgent.includes("FamilyCopyGroups/1")) && m.kind!=="video" && (!m.library || navigator.userAgent.includes("FamilyNasOffline/1"));
   const nasPath=m=>"/nas/"+encodeURIComponent(m.library)+"/files/"+encodeURIComponent(m.id || m.work);
   function control(label,fn){
     const b=node("button",label);
@@ -107,10 +107,11 @@ const offlineMedia=(()=>{
     if(!nativeAudio || !live(m.owner))return;
     playerStop();await lastSave;
     if(!live(m.owner))return;
-    nativePort.postMessage(JSON.stringify({type:"open",scope:{id:m.id,gen:m.generation,owner:m.owner,tag:sha256(sessionToken),kind:m.kind,nas:Boolean(m.library)}}));
+    nativePort.postMessage(JSON.stringify({type:"open",scope:{group:localGroups.scope(),id:m.id,gen:m.generation,owner:m.owner,tag:sha256(sessionToken),kind:m.kind,nas:Boolean(m.library)}}));
   }
   async function play(m){
     if(!live(m.owner))return;
+    if(!localGroups.visible(m))throw Error("这项下载已移出当前分组，请返回离线书房重新选择。");
     if(nativeFor(m))return background(m);
     nativePort?.postMessage('{"type":"stop"}');
     const who=owner,ticket=++generation,previous=playing;
@@ -119,7 +120,7 @@ const offlineMedia=(()=>{
     const data=await mediaStore.playback(who,m.key);
     if(data.m.generation!==m.generation)throw Error("这份下载已更换，请重新选择。");
     m=data.m;
-    const {prev,next:following}=mediaSets.neighbors(await mediaStore.rows("items",who),m);
+    const {prev,next:following}=mediaSets.neighbors((await mediaStore.rows("items",who)).filter(localGroups.visible),m);
     const guide=await mediaStore.guide(m).catch(()=>null);
     if(!live(who) || generation!==ticket || viewName!=="media" || playing!==previous)return;
     // Keep the fullscreen element attached across both manual and automatic episode changes.
@@ -146,7 +147,7 @@ const offlineMedia=(()=>{
         try{
           const now=await mediaStore.rows("items",who);
           const current=now.find(t=>t.key===m.key && t.generation===m.generation && !t.unavailable);
-          const upcoming=current && mediaSets.neighbors(now,current).next;
+          const upcoming=current && mediaSets.neighbors(now.filter(localGroups.visible),current).next;
           if(upcoming?.generation!==following.generation)return;
           const target=await mediaStore.point(who,mediaStore.work(following));
           if(playing!==p || !live(who))return;
@@ -728,9 +729,12 @@ const offlineMedia=(()=>{
     if(live(who) && viewName==="shelf")return renderShelf();
     if(!live(who) || viewName!=="media")return;
     const ticket=++requestId;
-    const [rows,points,last]=await Promise.all([mediaStore.rows("items",who),mediaStore.rows("points",who),
+    const [all,points,last]=await Promise.all([mediaStore.rows("items",who),mediaStore.rows("points",who),
       nativeAudio?readerDeviceSession.readPreference("lastAudio:"+who):null]);
     if(!live(who) || viewName!=="media" || ticket!==requestId)return;
+    if(!transfer)await localGroups.prepare(who,null,{items:all});
+    if(!live(who) || viewName!=="media" || ticket!==requestId)return;
+    const rows=all.filter(m=>m.size!==m.bytes || localGroups.visible(m));
     const bytes=rows.reduce((total,m)=>total+m.bytes+(m.artBytes||0),0);
     const recent=last && rows.find(m=>!m.unavailable && nativeFor(m) && m.key===last.key && m.generation===last.generation);
     const resumeListening=$("mediaResumeListening");resumeListening.hidden=!recent;
@@ -738,8 +742,8 @@ const offlineMedia=(()=>{
     showCollection(rows,points,who,recent);
     const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>!m.unavailable && m.size!==m.bytes);
     resume.hidden=!unfinished.length;resume.disabled=Boolean(transfer);resume.onclick=()=>queue(unfinished,false).catch(e=>status(e.message));
-    const dirty=points.filter(p=>p.dirty);
-    $("mediaSpace").textContent=rows.length+" 项下载 · "+mb(bytes)+(dirty.length?" · "+dirty.length+" 项进度待同步":"");
+    const dirty=points.filter(p=>p.dirty && (!localGroups.enabled() || rows.some(m=>m.id===p.chapter && m.kind===p.kind)));
+    $("mediaSpace").textContent=(localGroups.scope()?$("copyScope").selectedOptions[0].textContent+" · ":"")+rows.length+" 项下载 · "+mb(bytes)+(dirty.length?" · "+dirty.length+" 项进度待同步":"");
     const conflicts=$("mediaConflicts");conflicts.replaceChildren();
     for(const p of dirty.filter(r=>r.conflict)){
       const box=node("div"),r=p.conflict;

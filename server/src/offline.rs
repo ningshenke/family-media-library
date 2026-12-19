@@ -25,7 +25,7 @@ pub async fn identity(State(store): State<Store>, headers: HeaderMap) -> Result<
                 |r| r.get(0),
             )?;
             Ok(Json(
-                json!({"version":1,"notePages":crate::annotations::NOTE_PAGES,"activityVersion":1,"nasActivityVersion":1,"instance":instance,"account":account.id,"name":account.name}),
+                json!({"version":1,"organizerVersion":1,"notePages":crate::annotations::NOTE_PAGES,"activityVersion":1,"nasActivityVersion":1,"instance":instance,"account":account.id,"name":account.name}),
             ))
         })
         .await
@@ -308,6 +308,9 @@ pub async fn asset(Path(name): Path<String>) -> Response {
             include_str!("../../web/offline/book-picker.css"),
         )
             .into_response(),
+        "group-cache.js" => {
+            crate::javascript(include_str!("../../web/offline/group-cache.js")).into_response()
+        }
         "downloads.js" => {
             crate::javascript(include_str!("../../web/offline/downloads.js")).into_response()
         }

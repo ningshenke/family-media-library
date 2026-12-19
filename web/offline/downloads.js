@@ -2,6 +2,86 @@
 
 // The shelf indexes metadata only. Reading, decoding and fetching stay with
 // the original book and media handlers, including when the server is down.
+// Apply the member's choices before folding chapters into an album or comic.
+// Space management and conflict protection still receive the complete inventory.
+const localGroups=(()=>{
+  let account=null,connected=false,force=false,active=copyGroups.view(null),books=[],request=0;
+  const live=who=>who===owner && who===account && sameLogin();
+  function reset(){
+    request++;account=null;books=[];connected=force=false;active=copyGroups.view(null);
+    $("copyFilter").hidden=true;$("copyScope").replaceChildren();
+    $("copyWarning").hidden=true;
+  }
+  function connect(identity){
+    reset();
+    account=identity.owner;
+    force=connected=identity.online && identity.organizerVersion>=1;
+  }
+  function recheck(){connected=force=true;}
+  function apply(data,all){
+    const select=$("copyScope"),previous=active.choice;
+    const full=copyGroups.view(data);
+    const counts=new Map();
+    let hidden=0;
+    for(const item of all){
+      const entry=full.entry(item);
+      if(entry?.hidden){hidden++;continue;}
+      for(const id of entry?.groups || [])counts.set(id,(counts.get(id)||0)+1);
+    }
+    select.replaceChildren(new Option("全部可见 · "+(all.length-hidden),""));
+    for(const [kind,name] of [["folder","虚拟文件夹"],["tag","标签"]]){
+      const group=document.createElement("optgroup");
+      group.label=name;
+      for(const item of Array.from(full.labels.values()).filter(g=>g.category===kind && counts.has(g.id))
+        .sort((a,b)=>a.name.localeCompare(b.name,"zh-CN",{numeric:true}))){
+        group.append(new Option(item.name+" · "+counts.get(item.id),String(item.id)));
+      }
+      if(group.childElementCount)select.append(group);
+    }
+    if(hidden)select.add(new Option("隐藏区 · "+hidden,"hidden"));
+    if([...select.options].some(o=>o.value===previous))select.value=previous;
+    active=copyGroups.view(data,select.value);
+    $("copyFilter").hidden=select.options.length<=1;
+    $("copyScopeTip").textContent=select.value==="hidden"?"仅查看隐藏的下载。联网后可在「我的文件」恢复。":
+      select.value?"只显示这个分组内已下载的文件。":"数量按本机文件计算，分话和曲目分别计数。";
+    select.onchange=()=>{
+      if(!live(account) || busy){select.value=active.choice;return;}
+      active=copyGroups.view(data,select.value);
+      downloadShelf.changeScope();
+    };
+  }
+  async function prepare(who,bookRows,media){
+    if(!live(who))return;
+    const turn=++request;
+    if(bookRows)books=bookRows.map(b=>({id:b.id}));
+    const complete=media.items.filter(m=>m.size>0 && m.bytes===m.size);
+    let data,warning=false;
+    const send=(...args)=>{
+      if(!live(who) || turn!==request)throw Error("已切换书房。");
+      return call(...args);
+    };
+    try{
+      data=connected && !media.error?
+        await copyGroups.refresh(who,send,books,complete,force):await copyGroups.read(who);
+      if(turn===request && !media.error)force=false;
+    }catch(e){
+      if(turn!==request || !live(who))return;
+      warning=true;
+      if(temporaryConnectionError(e)){connected=false;reconnect.request();}
+      try{data=await copyGroups.read(who);}catch{}
+    }
+    if(turn!==request || !live(who))return;
+    if(warning || connected)$("copyWarning").hidden=!warning;
+    apply(data,[...books,...complete]);
+  }
+  function names(item){
+    const row=active.entry(item);
+    return row && !row.hidden?row.groups.map(id=>active.labels.get(id)?.name).join(" "):"";
+  }
+  return {reset,connect,recheck,prepare,names,scope:()=>active.choice,
+    enabled:()=>!$("copyFilter").hidden,visible:item=>active.visible(item)};
+})();
+
 const downloadShelf=(()=>{
   const names={all:"全部",book:"书籍",comic:"漫画",video:"影片",music:"音乐",audiobook:"有声书"};
   const paths={
@@ -76,6 +156,7 @@ const downloadShelf=(()=>{
     }
   }
   function reset(){
+    localGroups.reset();
     visibleArt.disconnect();
     mediaSets.close();
     $("shelf").classList.remove("oneComic");
@@ -343,13 +424,17 @@ const downloadShelf=(()=>{
     empty.hidden=!!visible.length;
     if(!visible.length){
       empty.replaceChildren(icon(category==="all"?"book":category),
-        node("strong",summaries.length?"没有符合条件的下载":"本机还没有已完成的下载"));
+        node("strong",summaries.length?"没有符合条件的下载":localGroups.enabled()?"当前没有可见的下载":"本机还没有已完成的下载"));
       if(summaries.length){
         const clear=node("button","查看全部下载");
         clear.onclick=()=>{category="all";flag="";$("localQuery").value="";filter();};
         empty.append(clear);
       }else empty.append(node("p","联网后选择书籍、漫画或影音，下载到这台设备。"));
     }
+  }
+  function changeScope(){
+    flag="";category="all";$("localQuery").value="";
+    run(renderShelf);
   }
   function render({books,jobs:bookJobs,cards,media,estimate,batch,account,jackets,positions,notes}){
     const groups=new Map(), copies=[];
@@ -358,34 +443,36 @@ const downloadShelf=(()=>{
     for(const b of books){
       const {el,pos,protection,sync}=cards.get(b.id);
       const title=b.series?.title || b.title,kind=bookKind(b);
+      copies.push({book:b,jacket:b.series && jackets.get(b.series.key),title:b.series?title+" · "+b.series.label:title,kind,bytes:bytes(b),
+        reason:protection || (queued.has(b.id)?"有下载任务":"")});
+      if(!localGroups.visible(b))continue;
       const row=groups.get(el) || {el,title,kind,used:0,bytes:0,downloaded:0,words:fold(title)};
       row.used=Math.max(row.used,latest(b,pos));
       if(sync==="conflict" || !row.sync)row.sync=sync;
       row.downloaded=Math.max(row.downloaded,b.downloaded || 0);
-      row.words+=" "+fold([b.title,b.series?.label,b.format].join(" "));
+      row.words+=" "+fold([b.title,b.series?.label,b.format,localGroups.names(b)].join(" "));
       row.bytes+=bytes(b);
       if(b.series)(row.issues??=[]).push(b);
       if(!b.series){row.book=b;row.pos=pos;row.hasJob=pendingBooks.has(b.id) || queued.has(b.id);}
       else (row.parts??=[]).push({el:cards.get(b.id).part,conflict:sync==="conflict",order:b.series.order});
       groups.set(el,row);
-      copies.push({book:b,jacket:b.series && jackets.get(b.series.key),title:b.series?title+" · "+b.series.label:title,kind,bytes:bytes(b),
-        reason:protection || (queued.has(b.id)?"有下载任务":"")});
     }
     summaries=[...groups.values()];
-    let artBytes=0;
+    const artKeys=new Set(books.filter(b=>b.series).map(b=>b.series.key));
+    const artBytes=[...artKeys].reduce((n,k)=>n+(jackets.get(k)?.blob?.size || 0),0);
     for(const row of summaries){
       if(row.issues){
         const jacket=jackets.get(row.issues[0].series.key);
-        row.artwork=offlineJackets.choose(row.issues,jacket);
+        row.artwork=offlineJackets.choose(row.issues,localGroups.enabled() && !row.issues.some(b=>b.id===jacket?.source)?null:jacket);
         const bytes=jacket?.blob?.size || 0;
-        artBytes+=bytes;
         row.bytes+=bytes;
       }
       bookCard(row);
     }
-    const local=mediaSets.collect(media);
+    const inventory=mediaSets.collect(media);
+    const local=localGroups.enabled()?mediaSets.collect({...media,items:media.items.filter(localGroups.visible)}):inventory;
     visibleArt.disconnect();
-    for(const row of local.copies)copies.push(row);
+    for(const row of inventory.copies)copies.push(row);
     for(const set of local.sets){
       if(set.rows.length>1)set.el=mediaSets.cardFor(set,art,icon);
       else {
@@ -401,6 +488,12 @@ const downloadShelf=(()=>{
         observeArt(target,picture.item);
       }
       set.sync=set.rows.some(r=>r.point?.conflict)?"conflict":set.rows.some(r=>r.point?.dirty)?"pending":"";
+      const labels=fold(set.rows.map(row=>localGroups.names(row.item)).join(" "));
+      if(labels){
+        const find=set.filter;
+        if(find)set.filter=q=>labels.includes(q) || find(q);
+        else set.words+=" "+labels;
+      }
       summaries.push(set);
     }
     mediaSets.refresh(local.sets);
@@ -419,10 +512,10 @@ const downloadShelf=(()=>{
     const available=estimate?.quota?" · 站点可用约 "+size(Math.max(0,estimate.quota-estimate.usage)):"";
     totals={account,used,partial:sum(partial),available,byKind:new Map(artBytes ? [["comic",artBytes]] : []),error:media.error};
     for(const r of [...copies,...partial])totals.byKind.set(r.kind,(totals.byKind.get(r.kind)||0)+r.bytes);
-    $("disk").textContent=summaries.length+" 项已下载 · "+size(used)+
+    $("disk").textContent=summaries.length+(localGroups.enabled()?" 项可见 · 本机共 ":" 项已下载 · ")+size(used)+
       (media.error?" · 影音存储读取失败":partial.length?" · 含未完成 "+size(totals.partial):"");
     $("manageSpace").disabled=false;
-    $("libraryBar").hidden=!summaries.length;
+    $("libraryBar").hidden=!summaries.length && !localGroups.enabled();
     if(!summaries.length){category="all";$("localQuery").value="";}
     jobs(media,bookJobs);
     const single=summaries.length===1 && summaries[0].issues;
@@ -613,5 +706,5 @@ const downloadShelf=(()=>{
     };
     $("spaceRemove").onclick=()=>run(removeSelected);
   }
-  return {init,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
+  return {init,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
 })();

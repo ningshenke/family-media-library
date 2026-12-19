@@ -854,3 +854,8 @@ body:has(#localNotebook:not([hidden])) #message:empty { display:none; }
   #localNotebook .entryHead { gap:9px; }
   #localNotebook .entryTags button { min-height:40px; }
 }
+#copyFilter { padding:6px 0 12px; min-width:0 }
+#copyFilter label { display:flex; gap:12px; align-items:center; margin:0; font-weight:600 }
+#copyScope { flex:1; width:0; min-width:0; min-height:42px; font-size:16px; text-overflow:ellipsis }
+#copyFilter small { display:block; padding-top:5px; color:var(--muted); font-size:13px }
+#copyWarning { color:var(--warning); font-size:14px }

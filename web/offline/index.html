@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/offline/style.css" />
     <link rel="stylesheet" href="/offline/edition.css" />
     <script src="/offline/device-session.js" defer></script>
+    <script src="/offline/group-cache.js" defer></script>
     <script src="/offline/activity-meter.js" defer></script>
     <script src="/offline/sha256.js" defer></script>
     <link rel="stylesheet" href="/offline/pdf-reader.css" />
@@ -85,7 +86,7 @@
           <button id="seriesCatalog" data-symbol="comic" disabled>下载漫画</button>
           <button id="mediaOpen" data-symbol="video">离线影音</button>
           <button id="localNotes" data-symbol="note" aria-label="离线笔记" disabled>笔记</button>
-          <button id="sync" data-symbol="sync" aria-label="同步进度与笔记" title="同步进度、笔记和漫画封面">同步</button>
+          <button id="sync" data-symbol="sync" aria-label="同步进度与笔记" title="同步进度、笔记、分组和漫画封面">同步</button>
         </div>
         <div id="taskArea" hidden>
           <button id="taskSwitch" aria-expanded="true" aria-controls="taskRows"></button>
@@ -95,7 +96,12 @@
             <div id="mediaJobs"></div>
           </div>
         </div>
+        <p id="copyWarning" hidden>分组未能更新，可能仍显示上次同步的结果。联网后请点「同步」。</p>
         <div id="libraryBar" hidden>
+          <div id="copyFilter" hidden>
+            <label>本机分组<select id="copyScope" aria-label="按标签或虚拟文件夹浏览下载"></select></label>
+            <small id="copyScopeTip"></small>
+          </div>
           <div class="shelfFind">
             <label><input type="search" id="localQuery" placeholder="搜索本机下载" aria-label="搜索本机下载" /></label>
             <select id="localOrder" aria-label="下载排序">

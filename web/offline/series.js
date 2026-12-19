@@ -424,7 +424,7 @@ const offlineSeries=(()=>{
     if(!sameLogin() || account!==owner)return;
     const jacket=(await offlineJackets.snapshot(account)).get(book.series.key);
     if(!sameLogin() || account!==owner)return;
-    const items=books.filter(b=>b.series?.key===book.series.key).sort((a,b)=>a.series.order-b.series.order);
+    const items=books.filter(b=>localGroups.visible(b) && b.series?.key===book.series.key).sort((a,b)=>a.series.order-b.series.order);
     const here=items.find(b=>b.id===book.id && b.gen===book.gen);
     if(!here)throw Error("下载已更新，请回到离线书房重新打开。");
     const states=localStates(items,positions,notes);
@@ -452,7 +452,7 @@ const offlineSeries=(()=>{
         exit,cover:cover && (()=>run(()=>pick(cover))),close
       });
     }else{
-      const art=offlineJackets.choose(items,jacket);
+      const art=offlineJackets.choose(items,localGroups.enabled() && !items.some(b=>b.id===jacket?.source)?null:jacket);
       const thumb=cover ? button("",()=>pick(cover)) : node("div");
       if(cover)thumb.setAttribute("aria-label","查看封面");
       else thumb.setAttribute("aria-hidden","true");
@@ -932,7 +932,7 @@ const offlineSeries=(()=>{
       const key=step>0 ? book.series.next : book.series.prev;
       if(!key)return;
       const other=await one("books",book.owner,key);
-      if(other && (step>0 ? localComicLink(book,other) : localComicLink(other,book)) &&
+      if(other && localGroups.visible(other) && (step>0 ? localComicLink(book,other) : localComicLink(other,book)) &&
          other.plan.first===0 && other.plan.count===other.series.pages)
         links.set(step,other);
     }));
@@ -980,7 +980,7 @@ const offlineSeries=(()=>{
     const account=owner;
     if (book.owner!==account || !sameLogin()) return;
     const rows=book.series ? (await list("books",account))
-      .filter(b=>b.series?.key===book.series.key && stripSource.supports(b))
+      .filter(b=>localGroups.visible(b) && b.series?.key===book.series.key && stripSource.supports(b))
       .sort((a,b)=>a.series.order-b.series.order) : [book];
     if (account!==owner || !sameLogin()) return;
     const chapters=rows.map((b,i)=>({

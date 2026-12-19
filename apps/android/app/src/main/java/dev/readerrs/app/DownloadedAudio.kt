@@ -25,7 +25,7 @@ internal class DownloadedAudio private constructor(override val server:String,sc
     }
 
     private val bridge=InstalledDownloadBridge(server,generation,scope,listOf("offline/sha256.js","offline/device-session.js",
-        "offline/store.js","offline/media-store.js","offline/activity-meter.js","listening/download.js"))
+        "offline/store.js","offline/group-cache.js","offline/media-store.js","offline/activity-meter.js","listening/download.js"))
     override var ratePercent=100
         private set
     var nas=false

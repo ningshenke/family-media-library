@@ -249,12 +249,14 @@ const mediaStore=(()=>{
     });
   }
   async function audioPlan(scope){
+    const data=await copyGroups.read(scope.owner);
+    const group=copyGroups.view(data,scope.group || "");
     return tx(["items","points"],false,async(items,points)=>{
       const first=await read(items.get([scope.owner,(scope.nas?"nas":scope.kind)+"/"+scope.id]));
-      if(!first || first.unavailable || first.generation!==scope.gen || first.bytes!==first.size || first.size<=0)
+      if(!first || !group.visible(first) || first.unavailable || first.generation!==scope.gen || first.bytes!==first.size || first.size<=0)
         throw Error("选中的音频尚未下载或已更换");
       const tracks=(await read(items.getAll(prefix(scope.owner)))).filter(m=>
-        !m.unavailable && sameAlbum(m,first) && m.size>0 && m.bytes===m.size)
+        !m.unavailable && group.visible(m) && sameAlbum(m,first) && m.size>0 && m.bytes===m.size)
         .sort(byTrack);
       const point=await read(points.get([scope.owner,work(first)]));
       if(!point || point.conflict)throw Error("请先核对离线收听进度");

@@ -92,7 +92,7 @@ async function identify(offlineAllowed = false) {
     const value = {
       owner: identity.instance + "/" + identity.account,
       name: identity.name,
-      tag, notePages:identity.notePages, activityVersion:identity.activityVersion || 0,nasActivityVersion:identity.nasActivityVersion || 0,
+      tag, organizerVersion:identity.organizerVersion || 0, notePages:identity.notePages, activityVersion:identity.activityVersion || 0,nasActivityVersion:identity.nasActivityVersion || 0,
     };
     if (owner && owner !== value.owner) {
       lockShelf();
@@ -417,6 +417,7 @@ function syncAll() {
   syncing = (async () => {
     const identity = await identify();
     if (identity.owner !== owner) throw Error("请重新打开当前账号的离线书房。");
+    if(identity.organizerVersion>=1)localGroups.recheck();
     const errors = [];
     let temporary=false;
     const downloaded = await list("books", owner);

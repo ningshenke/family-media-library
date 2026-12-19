@@ -278,7 +278,7 @@ const mediaSets=(()=>{
       try{
         const [items,points]=await Promise.all(["items","points"].map(k=>mediaStore.rows(k,m.owner)));
         if(!live())return;
-        const group=collect({items:items.filter(t=>key(t)===key(m)),points:new Map(points.map(p=>[p.key,p]))}).sets[0];
+        const group=collect({items:items.filter(t=>localGroups.visible(t) && key(t)===key(m)),points:new Map(points.map(p=>[p.key,p]))}).sets[0];
         if(group)menu.update(group,true);
         else info.textContent="找不到本机下载";
       }catch(e){if(live())info.textContent=e.message;}

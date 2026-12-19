@@ -1,0 +1,89 @@
+"""Verify scoped offline groups against real local book, comic and media copies."""
+import argparse
+from contextlib import contextmanager
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+
+from browser_session import browser_session
+from notebook import Client, instance
+from originals import scan_video
+from windows_comic_upgrade import windows_host
+from windows_downloads import contents
+from windows_home import prepare
+from windows_organizer_all import ROUTE, change
+
+
+@contextmanager
+def docker_host(root, image, setup=False):
+    with instance(root, image, audio=True, videos=True) as (guest, tag):
+        code = subprocess.check_output(["docker", "exec", tag, "reader-rs-server", "setup-code"],
+                                       text=True).strip() if setup else ""
+        yield guest, code
+
+
+def exercise(root, args):
+    prepare(root, args.ffmpeg)
+    (root / "books/山间小路.txt").write_text("第一章 风起\n"+"走过山间的小路。\n"*120, encoding="utf8")
+    originals = contents(root)
+    login = dict(name="sample", password=secrets.token_hex(12))
+    peer = dict(login, name="second")
+    serve = windows_host if args.host else docker_host
+    with serve(root, args.host or args.image, setup=True) as (guest, code):
+        client = Client(guest.base, guest.call("/auth/setup", "POST", dict(login, code=code))["token"])
+        client.call("/users", "POST", peer)
+        member = Client(guest.base, guest.call("/auth/login", "POST", peer)["token"])
+        for kind in ("books", "music", "audiobooks"):
+            client.call("/"+kind+"/scan", "POST")
+        scan_video(client)
+        shelf = client.call(ROUTE)
+        owner = shelf["owner"]
+        row = {i["title"]: dict(kind=i["kind"], id=i["id"]) for i in shelf["files"]}
+        row["话1"], row["话2"] = row["第001话"], row["第002话"]
+        for kind, name, titles in [
+            ("folder", "随身", ["林间手记", "话1", "第一章", "第二章"]),
+            ("folder", "夜航", ["林间手记", "山河纪行"]),
+            ("tag", "出游", ["潮声", "山河纪行"]),
+            ("tag", "归档", ["山间小路", "话2", "第二章"]),
+            ("tag", "未下载分组", ["第三章"]),
+        ]:
+            shelf = change(client, ROUTE, shelf, op="create", category=kind, name=name,
+                           files=[row[title] for title in titles])
+
+        path = "/me/organizer/copies"
+        query = dict(owner=owner, items=[row["林间手记"], row["潮声"]])
+        guest.call(path, "POST", query, 401)
+        member.call(path, "POST", query, 409)
+        mine = member.call(path, "POST", dict(query, owner=member.call(ROUTE)["owner"]))
+        assert not mine["groups"] and not any(i["groups"] or i["hidden"] for i in mine["items"])
+        client.call(path, "POST", dict(query, items=query["items"]*2), 400)
+        client.call(path, "POST", dict(query, items=[dict(kind="books", id=str(i)) for i in range(257)]), 400)
+        client.call(path, "POST", dict(query, revision="stale"), 409)
+        data = client.call(path, "POST", query)
+        assert {g["name"] for g in data["groups"]} == {"随身", "夜航", "出游"}
+        assert data["revision"] == shelf["revision"] and len(data["items"][0]["groups"]) == 2
+        assert all(set(i) == {"kind", "id", "hidden", "groups"} for i in data["items"])
+        print("PASS requested IDs only, membership overlap, account boundary and stale batch rejection")
+        with browser_session(guest.base, root, login["password"]) as run:
+            report = run(Path(__file__).with_name("offline_groups_browser.cjs"))
+            assert "copyGroupsOK" in report.split("### Ran Playwright code")[0], report[:330]
+        assert contents(root) == originals
+        assert not member.call(ROUTE)["groups"]
+        print("PASS offline scopes, hidden copies, same device edit, space management and new login")
+    with serve(root, args.host or args.image) as (guest, _):
+        client.base = guest.base
+        cache = client.call(path, "POST", dict(owner=owner, items=[row["话2"], row["第一章"]]))
+        assert cache["items"][0]["hidden"] and not cache["items"][1]["hidden"]
+        assert client.call("/books/"+row["林间手记"]["id"])["revision"] > 0
+        print("PASS hidden tag and synchronized offline position after restart")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    option = parser.add_mutually_exclusive_group(required=True)
+    option.add_argument("--host", type=Path)
+    option.add_argument("--image")
+    parser.add_argument("--ffmpeg", type=Path, required=True)
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), parser.parse_args())

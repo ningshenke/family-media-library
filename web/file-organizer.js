@@ -90,6 +90,10 @@
           }
         }
         note(cleared?"文件或分组已变化，已载入最新结果并取消跨页选择。":message);
+        if(change || conflict){
+          try{await copyGroups.afterEdit(next.owner,next.revision,api);}
+          catch{if(now===generation && dialog.open)note("在线整理已保存。请在离线书房点同步，更新本机分组。");}
+        }
       }catch(e){
         if(now!==generation)return;
         if(!change){
