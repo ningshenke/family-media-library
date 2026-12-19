@@ -124,6 +124,7 @@ async function resetSession() {
   user = null;
   reading = null;
   library = [];
+  shelfPreview.reset();
   comicSeries.reset();
   $("books").replaceChildren();
   room.recent([]);
@@ -189,13 +190,79 @@ async function showAccount() {
   registration.entry(status);
   $("enter").disabled = false;
 }
-async function collectionData(view) {
+// A preview contains complete works and runs of skipped independent books.
+// Keep runs compressed until a row is actually requested. A numeric slot
+// identifies a missing book's position, never an ID or a progress record.
+const shelfPreview=(()=>{
+  let gaps=[],focus=0;
+  function reset(data={}){
+    gaps=data.shelfGaps || [];
+    focus=data.focus || 0;
+  }
+  function enabled(){
+    return !familySearch.scoped() && !$("search").value && !personalShelf.filtered() &&
+      !shelfSelection.active && !bookGallery.expanded() && !$("shelfOptions").open &&
+      $("shelfDensity").value!=="compact" && $("shelfSort").value==="added" &&
+      $("shelfOrder").value!=="asc";
+  }
+  function merge(works){
+    if(!gaps.length)return works;
+    const rows=[];
+    let next=0;
+    for(const work of works){
+      while(gaps[next]?.before<=work.position)rows.push(gaps[next++]);
+      rows.push(work);
+    }
+    return rows.concat(gaps.slice(next));
+  }
+  // The series and shortcut filters operate on the runs as units. A phone
+  // only needs individual offsets for the few covers in the requested row.
+  function index(rows){
+    if(!gaps.length)return rows;
+    const real=rows.filter(r=>r.book);
+    const length=rows.reduce((n,r)=>n+(r.book?1:r.count),0);
+    function findIndex(test){
+      let i=0;
+      for(const row of rows){
+        if(row.book && test(row))return i;
+        i+=row.book?1:row.count;
+      }
+      return -1;
+    }
+    function slice(from,to){
+      const page=[];
+      let i=0;
+      for(const row of rows){
+        if(i>=to)break;
+        if(row.book){
+          if(i>=from)page.push(row);
+          i++;
+        }else{
+          const end=Math.min(to,i+row.count);
+          for(let j=Math.max(from,i);j<end;j++)page.push(row.offset+j-i);
+          i+=row.count;
+        }
+      }
+      return page;
+    }
+    return {length,slice,findIndex,find:test=>real.find(test),indexOf:work=>findIndex(w=>w===work)};
+  }
+  async function complete(){
+    if(gaps.length)await loadCollection("shelf",{full:true});
+  }
+  return {reset,index,merge,complete,enabled,partial:()=>!!gaps.length,
+    focus:()=>focus,first(){focus=0;},
+    total:works=>gaps.reduce((n,g)=>n+g.count,works.length)};
+})();
+
+async function collectionData(view,{full=false,focus=shelfPreview.focus()}={}) {
   if (view === "shelf") {
     // A local checkpoint may exist before the first progress write succeeds.
     // Never expose its book, device identity or position in this request.
     const recovery = stripRecovery.hasPending() ? "&recovery=1" : "";
-    const data = await api("/books?view=home" + recovery);
-    if (!Array.isArray(data)) return data;
+    const windowed=!full && shelfPreview.enabled();
+    const data = await api("/books?view=home" + recovery + (windowed ? "&preview="+focus : ""));
+    if (!Array.isArray(data)) return {...data,focus:windowed?focus:0};
     // A previous server simply ignores the new query parameters.
     return {books:data, series:await api("/comic-series?gallery=1")};
   }
@@ -206,20 +273,22 @@ async function visibleBook(id) {
   const books = await api("/books?only=" + encodeURIComponent(id));
   return books.find(b=>b.id===id);
 }
-async function loadCollection(view = collection, {switchSpace=false} = {}) {
+async function loadCollection(view = collection, {switchSpace=false,full=false,focus,seek} = {}) {
   const section = $("collection");
   if(view===collection)bookGallery.rememberShelf();
   section.inert = true;
   try {
     const account=token;
-    const [{books,series}, home] = await Promise.all([collectionData(view),
+    const selected=seek!=null ? $("lastReading").dataset.book : null;
+    const [data, home] = await Promise.all([collectionData(view,{full:full||switchSpace,focus}),
       view==="shelf"?homeLayout.request():null,updateBookTasks()]);
     if (account!==token) return;
     bookGallery.close();
     shelfSelection.reset();
     homeShelf.clear();
-    library = books;
-    comicSeries.load(series, books);
+    shelfPreview.reset(data);
+    library = data.books;
+    comicSeries.load(data.series, library);
     stripRecovery.show();
     homeLayout.reset(home);
     collection = view;
@@ -228,7 +297,7 @@ async function loadCollection(view = collection, {switchSpace=false} = {}) {
     $("search").placeholder = view === "shelf" ? "在书架中查找" : "在书库中查找";
     $("search").title="可输入书名、作者、系列或标签";
     $("batchBooksOpen").hidden = !user.admin || view !== "library";
-    drawBooks();
+    drawBooks(selected ? library.find(b=>b.id===selected) : null,seek);
     await libraryFolders.display(view);
     panel("collection");
     const alignAfterHistory=bookGallery.restoreShelf();
@@ -254,7 +323,7 @@ function button(text, handler, cls) {
   el.onclick = () => action(handler);
   return el;
 }
-function drawBooks(selected) {
+function drawBooks(selected,seek) {
   bookCovers.clearCards();
   const grid = $("books");
   grid.replaceChildren();
@@ -264,7 +333,7 @@ function drawBooks(selected) {
   const recent=$("home").hidden ? room.recent([]) : homeShelf.books(library,selected);
   $("catalogBar").hidden = collection === "shelf" && !library.some(b => b.onShelf) && !query && !personalShelf.filtered();
   const eligible = personalShelf.arrange(library.filter(b => collection === "library" || b.onShelf));
-  bookGallery.draw(grid,bookGallery.works(eligible,query),recent);
+  bookGallery.draw(grid,bookGallery.works(eligible,query),recent,seek);
   if (!grid.childElementCount) {
     bookGallery.noResults(grid,collection==="shelf",eligible,query);
     if(!grid.childElementCount)room.empty(grid,collection==="shelf",recent);

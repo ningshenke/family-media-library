@@ -612,6 +612,13 @@ body:has(#chosenBooks[open]) { overflow:hidden; }
 #books.shelfGallery .volumeTools .volumeResume:hover { color:var(--accent); background:var(--soft); }
 #books.shelfGallery .volumeMenu { right:-4px; bottom:0; }
 #books.pagedShelf { touch-action:pan-y pinch-zoom; }
+.volumePages,.volumePages form { display:flex; align-items:center; justify-content:center; gap:clamp(4px,1.6vw,12px); }
+.volumePages { scroll-margin-top:94px; margin:12px 0; font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.volumePages form { margin:0; white-space:nowrap; }
+.volumePages input { width:4.4em; min-width:0; text-align:center; padding:6px 2px; -moz-appearance:textfield; }
+.volumePages input::-webkit-inner-spin-button { -webkit-appearance:none; }
+.volumePages button { padding:6px 8px; min-height:42px; font-size:inherit; white-space:nowrap; }
+#collection:has(#books[hidden]) .volumePages,.volumePages[hidden] { display:none; }
 #shelfFoot,#shelfPages { display:flex; align-items:center; }
 #shelfFoot { margin-top:7px; justify-content:space-between; gap:4px; }
 #shelfPages { flex:none; gap:2px; }

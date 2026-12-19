@@ -216,10 +216,13 @@ async function performBookUpload(files, resume = null) {
         await updateBookTasks();
         if (!$("collection").hidden) {
           const view = collection;
-          const {books,series} = await collectionData(view);
-          if (user !== account || collection !== view || $("collection").hidden) return;
-          library = books;
-          comicSeries.load(series, books);
+          const current=library;
+          const data = await collectionData(view);
+          if (user !== account || collection !== view || $("collection").hidden || library!==current) return;
+          if(data.shelfGaps && !shelfPreview.enabled())return loadCollection(view,{full:true});
+          shelfPreview.reset(data);
+          library = data.books;
+          comicSeries.load(data.series, library);
           drawBooks();
           await libraryFolders.display(collection);
         }

@@ -5,6 +5,7 @@ const personalShelf = (() => {
   let filter = "";
   let groupedLibrary;
   function selectFilter(next) {
+    if(shelfPreview.partial())return action(async()=>{await shelfPreview.complete();selectFilter(next);});
     filter = next;
     for (const btn of $("shelfFilter").querySelectorAll("button"))
       btn.setAttribute("aria-pressed", String(btn.dataset.status === next));

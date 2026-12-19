@@ -15,6 +15,12 @@ from windows_personal_shelf import prepare, seed
 def exercise(root, args):
     adb = install_emulator_apk(args)
     prepare(root)
+    if args.large:
+        # Sort before the existing examples so the newest books stay put.
+        for i in range(108):
+            title = f"临川记 {i:03}"
+            (root / "books" / (title + ".txt")).write_text(
+                "第一章 " + title + "\n" + "远处有一座小桥。\n" * 160, encoding="utf8")
 
     def shown(label):
         return any(n.get("text") == label for n in controls(adb))
@@ -35,18 +41,25 @@ def exercise(root, args):
             return [n.get("text") for n in controls(adb)
                     if n.get("text", "").endswith("的更多操作")]
 
-        def turn():
+        def turn(reverse=False):
             covers = [n for n in controls(adb) if n.get("text", "").startswith("打开《")]
             bounds = [list(map(int, re.findall(r"\d+", n.get("bounds")))) for n in covers]
             left, top, _, bottom = bounds[0]
             right = max(b[2] for b in bounds)
             y = str((top + bottom) // 2)
-            adb("shell", "input", "swipe", str(right-40), y, str(left+40), y, "320")
+            x, dest = (left+40, right-40) if reverse else (right-40, left+40)
+            adb("shell", "input", "swipe", str(x), y, str(dest), y, "320")
 
         first = wait_for(menus, "visible title menus")
-        turn()
+        if args.large:
+            initial = client.call("/books?view=home&preview=0")
+            assert initial["shelfGaps"] and books["临川记 000"].split("/")[-1] not in {
+                b["id"] for b in initial["books"]}
+        turn(reverse=args.large)
         second = wait_for(lambda: group if (group := menus()) and not set(group).intersection(first)
                           else None, "second batch")
+        if args.large:
+            assert "临川记 000的更多操作" in second
         assert len(second) >= 2
         title = second[0].removesuffix("的更多操作")
         tap(second[0])
@@ -70,5 +83,6 @@ if __name__ == "__main__":
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")
+    parser.add_argument("--large", action="store_true")
     with tempfile.TemporaryDirectory() as temp:
         exercise(Path(temp), parser.parse_args())

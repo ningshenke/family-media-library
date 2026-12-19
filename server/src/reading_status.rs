@@ -119,6 +119,7 @@ pub struct ListOptions {
     view: Option<String>,
     only: Option<String>,
     recovery: Option<u8>,
+    preview: Option<u32>,
 }
 
 // The home page needs every shelf filter, reading position and complete comic
@@ -162,8 +163,7 @@ fn home(db: &Connection, uid: i64, recovery: bool) -> Result<Vec<crate::comic_se
         )?;
     }
     db.execute(
-        "INSERT OR IGNORE INTO home_books SELECT book FROM shelf WHERE user_id=?1
-         UNION ALL SELECT book FROM progress WHERE user_id=?1",
+        "INSERT OR IGNORE INTO home_books SELECT book FROM progress WHERE user_id=?1",
         [uid],
     )?;
     if recovery {
@@ -178,6 +178,62 @@ fn home(db: &Connection, uid: i64, recovery: bool) -> Result<Vec<crate::comic_se
     Ok(series)
 }
 
+// Home always includes recent books, complete series, and recovery candidates.
+// Only independent shelf entries can be omitted. For each skipped run report
+// its position among the returned shelf rows and its offset among independent
+// books. The client can then collapse series and move reading shortcuts without
+// sending a list of every title or ID to the phone.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShelfGap {
+    before: usize,
+    offset: usize,
+    count: usize,
+}
+
+fn shelf_batch(db: &Connection, uid: i64, focus: u32) -> Result<Vec<ShelfGap>> {
+    // Match personalShelf.arrange's default ordering, including older records
+    // without an added_at and batches added in the same millisecond.
+    let mut q = db.prepare(
+        "SELECT s.book,h.id IS NOT NULL FROM shelf s LEFT JOIN home_books h ON h.id=s.book
+         WHERE s.user_id=?1 AND EXISTS
+           (SELECT 1 FROM book_access WHERE book=s.book AND owner IN(0,?1))
+         ORDER BY s.added_at DESC,s.rowid DESC",
+    )?;
+    let mut rows = q.query([uid])?;
+    let mut keep = Vec::new();
+    let mut gaps: Vec<ShelfGap> = Vec::new();
+    let mut before = 0;
+    let mut offset = 0;
+    // Keep the opening rows for a wrap to page one. A centered batch also
+    // leaves room to change columns on rotation or switch the featured card.
+    let start = (focus as usize).saturating_sub(24).max(24);
+    while let Some(row) = rows.next()? {
+        if row.get::<_, bool>(1)? {
+            before += 1;
+            continue;
+        }
+        if offset < 24 || (start..start.saturating_add(48)).contains(&offset) {
+            keep.push(row.get::<_, String>(0)?);
+            before += 1;
+        } else if let Some(gap) = gaps.last_mut().filter(|gap| gap.before == before) {
+            gap.count += 1;
+        } else {
+            gaps.push(ShelfGap {
+                before,
+                offset,
+                count: 1,
+            });
+        }
+        offset += 1;
+    }
+    let mut add = db.prepare("INSERT INTO home_books VALUES (?)")?;
+    for id in keep {
+        add.execute([id])?;
+    }
+    Ok(gaps)
+}
+
 pub async fn list(
     State(store): State<Store>,
     Query(options): Query<ListOptions>,
@@ -190,12 +246,21 @@ pub async fn list(
             let uid = user(&tx, &key)?.id;
             crate::file_organizer::browse(&tx, uid)?;
             let mut series = None;
+            let mut gaps = Vec::new();
             let mut args = vec![rusqlite::types::Value::Integer(uid)];
             let scope = if let Some(id) = options.only {
                 args.push(rusqlite::types::Value::Text(id));
                 "b.id=?2 AND"
             } else if options.view.as_deref() == Some("home") {
                 series = Some(home(&tx, uid, options.recovery == Some(1))?);
+                if let Some(focus) = options.preview {
+                    gaps = shelf_batch(&tx, uid, focus)?;
+                } else {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO home_books SELECT book FROM shelf WHERE user_id=?1",
+                        [uid],
+                    )?;
+                }
                 "b.id IN (SELECT id FROM home_books) AND"
             } else {
                 ""
@@ -222,6 +287,9 @@ pub async fn list(
                 return Ok(Json(books));
             };
             let mut result = json!({ "series": series });
+            if !gaps.is_empty() {
+                result["shelfGaps"] = json!(gaps);
+            }
             result["books"] = books;
             Ok(Json(result))
         })

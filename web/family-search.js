@@ -621,8 +621,9 @@ const familySearch = (() => {
     jump.append(room.icon("shelf"),element("span","我的书架"));
     jump.hidden=true;
     $("profileMenu").before(jump);
-    jump.onclick=()=>{
-      if(busy || jump.hidden)return;
+    jump.onclick=()=>action(async()=>{
+      if(collection!=="shelf" || $("collection").hidden)return;
+      await shelfPreview.complete();
       priorPick=library.find(b=>b.id===$("lastReading").dataset.book);
       searchingShelf="browse";
       $("search").value="";
@@ -631,16 +632,17 @@ const familySearch = (() => {
       title.tabIndex=-1;
       title.focus({preventScroll:true});
       window.scrollTo(0,0);
-    };
+    });
     $("findOnShelf").onclick=()=>{
       if(busy)return;
       if(!$("bookFind").hidden){$("search").focus();return;}
       const term=$("familyQuery").value;
       action(async()=>{
+        if($("familyResults").hidden)await shelfPreview.complete();
         priorPick=library.find(b=>b.id===$("lastReading").dataset.book);
         searchingShelf="search";
         $("search").value=term;
-        if(!$("familyResults").hidden)await loadCollection("shelf");
+        if(!$("familyResults").hidden)await loadCollection("shelf",{full:true});
         else drawBooks();
         window.scrollTo(0,0);
         $("search").focus();

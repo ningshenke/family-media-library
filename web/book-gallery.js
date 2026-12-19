@@ -26,6 +26,8 @@ const bookGallery=(()=>{
     expanded=false;
     anchor=shelfSpot=null;
     preview=null;
+    batchIndex=0;batchScope="";
+    for(const id of ["volumesTop","volumesBottom"]){$(id).hidden=true;$(id).replaceChildren();}
     $("shelfFoot").hidden=true;
     $("shelfPage").replaceChildren();
     $("shelfPage").removeAttribute("aria-label");
@@ -69,7 +71,25 @@ const bookGallery=(()=>{
     $("shelfNext").onclick=()=>turnShelf(1);
     room.swipe($("books"),turnShelf,()=>$("books").classList.contains("pagedShelf") &&
       !$("collection").hidden && !$("bookPanel").open && !busy);
+    $("shelfOptions").querySelector("summary").addEventListener("click",e=>{
+      const menu=$("shelfOptions");
+      if(menu.open || !shelfPreview.partial())return;
+      e.preventDefault();
+      action(async()=>{
+        await shelfPreview.complete();
+        menu.open=true;
+      });
+    });
     $("expandShelf").onclick=()=>{
+      if(!expanded && preview && shelfPreview.total(preview.works)>batchSize){
+        $("jumpShelf").click();
+        return;
+      }
+      return action(toggleExpanded);
+    };
+    async function toggleExpanded(){
+      if(!expanded)await shelfPreview.complete();
+      if(!preview)return;
       expanded=!expanded;
       layoutShelf(true);
       if(!expanded){
@@ -80,7 +100,7 @@ const bookGallery=(()=>{
         target?.querySelector("button")?.focus({preventScroll:true});
         target?.scrollIntoView({block:"nearest"});
       }
-    };
+    }
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
     $("closeBookPanel").onclick=close;
     $("refineBooks").onclick=refine;
@@ -569,7 +589,8 @@ const bookGallery=(()=>{
     // volume is then a better anchor than the old (now shifted) page index.
     const items=expanded ? preview.works : preview.items;
     const i=items.indexOf(work);
-    const near=[work,items[i+1],items[i-1]].filter(Boolean).map(w=>w.book.id);
+    const near=[work,...items.slice(i+1,i+2),...items.slice(Math.max(0,i-1),i)]
+      .filter(w=>w.book).map(w=>w.book.id);
     return {view:"home",near,top:card.getBoundingClientRect().top,y:scrollY};
   }
   function restorePreview(spot){
@@ -639,7 +660,15 @@ const bookGallery=(()=>{
     const {limit,items}=preview;
     const pages=Math.ceil(items.length/limit);
     const page=(Math.floor(preview.start/limit)+direction+pages)%pages;
-    anchor=items[page*limit].book.id;
+    const seek=page*limit;
+    const target=items.slice(seek,seek+limit);
+    const missing=target.find(Number.isInteger);
+    if(missing!=null){
+      // Replace the current batch only after the request succeeds. A failed
+      // turn leaves the current row mounted and a retry uses the same offset.
+      return action(()=>loadCollection("shelf",{focus:missing,seek}));
+    }
+    anchor=target[0].book.id;
     layoutShelf(true);
   }
   function layoutShelf(force=false) {
@@ -671,22 +700,47 @@ const bookGallery=(()=>{
       preview.simple=simple;
       preview.lead=lead;
       preview.others=keys;
-      preview.items=(simple || wide) && lead && last && !last.solo ? preview.works.filter(w=>
-        w.group ? w.group!==last.group || !last.issue : w.book.id!==last.id) : preview.works;
-      if(keys.size && preview.items!==preview.works){
+      const ordered=shelfPreview.merge(preview.works);
+      const apart=(simple || wide) && lead && last && !last.solo;
+      let rows=apart ? ordered.filter(w=>!w.book || (w.group ?
+        w.group!==last.group || !last.issue : w.book.id!==last.id)) : ordered;
+      if(keys.size && apart){
         const fresh=[],alsoReading=[];
-        for(const work of preview.items)
-          (keys.has(work.group || work.book.id) ? alsoReading : fresh).push(work);
-        preview.items=fresh.concat(alsoReading);
+        for(const work of rows)
+          (work.book && keys.has(work.group || work.book.id) ? alsoReading : fresh).push(work);
+        rows=fresh.concat(alsoReading);
       }
+      preview.items=shelfPreview.index(rows);
     }
     const works=preview.items;
     preview.limit=size;
-    const at=anchor ? works.findIndex(w=>w.group ? w.subset.some(c=>c.book.id===anchor) : w.book.id===anchor) : 0;
+    const seek=preview.seek;
+    delete preview.seek;
+    const at=seek!=null ? Math.min(seek,works.length-1) :
+      anchor ? works.findIndex(w=>w.group ? w.subset.some(c=>c.book.id===anchor) : w.book.id===anchor) : 0;
     if(at<0)anchor=null;
-    const page=Math.floor(Math.max(at,0)/size),pages=Math.ceil(works.length/size);
+    let page=Math.floor(Math.max(at,0)/size);
+    const pages=Math.ceil(works.length/size);
+    let visible=expanded ? preview.works : works.slice(page*size,(page+1)*size);
+    if(visible.some(Number.isInteger)){
+      // A rotation or a change to the lead card may straddle a batch boundary.
+      // Keep a real row visible while fetching the missing neighbors.
+      const focus=visible.find(Number.isInteger), current=preview;
+      if(!preview.repair && seek==null){
+        preview.repair=true;
+        const repair=()=>{
+          if(preview!==current || $("collection").hidden || !shelfPreview.partial())return;
+          if(busy)return setTimeout(repair,60);
+          action(()=>loadCollection("shelf",{focus,seek:at})).finally(()=>current.repair=false);
+        };
+        setTimeout(repair,0);
+        if(nodes.size)return;
+      }
+      page=0;
+      visible=works.slice(0,size);
+      anchor=null;
+    }else if(seek!=null)anchor=visible[0]?.book.id || null;
     preview.start=page*size;
-    const visible=expanded ? preview.works : works.slice(preview.start,preview.start+size);
     const shown=new Set(visible);
     // Visiting more rows must not gradually mount the entire library. Reuse
     // overlapping cards on rotation and release thumbnails that left the row.
@@ -724,11 +778,56 @@ const bookGallery=(()=>{
     $("shelfNext").setAttribute("aria-label","书架下一"+unit);
     $("shelfPage").setAttribute("aria-label","书架第 "+(page+1)+" "+unit+"，共 "+pages+" "+unit);
     toggle.setAttribute("aria-expanded",String(expanded));
-    toggle.replaceChildren(element("span",expanded?"收起书架":"展开全部 "+preview.works.length+" 部"),
+    const total=shelfPreview.total(preview.works);
+    toggle.replaceChildren(element("span",expanded?"收起书架":(total>batchSize?"查看书架 ":"展开全部 ")+total+" 部"),
       room.icon(expanded?"up":"down"));
   }
 
-  function draw(grid,works,last) {
+  // Only mount a page of tiles even when sorting, filtering or selecting
+  // across the entire collection. Returning from a reader uses the work ID.
+  const batchSize=72;
+  let batchIndex=0,batchScope="";
+  function pageVolumes(works){
+    const top=$("volumesTop"),bottom=$("volumesBottom");
+    top.replaceChildren();bottom.replaceChildren();
+    top.hidden=bottom.hidden=true;
+    if(preview)return [];
+    const scope=JSON.stringify([collection,$("search").value,shelfSelection.active,
+      collection==="library" ? [filters,$("libraryOrder").value] : [personalShelf.status(),
+        ...["shelfAuthor","shelfKind","shelfGroup","shelfSort","shelfOrder"].map(id=>$(id).value)]]);
+    if(scope!==batchScope){batchIndex=0;batchScope=scope;}
+    const pages=Math.ceil(works.length/batchSize);
+    if(pages<=1){batchIndex=0;return works;}
+    if(shelfSpot?.view===collection && shelfSpot.key){
+      const at=works.findIndex(w=>(w.group?"series/"+w.group.folder:"book/"+w.book.id)===shelfSpot.key);
+      if(at>=0)batchIndex=Math.floor(at/batchSize);
+    }
+    batchIndex=Math.min(batchIndex,pages-1);
+    top.tabIndex=-1;
+    top.setAttribute("aria-label","书目翻页，第 "+(batchIndex+1)+" 页，共 "+pages+" 页");
+    function go(next){
+      if(busy || !Number.isInteger(next) || next<0 || next>=pages || next===batchIndex)return;
+      batchIndex=next;
+      drawBooks(library.find(b=>b.id===$("lastReading").dataset.book));
+      top.scrollIntoView({block:"start"});
+      top.focus({preventScroll:true});
+    }
+    for(const bar of [top,bottom]){
+      const prev=element("button","上一页","quiet"),next=element("button","下一页","quiet");
+      prev.disabled=batchIndex===0;next.disabled=batchIndex===pages-1;
+      prev.onclick=()=>go(batchIndex-1);next.onclick=()=>go(batchIndex+1);
+      const jump=element("form",""),field=element("input","");
+      field.type="number";field.min=1;field.max=pages;field.value=batchIndex+1;
+      field.inputMode="numeric";field.required=true;
+      field.setAttribute("aria-label","书目页码");
+      jump.append(field,element("span","/ "+pages),element("button","跳转","quiet"));
+      jump.onsubmit=e=>{e.preventDefault();go(field.valueAsNumber-1);};
+      bar.append(prev,jump,next);bar.hidden=false;
+    }
+    return works.slice(batchIndex*batchSize,(batchIndex+1)*batchSize);
+  }
+
+  function draw(grid,works,last,seek) {
     close();
     visibility();
     const shelf=collection==="shelf";
@@ -750,20 +849,20 @@ const bookGallery=(()=>{
       names.compare(author(a),author(b)) || byTitle(a,b));
     else works.sort((a,b)=>(b.book.shelf?.lastReadAt??0)-(a.book.shelf?.lastReadAt??0) || byTitle(a,b));
     $("libraryCount").textContent=works.length+" 部";
-    $("shelfCount").textContent=works.length+" 部";
+    $("shelfCount").textContent=shelfPreview.total(works)+" 部";
     const gallery=shelf && !shelfSelection.active && !compactView();
     grid.classList.toggle("shelfGallery",gallery);
-    preview=gallery && !$("home").hidden && works.length>1 ? {works,last,nodes:new Map(),start:0} : null;
+    if(shelfPreview.total(works)>batchSize)expanded=false;
+    preview=gallery && !$("home").hidden && works.length>1 ? {works,last,nodes:new Map(),start:0,seek} : null;
     grid.classList.remove("pagedShelf");
     $("shelfFoot").hidden=$("expandShelf").hidden=$("shelfPages").hidden=true;
     $("libraryOrder").parentElement.title=$("libraryOrder").selectedOptions[0].text;
     $("bookDensity").title=$("bookDensity").getAttribute("aria-label");
-    shelfSelection.prepare();
+    shelfSelection.prepare(works);
     const counts=new Map();
     for (const work of works) counts.set(work.title,(counts.get(work.title)||0)+1);
-    for (const work of works) {
-      work.duplicate=work.group && counts.get(work.title)>1;
-      if(preview)continue;
+    for(const work of works)work.duplicate=work.group && counts.get(work.title)>1;
+    for (const work of pageVolumes(works)) {
       const current=last && (work.group ? last.group===work.group : last.id===work.book.id);
       const solo=!shelf && works.length===1 && work.group && work.subset.some(c=>c.number!=null);
       // On the reading tab the shortcut should open the current chapter,
@@ -1149,7 +1248,8 @@ const bookGallery=(()=>{
     return selected ? found.filter(w=>w.kind===selected) : found;
   }
   return {draw,works,noResults,init,reset,close,visibility,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
-    fold(){expanded=false;anchor=shelfSpot=null;}};
+    expanded:()=>expanded,
+    fold(){expanded=false;anchor=shelfSpot=null;batchIndex=0;shelfPreview.first();}};
 })();
 
 // Selection belongs to this account and collection. Filters only change
@@ -1234,7 +1334,7 @@ const shelfSelection=(()=>{
       if (!$("chosenBooks").open) $("chosenBooks").replaceChildren();
     };
     smallLibrary.addEventListener("change",()=>placeActions(collection==="shelf"));
-    $("pickStart").onclick=()=>action(()=>begin());
+    $("pickStart").onclick=()=>action(async()=>{await shelfPreview.complete();begin();});
     $("pickMore").onclick=()=>action(browse);
     $("pickCancel").onclick=()=>action(cancel);
     $("pickAll").onclick=()=>action(()=>change(visible,![...visible].every(id=>chosen.has(id))));
@@ -1337,17 +1437,20 @@ const shelfSelection=(()=>{
     }
   }
 
-  function card(w,cover,actions) {
+  function selectable(w){
     const add=collection==="library";
     const chapters=w.group ? w.subset.filter(c=>add ? !c.book.onShelf : c.book.onShelf) : null;
     const ids=chapters ? [...new Set(chapters.map(c=>c.book.id))] :
       (add && w.book.onShelf ? [] : [w.book.id]);
+    return {ids,chapters};
+  }
+  function card(w,cover,actions) {
+    const {ids,chapters}=selectable(w);
     const choose=button("",()=>change(ids,!ids.every(id=>chosen.has(id))),"pickTile");
     choose.disabled=!ids.length;
     choose.setAttribute("aria-label",w.title+(ids.length?"，选择 "+ids.length+" 项":"，已在架"));
     choose.append(room.icon("check"),element("span",""));
     tiles.set(choose,ids);
-    for (const id of ids) visible.add(id);
     actions.append(choose);
     if (chapters?.length>1) {
       const pick=button("分话",()=>issues(w.title,chapters,w.recent),"pickSome");
@@ -1544,5 +1647,8 @@ const shelfSelection=(()=>{
       b.setAttribute("aria-pressed",String(chosen.has(b.dataset.choose)));
   }
   return {init,reset,browse,issues,controls,card,update,toggle,markIssues,
-    prepare(){tiles.clear();visible.clear();},get active(){return active;}};
+    prepare(works){
+      tiles.clear();visible.clear();
+      if(active)for(const w of works)for(const id of selectable(w).ids)visible.add(id);
+    },get active(){return active;}};
 })();

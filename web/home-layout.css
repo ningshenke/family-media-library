@@ -612,6 +612,17 @@ body:has(#homeEditor[open]) { overflow:hidden; }
   #collection.simpleHome #homeResume:not(.mediaFirst) #lastReading .bookFoot .homeAdd { margin-left:auto; }
 }
 
+/* Keep both preview rows clear of the phone navigation. Leave room for
+   the title and the whole touch target underneath each jacket. */
+@media(max-width:540px) and (min-height:560px) {
+  #collection.simpleHome.previewShelf #books.shelfGallery .galleryTile .jacket {
+    max-height:max(100px,15dvh);
+  }
+  #collection.simpleHome.previewShelf:has(#homeReading > #otherReading:not([hidden])) #books.shelfGallery .galleryTile .jacket {
+    max-height:max(96px,13dvh);
+  }
+}
+
 /* When the collection already has a category picker, put the two
    reading arrows next to the title instead of adding another toolbar. */
 @supports selector(&) {
