@@ -9,6 +9,7 @@ function clearReadingTools() {
 
 function checkBookmarkQuote(text, target) {
   if (!target?.quote) return;
+  target=target.parts?.[0] || target;
   const actual = Array.from(text)
     .slice(target.offset, target.offset + Array.from(target.quote).length)
     .join("");
@@ -32,7 +33,8 @@ function renderPassage(result, offset, target, scroll = true) {
   } else if (target?.viewRange) {
     ({start,end} = target.viewRange);
   } else {
-    end = projection.view(offset+(target?.quote ? Array.from(target.quote).length : Number(offset>0)),true);
+    const quote=target?.parts?.[0]?.quote ?? target?.quote;
+    end = projection.view(offset+(quote ? Array.from(quote).length : Number(offset>0)),true);
     start = projection.view(offset);
   }
   if (end > start) {

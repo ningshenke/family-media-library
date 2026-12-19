@@ -195,7 +195,8 @@ async function openDownloadedEdition(at) {
             if (!pages.has(n.page))
               pages.set(n.page, Array.from(await text(n.page)));
             const chars = pages.get(n.page);
-            if (chars.slice(n.offset, n.endOffset).join("") !== n.quote)
+            const part=notePart(n,n.page);
+            if (!part || chars.slice(part.offset, part.endOffset).join("") !== part.quote)
               continue;
             result.push({
               ...n,

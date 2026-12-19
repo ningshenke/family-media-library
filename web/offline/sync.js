@@ -247,6 +247,7 @@ async function pushNote(draft, items) {
         page: draft.page,
         offset: draft.offset,
         endOffset: draft.endOffset,
+        parts: draft.parts,
         quote: draft.quote,
       });
   await finishNote(draft, {

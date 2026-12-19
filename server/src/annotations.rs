@@ -52,9 +52,69 @@ impl Style {
     }
 }
 
+// One logical annotation keeps one revision and one quote. end_offset is
+// exclusive, counted from the start of the first storage page. Page breaks
+// add no characters. Reconstruct the fragments from the current original,
+// never from a client's cached or corrected rendering.
+const FOLLOWING: u32 = 12;
+
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Part {
+    page: u32,
+    offset: u32,
+    end_offset: u32,
+    quote: String,
+}
+
+pub(crate) fn verified_parts(
+    db: &Connection,
+    book: &str,
+    page: u32,
+    mut offset: u32,
+    mut quote: &str,
+) -> rusqlite::Result<Option<Vec<Part>>> {
+    let mut stmt = db.prepare_cached(
+        "SELECT number, body FROM pages WHERE book=? AND number BETWEEN ? AND ? ORDER BY number",
+    )?;
+    let mut rows = stmt.query(params![book, page, page.saturating_add(FOLLOWING)])?;
+    let mut parts = Vec::new();
+    while let Some(row) = rows.next()? {
+        let number: u32 = row.get(0)?;
+        if number != page + parts.len() as u32 {
+            break;
+        }
+        let body: String = row.get(1)?;
+        let Some((byte, _)) = body.char_indices().nth(offset as usize) else {
+            break;
+        };
+        let tail = &body[byte..];
+        let (part, rest) = if let Some(rest) = quote.strip_prefix(tail) {
+            (tail, rest)
+        } else if tail.starts_with(quote) {
+            (quote, "")
+        } else {
+            break;
+        };
+        parts.push(Part {
+            page: number,
+            offset,
+            end_offset: offset + part.chars().count() as u32,
+            quote: part.to_owned(),
+        });
+        if rest.is_empty() {
+            return Ok(Some(parts));
+        }
+        quote = rest;
+        offset = 0;
+    }
+    Ok(None)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct New {
+    parts: Option<Vec<Part>>,
     page: u32,
     offset: u32,
     end_offset: u32,
@@ -78,7 +138,7 @@ pub async fn create(
         || entry.quote.chars().count() != count as usize
         || entry.quote.contains('\0')
     {
-        return Err(Error::bad("选区应包含本页 1 到 4096 字"));
+        return Err(Error::bad("选区应包含 1 到 4096 字"));
     }
     let tags = entry.style.checked_tags()?;
     store.work(move |db| {
@@ -86,7 +146,12 @@ pub async fn create(
         let uid = user(&tx,&key)?.id;
         available(&tx, uid, &book)?;
         let body = Locator{page:entry.page,offset:entry.offset}.checked_body(&tx,&book)?;
-        if !body.chars().skip(entry.offset as usize).take(count as usize).eq(entry.quote.chars()) {
+        let matched = match &entry.parts {
+            Some(parts) => (2..=FOLLOWING as usize + 1).contains(&parts.len())
+                && verified_parts(&tx, &book, entry.page, entry.offset, &entry.quote)?.as_ref() == Some(parts),
+            None => body.chars().skip(entry.offset as usize).take(count as usize).eq(entry.quote.chars()),
+        };
+        if !matched {
             return Err(Error::conflict("此处正文已变化，请重新选中原文"));
         }
         let inserted = tx.execute(
@@ -119,6 +184,8 @@ pub struct Filter {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Annotation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parts: Option<Vec<Part>>,
     display_page: Option<u32>,
     id: i64,
     book: String,
@@ -146,11 +213,15 @@ fn list_rows(db: &Connection, uid: i64, filter: &Filter, limit: i64) -> Result<V
     let mut stmt = db.prepare(&format!(
         "{} SELECT a.id,a.book,b.title,a.page,a.offset,a.end_offset,a.quote,a.color,a.note,a.tags,a.revision,a.created_at,a.updated_at,
          CASE WHEN NOT EXISTS(SELECT 1 FROM book_access WHERE book=a.book AND owner IN(0,?1)) THEN 'unavailable'
+              WHEN a.end_offset>length(p.body) THEN 'spanning'
               WHEN substr(p.body,a.offset+1,a.end_offset-a.offset)=a.quote THEN 'matched' ELSE 'changed' END,
          CASE WHEN ?7 IS NOT NULL THEN substr(p.body,1,a.offset) END,
          (SELECT j.key FROM epub_layouts e,json_each(e.page_order) j WHERE e.book=a.book AND j.value=a.page)
          FROM annotations a JOIN catalog b ON b.id=a.book LEFT JOIN pages p ON p.book=a.book AND p.number=a.page
-         WHERE a.user_id=?1 AND (?2 IS NULL OR a.book=?2) AND (?3 IS NULL OR a.page=?3)
+         WHERE a.user_id=?1 AND (?2 IS NULL OR a.book=?2) AND (?3 IS NULL OR a.page=?3 OR
+            (a.page BETWEEN ?3-{FOLLOWING} AND ?3-1 AND a.end_offset>length(p.body)
+             AND EXISTS(SELECT 1 FROM book_access WHERE book=a.book AND owner IN(0,?1))
+             AND a.end_offset>(SELECT sum(length(body)) FROM pages WHERE book=a.book AND number>=a.page AND number<?3)))
          AND (?4='' OR instr(lower(b.title),lower(?4)) OR instr(lower(a.note),lower(?4)) OR instr(lower(a.quote),lower(?4))
               OR EXISTS(SELECT 1 FROM json_each(a.tags) WHERE instr(lower(value),lower(?4))))
          AND (?7 IS NULL OR a.page>=?7) AND (?8 IS NULL OR a.page<=?8)
@@ -176,6 +247,7 @@ fn list_rows(db: &Connection, uid: i64, filter: &Filter, limit: i64) -> Result<V
                 )
             })?;
             Ok(Annotation {
+                parts: None,
                 display_page: r.get(15)?,
                 id: r.get(0)?,
                 book: r.get(1)?,
@@ -197,7 +269,19 @@ fn list_rows(db: &Connection, uid: i64, filter: &Filter, limit: i64) -> Result<V
             })
         },
     )?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    let mut items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    for item in &mut items {
+        if item.anchor == "spanning" {
+            item.parts = verified_parts(db, &item.book, item.page, item.offset, &item.quote)?;
+            item.anchor = if item.parts.is_some() {
+                "matched"
+            } else {
+                "changed"
+            }
+            .into();
+        }
+    }
+    Ok(items)
 }
 
 pub async fn list(

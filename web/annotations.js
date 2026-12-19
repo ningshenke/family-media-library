@@ -38,7 +38,7 @@ function onlineMark(item,text) {
 
 function paintNotes(article) {
   paintTextNotes(article,reading.text,reading.projection,
-    reading.annotations.filter(item=>item.anchor==="matched"),onlineMark);
+    reading.annotations.filter(item=>item.anchor==="matched"),onlineMark,reading.page);
 }
 
 function noteRow(item) {
@@ -58,7 +58,7 @@ function noteRow(item) {
     button("删除", async () => {
       if (!window.confirm("删除这条笔记和高亮？")) return;
       await api("/me/annotations/" + item.id + "?revision=" + item.revision, "DELETE");
-      await refreshNotes();
+      await refreshNotes(item);
       notice("笔记已删除。");
     }, "quiet"));
   row.append(open,actions);
@@ -71,12 +71,14 @@ function showPageNotes() {
   if (!list.childElementCount) list.textContent = "还没有笔记。选中一段正文即可添加。";
 }
 
-async function refreshNotes(changedPage) {
+async function refreshNotes(item) {
   if (editionView) await paintEditionNotes(editionView);
   if (!reading) return refreshNotebook();
+  return refreshNotePages(item,reading.page,refreshCurrentNotes);
+}
+
+async function refreshCurrentNotes() {
   const state = reading, page = state.page;
-  if(changedPage!=null && changedPage!==page && bookNavigator.previewPage(changedPage))
-    return bookNavigator.refreshPreview(changedPage);
   const entries = await pageAnnotations(state.book.id,page);
   if (state !== reading || page !== state.page) return;
   state.annotations = entries;
@@ -151,11 +153,11 @@ async function markSelection(item,highlight){
   try{
     await api("/books/"+state.book.id+"/annotations","POST",{...item,note:"",color:"amber",tags:[]});
   }catch(e){
-    if(e.status===409 && state===reading)await refreshNotes(item.page);
+    if(e.status===409 && state===reading)await refreshNotes(item);
     throw e;
   }
   if(state!==reading)return;
-  await refreshNotes(item.page);
+  await refreshNotes(item);
   notice("已高亮，点标记可写批注。");
 }
 
@@ -166,14 +168,14 @@ async function saveNote() {
   try {
     if (item.id) await api("/me/annotations/" + item.id, "PUT", {...style,revision:item.revision});
     else await api("/books/" + item.book + "/annotations", "POST", {
-      ...style,page:item.page,offset:item.offset,endOffset:item.endOffset,quote:item.quote});
+      ...style,page:item.page,offset:item.offset,endOffset:item.endOffset,quote:item.quote,parts:item.parts});
   } catch (e) {
     $("noteError").textContent = e.message;
-    if (e.status === 409 || e.status === 404) await refreshNotes(item.page);
+    if (e.status === 409 || e.status === 404) await refreshNotes(item);
     return;
   }
   $("noteEditor").close();
-  await refreshNotes(item.page);
+  await refreshNotes(item);
   notice("笔记已保存。");
 }
 

@@ -344,8 +344,16 @@ const textTools=(()=>{
     selections.style.maxWidth=Math.max(1,width-12)+"px";
     const h=selections.offsetHeight,w=selections.offsetWidth;
     const x=anchor.left+(anchor.width-w)/2;
-    // Leave room for native selection handles and the system copy menu.
-    const below=anchor.bottom+26,above=anchor.top-18-h;
+    // A touch selection near the top moves the system copy toolbar below
+    // the end handle. Elsewhere it sits immediately above the first line.
+    // Leave room for both rows, including when zoomed into the page.
+    const touch=navigator.maxTouchPoints>0 || matchMedia("(pointer:coarse)").matches;
+    const scale=view?.scale || 1;
+    const toolbar=touch ? 72/scale : 0;
+    const handle=touch ? 30/scale : 26;
+    const topGap=anchor.top-top;
+    const below=anchor.bottom+handle+(topGap<toolbar ? toolbar : 0);
+    const above=anchor.top-Math.max(18,toolbar)-h;
     const y=below+h<=bottom-6 ? below : above>=top+6 ? above :
       (anchor.top-top>bottom-anchor.bottom ? top+6 : bottom-h-6);
     selections.style.left=Math.max(left+6,Math.min(x,left+width-w-6))+"px";

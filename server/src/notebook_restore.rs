@@ -173,7 +173,16 @@ impl<'a> Record<'a> {
 
     fn matches_page(&self, db: &Connection) -> Result<bool> {
         let (at, len) = match &self.content {
-            Content::Note { anchor, end, .. } => (anchor, end - anchor.offset),
+            Content::Note { anchor, .. } => {
+                return Ok(crate::annotations::verified_parts(
+                    db,
+                    self.book,
+                    anchor.page,
+                    anchor.offset,
+                    &anchor.quote,
+                )?
+                .is_some());
+            }
             Content::Bookmark(anchor) => (anchor, 40),
             Content::Review(_) => return Ok(true),
         };

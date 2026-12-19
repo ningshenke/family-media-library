@@ -136,7 +136,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     const inText=node=>article.contains(node) || after.preview.contains(node);
     if(inText(range.startContainer) && inText(range.endContainer) &&
        (after.preview.contains(range.startContainer) || after.preview.contains(range.endContainer)))
-      return {crossPage:true};
+      return joinedSelection(range,[{block:article,page:source.page,raw:source.raw},...after.item.parts]);
     return null;
   }
 
@@ -151,7 +151,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     const {block,raw,projection,notes}=part;
     if(!notes.length && !block.querySelector("[data-reading-note]"))return;
     block.textContent=projection.text;
-    paintTextNotes(block,raw,projection,notes,textTools.noteMarker);
+    paintTextNotes(block,raw,projection,notes,textTools.noteMarker,part.page);
     markBookParagraphs(block,false);
     layout();
   }

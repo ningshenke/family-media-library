@@ -14,6 +14,8 @@ from windows_chapter_opening import sample
 
 
 def exercise(root, args):
+    if args.spanning:
+        args.continuation = True
     adb = install_emulator_apk(args)
 
     def tap(text):
@@ -41,12 +43,32 @@ def exercise(root, args):
         x, y = str(int(size[0]) // 4), str(int(size[1]) // 4)
         adb("shell", "input", "swipe", x, y, x, y, "750")
         wait_for(lambda: visible("高亮"), "Android long press selection")
+        if args.spanning:
+            # API 35 phone profile, default WebView font and 440 dpi. Drag
+            # the left handle of "002" up to the last word of the title.
+            assert size == ("1080", "2340") and "440" in adb("shell", "wm", "density")
+            adb("shell", "input", "swipe", "179", "672", "275", "246", "1010")
+            def clear_toolbar():
+                for control in controls(adb):
+                    if control.get("text") == "高亮":
+                        top = int(re.findall(r"\d+", control.get("bounds"))[1])
+                        return top > 850
+                return False
+            wait_for(clear_toolbar, "reader controls below system copy/share menu")
         tap("高亮")
         endpoint = "/me/annotations?book=" + path.split("/")[-1]
         note, = wait_for(lambda: client.call(endpoint)["items"], "saved Android highlight")
         expected = 1 if args.continuation else 0
         raw = client.call(path + "/pages/" + str(expected))["text"]
-        assert note["page"] == expected and note["quote"] == raw[note["offset"]:note["endOffset"]]
+        if args.spanning:
+            heading = client.call(path + "/pages/0")["text"]
+            first, second = note["parts"]
+            assert first["page"] == 0 and first["offset"] == 4 and first["quote"] == heading[4:]
+            assert second["page"] == 1 and second["offset"] == 0 and second["quote"] == raw[:second["endOffset"]]
+            assert note["quote"] == first["quote"] + second["quote"] and note["quote"].endswith("第002")
+            print("PASS drag across storage pages with native copy menu and no divider in original quote")
+        else:
+            assert note["page"] == expected and note["quote"] == raw[note["offset"]:note["endOffset"]]
         assert note["color"] == "amber" and note["quote"].strip() and not note["note"]
         assert not visible("工具")
         print("PASS signed WebView long press in focus mode and matching server highlight", flush=True)
@@ -71,5 +93,6 @@ if __name__ == "__main__":
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--continuation", action="store_true")
+    parser.add_argument("--spanning", action="store_true")
     with tempfile.TemporaryDirectory() as temp:
         exercise(Path(temp), parser.parse_args())

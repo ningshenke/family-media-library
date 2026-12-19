@@ -168,6 +168,7 @@ function noteFromServer(owner, id, item) {
     page: item.page,
     offset: item.offset,
     endOffset: item.endOffset,
+    parts: item.parts,
     quote: item.quote,
     color: item.color,
     note: item.note,

@@ -30,6 +30,24 @@ async page=>{
     check(await $("#selectionActions").evaluate(m=>m.getBoundingClientRect().bottom<=innerHeight &&
       m.scrollWidth<=m.clientWidth+1),"selection menu clipped");
   }
+  // Use scalar offsets even on runs split into several marks by an earlier save.
+  async function span(first,start,last,end,backwards=false){
+    await page.evaluate(([first,start,last,end,backwards])=>{
+      const blocks=[document.getElementById("text"),...document.querySelectorAll("#flowText .screenPart")];
+      function point(index,offset){
+        const walker=document.createTreeWalker(blocks[index],NodeFilter.SHOW_TEXT);
+        while(walker.nextNode()){
+          const n=walker.currentNode,chars=Array.from(n.data);
+          if(offset<=chars.length)return [n,chars.slice(0,offset).join("").length];
+          offset-=chars.length;
+        }
+        throw Error("Missing selection point");
+      }
+      const a=point(first,start),b=point(last,end);
+      getSelection().setBaseAndExtent(...(backwards?b:a),...(backwards?a:b));
+    },[first,start,last,end,backwards]);
+    await $("#selectionNote").waitFor();
+  }
   await size(390,844);
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await press("#enter");
   await press("#lastReading .primary");await $("#flowText").waitFor();
@@ -68,25 +86,44 @@ async page=>{
   await press("#clearSelection");await $(ink).waitFor();
   await size(970,1100);
   await $("#flowText .screenPart").nth(2).waitFor();
-  await page.evaluate(()=>{
-    const parts=document.querySelectorAll("#flowText .screenPart");
-    const r=document.createRange();
-    r.setStart(parts[1].firstChild,0);r.setEnd(parts[2].firstChild,3);
-    getSelection().removeAllRanges();getSelection().addRange(r);
-  });
-  await $("#selectionBoundary").waitFor();
-  check(await $("#selectionNote").isHidden() && await $("#selectionPoint").isHidden(),"ambiguous anchor");
-  await press("#clearSelection");
+  const across="062春风渡口🌙000";
+  await span(1,496,3,3,true);
+  await press("#selectionHighlight");
+  const fragments=$("#flowText .screenPart").nth(2).locator("[data-reading-note]");
+  await fragments.waitFor();
+  check((await $(ink).allTextContents()).slice(1).join("")===across,"incomplete cross-page highlight");
+  await fragments.click();
+  check(await $("#noteQuote").textContent()===across,"tail did not edit whole highlight");
+  await $("#noteBody").fill("三页一条");
+  await press("#noteForm .primary");
+  await span(1,496,3,3);
+  await press("#selectionNote");
+  check(await $("#noteBody").inputValue()==="三页一条","range duplicated");
+  await press("#cancelNote");
   await size(390,844);await press("#toggleTools");await press("#downloadBook");await press("#download");
   const local=$("#books").getByRole("button",{name:"离线阅读",exact:true});
   await local.waitFor({timeout:15000});await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
   await page.context().setOffline(true);
   try{
     await page.reload();await local.click();await idle();
-    await $(ink).waitFor();
-    check(await $(ink).textContent()===quote,"previous highlight missing");
+    await $(ink).first().waitFor();
+    check(await $(ink).first().textContent()===quote,"previous highlight missing");
+    await span(0,4,1,3);
+    await press("#selectionNote");
+    check(await $("#quote").textContent()==="归途000","included control text in local quote");
+    await $("#note").fill("跨页摘记");await press("#noteForm .primary");
+    check(await $("#text [data-reading-note]").textContent()==="归途" &&
+      await $(ink).first().textContent()==="000","missing local fragment");
+    await $(ink).first().click();
+    check(await $("#note").inputValue()==="跨页摘记","wrong local note opened from tail");
+    await $("#note").fill("跨页离线编辑");await press("#noteForm .primary");
     await size(970,1100);
     await press("#openTypeset");await press("#switchFocus");
+    await fragments.waitFor();
+    check(await fragments.textContent()==="000","missing downloaded tail");
+    await fragments.click();
+    check(await $("#note").inputValue()==="三页一条","lost downloaded note");
+    await $("#note").fill("三页同步");await press("#noteForm .primary");
     const another="002春风渡口🌙";
     await pick(2,another);await press("#selectionPoint");
     await pick(2,another);await press("#selectionNote");

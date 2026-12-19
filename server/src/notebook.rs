@@ -136,6 +136,7 @@ fn entries(db: &Connection, uid: i64, f: &Filter, limit: i64) -> Result<Vec<Valu
     let mut stmt=db.prepare(&format!("{CATALOG} SELECT n.id,n.book,b.title,n.kind,n.page,n.offset,n.end_offset,n.quote,n.color,n.note,
         n.tags,n.revision,n.created_at,n.updated_at,p.heading,json_extract(b.fields,'$.author'),
         CASE WHEN NOT EXISTS(SELECT 1 FROM book_access WHERE book=n.book AND owner IN(0,?1)) THEN 'unavailable'
+             WHEN n.end_offset>length(p.body) THEN 'spanning'
              WHEN substr(p.body,n.offset+1,length(n.quote))=n.quote THEN 'matched' ELSE 'changed' END,
         (SELECT j.key FROM epub_layouts e,json_each(e.page_order) j WHERE e.book=n.book AND j.value=n.page)
         FROM notebook_entries n JOIN catalog b ON b.id=n.book LEFT JOIN pages p ON p.book=n.book AND p.number=n.page
@@ -147,11 +148,21 @@ fn entries(db: &Connection, uid: i64, f: &Filter, limit: i64) -> Result<Vec<Valu
         ORDER BY n.updated_at DESC,n.source DESC,n.id DESC LIMIT ?9"))?;
     let rows=stmt.query_map(params![uid,f.book,f.kind,f.tag,f.q.trim(),time,source,id,limit],|r|{
         let tags:Vec<String>=crate::metadata::decode(r.get(10)?)?;
-        Ok(json!({"id":r.get::<_,i64>(0)?,"book":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"kind":r.get::<_,String>(3)?,
+        let mut item=json!({"id":r.get::<_,i64>(0)?,"book":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"kind":r.get::<_,String>(3)?,
             "page":r.get::<_,i64>(4)?,"offset":r.get::<_,i64>(5)?,"endOffset":r.get::<_,Option<i64>>(6)?,"quote":r.get::<_,String>(7)?,
             "color":r.get::<_,Option<String>>(8)?,"note":r.get::<_,String>(9)?,"tags":tags,"revision":r.get::<_,Option<i64>>(11)?,
             "createdAt":r.get::<_,i64>(12)?,"updatedAt":r.get::<_,i64>(13)?,"chapter":r.get::<_,Option<String>>(14)?,
-            "author":r.get::<_,Option<String>>(15)?,"anchor":r.get::<_,String>(16)?,"displayPage":r.get::<_,Option<i64>>(17)?}))
+            "author":r.get::<_,Option<String>>(15)?,"anchor":r.get::<_,String>(16)?,"displayPage":r.get::<_,Option<i64>>(17)?});
+        if item["anchor"]=="spanning" {
+            let parts=crate::annotations::verified_parts(db, &r.get::<_,String>(1)?,r.get(4)?,r.get(5)?,&r.get::<_,String>(7)?)?;
+            if let Some(parts)=parts {
+                item["parts"]=json!(parts);
+                item["anchor"]=json!("matched");
+            } else {
+                item["anchor"]=json!("changed");
+            }
+        }
+        Ok(item)
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }

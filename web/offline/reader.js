@@ -518,8 +518,9 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
       localBookmarks.quoted(page.text,offset)!==target.bookmark.quote))
     throw Error("书签附近的正文已变化，请核对下载。");
   const note=target?.noteJump;
-  if(note && (note.page!==number || offset!==note.offset ||
-      Array.from(page.text).slice(offset,note.endOffset).join("")!==note.quote))
+  const startPart=note && notePart(note,number);
+  if(note && (note.page!==number || offset!==note.offset || !startPart ||
+      Array.from(page.text).slice(offset,startPart.endOffset).join("")!==startPart.quote))
     throw Error("原文已变化，无法定位这条笔记。");
   if(target?.pageFraction != null)offset=Math.round(Math.max(0,Array.from(page.text).length-1)*target.pageFraction);
   if(target?.flowAnchor){
@@ -558,7 +559,7 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
   if (chapter) $("toc").value = includesPage(current.plan,chapter.page) ?
     chapterValue(chapter.page,chapter.offset) : String(numberAt(current.plan,0));
   const excerpt=target?.entryNote && target?.bookmark?.quote;
-  await paintPage(offset,target?.resume,excerpt?{endOffset:offset+Array.from(excerpt).length}:note);
+  await paintPage(offset,target?.resume,excerpt?{endOffset:offset+Array.from(excerpt).length}:startPart);
   if(picture){
     $("text").hidden=$("write").parentElement.hidden=$("notes").hidden=true;
     comicReader.show(picture,number,current.title);
@@ -590,16 +591,17 @@ async function paintPage(offset = null, resume = false, noteJump) {
   const book = current,
     page = activePage;
   const notes = (await list("notes", owner, book.id)).filter(
-    (n) => n.page === page.number && n.dirty !== "delete",
+    (n) => notePart(n,page.number) && n.dirty !== "delete",
   );
   if (current !== book || activePage !== page) return;
   const projection = textProjection(page.text,book.corrections?.items,page.number);
   $("text").readerProjection = projection;
   const chars = Array.from(projection.text);
   const raw = Array.from(page.text);
-  const matched = notes.filter(
-    (n) => raw.slice(n.offset, n.endOffset).join("") === n.quote,
-  );
+  const matched = notes.filter(n=>{
+    const part=notePart(n,page.number);
+    return raw.slice(part.offset,part.endOffset).join("")===part.quote;
+  });
   const events = new Map();
   function point(n) {
     if (!events.has(n)) events.set(n, { add: [], remove: [] });
@@ -608,7 +610,8 @@ async function paintPage(offset = null, resume = false, noteJump) {
   point(0);
   point(chars.length);
   for (const n of matched) {
-    const from = projection.view(n.offset), to = projection.view(n.endOffset,true);
+    const part=notePart(n,page.number);
+    const from = projection.view(part.offset), to = projection.view(part.endOffset,true);
     if (to <= from) continue;
     point(from).add.push(n);
     point(to).remove.push(n);
@@ -665,7 +668,7 @@ async function paintPage(offset = null, resume = false, noteJump) {
       button("删除", async () => {
         if (!confirm("删除这条笔记？")) return;
         await saveLocalNote(owner, book.id, n, "delete");
-        await paintPage();
+        await repaintNote(n);
       }),
     );
     $("notes").append(el);
@@ -812,7 +815,7 @@ async function storeNote() {
     "save",
   );
   $("editor").close();
-  await repaintNote(editing.page);
+  await repaintNote(editing);
   if (editionView) await paintEditionNotes(editionView);
   tell("笔记已保存在本机。");
 }
@@ -1064,10 +1067,8 @@ $("pin").onclick = () =>
       tell("已记住 " + labelPos(selection));
     }
   });
-async function repaintNote(page){
-  if(activePage?.number!==page && bookNavigator.previewPage(page))
-    return bookNavigator.refreshPreview(page);
-  await paintPage();
+async function repaintNote(item){
+  await refreshNotePages(item,activePage?.number,()=>paintPage());
 }
 async function selectedNote(item,highlight=false){
   if(!item || !current || !activePage)return;
@@ -1083,7 +1084,7 @@ async function selectedNote(item,highlight=false){
   if(!highlight)return edit(draft);
   await saveLocalNote(owner,book.id,{...draft,note:"",tags:[],color:"amber"},"save");
   if(current!==book || activePage!==page || !sameLogin())return;
-  await repaintNote(item.page);
+  await repaintNote(item);
   tell("高亮已保存在本机，点标记可写批注。");
 }
 textTools.bindSelection({
@@ -1091,7 +1092,7 @@ textTools.bindSelection({
   highlight:item=>run(()=>selectedNote(item,true)),
   write:item=>run(()=>selectedNote(item)),
   bookmark:item=>run(()=>bookmarkSheet.save(item)),
-  notes:async page=>(await list("notes",owner,current.id)).filter(n=>n.page===page && n.dirty!=="delete"),
+  notes:async page=>(await list("notes",owner,current.id)).filter(n=>notePart(n,page) && n.dirty!=="delete"),
   marker(item,text){
     const mark=node("mark",text,item.color);
     textTools.linkNote(mark,()=>edit(item));
