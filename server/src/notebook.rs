@@ -14,7 +14,8 @@ use crate::{
     metadata::CATALOG,
 };
 
-const OWN_BOOK: &str = "EXISTS(SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1))
+pub(crate) const OWN_BOOK: &str =
+    "EXISTS(SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1))
     OR EXISTS(SELECT 1 FROM annotations WHERE user_id=?1 AND book=b.id)
     OR EXISTS(SELECT 1 FROM bookmarks WHERE user_id=?1 AND book=b.id)
     OR EXISTS(SELECT 1 FROM book_reviews WHERE user_id=?1 AND book=b.id AND body<>'')";
@@ -23,7 +24,7 @@ const OWN_BOOK: &str = "EXISTS(SELECT 1 FROM book_access WHERE book=b.id AND own
 // pagination, and include review-only books in precisely the same scope.
 // An explicit single-book download predates spaces. Sync must receive that
 // book's own records even after hiding, or a refresh can drop local notes.
-const SCOPE: &str = "(?2=-2 OR (
+pub(crate) const SCOPE: &str = "(?2=-2 OR (
     (?2=-1) = (b.id IN (SELECT item FROM organizer_omitted WHERE owner=?1 AND kind='books'))
     AND (?2<=0 OR b.id IN (SELECT item FROM organizer_members
         WHERE owner=?1 AND kind='books' AND group_id=?2))))";
@@ -38,14 +39,19 @@ pub async fn books(
         let tx=db.transaction()?;
         let uid=user(&tx,&key)?.id;
         let scope=f.scope(&tx,uid,false)?;
-        let mut stmt=tx.prepare(&format!("{CATALOG} SELECT b.id,b.title,coalesce(r.body<>'',0)
-            FROM catalog b LEFT JOIN book_reviews r ON r.user_id=?1 AND r.book=b.id
-            WHERE ({OWN_BOOK}) AND {SCOPE} ORDER BY b.title,b.id"))?;
-        let rows=stmt.query_map(params![uid,scope],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"hasReview":r.get::<_,bool>(2)?})))?;
-        let books=rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        if f.space.is_none() {
-            return Ok(Json(json!(books)));
-        }
+        let mut data=if let Some(page)=f.pick {
+            crate::title_picker::page(&tx,uid,Some(scope),page,&f.q,&f.book)?
+        } else {
+            let mut stmt=tx.prepare(&format!("{CATALOG} SELECT b.id,b.title,coalesce(r.body<>'',0)
+                FROM catalog b LEFT JOIN book_reviews r ON r.user_id=?1 AND r.book=b.id
+                WHERE ({OWN_BOOK}) AND {SCOPE} ORDER BY b.title,b.id"))?;
+            let rows=stmt.query_map(params![uid,scope],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"hasReview":r.get::<_,bool>(2)?})))?;
+            let books=rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            if f.space.is_none() {
+                return Ok(Json(json!(books)));
+            }
+            json!({"books": books})
+        };
         let mut groups=tx.prepare("SELECT g.id,g.category,g.name FROM organizer_groups g
             WHERE g.owner=?1 AND g.hidden=0 AND EXISTS (
                 SELECT 1 FROM organizer_members m WHERE m.owner=?1 AND m.group_id=g.id
@@ -58,7 +64,10 @@ pub async fn books(
         let hidden=tx.query_row("SELECT EXISTS (SELECT 1 FROM organizer_omitted WHERE owner=? AND kind='books')",
             [uid],|r|r.get::<_,bool>(0))?;
         let (revision,_)=crate::file_organizer::settings(&tx,uid)?;
-        Ok(Json(json!({"books":books,"groups":choices,"hidden":hidden,"revision":revision})))
+        data["groups"]=json!(choices);
+        data["hidden"]=json!(hidden);
+        data["revision"]=json!(revision);
+        Ok(Json(data))
     }).await
 }
 
@@ -129,6 +138,7 @@ pub struct Filter {
     #[serde(default)]
     book: String,
     space: Option<String>,
+    pick: Option<u32>,
     revision: Option<String>,
     before: Option<String>,
     #[serde(rename = "syncReview")]

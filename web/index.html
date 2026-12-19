@@ -27,6 +27,7 @@
     <script src="/edition-text.js" defer></script>
     <script src="/edition.js" defer></script>
     <script src="/annotations.js" defer></script>
+    <script src="/offline/title-picker.js" defer></script>
     <script src="/offline/note-export.js" defer></script>
     <script src="/offline/note-list.js" defer></script>
     <script src="/notebook.js" defer></script>
@@ -580,7 +581,8 @@
           </div>
           <label class="noteSpace" hidden>文件分组<select id="noteSpace" aria-label="按文件标签或虚拟文件夹查找笔记"></select></label>
           <div id="noteFields" hidden>
-            <label>书籍<select id="noteBook"><option value="">全部书籍</option></select></label>
+            <label id="noteBookLabel">书籍<select id="noteBook"><option value="">全部书籍</option></select></label>
+            <button id="noteTitleOpen" type="button" aria-haspopup="dialog" hidden>选择书籍</button>
             <label>笔记标签<input id="noteTag" maxlength="32" placeholder="输入完整标签名"></label>
             <button>应用筛选</button>
           </div>

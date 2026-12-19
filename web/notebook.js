@@ -12,7 +12,34 @@ let noteFilter=emptyNoteFilter(), selectedReview=null;
 let noteOrigin="shelf", notePages=1, noteAnchor=null, nextNotes=null;
 const noteKey=item=>(item.kind==="bookmark"?"b":"n")+item.id;
 
+let noteTitles=null;
+function clearNoteTitles(){
+  titlePicker.reset();
+  noteTitles=null;
+  $("noteTitleOpen").hidden=true;
+  $("noteTitleOpen").textContent="";
+  $("noteBookLabel").hidden=false;
+}
+function pickNoteTitle(){
+  const initial=noteTitles,revision=noteRevision,scope=noteFilter,account=user,session=token;
+  if(!initial)return;
+  titlePicker.open({
+    title:"选择书籍",initial,active:scope.book,allowAll:true,
+    valid:()=>user===account && token===session && scope===noteFilter &&
+      noteTitles===initial && !$("noteLibrary").hidden,
+    load:(pick,q,signal)=>api("/me/notebook/books?"+new URLSearchParams({
+      space:scope.space,pick,q,revision
+    }),"GET",undefined,signal),
+    select:book=>action(()=>applyNoteScope({...scope,book:book?.id || "",
+      q:$("noteTerm").value.trim(),tag:$("noteTag").value.trim()})),
+    changed:()=>action(async()=>{
+      await openNoteLibrary();
+      notice("分组已变化，请重新选书。");
+    })
+  });
+}
 function resetNotebook(){
+  clearNoteTitles();
   noteFilter=emptyNoteFilter();
   noteOrigin="shelf";
   noteRevision=null;
@@ -26,9 +53,14 @@ function resetNotebook(){
 }
 function renderNoteScope(){
   noteView.scope();
+  if(noteTitles){
+    $("noteTitleOpen").textContent=noteFilter.book?$("noteBook").selectedOptions[0]?.textContent || "原书暂不可用":
+      "选择书籍 · 共 "+noteTitles.total+" 本";
+  }
   highlightView(noteFilter.kind==="bookmark"?"bookmarkLibrary":"noteLibrary");
 }
 async function openNoteLibrary(scope){
+  clearNoteTitles();
   const fresh=!!scope;
   if(fresh){
     if(document.body.dataset.panel!=="noteLibrary")noteOrigin=document.body.dataset.panel==="collection"?collection:"shelf";
@@ -54,9 +86,14 @@ async function openNoteLibrary(scope){
   $("noteFiles").inert=true;
   $("noteKind").inert=true;
   try{
-    const data=await api("/me/notebook/books?"+new URLSearchParams({space:noteFilter.space}));
+    const data=await api("/me/notebook/books?"+new URLSearchParams({space:noteFilter.space,pick:0,book:noteFilter.book}));
     if(user!==account || request!==libraryRequest || $("noteLibrary").hidden)return;
-    const books=Array.isArray(data)?data:data.books;
+    const books=Array.isArray(data)?data:data.selected?[...data.books,data.selected]:data.books;
+    if(data.total>data.pageSize){
+      noteTitles=data;
+      $("noteBookLabel").hidden=true;
+      $("noteTitleOpen").hidden=false;
+    }
     if(Array.isArray(data) && noteFilter.space)throw Error("当前服务不支持分组，请更新家庭库。");
     noteRevision=data.revision ?? null;
     noteView.spaces(data.groups,data.hidden);
@@ -186,6 +223,7 @@ async function refreshNotebook(restore=false,more=false){
     }
   }catch(error){
     if(current() && error.status===409){
+      clearNoteTitles();
       $("noteBook").replaceChildren();
       $("noteCriteria").replaceChildren();
       $("noteFiles").inert=true;
@@ -203,13 +241,16 @@ async function applyNoteScope(scope){
   if(scope.kind==="bookmark")noteFilter.tag="";
   noteAnchor=null;
   notePages=1;
-  if(changed)return openNoteLibrary(scope);
+  // A note in the first result batch can belong to a title on any page.
+  if(changed || scope.book && !Array.from($("noteBook").options).some(o=>o.value===scope.book))
+    return openNoteLibrary(scope);
   renderNoteScope();
   noteView.fields(false);
   if(scrollY>0)window.scrollTo(0,0);
   await refreshNotebook();
 }
 function initNotebook(){
+  $("noteTitleOpen").onclick=pickNoteTitle;
   noteView=createNotebookView({
     element,button,icon:room.icon,run:action,getScope:()=>noteFilter,applyNoteScope,keyOf:noteKey,
     locationOf:item=>positionLabel(item.page,item.offset,item.displayPage ?? item.page),

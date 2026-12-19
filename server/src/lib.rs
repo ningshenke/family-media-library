@@ -64,6 +64,7 @@ mod reading_status;
 mod search;
 mod speech;
 mod subtitle_text;
+mod title_picker;
 mod track_metadata;
 mod txt_layout;
 mod upload_directory;

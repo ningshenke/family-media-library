@@ -21,6 +21,7 @@ rand = "0.8"
 sha2 = "0.10"
 ring = "0.17"
 hex = "0.4"
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 encoding_rs = "0.8"
 roxmltree = "0.21"
 zip = { version = "6", default-features = false, features = ["deflate"] }

@@ -61,6 +61,7 @@
     <link rel="stylesheet" href="/offline/book-picker.css" />
     <script src="/offline/book-picker.js" defer></script>
     <link rel="stylesheet" href="/offline/notebook.css" />
+    <script src="/offline/title-picker.js" defer></script>
     <script src="/offline/note-export.js" defer></script>
     <script src="/offline/note-list.js" defer></script>
     <script src="/offline/reviews.js" defer></script>
@@ -347,6 +348,7 @@
             <div id="pickCover" aria-hidden="true"></div>
             <div class="pickIdentity">
               <select id="catalogBook" aria-label="书籍"></select>
+              <button type="button" id="chosenDownload" aria-haspopup="dialog" hidden></button>
               <div id="pickMeta"></div>
               <div id="pickPoint"></div>
             </div>

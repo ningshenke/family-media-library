@@ -121,6 +121,10 @@ pub struct ListOptions {
     recovery: Option<u8>,
     preview: Option<u32>,
     compact: Option<u8>,
+    pick: Option<u32>,
+    query: Option<String>,
+    selected: Option<String>,
+    revision: Option<String>,
 }
 
 // Keep the complete set of layout choices and series first. They must not
@@ -346,6 +350,21 @@ pub async fn list(
         .work(move |db| {
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
+            if options.view.as_deref() == Some("picker")
+                && let Some(page) = options.pick
+            {
+                let (revision, _) = crate::file_organizer::settings(&tx, uid)?;
+                if options.revision.is_some_and(|old| old != revision) {
+                    return Err(Error::conflict("文件分组已变化，请重新选书。"));
+                }
+                let mut data = crate::title_picker::page(
+                    &tx, uid, None, page,
+                    options.query.as_deref().unwrap_or_default(),
+                    options.selected.as_deref().unwrap_or_default(),
+                )?;
+                data["revision"] = json!(revision);
+                return Ok(Json(data));
+            }
             crate::file_organizer::browse(&tx, uid)?;
             let mut gallery = None;
             let mut partial = false;

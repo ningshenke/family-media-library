@@ -60,7 +60,7 @@ function createBookPicker() {
   const select=$("catalogBook"), first=$("first"), last=$("last");
   const fold=value=>String(value).normalize("NFKC").toLowerCase().trim();
   let books=[], entries=[], chosen, chapters=[], at=-1, from=0, to=0;
-  let artUrl,local;
+  let artUrl,local,catalogPage;
   function releaseArt(){
     if(artUrl)URL.revokeObjectURL(artUrl);
     artUrl=null;
@@ -83,6 +83,11 @@ function createBookPicker() {
   const slice=(i,n)=>Math.min(i+n-1,chapters.length-1);
   const batchSize=40;
   function reset(){
+    titlePicker.reset();
+    catalogPage=null;
+    $("chosenDownload").hidden=true;
+    $("chosenDownload").textContent="";
+    select.hidden=false;
     releaseArt();
     if(dialog.open)dialog.close();
     books=[];entries=[];matches=[];chapters=[];chosen=null;target=null;local=null;
@@ -96,9 +101,15 @@ function createBookPicker() {
     $("pickSettings").hidden=true;
     $("download").disabled=true;
   }
-  function catalog(rows,id){
+  function catalog(data,id){
     reset();
-    books=rows;
+    const rows=Array.isArray(data)?data:data.books;
+    if(data.total>data.pageSize){
+      catalogPage=data;
+      select.hidden=true;
+      $("chosenDownload").hidden=false;
+    }
+    books=data.selected?[...rows,data.selected]:rows;
     const titles=new Set(), duplicates=new Set();
     entries=books.map((b,i)=>{
       if(titles.has(b.title))duplicates.add(b.title);
@@ -110,7 +121,7 @@ function createBookPicker() {
     for(const b of books)fragment.append(new Option(duplicates.has(b.title)?b.title+" · "+meta(b):b.title,b.id));
     select.append(fragment);
     if(id)select.value=id;
-    $("pickCount").textContent=books.length+" 本";
+    $("pickCount").textContent=(data.total ?? books.length)+" 本";
   }
   function search(){
     const terms=fold(query.value).split(/\s+/);
@@ -222,6 +233,36 @@ function createBookPicker() {
     $("pickTitle").textContent=$("pickMatches").textContent="";
   });
   function open(which){
+    if(which==="book" && catalogPage){
+      const initial=catalogPage,account=owner,revision=initial.revision;
+      const valid=()=>owner===account && sameLogin() && initial===catalogPage && !$("choose").hidden;
+      const changed=()=>run(async()=>{
+        await shelf();
+        tell("分组已变化，请重新进入下载书籍。",true);
+      });
+      titlePicker.open({
+        title:"下载书籍",initial,active:select.value,valid,changed,
+        load:(pick,query,signal)=>call("/books?"+new URLSearchParams({
+          view:"picker",pick,query,revision
+        }),"GET",undefined,signal),
+        select:b=>run(async()=>{
+          // Recheck the scope before opening a title from an earlier search.
+          try{
+            const data=await titles(b.id,revision);
+            if(!valid())return;
+            if(!includes(data,b.id))throw Error("这本书已移走或无权访问，请重新选书。");
+            if(chosen && b.id===select.value)return;
+            catalog(data,b.id);
+            await loadBook();
+          }catch(e){
+            if(e.status!==409 || !valid())throw e;
+            await shelf();
+            tell("分组已变化，请重新进入下载书籍。",true);
+          }
+        })
+      });
+      return;
+    }
     target=which;query.value="";
     $("pickClose").textContent="取消";
     $("pickTitle").textContent=which==="book"?"选择书籍":which==="from"?"选择起始章":"选择结束章";
@@ -234,6 +275,7 @@ function createBookPicker() {
     chosen=null;chapters=[];
     $("pickFields").disabled=$("pickBook").disabled=true;
     $("pickSettings").hidden=$("pickRetry").hidden=true;
+    $("chosenDownload").textContent=book.title;
     $("pickCover").textContent=Array.from(book.title).slice(0,6).join("");
     $("pickPoint").textContent="正在读取目录…";
     $("pickMeta").textContent=meta(book);
@@ -419,7 +461,16 @@ function createBookPicker() {
       $("pickFields").disabled=$("pickBook").disabled=false;
     }
   }
-  $("pickBook").onclick=()=>open("book");
+  function titles(selected,revision){
+    const params=new URLSearchParams({view:"picker",pick:0});
+    if(selected)params.set("selected",selected);
+    if(revision!==undefined)params.set("revision",revision);
+    return call("/books?"+params);
+  }
+  function includes(data,id){
+    return data.selected?.id===id || (Array.isArray(data)?data:data.books).some(b=>b.id===id);
+  }
+  $("chosenDownload").onclick=$("pickBook").onclick=()=>open("book");
   $("pickFrom").onclick=()=>open("from");
   $("pickTo").onclick=()=>open("to");
   $("pickClose").onclick=()=>dialog.close();
@@ -437,10 +488,10 @@ function createBookPicker() {
     reset,directory,
     async choose(id,extend){
       const account=(await identify()).owner;
-      const rows=await call("/books");
+      const rows=await titles(id);
       if(!sameLogin() || owner!==account)return;
-      if(!rows.length)throw Error("书库还没有书籍。");
-      if(id && !rows.some(b=>b.id===id))throw Error("这本书已移走或无权访问，请重新选书。");
+      if(!(rows.total ?? rows.length))throw Error("书库还没有书籍。");
+      if(id && !includes(rows,id))throw Error("这本书已移走或无权访问，请重新选书。");
       catalog(rows,id);
       panel("choose");
       tell();

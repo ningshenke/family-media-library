@@ -15,7 +15,7 @@ Wrapper JAR 的官方 SHA-256 为 `2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca
 
 本地影片和家庭 NAS 字幕处理使用独立进程 `reader-video-remux` 和 `reader-video-captions`。两者动态链接 Debian Bookworm 提供的 FFmpeg libavformat、libavcodec、libavutil 和 libseccomp。镜像保留各 Debian 包的 `/usr/share/doc/*/copyright`，FFmpeg 发行构建包含 GPL 组件。Rust 服务通过已打开的文件描述符传入原片和输出文件，转封装处理器复制相容的音视频编码流。AC3、E-AC3 可由 libavcodec 解码并编码为 AAC，动态链接的 libswresample 负责采样格式转换和多声道混音。字幕处理器使用 libavcodec 解码 SubRip、ASS/SSA、WebVTT 或 MP4/MOV Timed Text，将文本台词编码为 WebVTT。[FFmpeg 许可](https://ffmpeg.org/legal.html) · [Debian FFmpeg 源码与版权声明](https://sources.debian.org/src/ffmpeg/)
 
-Rust 依赖由 Cargo.lock 固定，Android 插件由 Gradle 配置固定。未来分发 APK、镜像或其他产物时，按实际依赖和许可证补齐相应声明。本项目目前在本地开发，尚未选择公开分发许可证。
+Rust 依赖由 Cargo.lock 固定，Android 插件由 Gradle 配置固定。以下声明适用于各安装包及镜像实际使用的第三方组件。
 
 视频上传的 Web Worker 使用 [js-sha256 0.11.1](https://www.npmjs.com/package/js-sha256/v/0.11.1) 的未压缩浏览器源码，仓库保存该版本的源码与 [MIT 许可证正文](web/vendor/js-sha256/LICENSE.txt)，服务同源提供两者。导入时核对 npm 发布包的 SHA-512 完整性值 `o6WSo/LUvY2uC4j7mO50a2ms7E/EAdbP0swigLV+nzHKTTaYnaLIWJ02VdXrsJX0vGedDESQnLsOekr94ryfjg==`。它在客户端读取用户选中的文件，计算后提交摘要和分片。
 
@@ -72,3 +72,54 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+## ICU4X
+
+服务端选书搜索通过 ICU4X 的 icu_normalizer 2.4.0 对书名、元数据和查询词进行 Unicode NFKC 规范化。
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 2020-2024 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+SPDX-License-Identifier: Unicode-3.0
+
+—
+
+Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
+ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
