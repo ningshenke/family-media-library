@@ -46,6 +46,37 @@ async page=>{
   }
   const first=await snap();
   check(first.at===first.first && first.revision===state.revision,"cold restore");
+  // Keep width constant as browser controls change height. Delay either
+  // the measurement read or the final annotated read. The latter also runs
+  // when the previous screen was remembered during this session.
+  async function delayedReverse(pattern,height){
+    const start=await snap();
+    let release;
+    const held=new Promise(resolve=>release=resolve);
+    const requested=page.waitForRequest(pattern,{timeout:4500});
+    await page.route(pattern,async route=>{await held;await route.continue();},{times:1});
+    await page.keyboard.press("PageUp");
+    try{
+      await requested;
+      const old=page.viewportSize().height;
+      for(let i=1;i<=5;i++)await size(390,Math.round(old+(height-old)*i/5));
+    }finally{release();}
+    const left=await snap();
+    check(left.revision===start.revision+1 && left.first===left.at && left.last+1===start.first,
+      "height during reverse "+JSON.stringify([start,left]));
+    const right=await turn("PageDown");
+    check(right.first===start.first && right.revision===left.revision+1,
+      "gap returning after resize "+JSON.stringify([left,right]));
+  }
+  await delayedReverse("**/api/v1/books/*/pages/"+(state.page-1),747);
+  const priorNotes=new RegExp("/me/annotations\\?.*&page=("+Array.from({length:state.page},(_,i)=>i).join("|")+")$");
+  await delayedReverse(priorNotes,916);
+  await page.reload();await $("#lastReading .primary").click();await $("#text").waitFor();
+  await delayedReverse(priorNotes,788);
+  await size(390,844);
+  await page.reload();await $("#lastReading .primary").click();await $("#text").waitFor();
+  const restored=await snap();
+  check(restored.at===first.at && restored.revision===first.revision+6,"cold return");
   // Rotate during a delayed read of the immediately preceding storage page.
   // The obsolete turn may not commit an intermediate page or a stale line.
   let release;
@@ -57,13 +88,13 @@ async page=>{
   try{await requested;await size(740,360);}finally{release();}
   await idle();
   const unchanged=await saved();
-  check(state.revision===unchanged.revision,"late arrival advanced reading");
+  check(restored.revision===unchanged.revision,"late arrival advanced reading");
   await size(360,780);
   await page.reload();await $("#lastReading .primary").click();await $("#text").waitFor();
   const right=await snap();
   check(right.at===first.at && Math.abs(right.top-right.mark)<10,"saved character absent from first line");
   const left=await turn("PageUp");
-  check(left.last+1===right.first && left.first===left.at && left.revision===first.revision+1,
+  check(left.last+1===right.first && left.first===left.at && left.revision===restored.revision+1,
     "incomplete reverse "+JSON.stringify([left,right]));
   check(!failures.length,failures.join("\n"));
   return "secondDevice";

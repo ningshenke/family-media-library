@@ -68,11 +68,46 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
         wait_for(returned, "volume turn after app restart")
         assert client.call(path)["revision"] == last["revision"] + 1
-        print("PASS reverse after process restart with one saved position")
+        print("PASS reverse after process restart with one saved position", flush=True)
+
+        if args.resize:
+            # Disposable emulator only. Wait for the actual WebView dock
+            # to move before sending the next hardware key.
+            original = adb("shell", "wm", "size")
+            if len(re.findall(r"\d+x\d+", original)) != 1 or adb("shell", "getprop", "ro.kernel.qemu") != "1":
+                raise ValueError("Use an emulator with its original screen size")
+
+            def dock_top():
+                for control in controls(adb):
+                    if control.get("text") == "排版":
+                        return int(re.findall(r"\d+", control.get("bounds"))[1])
+                return 0
+
+            full_top = wait_for(dock_top, "normal dock before resizing")
+            base = client.call(path)
+            try:
+                adb("shell", "wm", "size", f"{width}x{height - 330}")
+                wait_for(lambda: 0 < dock_top() < full_top - 200, "shorter viewport")
+                assert client.call(path)["revision"] == base["revision"]
+                adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+                wait_for(lambda: client.call(path)["revision"] > base["revision"], "shorter turn")
+                short = client.call(path)
+                assert (first["page"], first["offset"]) < (short["page"], short["offset"]) < (last["page"], last["offset"])
+                adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+                wait_for(returned, "previous screen after shorter turn")
+            finally:
+                adb("shell", "wm", "size", "reset")
+            wait_for(lambda: dock_top() == full_top, "restored viewport")
+            adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+            wait_for(lambda: client.call(path)["revision"] == base["revision"] + 3, "restored height turn")
+            restored = client.call(path)
+            assert (restored["page"], restored["offset"]) == (last["page"], last["offset"])
+            print("PASS reduced screen fits less, reverse returns and restored height fits original passage")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resize", action="store_true", help="Temporarily shorten a disposable phone emulator")
     parser.add_argument("--host", type=Path, required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--serial", required=True)

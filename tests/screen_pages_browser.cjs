@@ -18,7 +18,7 @@ async page=>{
     await $(".journeyNumber").fill("1");await click(".journeyForm button");
   };
   // Count the actual glyphs in the window independently of the turning code.
-  const read=async offline=>{
+  const read=async (offline,tail=false)=>{
     await idle();await page.waitForTimeout(240);
     const data=await page.evaluate(async({offline,prefix})=>{
       const saved=offline?await one("positions",owner,current.id):await api("/books/"+reading.book.id);
@@ -46,9 +46,26 @@ async page=>{
       }
       return {first,last,space:edge-bottom,position:prefix[saved.page]+saved.offset};
     },{offline,prefix});
-    check(data.first===data.position && data.space>=0 && data.space<48,"bad fit "+JSON.stringify(data));
+    check(data.space>=0 && (tail || (data.first===data.position && data.space<48)),"bad fit "+JSON.stringify(data));
     return data;
   };
+  async function chapterEnd(offline,focus){
+    await size(390,695);
+    if(focus){await click("#openTypeset");await click("#switchFocus");}
+    await page.evaluate(local=>local ? turnPage(17,400,{resume:true}) : turn(17,400,{resume:true}),offline);
+    const initial=await read(offline,true);
+    check(initial.first<=initial.position && initial.position-initial.first<22 &&
+      initial.last===prefix[18]-1,"missing end of chapter "+JSON.stringify(initial));
+    for(const height of [775,865,690,815]){
+      await size(390,height);
+      const here=await read(offline,true);
+      check(here.first===initial.first && here.last===initial.last && here.position===initial.position,
+        "last lines shifted "+JSON.stringify([initial,here]));
+    }
+    await page.keyboard.press("PageDown");await idle();
+    check((await $("#text").textContent()).includes("船来了"),"stuck at last line");
+    if(focus)await page.keyboard.press("Escape");
+  }
   async function cycle(offline,count,reopen){
     const screens=[await read(offline)];
     for(let i=0;i<count;i++){
@@ -94,6 +111,21 @@ async page=>{
     await page.keyboard.press("PageDown");
     check((await read(false)).first===resized.last+1,"stale visible height");
   }
+  // Start turning before the browser toolbar finishes moving. Count
+  // characters from the last visible line at the instant of the key.
+  for(const [w,short,tall] of [[360,713,800],[412,825,915],[844,322,390]]){
+    await size(w,tall);await start();
+    for(const height of [short,tall]){
+      const from=await read(false);
+      const original=page.viewportSize().height;
+      await page.keyboard.press("PageDown");
+      for(let i=1;i<=5;i++)await size(w,Math.round(original+(height-original)*i/5));
+      const next=await read(false);
+      check(next.first===from.last+1,"height during forward "+JSON.stringify([from,next]));
+    }
+  }
+  await chapterEnd(false,false);
+  await chapterEnd(false,true);
   await size(390,844);await start();await click("#moreReading");
   check(await $("#quickPreviousChapter").isDisabled(),"before first chapter");
   await click("#quickNextChapter");
@@ -115,6 +147,8 @@ async page=>{
     await page.keyboard.press("]");await idle();
     check((await $("#text").textContent()).includes("船来了"),"offline keyboard chapter");
     await click("#undoJump");await $("#flowText").waitFor();await read(true);
+    await chapterEnd(true,false);
+    await chapterEnd(true,true);
   }finally{await page.context().setOffline(false);}
   check(!errors.length,errors.join("\n"));
   return "pagesOK";

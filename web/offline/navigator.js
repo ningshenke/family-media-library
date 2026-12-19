@@ -87,42 +87,56 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     const expected=position;
     await finish();
     if(!position || position!==expected || signal?.aborted)return;
-    const edge=readingHeight();
+    let edge=readingHeight();
     const from={page:position.page,offset:position.offset,top:article.getBoundingClientRect().top};
-    const layoutKey=()=>[article.clientWidth,innerHeight,readingHeight(),article.dataset.face,
+    const typesetting=()=>[innerWidth,article.clientWidth,article.dataset.face,
       document.documentElement.dataset.readingFocus,
       ...["size","leading","tracking","indent","gap"].map(key=>article.style.getPropertyValue("--book-"+key))].join("|");
-    const layout=layoutKey();
+    const style=typesetting();
+    const layout=[style,innerHeight,edge].join("|");
     const prior=screens.at(-1);
     if(prior && (prior.to!==position || prior.offset!==from.offset || prior.layout!==layout))screens.length=0;
-    const restore=dir<0 && screens.at(-1)?.from;
     const next=dir>0 && flow.nextScreen(edge);
     readingGestures.hideTools();
-    if(restore){
-      await go(restore.page,restore.offset,{resume:true},null,signal);
-      if(position?.page===restore.page && position.offset===restore.offset){
-        shiftReadingSurface(article,article.getBoundingClientRect().top-restore.top);
-        screens.pop();
-        if(screens.length)screens.at(-1).to=position;
-      }
-      return;
-    }
     if(dir<0){
-      // A rotation or scroll can supersede this turn while earlier text
-      // is still loading. Discard its measurements before writing progress.
-      const measured=layoutKey();
+      // Browser bars can slide while a previous page or its annotations
+      // load. Reuse only this turn's raw pages, never a stale line break.
+      // Width, typography, scrolling and navigation still cancel the turn.
       const valid=()=>position===expected && !signal?.aborted && from.offset===expected.offset &&
-        Math.abs(article.getBoundingClientRect().top-from.top)<1 && measured===layoutKey();
-      const previous=await flow.previousScreen(readingHeight(),signal);
-      if(!valid())return;
-      if(previous){
+        Math.abs(article.getBoundingClientRect().top-from.top)<1 && style===typesetting();
+      const pages=new Map();
+      while(valid()){
+        edge=readingHeight();
+        const restore=screens.at(-1)?.from;
+        const previous=restore || await flow.previousScreen(edge,signal,pages);
+        if(!valid())return;
+        if(edge!==readingHeight()){
+          screens.length=0;
+          continue;
+        }
+        if(!previous)break;
+        let resize=false;
         await go(previous.page,previous.offset,{resume:true,flowAnchor:raw=>{
           if(!valid())return null;
-          if(raw!==previous.raw)throw Error("正文已变化，请重新翻屏。");
+          if(edge!==readingHeight()){
+            resize=true;
+            return null;
+          }
+          if(!restore && raw!==previous.raw)throw Error("正文已变化，请重新翻屏。");
           return previous.offset;
         }},null,signal);
+        if(resize){
+          screens.length=0;
+          continue;
+        }
+        if(restore && position?.page===restore.page && position.offset===restore.offset){
+          shiftReadingSurface(article,article.getBoundingClientRect().top-restore.top);
+          screens.pop();
+          if(screens.length)screens.at(-1).to=position;
+        }
         return;
       }
+      if(!valid())return;
     }
     if(stepReadingScreen(article,dir,false,edge)){
       await checkpoint();
@@ -747,12 +761,19 @@ function shiftReadingSurface(surface,delta) {
   // When a continuation is present, give the spare room to the end of
   // the preview instead of inserting blank space before its first line.
   const fill=reader.querySelector("#readingFlow.screenFill");
-  const tail=fill || reader;
-  const current=parseFloat(tail.style.getPropertyValue("--focus-tail")) || 0;
-  const needed=Math.max(0,Math.ceil(current+target+innerHeight-document.scrollingElement.scrollHeight));
-  if(needed!==current){
-    if(needed)tail.style.setProperty("--focus-tail",needed+"px");
-    else tail.style.removeProperty("--focus-tail");
+  const remaining=document.scrollingElement.scrollHeight-target;
+  if(fill){
+    // The following article already has a dynamic viewport height.
+    const current=parseFloat(fill.style.getPropertyValue("--focus-tail")) || 0;
+    const needed=Math.max(0,Math.ceil(current+innerHeight-remaining));
+    if(needed!==current)fill.style.setProperty("--focus-tail",needed+"px");
+  }else{
+    // At a chapter end the browser otherwise clamps scrollY before the
+    // resize handler can run. Keep the unpadded remainder in document
+    // pixels and let CSS supply just the missing space on each frame.
+    const before=parseFloat(reader.style.getPropertyValue("--remaining-height"));
+    const current=Number.isFinite(before) ? Math.max(0,innerHeight-before) : 0;
+    reader.style.setProperty("--remaining-height",Math.floor(remaining-current)+"px");
   }
   window.scrollTo(scrollX,target);
 }
@@ -1378,7 +1399,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   }).observe(article);
   function decorate(page) {
     if(!root.dataset.readingTheme)return;
-    el("reader").style.removeProperty("--focus-tail");
+    el("reader").style.removeProperty("--remaining-height");
     const title=el("chapter");
     const first=article.textContent.split("\n",1)[0].trim();
     const same=first && first===(title?.textContent || toc[current]?.title || "").trim();
@@ -1407,7 +1428,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     timed.stop();
     presets.close();
     line=match=null;cancelAnimationFrame(frame);
-    el("reader").style.removeProperty("--focus-tail");
+    el("reader").style.removeProperty("--remaining-height");
     dismiss();
     textTools.reset();
     if(exitHome.parentNode)exitHome.replaceWith(exitFocus);

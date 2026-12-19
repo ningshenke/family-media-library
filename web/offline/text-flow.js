@@ -265,7 +265,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     return probe;
   }
 
-  async function previousScreen(edge,signal){
+  async function previousScreen(edge,signal,pages){
     if(!source || toggle.checked)return null;
     const current=source;
     const bounds=article.getBoundingClientRect();
@@ -281,7 +281,8 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
       if(page<0 || !current.continues(page))break;
       let previous;
       try{
-        previous=await peek(page,signal);
+        if(!pages.has(page))pages.set(page,await peek(page,signal));
+        previous=pages.get(page);
       }catch(error){
         if(!best || signal?.aborted)throw error;
         break;

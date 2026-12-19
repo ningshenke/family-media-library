@@ -16,7 +16,8 @@ def sample(guest, code, login):
     # Alternate full pages and four-scalar tails. Include supplementary characters.
     paragraph = "".join(f"{i:03}春风渡口🌙" for i in range(63))
     assert len(paragraph) == 504
-    text = "第一章 归途\n" + (paragraph + "\n") * 9 + "第二章 渡口\n船来了。"
+    # Finish the chapter on a full storage page with no following preview.
+    text = "第一章 归途\n" + (paragraph + "\n") * 8 + paragraph[:500] + "\n第二章 渡口\n船来了。"
     name = urlencode({"name": "山水长卷.txt"})
     path = "/books/" + client.call("/books?" + name, "POST", text.encode())["id"]
     client.call(path + "/shelf", "PUT", dict(on=True), 204)
@@ -52,6 +53,8 @@ if __name__ == "__main__":
                 if phase == "firstDevice":
                     first = state
                 else:
-                    assert state["revision"] == first["revision"] + 1
+                    # Three height-changing round trips, one cancelled rotation,
+                    # and one reverse turn after reopening at the new width.
+                    assert state["revision"] == first["revision"] + 7
                     assert (state["page"], state["offset"]) < (first["page"], first["offset"])
-        print("PASS new browser, changed width, late response and one reverse progress write")
+        print("PASS reverse while loading text and notes, cached return, rotation cancellation and exact progress writes")
