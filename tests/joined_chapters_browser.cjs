@@ -88,8 +88,15 @@ async page=>{
     }
     return pages.map(stats);
   }
-  const before=await read();
-  check(before.parts===1 && before.space>500 && !await $("#joinChapters").isChecked(),"default chapter break");
+  await $("#flowText .screenPart").nth(1).waitFor();
+  const initial=await read();whole(initial);
+  check(await $("#joinChapters").isChecked() && initial.parts>=3 && initial.space<40 &&
+    initial.revision===info.revision,"default screen fill",stats(initial));
+  await toggle();
+  await page.reload();await click("#lastReading .primary");
+  const before=await read();whole(before);
+  check(before.parts===1 && before.space>500 && before.revision===initial.revision &&
+    !await $("#joinChapters").isChecked(),"explicit chapter break after reload",stats(before));
   await page.route("**/api/v1/books/*/pages/1",r=>r.abort(),{times:1});
   await toggle();
   await $("#flowJump").filter({hasText:"重试"}).waitFor();

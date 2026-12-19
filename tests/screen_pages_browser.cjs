@@ -175,6 +175,10 @@ async page=>{
       check(next.first===from.last+1,"height during forward "+JSON.stringify([from,next]));
     }
   }
+  // Check the optional chapter stop and keep this setting for the offline pass.
+  await click("#openTypeset");await click('[data-pane="turns"]');
+  check(await $("#joinChapters").isChecked(),"new reader should fill short chapters");
+  await click("#joinChapters");await click("#closeTypeset");
   await chapterEnd(false,false);
   await chapterEnd(false,true);
   await size(390,844);await start();await click("#moreReading");

@@ -34,7 +34,7 @@ def exercise(root, args):
         sign_in(adb, account)
         if args.continuation:
             tap_control(adb, "text", "继续阅读")
-            wait_for(lambda: visible("进入正文"), "chapter opening")
+            wait_for(lambda: any("第001句" in n.get("text", "") for n in controls(adb)), "opening body")
             tap("排版")
         else:
             tap("阅读")
@@ -43,13 +43,16 @@ def exercise(root, args):
         wait_for(lambda: not visible("工具"), "hidden reading dock")
         size = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1]
         x, y = str(int(size[0]) // 4), str(int(size[1]) // 4)
+        if args.spanning:
+            # The joined opening has no button between the title and the text.
+            # Select the number on the fourth line of this API 35 fixture.
+            assert size == ("1080", "2340") and "440" in adb("shell", "wm", "density")
+            x, y = "364", "582"
         adb("shell", "input", "swipe", x, y, x, y, "750")
         wait_for(lambda: visible("高亮"), "Android long press selection")
         if args.spanning:
-            # API 35 phone profile, default WebView font and 440 dpi. Drag
-            # the left handle of "002" up to the last word of the title.
-            assert size == ("1080", "2340") and "440" in adb("shell", "wm", "density")
-            adb("shell", "input", "swipe", "179", "672", "275", "246", "1010")
+            # Drag the left handle of "004" up to the last word of the title.
+            adb("shell", "input", "swipe", "289", "659", "275", "246", "1010")
             def clear_toolbar():
                 for control in controls(adb):
                     if control.get("text") == "高亮":
@@ -86,7 +89,7 @@ def exercise(root, args):
                     assert text[part["offset"]:part["endOffset"]] == part["quote"]
                 print("PASS extended selection", len(note["quote"]), "scalars in", len(note["parts"]), "parts")
             else:
-                assert note["quote"] == first["quote"] + second["quote"] and note["quote"].endswith("第002")
+                assert note["quote"] == first["quote"] + second["quote"] and note["quote"].endswith("第004")
                 print("PASS drag across storage pages with native copy menu and no divider in original quote")
         else:
             assert note["page"] == expected and note["quote"] == raw[note["offset"]:note["endOffset"]]

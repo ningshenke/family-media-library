@@ -10,7 +10,21 @@ async page=>{
   await $("#lastReading .primary").click();await $("#text").waitFor();
   const saved=()=>page.evaluate(()=>api("/books/"+reading.book.id));
   const snap=async()=>{
-    await idle();await page.waitForTimeout(280);
+    await idle();
+    // The middle of this chapter always has more text below the dock.
+    // A four-character storage page can arrive before its continuation.
+    // Measure after the text covers the screen, even on a cold second device.
+    await page.waitForFunction(()=>{
+      const bottom=document.getElementById("readingDock").getBoundingClientRect().top;
+      const range=document.createRange();
+      return ["text","flowText"].some(id=>{
+        const el=document.getElementById(id);
+        if(!el.offsetWidth)return false;
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().bottom>bottom;
+      });
+    },null,{timeout:6000});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     return page.evaluate(async()=>{
       const {page,offset,pageUnits,revision}=await api("/books/"+reading.book.id);
       const dock=document.getElementById("readingDock"),text=document.getElementById("text");

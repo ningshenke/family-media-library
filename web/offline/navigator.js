@@ -961,7 +961,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
         <label>打开小说时自动专注<input type="checkbox" role="switch" id="startInFocus"></label>
         <label>普通阅读也能点按两侧翻页<input type="checkbox" role="switch" id="tapOutsideFocus"></label>
         <label>章末接读<input type="checkbox" role="switch" id="joinChapters" aria-describedby="joinHint"></label>
-        <p id="joinHint">翻屏时，用下一章的正文填满章末的空白。</p>
+        <p id="joinHint">本章读完还有空位时，接着显示下一章。关闭后每章另起一屏。</p>
         <label>滚动连读<input type="checkbox" role="switch" id="scrollReading" aria-describedby="flowHint"></label>
         <p id="flowHint">往下读或往上回看都能接页，也可点页码切换。左右滑动翻屏，长按选字。</p>
         <footer class="turnActions">

@@ -126,7 +126,7 @@ const readingGestures = (() => {
   }
 
   // Touch distances are measured in displayed pixels, also for scaled publication sheets.
-  function bind(surface,{active,scale=()=>1,step,blockedTarget,clickCenter=false}) {
+  function bind(surface,{active,trackSwipe=active,scale=()=>1,step,blockedTarget,clickCenter=false}) {
     const doc=surface.ownerDocument || surface;
     const win=doc.defaultView;
     const targetBlocked=t=>t?.closest?.(blockedTarget);
@@ -138,13 +138,13 @@ const readingGestures = (() => {
       const t=e.touches[0];
       const double=pending && t && Math.hypot(t.clientX-pending.x,t.clientY-pending.y)<36;
       clear();
-      if(t && e.touches.length===1 && active() && !targetBlocked(e.target) && !selected())
+      if(t && e.touches.length===1 && trackSwipe() && !targetBlocked(e.target) && !selected())
         start={x:t.clientX,y:t.clientY,id:t.identifier,at:performance.now(),moved:false,double};
     },{passive:true});
     surface.addEventListener("touchmove",e=>{
       if(e.touches.length!==1){clear();return;}
       if(!start)return;
-      if(!active() || selected()){clear();return;}
+      if(!trackSwipe() || selected()){clear();return;}
       const dx=(e.touches[0].clientX-start.x)*scale(),dy=(e.touches[0].clientY-start.y)*scale();
       // Cancel once a vertical scroll or a long press has started.
       if((Math.abs(dy)>14 && Math.abs(dy)>Math.abs(dx)) ||
@@ -161,17 +161,18 @@ const readingGestures = (() => {
     surface.addEventListener("touchend",e=>{
       lastTouch=performance.now();
       const from=start,t=e.changedTouches[0];start=null;
-      if(!from || !t || t.identifier!==from.id || e.touches.length || !active() || selected() ||
+      if(!from || !t || t.identifier!==from.id || e.touches.length || !trackSwipe() || selected() ||
           targetBlocked(e.target) || (win.visualViewport?.scale || 1)>1.02) return;
       const dx=(t.clientX-from.x)*scale(),dy=(t.clientY-from.y)*scale(),now=performance.now();
       if(Math.abs(dx)>=48 && Math.abs(dx)>1.7*Math.abs(dy)){
         if(!from.moved && prose && now-from.at>420)return;
         if(e.cancelable)e.preventDefault();
-        step(dx<0?1:-1);return;
+        if(active())step(dx<0?1:-1);
+        return;
       }
       // Comic taps are resolved by the same pointer handler as double tap
       // magnification. This recognizer still owns PDF horizontal swipes.
-      if(comicPdf(surface))return;
+      if(!active() || comicPdf(surface))return;
       const text=prose && root.dataset.readingTheme;
       if(e.target.closest?.("[data-reading-note]"))return;
       if((!mode() && !text) || from.moved || Math.hypot(dx,dy)>12 || now-from.at>320)return;
@@ -386,12 +387,15 @@ const readingGestures = (() => {
     const vertical=()=>writingMode().startsWith("vertical");
     const scroller=doc.scrollingElement || doc.documentElement;
     doc.documentElement.style.overscrollBehaviorX="contain";
-    const active=()=>editionView===view && view.sheets?.includes(item) && !otherDialog() &&
-      !document.body.hasAttribute("aria-busy") &&
+    // The next swipe can start while the previous screen is still saving.
+    // Claim horizontal movement inside the book before the browser goes
+    // back in history. Commit a turn only if the reader is ready on release.
+    const trackSwipe=()=>editionView===view && view.sheets?.includes(item) && !otherDialog() &&
       (item.fixed || vertical() || scroller.scrollWidth<=win.innerWidth+2);
     doc.addEventListener("keydown",escape,true);
     bind(doc,{
-      active,scale:()=>item.scale || 1,
+      trackSwipe,active:()=>!document.body.hasAttribute("aria-busy") && trackSwipe(),
+      scale:()=>item.scale || 1,
       blockedTarget:item.fixed?"a,button,input,select,textarea":"a,button,input,select,textarea,img,svg,video,audio",
       clickCenter:true,
       step:dir=>controls.run(async()=>{

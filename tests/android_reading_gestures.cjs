@@ -19,7 +19,7 @@ run(async({evaluate,until,credentials})=>{
   await evaluate('[...document.querySelectorAll("#books button")].find(b=>b.textContent==="离线阅读").click()');
   await until('!document.querySelector("#reader").hidden && !document.body.hasAttribute("aria-busy")',"offline page");
   await evaluate('document.querySelector("#enterReadingFocus").click()');
-  await until('document.documentElement.dataset.readingFocus==="page" && !document.querySelector("#toc").offsetWidth',"hidden tools");
+  await until('document.documentElement.dataset.readingFocus==="page" && !document.querySelector("#readingDock").offsetHeight && !document.querySelector("#openChapters").offsetWidth',"hidden tools");
   const sizes=[...shell("wm","size").matchAll(/(\d+)x(\d+)/g)].at(-1);
   const [w,h]=sizes.slice(1).map(Number),y=Math.round(h*.5).toString();
   for(let n=0;n<12 && !await evaluate("activePage.number>0");n++){
@@ -28,7 +28,7 @@ run(async({evaluate,until,credentials})=>{
   }
   await until(position+'.then(p=>p.page>0 && p.dirty)',"local progress");
   shell("input","keyevent","KEYCODE_BACK");
-  await until('!document.documentElement.dataset.readingFocus && !document.querySelector("#reader").hidden && document.querySelector("#toc").offsetWidth',"system back restores tools");
+  await until('!document.documentElement.dataset.readingFocus && !document.querySelector("#reader").hidden && document.querySelector("#readingDock").offsetHeight && document.querySelector("#openChapters").offsetWidth',"system back restores tools");
   await evaluate('document.querySelector("#back").click()');
   await until('!document.querySelector("#shelf").hidden && !document.body.hasAttribute("aria-busy")',"return to downloads");
   console.log(JSON.stringify(await evaluate(position+'.then(({page,offset,dirty})=>({page,offset,dirty}))')));

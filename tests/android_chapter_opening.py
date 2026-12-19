@@ -24,7 +24,9 @@ def exercise(root, args):
         client, path = sample(guest, code, login)
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, login)
-        tap_control(adb, "text", "继续阅读")
+        # Exercise the separate chapter-opening action in chapter-stop mode.
+        for label in ("继续阅读", "排版", "翻页", "章末接读", "收起阅读设置"):
+            tap_control(adb, "text", label)
         wait_for(lambda: visible("进入正文"), "opening action")
         assert client.call(path)["revision"] == 1
         for label in ("排版", "专注阅读"):

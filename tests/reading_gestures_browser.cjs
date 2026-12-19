@@ -104,8 +104,25 @@ async page=>{
     await open("海港");await el("toggleTools").click();await el("openEdition").click();await el("editionDialog").waitFor();await idle();
     await el("enterEditionFocus").click();
     await page.waitForFunction(()=>document.documentElement.dataset.readingFocus==="edition" && !document.querySelector(".editionFooter").offsetHeight);
-    stage="publication forward swipe";await swipe(300,82);
-    await page.waitForFunction(()=>editionView.frame.contentWindow.scrollY>0 && editionView.section===editionView.sections[0]);
+    stage="publication forward swipe";
+    // Hold a real progress write. A swipe during that write must stay in
+    // the reader without committing another position or going back in history.
+    const progress="**/api/v1/books/*/progress";
+    let release;
+    const pending=new Promise(resolve=>{release=resolve;});
+    await page.route(progress,async r=>{await pending;await r.continue();},{times:1});
+    try{
+      const saving=page.waitForRequest(progress,{timeout:5000});
+      await swipe(300,82);await saving;
+      await page.waitForFunction(()=>editionView.frame.contentWindow.scrollY>0 && editionView.section===editionView.sections[0]);
+      stage="reverse swipe while saving";
+      const top=await page.evaluate(()=>editionView.frame.contentWindow.scrollY);
+      await swipe(82,300);await page.waitForTimeout(400);
+      if(!await page.evaluate(y=>document.body.hasAttribute("aria-busy") &&
+          document.querySelector("#editionDialog").open && editionView.frame.contentWindow.scrollY===y,top))
+        throw Error("swipe left the pending screen");
+    }finally{release();}
+    await idle();
     stage="publication reverse swipe";await swipe(82,300);
     await page.waitForFunction(()=>editionView.frame.contentWindow.scrollY<25);
     stage="publication footnote";

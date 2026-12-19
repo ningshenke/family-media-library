@@ -12,10 +12,10 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
   const mode=()=>toggle.checked?"scroll":joined()?"joined":"chapters";
   function settings(){
     toggle.checked=textChoice(key)==="on";
-    join.checked=textChoice(joinKey)==="on";
+    join.checked=textChoice(joinKey)!=="off";
     join.disabled=toggle.checked;
     document.getElementById("joinHint").textContent=toggle.checked?
-      "滚动连读已能跨章。关闭滚动连读后按此设置翻屏。":"翻屏时，用下一章的正文填满章末的空白。";
+      "滚动连读已能跨章。关闭滚动连读后按此设置翻屏。":"本章读完还有空位时，接着显示下一章。关闭后每章另起一屏。";
   }
   let source=null;
   function slot(back){

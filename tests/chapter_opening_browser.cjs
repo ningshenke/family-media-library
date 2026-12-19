@@ -59,6 +59,11 @@ async page=>{
   await $("#readingFlow.screenFill #flowText").waitFor();
   check(await $("#flowJump").isHidden() && !await $("#scrollReading").isChecked(),"unexpected divider or preference");
   await jump(original.toc[1].page+1);
+  await ready();
+  check((await $("#text").textContent()).includes("空章") &&
+    (await $("#flowText").textContent()).includes("夜色中的灯塔"),"empty chapter left a blank screen");
+  await click("#openTypeset");await click('[data-pane="turns"]');
+  await click("#joinChapters");await click("#closeTypeset");
   check((await $("#text").textContent()).includes("空章") && await $("#readingFlow").isHidden(),"crossed chapter");
   await jump(1);await ready();await click("#flowJump");
   const entered=await saved();

@@ -29,10 +29,8 @@ def exercise(root, args):
 
         enter_room(adb, origin)
         sign_in(adb, login)
-        for label in ("继续阅读", "排版", "翻页", "章末接读"):
-            tap_control(adb, "text", label)
-        tap_control(adb, "text", "收起阅读设置")
-        wait_for(lambda: visible("排版"), "reader after setting")
+        tap_control(adb, "text", "继续阅读")
+        wait_for(lambda: visible("排版"), "reader with default settings")
         assert client.call(path)["revision"] == 1 and at() == (0, 0)
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
         wait_for(lambda: at() > (2, 0), "advanced into third chapter")
@@ -50,6 +48,40 @@ def exercise(root, args):
 
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
         wait_for(lambda: at() == (0, 0), "return before changing type")
+        if args.resize:
+            original = adb("shell", "wm", "size")
+            if "Override" in original or adb("shell", "getprop", "ro.kernel.qemu") != "1":
+                raise ValueError("Use an emulator with its original screen size")
+            width, height = map(int, re.search(r"(\d+)x(\d+)", original).groups())
+
+            def toolbar():
+                for n in controls(adb):
+                    if n.get("text") == "排版":
+                        return int(re.findall(r"\d+", n.get("bounds"))[1])
+
+            full = wait_for(toolbar, "initial dock")
+            revision = client.call(path)["revision"]
+            try:
+                adb("shell", "wm", "size", f"{width}x{height - 330}")
+                wait_for(lambda: 0 < (toolbar() or 0) < full - 200, "shorter dock")
+                assert client.call(path)["revision"] == revision and at() == (0, 0)
+                adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+                wait_for(lambda: at() > (0, 0), "turn on short screen")
+                short = at()
+                assert short < third
+                wait_for(toolbar, "shorter screen drawn")
+                adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+                wait_for(lambda: at() == (0, 0), "reverse short screen")
+            finally:
+                adb("shell", "wm", "size", "reset")
+            wait_for(lambda: toolbar() == full, "original dock")
+            assert client.call(path)["revision"] == revision + 2
+            adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+            wait_for(lambda: at() == third, "restored screen break")
+            wait_for(toolbar, "original screen drawn")
+            adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+            wait_for(lambda: at() == (0, 0), "reverse restored screen")
+            print("PASS joined first unread character, original and shorter", third, short, flush=True)
         tap_control(adb, "text", "排版")
         # Use the accessibility label to operate the actual range control.
         def set_size(large):
@@ -92,6 +124,7 @@ if __name__ == "__main__":
     parser.add_argument("--host", type=Path, required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--serial", required=True)
+    parser.add_argument("--resize", action="store_true", help="Shorten a disposable phone emulator")
     parser.add_argument("--adb", default="adb")
     with tempfile.TemporaryDirectory() as root:
         exercise(Path(root), parser.parse_args())
