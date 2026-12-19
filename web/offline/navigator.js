@@ -637,7 +637,13 @@ function readingLines(article){
 function readingHeight(){
   const dock=document.getElementById("readingDock");
   const view=window.visualViewport;
+  // Some mobile browsers shrink only the visual viewport. Keep the dock
+  // and the partial-line mask at the same edge used by the page turn.
+  // A panned viewport can expose the bottom again without resizing.
   const bottom=view && view.scale<=1.02 ? Math.min(innerHeight,view.offsetTop+view.height) : innerHeight;
+  const covered=Math.ceil(innerHeight-bottom)+"px";
+  const style=document.documentElement.style;
+  if(style.getPropertyValue("--reading-covered")!==covered)style.setProperty("--reading-covered",covered);
   return Math.max(1,Math.floor(dock.offsetHeight ? Math.min(bottom,dock.getBoundingClientRect().top) : bottom));
 }
 
@@ -1331,7 +1337,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     if(!rect)return;
     // Account for the results strip as well as the ordinary dock. Reflow
     // around this exact match until the reader scrolls away from it.
-    const height=dock.offsetHeight ? dock.getBoundingClientRect().top : innerHeight;
+    const height=readingHeight();
     shiftReadingSurface(article,rect.top-Math.round(height*.36));
     line=null;alignedY=scrollY;
     captureLine();
@@ -1388,6 +1394,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   }
   window.addEventListener("scroll",trackLine,{passive:true});
   window.visualViewport?.addEventListener("resize",trackLine);
+  window.visualViewport?.addEventListener("scroll",trackLine);
   window.addEventListener("resize",trackLine);
   window.addEventListener("resize",()=>{
     if(match && article.contains(match) && !el("findJumps").hidden)locateMatch();
@@ -1428,6 +1435,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     timed.stop();
     presets.close();
     line=match=null;cancelAnimationFrame(frame);
+    root.style.removeProperty("--reading-covered");
     el("reader").style.removeProperty("--remaining-height");
     dismiss();
     textTools.reset();

@@ -146,7 +146,7 @@ html[data-reading-theme] #reader > #findText summary { padding:8px 0; cursor:poi
 html[data-reading-theme] #message:empty { display:none; }
 html[data-reading-theme][data-reading-focus=page] #reader { padding-bottom:0; }
 html[data-reading-theme][data-reading-focus=page] #reader #text::after {
-  content:""; position:fixed; z-index:2; inset:auto 0 0; height:var(--partial-line,0);
+  content:""; position:fixed; z-index:2; inset:auto 0 var(--reading-covered,0px); height:var(--partial-line,0);
   background:var(--paper); pointer-events:none;
 }
 /* The area below the last sentence must accept the same taps and swipes
@@ -159,13 +159,13 @@ html[data-reading-theme][data-reading-focus=page] #reader article#text {
 }
 html[data-reading-theme]:not([data-reading-focus]) #readingDock,
 html[data-reading-theme][data-reading-focus=page].showFocusExit #readingDock {
-  display:grid; position:fixed; z-index:10; inset:auto 0 0; box-sizing:border-box;
+  display:grid; position:fixed; z-index:10; inset:auto 0 var(--reading-covered,0px); box-sizing:border-box;
   grid-template-columns:48px 1fr 1fr 1fr 48px; align-items:center;
   max-width:46rem; margin-inline:auto; padding:4px 6px calc(4px + env(safe-area-inset-bottom));
   background:var(--paper); border-top:1px solid var(--rule);
 }
 html[data-reading-theme]:not([data-reading-focus]) body:has(> #miniPlayer:not([hidden])) #readingDock {
-  bottom:calc(100px + env(safe-area-inset-bottom));
+  bottom:max(var(--reading-covered,0px),100px + env(safe-area-inset-bottom));
 }
 html[data-reading-theme]:not([data-reading-focus]) #readingDock::before {
   content:""; position:absolute; inset:auto 0 100%; height:var(--partial-line,0);

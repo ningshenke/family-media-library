@@ -23,7 +23,7 @@ async page=>{
     const data=await page.evaluate(async({offline,prefix})=>{
       const saved=offline?await one("positions",owner,current.id):await api("/books/"+reading.book.id);
       const dock=document.getElementById("readingDock");
-      const edge=dock.offsetHeight?dock.getBoundingClientRect().top:innerHeight;
+      const edge=dock.offsetHeight?dock.getBoundingClientRect().top:Math.min(innerHeight,visualViewport.offsetTop+visualViewport.height);
       const text=document.getElementById("text");
       const mask=parseFloat(text.style.getPropertyValue("--partial-line"))||0;
       let at=prefix[saved.page],first,last,bottom;
@@ -49,6 +49,47 @@ async page=>{
     check(data.space>=0 && (tail || (data.first===data.position && data.space<48)),"bad fit "+JSON.stringify(data));
     return data;
   };
+  // A browser can obscure just the bottom of the layout viewport. Model
+  // that independent change, including a pan without a resize.
+  async function viewportOnly(offline){
+    const change=async (cover,offset=0,zoom=1,event="resize")=>{
+      await page.evaluate(({cover,offset,zoom,event})=>{
+        const view=window.visualViewport;
+        for(const [name,value] of Object.entries({height:innerHeight-cover,offsetTop:offset,scale:zoom})){
+          if(cover)Object.defineProperty(view,name,{value,configurable:true});
+          else delete view[name];
+        }
+        view.dispatchEvent(new Event(event));
+      },{cover,offset,zoom,event});
+      await page.waitForTimeout(130);
+      const result=await page.evaluate(()=>{
+        const dock=document.getElementById("readingDock");
+        const rect=dock.getBoundingClientRect();
+        const progress=document.getElementById("openProgress");
+        const r=progress.getBoundingClientRect();
+        const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        const mask=getComputedStyle(document.getElementById("text"),"::after");
+        return {height:innerHeight,shown:!!rect.height,bottom:rect.bottom,hit:progress.contains(hit),mask:parseFloat(mask.bottom)};
+      });
+      const inset=zoom>1.02 ? 0 : cover-offset;
+      check(result.shown ? result.bottom===result.height-inset && result.hit : result.mask===inset,
+        "visual viewport "+JSON.stringify({cover,offset,zoom,result}));
+    };
+    const full=await read(offline);
+    await change(105);
+    const reduced=await read(offline);
+    check(reduced.first===full.first && reduced.last<full.last,"same first line at new visual height");
+    await page.keyboard.press("PageDown");
+    check((await read(offline)).first===reduced.last+1,"visual viewport gap");
+    await page.keyboard.press("PageUp");
+    const back=await read(offline);
+    check(back.first===reduced.first && back.last===reduced.last,"visual viewport reverse");
+    await change(105,45,1,"scroll");
+    await change(105,0,1.5);
+    await change(0);
+    const restored=await read(offline);
+    check(restored.first===full.first && restored.last===full.last,"restore viewport");
+  }
   async function chapterEnd(offline,focus){
     await size(390,695);
     if(focus){await click("#openTypeset");await click("#switchFocus");}
@@ -91,6 +132,7 @@ async page=>{
   for(const [width,height,focus] of [[390,844,false],[320,568,false],[740,360,false],[430,930,true]]){
     await size(width,height);await start();
     if(focus){await click("#openTypeset");await click("#switchFocus");}
+    if(width===390 || focus)await viewportOnly(false);
     await cycle(false,5);
     if(focus)await page.keyboard.press("Escape");
   }
@@ -141,6 +183,7 @@ async page=>{
   await page.context().setOffline(true);
   try{
     await page.reload();await local.click();await idle();await $("#flowText").waitFor();
+    await viewportOnly(true);
     await cycle(true,4,async()=>{
       await page.reload();await local.click();await idle();await $("#text").waitFor();
     });
