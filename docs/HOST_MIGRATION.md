@@ -1,6 +1,6 @@
 # 把书房搬到新主机
 
-适用于本项目的标准 Docker Compose 挂载布局。工具随公开源码提供，需要 Python 3.10 或更新版本。打包时在拥有原件目录的 Docker 宿主机连接本地引擎运行，恢复时在新宿主机运行。首次启动建议使用与备份来源相同的服务端版本。
+Windows 自带服务端和标准 Docker Compose 部署可使用同一种整库备份。原主机负责打包，新主机负责验证和恢复。两端都需要项目源码和 Python 3.10 或更新版本。首次启动建议使用与备份来源相同的服务端版本。若使用 Windows 自带服务端，备份或恢复时无需 Docker。
 
 | 会带到新书房的内容 | 在新主机上另外处理的内容 |
 | --- | --- |
@@ -10,7 +10,61 @@
 
 备份包含个人文件、账号数据和连接凭据。使用自己控制的存储或加密磁盘。在 Windows 上，为备份和恢复的父目录设置仅授权账号可读的 NTFS 权限。将打包成功时显示的 SHA-256 回执另行保存。回执覆盖目录清单、配置和全部文件的校验值。此包也保留原有会话，切换主机时请把各设备统一指向选定的实例。
 
-## 在原主机估算空间
+## 从 Windows 自带服务端备份
+
+在安装家庭库的 Windows 账号下，打开项目源码所在目录的 PowerShell。接好内容盘，先确认这个账号的桌面程序能打开原来的书房。准备一个已有的、仅授权账号可读的备份父目录，放在数据、原件、备份和缓存目录之外。
+
+~~~powershell
+$profileFile = Join-Path $env:LOCALAPPDATA 'FamilyMediaLibrary/Profile/host.xml'
+$backupParent = Read-Host '备份父目录'
+python ops/transfer_library.py estimate --desktop-profile "$profileFile" "$backupParent"
+~~~
+
+工具读取安装时的目录设置，核对内容盘标记，估算数据库、原件和应用备份所占的字节数。请为文件系统分配、数据库日志和清单预留额外空间。打包前先把手机上的离线修改同步回来，等上传写入、文件整理、扫描和应用备份等任务结束，请所有成员暂停使用。关闭桌面窗口后，后台服务仍可运行。
+
+~~~powershell
+$package = Join-Path $backupParent ('family-library-' + (Get-Date -Format yyyyMMdd-HHmmss))
+python ops/transfer_library.py pack --desktop-profile "$profileFile" "$package"
+if ($LASTEXITCODE -ne 0) { throw '请检查原书房是否空闲、内容盘和备份空间，换个新目录重试' }
+~~~
+
+工具用 SQLite 快照保存数据库，在复制前后复查数据库提交、文件状态、配置和盘标记。此检查需要书房保持空闲，无法冻结其他程序对文件的操作。如果有人继续阅读或整理原件，打包可能中止。只有命令成功并给出 `manifest_sha256` 回执后才使用这份备份。保留原库，另存回执，连同完整目录一起按下文验证。打包过程中发现符号链接、重解析点、缺失目录或不支持跨平台还原的文件名时会报错。
+
+Windows 端只带走库中的数据、四类原件目录和应用备份目录。桌面程序、配置中的绝对路径、浏览器登录缓存和机器环境变量不参与自动迁移。备份目录中自行保存的文件也会随库复制，可能包含旧配置和凭据。若设置过代理、朗读服务或其他环境变量，请在新机器上单独配置。
+
+## 在 Windows 自带服务端恢复
+
+可使用上一步或 Docker 生成的整库备份。准备两个**尚不存在**的独立目录，分别存放数据库与原件。可以选择两个盘，父目录都要已经存在。请勿将新目录放入备份包、当前书房或公开共享目录。
+
+~~~powershell
+$package = Read-Host '已复制到这台电脑的整库备份目录'
+$receipt = Read-Host '原主机打包成功时单独保存的 64 位回执'
+$room = Read-Host '新数据目录'
+$content = Read-Host '新内容目录'
+python ops/transfer_library.py verify "$package" --sha256 $receipt
+if ($LASTEXITCODE -ne 0) { throw '请先核对备份和回执' }
+python ops/transfer_library.py restore "$package" "$room" --sha256 $receipt --desktop-content "$content"
+if ($LASTEXITCODE -ne 0) { throw '恢复未完成，请保留原书房和备份' }
+~~~
+
+新数据目录内有 `data`、`backups`、空的 `cache` 和供核对的 `host.restore.xml`。新内容目录中有「书籍」「影片」「音乐」「有声书」，另有与新配置配对的独立盘标记。保留原有书籍和影音 ID。Docker 备份中的服务设置会另存为私有的 `compose-environment.json`，可查看后按需配置，工具不会把它们写入系统环境。任一新目录中若有 `.transfer-incomplete`，请勿切换，排查后用两个新目录重试。
+
+### 在新电脑上启用恢复结果
+
+仅在**还没有创建家庭库的 Windows 账号**下执行这一步。请先确认两个目录已在最终位置，5890 端口空闲，电脑处于可信的家庭网络。Windows 登录后桌面程序可自动启动后台服务，应用会按网络情况选择局域网地址。先启用配置，再首次启动客户端。
+
+~~~powershell
+python ops/transfer_library.py activate-desktop "$room" --desktop-content "$content"
+if ($LASTEXITCODE -ne 0) { throw '请检查目录、盘标记和当前账号已有的配置' }
+~~~
+
+此命令核对两个目录、盘标记和数据库完整性，在当前账号的 `%LOCALAPPDATA%\FamilyMediaLibrary\Profile` 下创建 `host.xml`。它不会安装、启动或关闭程序。遇到已有配置、默认位置的旧数据库或未完成的恢复会拒绝启用。不要通过删除原配置来跳过检查。
+
+使用相同或兼容版本的 Windows 安装包，打开客户端，用原账号登录。在「本机家庭库」里核对内容目录和手机地址。若出现新建管理员提示，先退出并核查配置，保留原主机与备份。检查私人书架、原文与记录，播放带进度的影片和音频，确认上传能接续，再切换手机。已有书房的电脑可以先恢复到新目录核对数据。需要启用副本时，优先在独立主机上试用，同一电脑上两个 Windows 后台服务会竞争 5890 端口。若需回退，请先停用新实例并保存新记录，再连接原书房。
+
+## 从 Docker 打包
+
+### 在原主机估算空间
 
 在平时启动书房的项目目录运行。先准备一个已有的备份父目录，位于全部书房挂载之外。下例使用 PowerShell。若平时用过 `-p`、`--env-file` 或额外的 `-f` 参数，查找原容器时也要带上相同参数。确认得到的是正在使用的书房。
 
@@ -23,7 +77,7 @@ python ops/transfer_library.py estimate --container $container "$backupParent"
 
 把上面显示的镜像名称和 ID 与源代码版本一同记下，换机时可据此选择首启版本。`bytesByRoot` 和 `estimatedBytes` 以字节计量，`destinationFreeBytes` 是目标磁盘报告的可用字节。估算时书房可以继续运行。管理员另存在挂载目录外的备份和文件需自行转移。文件数、稀疏文件、文件系统分配单位及并发写入会影响实际占用。恢复到独立目录还需要一份原件和数据库的空间。
 
-## 创建可携带的备份
+### 创建可携带的备份
 
 先结束文件整理、其他工具对原件的写入，以及本次不希望中断的播放。用户正在上传的已落盘分片会随任务记录一起保存。工具在容器停止后读取数据库和实际挂载，并在完成前复查文件清单及容器状态。符号链接、Windows 重解析点和在目标文件系统会产生歧义的名字会报错。可据报出的路径单独整理。备份目录必须是新目录。
 
@@ -50,7 +104,7 @@ python3 ops/transfer_library.py verify "/backup/family-library" --sha256 "<打�
 
 Windows 可将上面命令中的 `python3` 换成 `python`。若校验失败，按报出的文件检查传输，重新取得正确副本。恢复目的地须为独立的新目录。
 
-## 从空目录恢复
+## 在 Docker 或 NAS 上从空目录恢复
 
 目标的父目录须已存在，最后一级目录由工具创建。下列 Linux 示例把服务限制在本机的 5891 端口，适合与现有实例分别检查。使用标准 Linux Docker UID 时给还原的数据树指定 10001:10001，执行者需要相应的设置所有者权限。采用 rootless Docker 或 NAS 用户映射时，使用该映射对应的宿主 UID/GID。
 
@@ -58,7 +112,7 @@ Windows 可将上面命令中的 `python3` 换成 `python`。若校验失败，�
 sudo python3 ops/transfer_library.py restore "/backup/family-library" "/srv/recovered-room" --sha256 "<回执>" --owner 10001:10001 --port 5891
 ~~~
 
-在 Windows 上，可以把备份恢复到另一个盘符。
+在使用 Docker Desktop 的 Windows 电脑上，可以把备份恢复到另一个盘符。
 
 ~~~powershell
 python ops/transfer_library.py restore "F:/family-backup" "D:/RecoveredRoom" --sha256 "<回执>" --port 5891
@@ -66,7 +120,7 @@ python ops/transfer_library.py restore "F:/family-backup" "D:/RecoveredRoom" --s
 
 工具逐文件验证内容并核对 SQLite 和外键。最后写出私有的 `recovery.env` 与 `compose.restore.json`，后者包含本机绝对挂载路径及备份内保存的服务设置。中断时留下 `.transfer-incomplete`，可以保留该目录排查并在另一个新目录重试。复制到别的路径时应从备份重新恢复，使生成的挂载指向最终位置。
 
-## 启动并核对新书房
+### 启动并核对新的 Docker 书房
 
 在新主机的项目源码目录运行，显式指定配置文件和新的 Compose 项目名。下方 Linux 命令中的 `/srv/recovered-room` 在 Windows 示例中换为 `D:/RecoveredRoom`。Linux 上私有部署配置仅供恢复操作者读取，运行 Compose 时使用有权限的账号。使用同一套参数可以通过 `ps`、`logs server` 或 `stop server` 操作新书房。
 

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from urllib.error import URLError
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from comic_series import exercise
@@ -42,7 +43,7 @@ def unpacked_pdf(root, host):
 
 
 @contextmanager
-def windows_host(root, host, *, setup=False, port=0):
+def windows_host(root, host, *, setup=False, port=0, desktop_content=None):
     # Launch only the packaged server. Never start the desktop application,
     # read its profile or let the child bind the household LAN interface.
     host = host.resolve(strict=True)
@@ -50,13 +51,28 @@ def windows_host(root, host, *, setup=False, port=0):
     node = (host / "node.exe").resolve(strict=True)
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("FAMILY_", "READER_RS_"))}
-    for key in ("data", "books", "videos", "music", "audiobooks", "video_cache",
-                "kindle_cache", "opds_temp", "backup"):
-        folder = root / key
-        folder.mkdir(exist_ok=True)
-        if key in ("music", "audiobooks"):
-            (folder / ".family-inbox").mkdir(exist_ok=True)
-        env[key.upper() + "_DIR"] = str(folder)
+    if desktop_content is not None:
+        # Reproduce LocalServer.Command with a fixture profile. Verify all
+        # paths against the two disposable directories before starting.
+        config = ET.parse(root / "host.restore.xml").getroot()
+        for key in ("data", "cache", "backups", "content"):
+            expected = desktop_content if key == "content" else root / key
+            if Path(config.findtext(key)) != expected:
+                raise ValueError("Unexpected folder in isolated desktop profile")
+        env.update(DATA_DIR=str(root/"data"), BACKUP_DIR=str(root/"backups"),
+                   BOOKS_DIR=str(desktop_content/"书籍"), VIDEOS_DIR=str(desktop_content/"影片"),
+                   MUSIC_DIR=str(desktop_content/"音乐"), AUDIOBOOKS_DIR=str(desktop_content/"有声书"),
+                   VIDEO_CACHE_DIR=str(root/"cache"), KINDLE_CACHE_DIR=str(root/"cache/kindle"),
+                   OPDS_TEMP_DIR=str(root/"cache/opds"), FAMILY_DESKTOP_INSTANCE=config.findtext("id"),
+                   FAMILY_VOLUME_MARKER=str(desktop_content/".family-library-id"))
+    else:
+        for key in ("data", "books", "videos", "music", "audiobooks", "video_cache",
+                    "kindle_cache", "opds_temp", "backup"):
+            folder = root / key
+            folder.mkdir(exist_ok=True)
+            if key in ("music", "audiobooks"):
+                (folder / ".family-inbox").mkdir(exist_ok=True)
+            env[key.upper() + "_DIR"] = str(folder)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", port))
         port = sock.getsockname()[1]

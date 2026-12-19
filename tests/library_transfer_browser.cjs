@@ -42,9 +42,16 @@ async page => {
   await click(el("backVideo"));
   await open("渡口序曲");
   const audio = el("audioSurface").locator("audio");
-  await audio.waitFor();
-  await observe("audio loaded", () => document.querySelector("#audioSurface audio")?.readyState >= 2);
-  if (await audio.evaluate(a => a.paused)) await audio.press("Space");
-  await observe("restored music", () => [...document.querySelectorAll("audio")].some(a => !a.paused && a.currentTime > 1.8));
+  // The player uses custom controls. Its audio element has no visible box.
+  await observe("music resume position", () => {
+    const track = document.querySelector("#audioSurface audio");
+    return track?.readyState >= 2 && track.currentTime >= 1.65;
+  });
+  if (await audio.evaluate(a => a.paused)) await click(el("audioToggle"));
+  const initial = await audio.evaluate(a => a.currentTime);
+  await page.waitForFunction(start => {
+    const track = document.querySelector("#audioSurface audio");
+    return track && !track.paused && track.currentTime > start + .2;
+  }, initial, {timeout: 10000});
   return {decodedRecoveredMedia: true};
 }

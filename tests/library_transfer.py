@@ -169,6 +169,105 @@ def linux_host(package,checksum,image,helper):
             run("docker","volume","rm",volume)
 
 
+def windows_roundtrip(root, other, args, package, checksum, owner, member, ids, raw_movie, secret):
+    import transfer_library as transfer
+    from windows_comic_upgrade import windows_host
+
+    command = (sys.executable, "-X", "utf8", REPO/"ops"/"transfer_library.py")
+    windows = root/"桌面 & 资料"
+    content = other/"家庭原件"
+    profile = windows/"host.restore.xml"
+    marker = content/".family-library-id"
+    expect_failure(lambda:verify_or_restore(package,checksum,windows,desktop_content=windows),"outside")
+    expect_failure(lambda:verify_or_restore(package,checksum,windows,desktop_content=other),"exist")
+    assert not windows.exists()
+    full=shutil.disk_usage(root)._replace(free=0)
+    with patch("transfer_library.shutil.disk_usage", return_value=full):
+        expect_failure(lambda:verify_or_restore(package,checksum,windows,desktop_content=content),"free")
+    assert not windows.exists() and not content.exists()
+    run(*command,"restore",package,windows,"--desktop-content",content,"--sha256",checksum)
+    assert (content/"书籍/空书夹").is_dir() and (content/"影片/渡口短片.mp4").read_bytes()==raw_movie
+    assert not (windows/"cache/regenerable").exists() and not (windows/"compose.restore.json").exists()
+    assert json.loads((windows/"compose-environment.json").read_bytes())["TTS_API_KEY"]==secret
+    assert secret.encode() not in profile.read_bytes()
+    instance = marker.read_bytes()
+    marker.write_bytes(b"0"*36)
+    try:
+        expect_failure(lambda:transfer.pack_desktop(profile,root/"wrong-drive"),"do not match")
+        assert not (root/"wrong-drive").exists()
+    finally:
+        marker.write_bytes(instance)
+    expect_failure(lambda:transfer.pack_desktop(profile,content/"recursive"),"outside")
+    # Activation must be opt-in and never target the operator's real profile.
+    account = root/"new-account"
+    account.mkdir()
+    private = account/"FamilyMediaLibrary/Profile/host.xml"
+    isolated = dict(os.environ,LOCALAPPDATA=str(account))
+    run(*command,"activate-desktop",windows,"--desktop-content",content,env=isolated)
+    assert private.read_bytes()==profile.read_bytes()
+    with patch.dict(os.environ, {"LOCALAPPDATA":str(account)}):
+        expect_failure(lambda:transfer.activate_desktop(windows,content),"already exists")
+        assert private.read_bytes()==profile.read_bytes()
+    desktop_package = root/"Windows 备份"
+    with windows_host(windows,args.windows_host,desktop_content=content) as (guest,_):
+        assert guest.call("/instance")["desktopInstance"]==instance.decode()
+        use_library(guest,owner,member,ids,raw_movie,resume=False)
+        sizes=json.loads(run(*command,"estimate","--desktop-profile",private,root))
+        assert all(size>0 for size in sizes["bytesByRoot"].values())
+        user=login(guest,member)
+        book="/books/"+ids["book"]
+        original=transfer.transfer_file
+        changed=False
+
+        def concurrent(*params):
+            nonlocal changed
+            if not changed:
+                changed=True
+                for offset in (4,3):
+                    user.call(book+"/progress","PUT",dict(page=0,offset=offset,revision=user.call(book)["revision"]))
+            return original(*params)
+
+        failed=root/"interrupted"
+        with patch.object(transfer,"transfer_file",concurrent):
+            expect_failure(lambda:transfer.pack_desktop(profile,failed),"changed")
+        assert changed and (failed/transfer.PENDING).exists() and not (failed/transfer.MANIFEST).exists()
+        receipt=run(*command,"pack","--desktop-profile",private,desktop_package).split("manifest_sha256=")[1]
+        run(*command,"verify",desktop_package,"--sha256",receipt)
+        # Keep the original partial upload in the backup, then finish it
+        # independently on the Windows service and on the recovered copy.
+        use_library(guest,owner,member,ids,raw_movie,resume=True)
+        if args.browser:
+            with browser_session(guest.base,root,member["password"]) as ui:
+                assert "decodedRecoveredMedia" in ui(Path(__file__).with_name("library_transfer_browser.cjs"))
+    manifest=(desktop_package/transfer.MANIFEST).read_bytes()
+    assert instance not in manifest and secret.encode() not in manifest and str(root).encode() not in manifest
+    again=root/"另一台电脑"
+    fresh=other/"独立原件"
+    verify_or_restore(desktop_package,receipt,again,desktop_content=fresh)
+    assert (fresh/".family-library-id").read_bytes()!=instance
+    with patch.dict(os.environ, {"LOCALAPPDATA":str(account)}):
+        expect_failure(lambda:transfer.activate_desktop(again,content),"do not match")
+        expect_failure(lambda:transfer.activate_desktop(again,fresh),"already exists")
+        assert private.read_bytes()==profile.read_bytes()
+    with windows_host(again,args.windows_host,desktop_content=fresh) as (guest,_):
+        use_library(guest,owner,member,ids,raw_movie,resume=True)
+    print("PASS Compose to Windows to fresh Windows, separate roots, new volume IDs, "
+          "interrupted writes, restored media, resumed upload",flush=True)
+    if args.linux_helper:
+        with linux_host(desktop_package,receipt,args.image,args.linux_helper) as linux:
+            use_library(linux,owner,member,ids,raw_movie,resume=True)
+        print("PASS Windows desktop backup to Linux volume with UID 10001 and both audio inboxes",flush=True)
+    with (desktop_package/"videos/渡口短片.mp4").open("r+b") as out:
+        out.write(b"!")
+    broken=root/"broken"
+    rejected=other/"rejected"
+    expect_failure(lambda:verify_or_restore(desktop_package,receipt,broken,desktop_content=rejected),"checksum")
+    for directory in (broken,rejected):
+        assert (directory/transfer.PENDING).exists()
+    assert not (broken/"host.restore.xml").exists() and not (rejected/".family-library-id").exists()
+    print("PASS damaged desktop restore created neither a launch profile nor a valid content marker",flush=True)
+
+
 def exercise(root,args):
     owner={"name":"馆员","password":secrets.token_urlsafe(22)}
     member={"name":"家人","password":secrets.token_urlsafe(22)}
@@ -247,6 +346,9 @@ def exercise(root,args):
             with browser_session(new_guest.base,root,member["password"]) as ui:
                 assert "decodedRecoveredMedia" in ui(Path(__file__).with_name("library_transfer_browser.cjs"))
         print("PASS empty Compose destination: exact nine binds, fresh login, book position, notes, video and audio playback, resumed upload",flush=True)
+        if args.windows_host:
+            with tempfile.TemporaryDirectory(dir=args.content_parent) as other:
+                windows_roundtrip(root,Path(other).resolve(),args,package,checksum,owner,member,ids,raw_movie,fixture_secret)
         if args.large_file:
             large=restored/"videos"/"large-object.bin"
             assert large.stat().st_size==size
@@ -281,6 +383,8 @@ if __name__=="__main__":
     p.add_argument("--browser",action="store_true")
     p.add_argument("--large-file",action="store_true",help="Also restore and re-hash a generated file larger than 4 GiB")
     p.add_argument("--linux-helper",help="Locally available Python Docker image for the POSIX-volume restore")
+    p.add_argument("--windows-host",type=Path,help="Also restore via an isolated Windows Host folder")
+    p.add_argument("--content-parent",type=Path,help="Parent for a disposable desktop content folder, optionally on a second drive")
     p.add_argument("--work-parent",type=Path)
     args=p.parse_args()
     with tempfile.TemporaryDirectory(dir=args.work_parent) as room:

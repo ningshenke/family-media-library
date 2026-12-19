@@ -1,4 +1,4 @@
-"""Move a stopped Compose household library to a new host (Python 3.10+, standard library)."""
+"""Transfer a Windows desktop or Compose household library to a new host (Python 3.10+, standard library)."""
 import argparse
 from contextlib import closing, nullcontext
 from dataclasses import dataclass
@@ -14,6 +14,8 @@ import stat
 import subprocess
 import sys
 import unicodedata
+import uuid
+from xml.etree import ElementTree as ET
 from urllib.parse import urlsplit
 
 from backup_database import snapshot
@@ -167,10 +169,98 @@ def inspect_container(name, *, stopped=True):
             {k:env[k] for k in sorted(SETTINGS) if k in env}, config["Image"])
 
 
-def new_root(destination, exclusions):
+DESKTOP_DIRS = {"books":"书籍", "videos":"影片", "music":"音乐", "audiobooks":"有声书"}
+VOLUME_ID = ".family-library-id"
+
+
+def require_windows():
+    if os.name != "nt":
+        fail("Run the desktop part of the transfer on the Windows host")
+
+
+def desktop_path(path):
+    if not path.is_absolute() or len(path.drive) != 2 or path == path.parent:
+        fail("Use an absolute local drive path for the Windows library")
+    # Resolving a junction before checking it would silently include files
+    # from another volume. Check each component starting at the drive.
+    for parent in reversed(path.parents):
+        checked_stat(parent)
+    checked_stat(path)
+    return path.resolve(strict=True)
+
+
+def inspect_desktop(profile):
+    require_windows()
+    profile = desktop_path(profile.absolute())
+    if not profile.is_file() or profile.stat().st_size > 65536:
+        fail("Expected the Windows host.xml configuration file")
+    raw = profile.read_bytes()
+    text = raw.decode("utf-8-sig")
+    if "<!" in text or "\x00" in text:
+        fail("Unexpected declaration in host.xml")
+    try:
+        xml = ET.fromstring(text)
+    except ET.ParseError as error:
+        raise ValueError("Invalid Windows host.xml") from error
+    if (xml.tag != "host" or sorted(e.tag for e in xml) != ["backups","cache","content","data","id"]
+            or any(len(e) or not e.text for e in xml)):
+        fail("Unexpected Windows host.xml layout")
+    instance = str(uuid.UUID(xml.findtext("id")))
+    dirs = {name:desktop_path(Path(xml.findtext(name))) for name in ("data","content","backups","cache")}
+    if any(not folder.is_dir() for folder in dirs.values()):
+        fail("Expected the Windows data, content, cache and backup folders")
+    if any(a.is_relative_to(b) for i,a in dirs.items() for j,b in dirs.items() if i != j):
+        fail("The desktop library directories overlap")
+    volume = dirs["content"]
+    marker = volume/VOLUME_ID
+    if (checked_stat(marker).st_size != len(instance) or not marker.is_file()
+            or marker.read_bytes() != instance.encode("ascii")):
+        fail("The Windows profile and content volume do not match")
+    if (volume/PENDING).exists() or (dirs["data"].parent/PENDING).exists():
+        fail("Cannot use a partially restored desktop library")
+    roots = {"data":dirs["data"], "backups":dirs["backups"]}
+    roots.update({name:desktop_path(volume/subdir) for name,subdir in DESKTOP_DIRS.items()})
+    for name in ("music","audiobooks"):
+        if not stat.S_ISDIR(checked_stat(roots[name]/".family-inbox").st_mode):
+            fail("Missing desktop upload inbox")
+    if not stat.S_ISREG(checked_stat(roots["data"]/"reader.sqlite3").st_mode):
+        fail("Missing desktop library database")
+    # Recheck the profile and volume as well as individual files. A drive
+    # letter can be re-used while the copy is running.
+    state = (raw, FileState.of(checked_stat(profile)), FileState.of(checked_stat(marker)),
+             [(name,folder,info.st_dev,info.st_ino) for name,folder in (dirs | roots).items()
+              for info in (checked_stat(folder),)])
+    return roots, list(dirs.values()), state
+
+
+def pack_desktop(profile, destination):
+    roots, exclusions, state = inspect_desktop(profile)
+    # Desktop has no Compose stop state. Keep one read-only connection
+    # open across both inventory walks. data_version catches even an edit
+    # reverted before the second walk, including commits made via the WAL.
+    source = roots["data"]/"reader.sqlite3"
+    with closing(sqlite3.connect(source.as_uri()+"?mode=ro", uri=True)) as watch:
+        def revision():
+            return watch.execute("PRAGMA data_version").fetchone()[0]
+        initial = revision()
+
+        def unchanged():
+            return inspect_desktop(profile)[2] == state and revision() == initial
+
+        return pack_roots(roots, destination, exclusions, {}, "windows-desktop", unchanged)
+
+
+def fresh_path(destination, exclusions):
     dest = destination.parent.resolve(strict=True) / destination.name
     if any(dest.is_relative_to(p) or p.is_relative_to(dest) for p in exclusions):
         fail("Choose a new destination outside all source directories")
+    if os.path.lexists(dest):
+        fail("Destination already exists; choose a new directory")
+    return dest
+
+
+def new_root(destination, exclusions):
+    dest = fresh_path(destination, exclusions)
     try:
         dest.mkdir(mode=0o700, exist_ok=False)
     except FileExistsError:
@@ -252,9 +342,13 @@ def check_space(destination, size):
 
 
 def estimate(container, parent):
+    roots, _, _, _, _ = inspect_container(container, stopped=False)
+    return estimate_roots(roots, parent)
+
+
+def estimate_roots(roots, parent):
     if not parent.is_dir():
         fail("Choose an existing destination parent directory")
-    roots, _, _, _, _ = inspect_container(container, stopped=False)
     files = scan(roots, live=True)
     totals = sizes(files)
     wal = sqlite_journals(roots["data"]).get("-wal")
@@ -264,13 +358,18 @@ def estimate(container, parent):
 
 def pack(container, destination):
     roots, cache, state, settings, image = inspect_container(container)
+    return pack_roots(roots, destination, [*roots.values(),cache], settings, image,
+                      lambda: inspect_container(container)[2] == state)
+
+
+def pack_roots(roots, destination, exclusions, settings, image, unchanged):
     journals = sqlite_journals(roots["data"])
     before = scan(roots,live=True)
     if DATABASE not in before or before[DATABASE].directory:
         fail("Missing reader.sqlite3 in the data bind")
     wal = journals.get("-wal")
     check_space(destination, sum(sizes(before).values())+(wal.size if wal else 0))
-    dest = new_root(destination, [*roots.values(),cache])
+    dest = new_root(destination, exclusions)
     version, db_hash = snapshot(roots["data"]/"reader.sqlite3", dest/"data")
     if check_db(dest/DATABASE)!=version:
         fail("Unexpected database snapshot")
@@ -290,8 +389,8 @@ def pack(container, destination):
             checksum = transfer_file(source_path(roots,rel),item,target)
             os.utime(target,ns=(item.mtime,item.mtime))
         entries.append({"path":rel,"size":target.stat().st_size,"mtimeNs":item.mtime,"sha256":checksum})
-    if (inspect_container(container)[2]!=state or scan(roots,live=True)!=before or
-        sqlite_journals(roots["data"])!=journals):
+    if (scan(roots,live=True)!=before or sqlite_journals(roots["data"])!=journals
+            or not unchanged()):
         fail("The source was restarted or its contents changed; the copy has not been finalized")
     manifest = encoded(dict(format=FORMAT,schema=version,sourceImage=image,settings=settings,entries=entries))
     if len(manifest)>MAX_MANIFEST:
@@ -341,7 +440,91 @@ def compose_settings(dest, settings, port):
     write_private(dest/"compose.restore.json",encoded(override))
 
 
-def verify_or_restore(package, expected, destination=None, owner=None, port=5890):
+def desktop_targets(destination, content, package, totals):
+    require_windows()
+    dest = fresh_path(destination, [package])
+    volume = fresh_path(content, [package,dest])
+    for folder in (dest,volume):
+        safe_name(folder.name)
+        if len(folder.drive) != 2:
+            fail("Use local drives for the desktop restore")
+    data_size = totals["data"] + totals["backups"]
+    if dest.parent.stat().st_dev == volume.parent.stat().st_dev:
+        check_space(dest, sum(totals.values()))
+    else:
+        check_space(dest, data_size)
+        check_space(volume, sum(totals.values()) - data_size)
+    new_root(dest, [package])
+    new_root(volume, [package,dest])
+    targets = {"data":dest/"data", "backups":dest/"backups"}
+    targets.update({name:volume/subdir for name,subdir in DESKTOP_DIRS.items()})
+    return dest, volume, targets
+
+
+def desktop_xml(dest, volume, instance):
+    host = ET.Element("host")
+    for name, value in (("id",instance), ("data",dest/"data"), ("content",volume),
+                        ("cache",dest/"cache"), ("backups",dest/"backups")):
+        ET.SubElement(host,name).text = str(value)
+    return ET.tostring(host, encoding="utf-8", xml_declaration=True)
+
+
+def desktop_settings(dest, volume, settings):
+    # Give this copy its own volume binding. Keep activation separate.
+    instance = str(uuid.uuid4())
+    if settings:
+        write_private(dest/"compose-environment.json",encoded(settings))
+    write_private(volume/VOLUME_ID,instance.encode("ascii"))
+    write_private(dest/"host.restore.xml", desktop_xml(dest,volume,instance))
+    (volume/PENDING).unlink()
+
+
+def activate_desktop(destination, content):
+    """Install a verified restore for a new Windows user. Never switch a configured client."""
+    require_windows()
+    dest = desktop_path(destination.absolute())
+    volume = desktop_path(content.absolute())
+    profile = dest/"host.restore.xml"
+    marker = volume/VOLUME_ID
+    if not stat.S_ISREG(checked_stat(marker).st_mode) or marker.stat().st_size != 36:
+        fail("Expected the new content volume marker")
+    instance = str(uuid.UUID(marker.read_text("ascii")))
+    # Only accept paths supplied by the operator. Do not follow arbitrary
+    # paths from the XML file during first-time activation.
+    expected = desktop_xml(dest,volume,instance)
+    if (not stat.S_ISREG(checked_stat(profile).st_mode) or profile.stat().st_size != len(expected)
+            or profile.read_bytes() != expected):
+        fail("The chosen data and content folders do not match the restored profile")
+    roots, _, state = inspect_desktop(profile)
+    if sqlite_journals(roots["data"]):
+        fail("Use a fresh restore that has not been opened by a server")
+    check_db(dest/DATABASE)
+    home = desktop_path(Path(os.environ["LOCALAPPDATA"]))/"FamilyMediaLibrary"
+    target = home/"Profile"
+    if os.path.lexists(home):
+        desktop_path(home)
+    if os.path.lexists(target):
+        desktop_path(target)
+        if any(target.iterdir()):
+            fail("A Windows profile already exists; it was not replaced")
+    if os.path.lexists(home/"Data"/"reader.sqlite3"):
+        fail("A Windows library already exists; it was not replaced")
+    if any(target.is_relative_to(folder) or folder.is_relative_to(target) for folder in (dest,volume)):
+        fail("Use data and content folders separate from the launcher profile")
+    if inspect_desktop(profile)[2] != state:
+        fail("The restored profile or content volume changed during activation")
+    target.mkdir(parents=True,exist_ok=True)
+    desktop_path(target)
+    staging = target/("host-"+uuid.uuid4().hex+".tmp")
+    write_private(staging,expected)
+    # On Windows rename is atomic and fails if another process created
+    # host.xml in the meantime. Never use replace for the user's profile.
+    staging.rename(target/"host.xml")
+
+
+def verify_or_restore(package, expected, destination=None, owner=None, port=5890, *, desktop_content=None):
+    if desktop_content is not None and (destination is None or owner is not None or port != 5890):
+        fail("Desktop restore uses a new data directory, the current Windows user and port 5890")
     if not 1<=port<=65535:
         fail("Choose a port from 1 through 65535")
     if owner is not None and not hasattr(os,"chown"):
@@ -359,15 +542,20 @@ def verify_or_restore(package, expected, destination=None, owner=None, port=5890
     for inbox in ("music/.family-inbox","audiobooks/.family-inbox"):
         if inbox not in actual or not actual[inbox].directory:
             fail("The package is missing its mounted upload inbox")
-    dest = None
+    dest = volume = targets = None
     if destination is not None:
-        check_space(destination, sum(sizes(actual).values()))
-        dest = new_root(destination,[package])
-        for name in (*ROOTS,"cache"):
-            (dest/name).mkdir(mode=0o700)
+        totals = sizes(actual)
+        if desktop_content is not None:
+            dest, volume, targets = desktop_targets(destination, desktop_content, package, totals)
+        else:
+            check_space(destination, sum(totals.values()))
+            dest = new_root(destination,[package])
+            targets = tree(dest)
+        for folder in (*targets.values(),dest/"cache"):
+            folder.mkdir(mode=0o700)
     for rel,item in sorted(actual.items()):
         entry = described[rel]
-        target = dest/rel if dest is not None else None
+        target = source_path(targets,rel) if targets is not None else None
         if item.directory:
             if entry.get("directory") is not True:
                 fail("Expected a file: "+repr(rel))
@@ -394,7 +582,10 @@ def verify_or_restore(package, expected, destination=None, owner=None, port=5890
                     owned(dest/rel,owner)
             for name in (*ROOTS,"cache"):
                 owned(dest/name,owner)
-        compose_settings(dest,manifest["settings"],port)
+        if volume is not None:
+            desktop_settings(dest,volume,manifest["settings"])
+        else:
+            compose_settings(dest,manifest["settings"],port)
         (dest/PENDING).unlink()
     return manifest["schema"],sum(not f.directory for f in actual.values()),sum(f.size for f in actual.values() if not f.directory)
 
@@ -403,10 +594,12 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="command",required=True)
     space=sub.add_parser("estimate",help="Estimate transfer size while the service is still available")
-    space.add_argument("--container",required=True)
     space.add_argument("destination_parent",type=Path)
-    backup=sub.add_parser("pack",help="Copy a stopped local Compose server to a new private directory")
-    backup.add_argument("--container",required=True)
+    backup=sub.add_parser("pack",help="Copy an idle desktop or stopped Compose library to a new private directory")
+    for cmd in (space,backup):
+        source=cmd.add_mutually_exclusive_group(required=True)
+        source.add_argument("--container",help="Local Compose container name or ID")
+        source.add_argument("--desktop-profile",type=Path,help="Windows desktop host.xml on this computer")
     backup.add_argument("new_directory",type=Path)
     for name in ("verify","restore"):
         cmd=sub.add_parser(name)
@@ -416,14 +609,31 @@ def main():
             cmd.add_argument("new_directory",type=Path)
             cmd.add_argument("--port",type=int,default=5890)
             cmd.add_argument("--owner",type=numeric_owner,help="Restored tree UID:GID on Linux")
+            cmd.add_argument("--desktop-content",type=Path,
+                             help="Restore for Windows desktop, putting the four content folders in this new directory")
+    activate=sub.add_parser("activate-desktop",help="Install a new Windows user profile for restored folders")
+    activate.add_argument("restored_directory",type=Path)
+    activate.add_argument("--desktop-content",required=True,type=Path)
     args=parser.parse_args()
-    if args.command=="estimate":
-        print(json.dumps(estimate(args.container,args.destination_parent),indent=2))
+    if args.command=="activate-desktop":
+        activate_desktop(args.restored_directory,args.desktop_content)
+        print("Created a new Windows desktop profile. Start the desktop app and sign in with the original account.")
+    elif args.command=="estimate":
+        totals = (estimate_roots(inspect_desktop(args.desktop_profile)[0],args.destination_parent)
+                  if args.desktop_profile else estimate(args.container,args.destination_parent))
+        print(json.dumps(totals,indent=2))
     elif args.command=="pack":
-        print("manifest_sha256="+pack(args.container,args.new_directory))
+        receipt = (pack_desktop(args.desktop_profile,args.new_directory)
+                   if args.desktop_profile else pack(args.container,args.new_directory))
+        print("manifest_sha256="+receipt)
     else:
         version,count,total=verify_or_restore(args.package,args.sha256,getattr(args,"new_directory",None),
-                                              getattr(args,"owner",None),getattr(args,"port",5890))
+                                              getattr(args,"owner",None),getattr(args,"port",5890),
+                                              desktop_content=getattr(args,"desktop_content",None))
+        if getattr(args,"desktop_content",None):
+            print("Windows restore ready. Review host.restore.xml before activating the new library.")
+            if (args.new_directory/"compose-environment.json").exists():
+                print("Reconfigure any needed Compose environment settings separately; they were not activated.")
         print(f"schema={version} files={count} bytes={total}")
 
 
