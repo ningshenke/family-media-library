@@ -407,7 +407,68 @@ function showWatchInfo(s,video){
   }).catch(()=>{}); // Description is optional, including on older servers.
 }
 
+// A personal folder can span different films, versions and seasons. Do not
+// reuse the show's episode lookup or silently leave the selected files.
+function organizedPicker(s,sequence){
+  const {plan,program,current}=sequence;
+  const nav=$("watchSeasons"),tiles=$("episodeTiles"),rail=$("watchRail");
+  const here=current.index;
+  const next=here+1<plan.videos;
+  const position=(here+1)+" / "+plan.videos;
+  $("watchSeries").hidden=false;
+  $("watchSeries").querySelector("strong").textContent="播放列表";
+  $("watchNext").textContent="下一部";
+  $("watchNext").disabled=!next;
+  $("watchAutoNext").checked=program.auto;
+  $("watchAutoNext").onchange=()=>{program.auto=$("watchAutoNext").checked;};
+  const change=index=>{
+    if(watching!==s || busy)return;
+    s.view?.dismiss();
+    if(index===here)return;
+    action(async()=>{
+      try{
+        await fileOrganizer.playAt(program,index);
+      }catch(error){
+        if(watching!==s)return;
+        $("videoError").textContent=error.message;
+        s.view?.flash(error.message,4500);
+      }
+    });
+  };
+  $("watchNext").onclick=next?()=>change(here+1):null;
+  const jump=element("form","","orgVideoJump");
+  const number=element("input");
+  number.type="number";number.min=1;number.max=plan.videos;number.required=true;
+  number.value=here+1;number.inputMode="numeric";number.setAttribute("aria-label","影片序号");
+  const go=element("button","跳转");
+  go.type="submit";
+  jump.append(number,element("span","/ "+plan.videos),go);
+  jump.onsubmit=e=>{e.preventDefault();change(number.valueAsNumber-1);};
+  nav.replaceChildren(element("strong",program.label,"orgPlayingName"),jump);
+  const list=element("div","","orgVideoChoices");
+  for(const item of plan.nearby){
+    const label=(item.index+1)+" · "+item.title;
+    for(const [host,caption] of [[rail,String(item.index+1)],[list,label]]){
+      const choice=element("button",caption);
+      choice.type="button";choice.title=label;choice.setAttribute("aria-label",label);
+      choice.onclick=()=>change(item.index);
+      if(item.index===here)choice.setAttribute("aria-current","true");
+      host.append(choice);
+    }
+  }
+  tiles.replaceChildren(list);
+  $("watchNearby").hidden=false;
+  $("watchSeason").textContent="播放列表 · "+position;
+  $("watchAll").replaceChildren("选片",room.icon("right"));
+  $("watchAdvance").hidden=!next;
+  $("watchAdvance").replaceChildren(room.icon("next"),"下一部");
+  $("watchAdvance").onclick=next?()=>change(here+1):null;
+  return next;
+}
+
 function episodePicker(video, catalog) {
+  $("watchSeries").querySelector("strong").textContent="剧集";
+  $("watchNext").textContent="下一集";
   const box=$("watchSeries"), groups=$("watchSeasons"), tiles=$("episodeTiles");
   box.hidden=!video.series;
   groups.replaceChildren();tiles.replaceChildren();tiles.style.minHeight="";
@@ -641,20 +702,20 @@ async function compatibleVideo(s) {
   }
 }
 async function openVideo(video, autoplay = false, replay = false,
-  fromSearch = watching?.fromSearch || !$("familyResults").hidden, knownRows = null) {
+  fromSearch = watching?.fromSearch || !$("familyResults").hidden, knownRows = null, sequence = null) {
   if (video.favorite === undefined) {
     const [current] = await api("/videos?"+new URLSearchParams({id:video.id}));
     if (!current?.available) throw Error("影片已移出当前库，请刷新。");
     video = current;
   }
   const fromShelf = watching?.fromShelf || !$("collection").hidden;
-  const catalog = video.series && (fromSearch || fromShelf || !videoCatalog.some(v => v.id === video.id))
+  const catalog = sequence ? [video] : video.series && (fromSearch || fromShelf || !videoCatalog.some(v => v.id === video.id))
     ? knownRows || await api("/videos?"+new URLSearchParams({series:video.series.id})) : videoCatalog;
   filmLibrary.closeWork();
   const previous=watching;
   const account=token;
   const player = document.createElement("video");
-  const editions = video.versionGroup ? knownRows || await api("/videos?"+new URLSearchParams({group:video.versionGroup.id})) : [];
+  const editions = !sequence && video.versionGroup ? knownRows || await api("/videos?"+new URLSearchParams({group:video.versionGroup.id})) : [];
   const preparing = ["video/x-matroska","video/quicktime"].includes(video.mime);
   const cancel = $("cancelVideoPrepare");
   const placeholder=document.createComment("prepare control");
@@ -735,7 +796,7 @@ async function openVideo(video, autoplay = false, replay = false,
   if(video.series && /[. _-]S\d+E\d+$/i.test(video.title))$("watchTitle").textContent=video.series.title;
   videoVersions.player(video,editions);
   s.catalogItem.progress=p;
-  const nextEpisode=episodePicker(video,catalog);
+  const nextEpisode=sequence ? organizedPicker(s,sequence) : episodePicker(video,catalog);
   $("episodeTitle").textContent=video.series?
     seasonLabel(video.series.seasonName ?? video.series.season)+" 第 "+video.series.episode+" 集":"";
   $("watchProgress").textContent = p.revision
@@ -753,8 +814,8 @@ async function openVideo(video, autoplay = false, replay = false,
   panel("watch");
   s.view=cinema.mount($("screen"),player,{
     title:[$("watchTitle").textContent,$("episodeTitle").textContent].filter(Boolean).join(" · "),brightness,
-    next:nextEpisode?()=>$("watchNext").click():null,
-    panes:{jump:$("watchJump"),tracks:$("watchTracks"),episodes:video.series?$("watchSeries"):null}
+    playlist:!!sequence, next:nextEpisode?()=>$("watchNext").click():null,
+    panes:{jump:$("watchJump"),tracks:$("watchTracks"),episodes:sequence || video.series?$("watchSeries"):null}
   });
   player.onratechange=()=>{if(s.ready)s.speed=s.view.speed?.() ?? player.playbackRate;};
   showWatchInfo(s,video);
@@ -778,8 +839,10 @@ async function openVideo(video, autoplay = false, replay = false,
     if(watching!==s || !s.ready || s.closing)return;
     try{await queuePosition(s);}catch{return;}
     if(watching===s && !s.closing && !s.conflict && player.ended && nextEpisode &&
-       $("watchAutoNext").checked && !s.videoRequest && !s.audioRequest && !s.view.panel.open)
-      action(()=>openVideo(nextEpisode,true,true));
+       $("watchAutoNext").checked && !s.videoRequest && !s.audioRequest && !s.view.panel.open){
+      if(sequence)$("watchNext").click();
+      else action(()=>openVideo(nextEpisode,true,true));
+    }
   };
   player.ontimeupdate = () => {
     if (s.ready && !player.error && player.readyState >= 2) {

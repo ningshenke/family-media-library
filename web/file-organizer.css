@@ -100,7 +100,18 @@
 #organizer footer { border-top:1px solid var(--line); padding-block:10px; flex-wrap:wrap; box-shadow:0 -6px 20px #0c242408 }
 #orgBatch button:first-child { margin-right:auto }
 #orgMessage:not(:empty) { padding:8px var(--pad); color:var(--accent); font-size:14px }
+#orgGroup .orgPlay,#orgBatch .orgPlay { white-space:nowrap }
+#orgBatch .orgPlay { color:var(--accent); background:var(--soft) }
 #orgEdit { width:min(400px,94vw); padding:24px }
+.orgPlayingName { display:block; overflow-wrap:anywhere }
+.orgVideoJump { display:flex; gap:10px; align-items:center; margin-top:10px }
+.orgVideoJump input { width:86px; min-width:0; padding-inline:8px; text-align:center }
+.orgVideoJump span { margin-right:auto; white-space:nowrap }
+.orgVideoChoices { display:grid; gap:7px; min-width:0; grid-column:1/-1 }
+#episodeTiles .orgVideoChoices button {
+  min-height:42px; padding-inline:12px; text-align:left; justify-content:flex-start;
+  white-space:normal; overflow-wrap:anywhere;
+}
 #orgFields { display:grid; gap:12px; margin:16px 0; overflow-wrap:anywhere }
 #orgFields p { margin:0 }
 #orgForm > div:last-child { display:flex; justify-content:flex-end; gap:8px }

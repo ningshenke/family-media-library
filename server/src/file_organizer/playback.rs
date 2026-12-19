@@ -1,0 +1,156 @@
+//! Preview an ordered file selection without starting a player or changing a
+//! queue. Rebuild the same selection at queue commit and at every video change.
+use super::{Item, View, group_type, page_rows, prepare_view};
+use crate::{
+    auth::{preference_owner, session, user},
+    db::{Error, Result, Store},
+};
+use axum::{Json, extract::State, http::HeaderMap};
+use rusqlite::{Connection, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Scope {
+    view: View,
+    owner: String,
+    snapshot: String,
+    // An inclusion list is a set: click order never changes catalog order.
+    exclude: bool,
+    items: Vec<Item>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    scope: Scope,
+    index: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct Music {
+    scope: Scope,
+    queue_revision: i64,
+}
+
+#[derive(Default)]
+struct Program {
+    tracks: Vec<String>,
+    first_song: Option<String>,
+    videos: usize,
+    nearby: Vec<Value>,
+}
+
+impl Scope {
+    fn program(self, db: &Connection, uid: i64, index: usize) -> Result<Program> {
+        let view = &self.view;
+        view.validate()?;
+        if self.owner != preference_owner(db, uid)? {
+            return Err(Error::conflict("账号已切换，请重新打开我的文件。"));
+        }
+        if view.page.is_none()
+            || view.order.is_empty()
+            || view.space == "hidden"
+            || self.items.len() > 200
+        {
+            return Err(Error::bad("请重新选择可播放的文件。"));
+        }
+        if matches!(view.space.as_str(), "tag" | "folder")
+            && group_type(
+                db,
+                uid,
+                view.group.ok_or_else(|| Error::bad("请先进入分组。"))?,
+            )? != view.space
+        {
+            return Err(Error::bad("请重新选择分组。"));
+        }
+        let length = self.items.len();
+        let mut wanted: HashSet<_> = self.items.into_iter().collect();
+        if length != wanted.len() {
+            return Err(Error::bad("选择中有重复文件。"));
+        }
+        prepare_view(db, view)?;
+        let mut program = Program::default();
+        let window = page_rows(
+            db,
+            uid,
+            view,
+            0,
+            Some(&mut |item, row, r| {
+                if wanted.remove(&item) == self.exclude {
+                    return Ok(());
+                }
+                match item.kind.as_str() {
+                    "music" => {
+                        if program.tracks.is_empty() {
+                            program.first_song = Some(r.get(2)?);
+                        }
+                        program.tracks.push(item.id);
+                    }
+                    "videos" => {
+                        let i = program.videos;
+                        if i.abs_diff(index) <= 6 {
+                            program
+                                .nearby
+                                .push(json!({"id":item.id,"title":r.get::<_,String>(2)?,
+                            "row":row,"index":i}));
+                        }
+                        program.videos += 1;
+                    }
+                    _ => {}
+                }
+                Ok(())
+            }),
+        )?;
+        if self.snapshot != window.snapshot || !wanted.is_empty() {
+            return Err(Error::conflict(
+                "分组或筛选结果已变化，请返回我的文件重新选择。",
+            ));
+        }
+        Ok(program)
+    }
+}
+
+impl Music {
+    pub(crate) fn tracks(self, db: &Connection, uid: i64, revision: i64) -> Result<Vec<String>> {
+        if revision != self.queue_revision {
+            return Err(Error::conflict("播放队列已变更，请重新确认。"));
+        }
+        let tracks = self.scope.program(db, uid, 0)?.tracks;
+        if tracks.is_empty() {
+            return Err(Error::bad("当前没有可播放的歌曲。"));
+        }
+        Ok(tracks)
+    }
+}
+
+pub async fn preview(
+    State(store): State<Store>,
+    h: HeaderMap,
+    Json(req): Json<Request>,
+) -> Result<Json<Value>> {
+    let key = session(&h)?;
+    store
+        .work(move |db| {
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            let program = req.scope.program(&tx, uid, req.index as usize)?;
+            let revision: i64 = tx
+                .query_row(
+                    "SELECT revision FROM music_lists WHERE owner=? AND id='queue'",
+                    [uid],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(0);
+            Ok(Json(json!({
+                "music":program.tracks.len(), "musicLimit":crate::music_lists::LIMIT,
+                "firstSong":program.first_song, "queueRevision":revision,
+                "videos":program.videos, "nearby":program.nearby,
+            })))
+        })
+        .await
+}

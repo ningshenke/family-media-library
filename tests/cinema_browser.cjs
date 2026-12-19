@@ -170,7 +170,8 @@ async page=>{
     check(await el(".filmPreview").isHidden() && await movie().evaluate(v=>v.currentTime)===initial,"offline preview cancel");
     await click(cmd("full"));await page.waitForFunction(()=>!document.fullscreenElement);
     await page.setViewportSize({width:320,height:568});
-    await click(cmd("tracks"));await click(".filmSheet .filmCaptions summary");
+    await el("#mediaNow").getByRole("button",{name:"字幕",exact:true}).click();
+    await click(".filmSheet .filmCaptions summary");
     await click(".cueScale [value=small]");await click(".cueColors [value=outline]");
     check(await movie().evaluate(v=>v.dataset.cueSize==="small" && v.dataset.cueTone==="outline"),
       "offline caption edits");

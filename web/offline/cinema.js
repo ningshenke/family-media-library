@@ -210,7 +210,7 @@ const cinema=(()=>{
     return {group,load};
   }
 
-  function mount(host,video,{title,panes={},next,brightness=1,profile=viewer}){
+  function mount(host,video,{title,panes={},next,brightness=1,profile=viewer,playlist=false}){
     const abort=new AbortController();
     const listen=(el,name,fn)=>el.addEventListener(name,fn,{signal:abort.signal});
     host.classList.add("cinema");
@@ -233,12 +233,12 @@ const cinema=(()=>{
         <input type="range" aria-label="播放进度" min="0" max="0" value="0" step="0.1" disabled>
         <div class="filmControls">
           ${button("jump","跳转到指定时间",null)}
-          ${next?button("next","下一集"):""}
+          ${next?button("next",playlist?"下一部":"下一集"):""}
           <span class="filmSpacer"></span>
           ${button("sound","音量")}
           ${button("speed","播放速度",null)}
           ${panes.tracks?button("tracks","字幕与音轨"):""}
-          ${panes.episodes?button("episodes","选集"):""}
+          ${panes.episodes?button("episodes",playlist?"选片":"选集"):""}
           ${button("full","全屏")}
         </div>
       </div>
@@ -406,7 +406,7 @@ const cinema=(()=>{
     function open(name){
       if(locked)return;
       if(gesture || dragging || previousTap)cancel();
-      const titles={jump:"指定时间",speed:"播放速度",sound:"音量与画面",tracks:"字幕与音轨",episodes:"选集"};
+      const titles={jump:"指定时间",speed:"播放速度",sound:"音量与画面",tracks:"字幕与音轨",episodes:playlist?"选片":"选集"};
       pick(".filmHeading strong").textContent=titles[name];
       if(name==="speed"){
         const speeds=document.createElement("div");speeds.className="filmSpeeds";
@@ -474,7 +474,7 @@ const cinema=(()=>{
     btn("rewind").onclick=()=>skip(-10);
     btn("forward").onclick=()=>skip(10);
     btn("full").onclick=()=>expand(!full());
-    for(const [key,text] of [["tracks","字幕 / 音轨"],["episodes","选集"],["next","下一集"]]){
+    for(const [key,text] of [["tracks","字幕 / 音轨"],["episodes",playlist?"选片":"选集"],["next",playlist?"下一部":"下一集"]]){
       if(!btn(key))continue;
       const caption=document.createElement("span");
       caption.textContent=text;btn(key).append(caption);

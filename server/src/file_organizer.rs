@@ -1,5 +1,7 @@
 //! The file browser groups stable catalog items. It never changes a path,
 //! modifies shared metadata or grants access to an original.
+pub(crate) mod playback;
+
 use crate::{
     auth::{preference_owner, session, user},
     db::{Error, Result, Store},
@@ -160,6 +162,7 @@ struct Window {
     files: Vec<Value>,
     total: usize,
     individually_hidden: usize,
+    playable: usize,
     snapshot: String,
 }
 
@@ -176,12 +179,14 @@ fn prepare_view(db: &Connection, view: &View) -> Result<()> {
     Ok(())
 }
 
+type OnMatch<'a> = dyn FnMut(Item, usize, &rusqlite::Row<'_>) -> rusqlite::Result<()> + 'a;
+
 fn page_rows(
     db: &Connection,
     uid: i64,
     view: &View,
     page: usize,
-    mut selection: Option<&mut Vec<Item>>,
+    mut selection: Option<&mut OnMatch<'_>>,
 ) -> Result<Window> {
     let text = view.q.trim().to_lowercase();
     // Only fixed fragments enter the query. Existing clients keep their title order.
@@ -228,6 +233,7 @@ fn page_rows(
     let mut files = Vec::new();
     let mut total = 0;
     let mut individually_hidden = 0;
+    let mut playable = 0;
     // A page-independent snapshot detects changes from scanning or rescanning
     // even when the count and the account's organizer revision did not change.
     let mut digest = Sha256::new();
@@ -267,8 +273,11 @@ fn page_rows(
             digest.update((key.len() as u64).to_le_bytes());
             digest.update(key.as_bytes());
         }
-        if let Some(all) = &mut selection {
-            all.push(Item { kind, id });
+        if matches!(kind.as_str(), "music" | "videos") {
+            playable += 1;
+        }
+        if let Some(visit) = &mut selection {
+            visit(Item { kind, id }, total - 1, r)?;
             continue;
         }
         if view.page.is_some() && (total - 1) / PAGE_SIZE != page {
@@ -293,6 +302,7 @@ fn page_rows(
         files,
         total,
         individually_hidden,
+        playable,
         snapshot: hex::encode(digest.finalize()),
     })
 }
@@ -324,6 +334,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
             files: vec![],
             total: 0,
             individually_hidden: 0,
+            playable: 0,
             snapshot: String::new(),
         }
     } else {
@@ -342,6 +353,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
     if view.page.is_some() {
         if !index && !view.order.is_empty() {
             response["snapshot"] = json!(window.snapshot);
+            response["playable"] = json!(window.playable);
             response["individualHidden"] = json!(window.individually_hidden);
         }
         response["page"] = json!(page);
@@ -437,7 +449,16 @@ impl Targets {
                     return Err(Error::bad("请重新选择分组。"));
                 }
                 let mut files = Vec::new();
-                let current = page_rows(db, uid, view, 0, Some(&mut files))?;
+                let current = page_rows(
+                    db,
+                    uid,
+                    view,
+                    0,
+                    Some(&mut |item, _, _| {
+                        files.push(item);
+                        Ok(())
+                    }),
+                )?;
                 if current.snapshot != snapshot {
                     return Err(Error::conflict(
                         "筛选结果已变化，本次未保存。请刷新后重新选择。",

@@ -78,7 +78,17 @@
         after?.();
         editor.close();
         render(top);
-        if(restore && restore.group===group && restore.page===page)$("orgScroll").scrollTop=restore.scroll;
+        if(restore && restore.group===group && restore.page===page){
+          const i=restore.focus ? visible.findIndex(f=>f.kind==="videos" && f.id===restore.focus) : -1;
+          if(i<0)$("orgScroll").scrollTop=restore.scroll;
+          else{
+            const button=items.children[i].querySelector(".orgOpen");
+            // An inert list cannot receive focus when returning from playback.
+            $("orgScroll").inert=false;
+            button.scrollIntoView({block:"center"});
+            button.focus({preventScroll:true});
+          }
+        }
         note(cleared?"文件或分组已变化，已载入最新结果并取消跨页选择。":message);
       }catch(e){
         if(now!==generation)return;
@@ -108,6 +118,7 @@
     const fields=$("orgFields");
     fields.replaceChildren();
     $("orgEditTitle").textContent=title;
+    $("orgSave").disabled=false;
     $("orgSave").textContent=label;
     $("orgError").textContent="";
     const submit=build(fields);
@@ -178,6 +189,7 @@
         control("重命名",()=>groupName(space,current)));
       if(space==="tag")area.append(control(current.hidden?"恢复标签":"隐藏标签",()=>toggleTag(current)));
       area.append(control("移除",()=>remove(current)));
+      if(data.playable)area.append(control("按组播放",playback,"primary orgPlay","play"));
     }else if(index){
       area.append(element("span",space==="tag"?"给不同类型的文件加上同一标签":"同一文件可以放进多个文件夹"),
         control("新建"+categories[space],()=>groupName(space),"primary","plus"));
@@ -241,6 +253,8 @@
     $("orgSelect").disabled=!visible.length;
     across.hidden=!visible.length || !data?.snapshot || data.total<=data.pageSize;
     across.textContent=snapshot && !selected.size?"取消全选":"全选结果";
+    const play=$("orgGroup").querySelector(".orgPlay");
+    if(play)play.hidden=!!count;
     if(!count)return;
     const picked=[...selected.values()],refs=picked.map(ref);
     const files=snapshot?{snapshot,except:refs}:refs;
@@ -261,6 +275,9 @@
       const label=space==="tag"?"移除标签":"移出文件夹";
       foot.append(control(label,()=>change(label,{op:"membership",group,files,add:false})));
     }
+    const media=picked.filter(f=>f.kind==="music" || f.kind==="videos").length;
+    if(space!=="hidden" && (snapshot?data.playable>media:media))
+      foot.append(control("播放所选",playback,"orgPlay"));
     const individual=picked.filter(f=>f.hidden).length;
     if(space!=="hidden")foot.append(control("隐藏",()=>change("隐藏",{op:"hide",hidden:true,files})));
     else if(snapshot?data.individualHidden>individual:individual)
@@ -368,6 +385,79 @@
     batch();
   }
 
+  function playback(){
+    const turn=generation, account=token, picked=countSelected();
+    const scope={
+      owner:data.owner,snapshot:data.snapshot,
+      view:{space,group,page,kind:$("orgKind").value,order:$("orgOrder").value,q:$("orgQuery").value.trim()},
+      exclude:!!snapshot || !picked,items:[...selected.values()].map(ref)
+    };
+    const label=groups.get(group)?.name || "所选文件";
+    const valid=()=>turn===generation && account===token && dialog.open;
+    action(async()=>{
+      note("正在核对播放顺序…");
+      let plan;
+      try{plan=await preview(scope,0);}
+      catch(error){if(valid())note(error.message);return;}
+      if(!valid())return;
+      if(picked!==countSelected() || scope.items.length!==selected.size ||
+         !scope.items.every(f=>selected.has(key(f)))){
+        note("选择已变化，请重新点播放。");return;
+      }
+      note();
+      if(!plan.music && !plan.videos){note("请选择歌曲或影片。");return;}
+      edit(picked?"播放所选":"按组播放","开始播放",fields=>{
+        const order=$("orgOrder").selectedOptions[0].textContent;
+        fields.append(element("p",label+" · "+order+" · "+(picked?"已选 "+picked+" 项":"当前全部结果")));
+        const type=element("select");
+        type.setAttribute("aria-label","播放内容");
+        if(plan.videos)type.add(new Option("影视 · "+plan.videos+" 部","videos"));
+        if(plan.music)type.add(new Option("音乐 · "+plan.music+" 首","music"));
+        const first=element("strong"),hint=element("p");
+        fields.append(type,first,hint);
+        type.onchange=()=>{
+          const music=type.value==="music",tooMany=music && plan.music>plan.musicLimit;
+          first.textContent="从《"+(music?plan.firstSong:plan.nearby[0].title)+"》开始";
+          hint.textContent=tooMany?"音乐队列最多 "+plan.musicLimit+" 首，请缩小范围。":
+            music?"将替换当前播放队列，按顺序播放选中的歌曲。歌单和收藏保持不变。":
+              "按列表顺序连播影片，保留每部的观看位置。可在播放器中切换影片或关闭连播。";
+          $("orgSave").disabled=tooMany;
+        };
+        type.onchange();
+        return ()=>{
+          if(busy || !valid())return;
+          if(type.value==="videos"){
+            editor.close();
+            launch({...plan.nearby[0],kind:"videos"},{scope,label,auto:true});
+          }else action(async()=>{
+            $("orgSave").disabled=true;
+            try{
+              listening.minimize();
+              await listening.openQueue({organizer:{scope,queueRevision:plan.queueRevision}},"files");
+              if(valid())editor.close();
+            }catch(error){
+              if(valid())$("orgError").textContent=error.message;
+            }finally{if(valid())$("orgSave").disabled=false;}
+          });
+        };
+      });
+    });
+  }
+  const preview=(scope,index)=>api("/me/organizer/playback","POST",{scope,index});
+  async function playAt(program,index){
+    const point=origin;
+    if(!returning("videos") || point.program!==program)return;
+    const plan=await preview(program.scope,index);
+    if(origin!==point || !returning("videos"))return;
+    const current=plan.nearby.find(row=>row.index===index);
+    if(!current)throw Error("影片已移出当前列表，请返回我的文件。");
+    await openVideo(current,true,true,false,null,{program,plan,current});
+    if(origin===point && watching?.id===current.id){
+      point.page=Math.floor(current.row/point.pageSize);
+      point.focus=current.id;
+    }
+  }
+
   async function refreshRoom(){
     const panel=document.body.dataset.panel;
     if(panel==="videos")return showVideos();
@@ -381,7 +471,7 @@
   let origin=null;
   const returning=kind=>origin?.kind===kind && origin.session===token;
   window.fileOrganizer={
-    returning,
+    returning,playAt,
     forget(){origin=null;},
     async back(){
       const point=origin;
@@ -391,7 +481,7 @@
       if(point?.session===token && user)show(point);
     }
   };
-  function launch(f){
+  function launch(f,program=null){
     if(f.omitted){note("请先取消单独隐藏或恢复相应标签。");return;}
     if(busy || pending)return;
     if(f.kind==="music" || f.kind==="audiobooks"){
@@ -405,7 +495,7 @@
       });
       return;
     }
-    const point={kind:f.kind,session:token,space,group,page,
+    const point={kind:f.kind,session:token,space,group,page,program,pageSize:data.pageSize,
       filter:$("orgKind").value,order:$("orgOrder").value,query:$("orgQuery").value,scroll:$("orgScroll").scrollTop};
     readingFile=true;
     dialog.close();
@@ -418,6 +508,11 @@
       if(point.session!==token || !user)return;
       origin=point;
       try{
+        if(program){
+          await playAt(program,0);
+          if(origin===point && !watching){origin=null;show(point,"已取消准备影片。");}
+          return;
+        }
         if(f.kind==="videos")return await openVideo(f,false,false,false);
         // The home snapshot intentionally omits older, unshelved titles.
         const cached=library.find(b=>b.id===f.id);

@@ -45,6 +45,7 @@ fn grant(db: &Connection, key: &str, revision: i64) -> Result<Value> {
 }
 #[derive(Deserialize, Default)]
 pub struct Start {
+    organizer: Option<crate::file_organizer::playback::Music>,
     artist: Option<crate::music_artists::Selection>,
     songs: Option<crate::music_artists::SongSelection>,
     album: Option<String>,
@@ -63,10 +64,15 @@ pub async fn open(
         music_lists::defaults(&tx,uid)?;let mut list=music_lists::get(&tx,uid,"queue")?;
         let old=position(&tx,uid)?;
         let mut wanted=v.track.clone();let mut offset=0;let mut duration=0;
-        if [v.songs.is_some(),v.artist.is_some(),v.album.is_some(),v.list.is_some()].into_iter().filter(|x| *x).count()>1{
+        if [v.organizer.is_some(),v.songs.is_some(),v.artist.is_some(),v.album.is_some(),v.list.is_some()].into_iter().filter(|x| *x).count()>1{
             return Err(Error::bad("只能选择一种队列来源"))
         }
-        if let Some(songs)=v.songs{
+        if let Some(organized)=v.organizer {
+            let tracks=organized.tracks(&tx,uid,list.revision)?;
+            list.set_mode(&tx,"order",None)?;
+            list.replace(&tx,tracks,wanted.as_deref())?;
+            list.store(&tx,uid)?;
+        }else if let Some(songs)=v.songs{
             let ids=songs.ids(&tx)?;
             list.replace(&tx,ids,wanted.as_deref())?;list.store(&tx,uid)?;
         }else if let Some(artist)=v.artist{
