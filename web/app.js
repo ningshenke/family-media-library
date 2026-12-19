@@ -82,6 +82,7 @@ async function resetSession() {
   readingAssist.reset();mediaClasses.reset();
   statistics.close();
   familySearch.reset();
+  window.fileOrganizer?.forget();
   $("orgEdit")?.close();
   $("organizer")?.close();
   passwords.close();
@@ -138,6 +139,7 @@ async function resetSession() {
   $("uploadInfo").textContent = $("scanInfo").textContent = "";
 }
 function panel(name) {
+  if(name!=="reader" && name!=="watch")window.fileOrganizer?.forget();
   if(name!=="collection" && document.body.dataset.panel==="collection")bookGallery.rememberShelf();
   listening.minimize();
   room.panel(name);
@@ -303,7 +305,7 @@ async function openBook(book, target = null) {
   state.selectChapter = chapterPicker(state.toc, $("toc"), $("tocGroup"), page, false);
   $("readBook").textContent = book.title;
   comicSeries.show(state);
-  $("back").textContent = state.returnToSearch ? "← 返回搜索结果" : state.returnToNotes ? "← 返回笔记" : familySearch.fullShelf() ? "← 返回书架" : "← 返回书房";
+  $("back").textContent = window.fileOrganizer?.returning("books") ? "← 返回我的文件" : state.returnToSearch ? "← 返回搜索结果" : state.returnToNotes ? "← 返回笔记" : familySearch.fullShelf() ? "← 返回书架" : "← 返回书房";
   panel("reader");
   const resume=target?.page==null && offset>0 && document.documentElement.dataset.readingTheme;
   await drawPage(result, offset, resume ? {...target,resume:true} : target);
@@ -542,6 +544,7 @@ $("search").oninput = () => {
 async function leaveReader() {
   await bookNavigator.finish();
   if (editionView) return editionBack();
+  if (window.fileOrganizer?.returning("books")) return window.fileOrganizer.back();
   if (reading?.returnToSearch) return familySearch.back();
   if (reading?.returnToNotes) return openNoteLibrary();
   return loadCollection();

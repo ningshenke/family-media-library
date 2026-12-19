@@ -515,7 +515,17 @@ class ReadingActivity : Activity() {
     private fun navigateBack() {
         web.evaluateJavascript(
             """(() => {
-                const dialog = document.querySelector('dialog[open]:not(#editionDialog)');
+                // A group editor or playback controls can sit on top of My Files.
+                // Use the foreground dialog and respect the web app's save guard.
+                const files = document.getElementById('organizer');
+                const front = files?.open && document.activeElement?.closest('dialog[open]');
+                const dialog = front || document.querySelector('dialog[open]:not(#editionDialog)');
+                if (dialog && (dialog.id === 'orgEdit' || dialog.id === 'organizer')) {
+                    const close = document.getElementById(dialog.id === 'orgEdit' ? 'orgCancel' : 'orgClose');
+                    if (close) close.click();
+                    else dialog.close();
+                    return true;
+                }
                 if (dialog) {
                     if (dialog.id === 'issueBrowser' && typeof issueBrowser !== 'undefined' && issueBrowser.back?.()) return true;
                     if (dialog.id === 'strip' && typeof comicStrip !== 'undefined' && comicStrip.back?.()) return true;

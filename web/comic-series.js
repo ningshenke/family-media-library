@@ -53,7 +53,7 @@ const stripSource = {
   },
   opened:(book,detail)=>detail.shelf && api("/books/"+book.id+"/opened","POST",{at:Date.now()}),
   start(s){
-    $("stripBack").textContent=s.fromSearch ? "← 返回搜索结果" : familySearch.fullShelf() ? "← 返回书架" : "← 返回书房";
+    $("stripBack").textContent=window.fileOrganizer?.returning("books") ? "← 返回我的文件" : s.fromSearch ? "← 返回搜索结果" : familySearch.fullShelf() ? "← 返回书架" : "← 返回书房";
     stopSpeech();closePdf();nowPlaying.inStrip(true);
   },
   close(){ nowPlaying.inStrip(false);issueBrowser.close(); },
@@ -68,7 +68,10 @@ const stripSource = {
     fromSearch:s.fromSearch,paged:true,expectedRevision:s.details.get(at.book.id).revision
   }),
   async shelf(s){
-    try{await (s.fromSearch ? familySearch.back() : loadCollection());}
+    try{
+      if(window.fileOrganizer?.returning("books"))await window.fileOrganizer.back();
+      else await (s.fromSearch ? familySearch.back() : loadCollection());
+    }
     catch(e){
       if(!s.saveError || token!==s.account)throw e;
       stripRecovery.show();

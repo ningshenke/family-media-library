@@ -55,6 +55,16 @@ async page=>{
     "selection retained across concurrent change");
   check((await firstName()).endsWith("000048"),"still on requested page");
   check(await $("#orgPages").evaluate(n=>n.scrollWidth<=n.clientWidth),"pager overflow");
+  const target=$(".orgOpen").nth(13);
+  await target.evaluate(n=>n.scrollIntoView({block:"center"}));
+  const y=await $("#orgScroll").evaluate(n=>n.scrollTop);
+  check(y>0,"test must reach a scrolled position");
+  await button("打开 合成藏书 000061");
+  await $("#reader").waitFor();
+  await press("#back");
+  await $("#organizer[open] .orgCard").first().waitFor();
+  check((await firstName()).endsWith("000048"),"lost page when leaving book");
+  check(Math.abs(await $("#orgScroll").evaluate(n=>n.scrollTop)-y)<=2,"lost scroll position");
   check(!errors.length,errors.join(", "));
   return {crossPageOK:true};
 }

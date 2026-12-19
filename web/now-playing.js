@@ -36,7 +36,7 @@ const nowPlaying = (() => {
     const inline = origin==="library" && !current.music;
     player.scrollTop=0;
     offscreen = false;
-    const caption = origin === "home" ? "返回首页" : origin === "search" ? "返回搜索结果" : "收起";
+    const caption = origin === "files" ? "返回我的文件" : origin === "home" ? "返回首页" : origin === "search" ? "返回搜索结果" : "收起";
     $("audioClose").replaceChildren(room.icon("collapse"),caption);
     player.classList.toggle("inlinePlayer",inline);
     if (inline) {

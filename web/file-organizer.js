@@ -39,7 +39,14 @@
   }
   // A newer query supersedes a pending read. A write must finish first so its
   // revision cannot be lost when the user changes pages or filter text.
-  function update(change,after,{top=false,delay=0,preserve=false}={}){
+  function changesVisibility(change){
+    if(!change)return false;
+    if(change.op==="hide" || change.op==="hideTag")return true;
+    // Consult the old group before removal. A hidden tag being deleted can
+    // reveal many files even when its current page contains no visible cards.
+    return (change.op==="membership" || change.op==="remove") && groups.get(change.group)?.hidden;
+  }
+  function update(change,after,{top=false,delay=0,preserve=false,restore,message=""}={}){
     if(saving || !dialog.open)return;
     clearTimeout(timer);
     read?.abort();
@@ -63,13 +70,14 @@
         if(!Number.isInteger(next.page))throw Error("请更新家庭库服务后重新打开我的文件。");
         const conflict=!change && data && (data.owner!==next.owner || data.revision!==next.revision);
         const cleared=conflict && preserve && selected.size;
+        if(conflict || changesVisibility(change))dirty=true;
         accept(next);
-        if(conflict || change && change.op!=="layout")dirty=true;
         if(conflict || !preserve && change?.op!=="layout")selected.clear();
         after?.();
         editor.close();
         render(top);
-        note(cleared?"其他设备已更改分组，已载入最新内容并取消跨页选择。":"");
+        if(restore && restore.group===group && restore.page===page)$("orgScroll").scrollTop=restore.scroll;
+        note(cleared?"其他设备已更改分组，已载入最新内容并取消跨页选择。":message);
       }catch(e){
         if(now!==generation)return;
         if(!change){
@@ -323,33 +331,76 @@
     // Return from results to a fresh catalog instead of exposing stale matches.
     if(panel==="familyResults"){familySearch.reset();return loadCollection();}
   }
+  // A return address lives only for the current reader/player session. It
+  // contains the view and filter, never a cached copy of the catalog.
+  let origin=null;
+  const returning=kind=>origin?.kind===kind && origin.session===token;
+  window.fileOrganizer={
+    returning,
+    forget(){origin=null;},
+    async back(){
+      const point=origin;
+      origin=null;
+      // Reading or playback may have advanced, so refresh the underlying home.
+      await loadCollection();
+      if(point?.session===token && user)show(point);
+    }
+  };
   function launch(f){
     if(f.omitted){note("请先取消单独隐藏或恢复相应标签。");return;}
-    if(busy)return;
+    if(busy || pending)return;
+    if(f.kind==="music" || f.kind==="audiobooks"){
+      // Both the HTML player and the native Android activity can return to the
+      // current dialog. Keep its selection and scroll position while listening.
+      action(async()=>{
+        try{
+          listening.minimize();
+          await listening.openSearch({...f,type:f.kind==="music"?"track":"chapter"},"files");
+        }catch(e){note(e.message);}
+      });
+      return;
+    }
+    const point={kind:f.kind,session:token,space,group,page,
+      filter:$("orgKind").value,query:$("orgQuery").value,scroll:$("orgScroll").scrollTop};
     readingFile=true;
     dialog.close();
     action(async()=>{
       await bookNavigator.finish();
       await leaveVideo();
-      await loadCollection("shelf");
-      if(f.kind==="books"){
+      const cached=library.find(b=>b.id===f.id);
+      if(dirty || document.body.dataset.panel!=="collection" ||
+          f.kind==="books" && (!cached || cached.title!==f.title || cached.format!==f.format)){
+        await loadCollection("shelf");
+      }
+      if(point.session!==token || !user)return;
+      origin=point;
+      try{
+        if(f.kind==="videos")return await openVideo(f,false,false,false);
         const book=library.find(b=>b.id===f.id);
         if(!book)throw Error("文件已移出或隐藏，请刷新。");
-        return openBook(book);
+        await openBook(book);
+      }catch(e){
+        origin=null;
+        if(point.session===token && user && document.body.dataset.panel==="collection")
+          show(point,e.message);
+        else throw e;
       }
-      if(f.kind==="videos")return openVideo(f,false,false,false);
-      return listening.openSearch({...f,type:f.kind==="music"?"track":"chapter"},"home");
     });
+  }
+  function show(point,message=""){
+    generation++;
+    pending=saving=readingFile=dirty=false;
+    space=point?.space || "all";group=point?.group ?? null;page=point?.page || 0;
+    $("orgKind").value=point?.filter || "";
+    $("orgQuery").value=point?.query || "";
+    $("orgTools").hidden=$("orgStrip").hidden=true;
+    dialog.showModal();
+    update(null,null,{restore:point,message});
   }
   $("openOrganizer").onclick=()=>{
     if(!user || dialog.open || busy)return;
-    generation++;
-    pending=saving=readingFile=dirty=false;
-    space="all";group=null;page=0;
-    $("orgKind").value=$("orgQuery").value="";
-    $("orgTools").hidden=$("orgStrip").hidden=true;
-    dialog.showModal();
-    update();
+    origin=null;
+    show();
   };
   dialog.oncancel=editor.oncancel=e=>{if(saving)e.preventDefault();};
   $("orgCancel").onclick=()=>{if(!pending)editor.close();};

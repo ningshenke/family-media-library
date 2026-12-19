@@ -37,6 +37,11 @@ async page=>{
   await page.setViewportSize({width:390,height:844});
   await $("#name").fill("馆员");await $("#password").fill(FIXTURE_PASSWORD);await $("#enter").click();
   await $("#watchShelfCards .mediaResume").first().waitFor();
+  const bookRequests=()=>page.evaluate(()=>performance.getEntriesByType("resource")
+    .filter(r=>new URL(r.name).pathname==="/api/v1/books").length);
+  await page.evaluate(()=>performance.setResourceTimingBufferSize(2000));
+  const initial=await bookRequests();
+  check(initial>0,"no catalog baseline");
   await entry();
   await fit();
   for(const type of ["comics","books","videos","music","audiobooks"]){
@@ -56,6 +61,10 @@ async page=>{
   await $("#orgFields select").selectOption("");
   await save("假日");
   await mode("details");
+  await press("#orgClose");
+  check(await bookRequests()===initial,"ordinary edits fetched the full book list again");
+  await entry();
+  await tab("tag");await press(".orgFolder");
   await fit();
   check(await $(".org-details .orgCard").count()===2,"details");
   await choose("隐藏标签");
@@ -78,6 +87,29 @@ async page=>{
   await tab("folder");await click($(".orgFolder").filter({hasText:"假日"}));
   check(await $(".orgCard").count()===2,"unrelated folder changed");
   await mode("grid");await fit();
+  await choose("打开 山河纪行");
+  await $("#backVideo").waitFor();
+  check((await $("#backVideo").innerText()).includes("返回我的文件"),"film destination");
+  await press("#backVideo");
+  await $(".orgBack").waitFor();
+  check((await $(".orgBack").innerText())==="假日","film folder not restored");
+  const beforeRead=await bookRequests();
+  await $("#orgQuery").fill("青鸟");await idle();
+  await choose("打开 青鸟");
+  await $("#back").waitFor();
+  check(await bookRequests()===beforeRead,"opening a cached title fetched the catalog");
+  check((await $("#back").innerText()).includes("返回我的文件"),"book destination");
+  await press("#back");
+  await $(".orgBack").waitFor();
+  check((await $(".orgBack").innerText())==="假日" && await $("#orgQuery").inputValue()==="青鸟" &&
+    await $(".orgCard").count()===1,"book folder and search not restored");
+  await tab("all");
+  await $("#orgKind").selectOption("music");await idle();
+  await click($(".orgOpen").first());
+  await $("#audioPlayer[open]").waitFor();
+  await press("#audioClose");
+  check(await $("#organizer").isVisible() && await $("#orgKind").inputValue()==="music","audio origin");
+  await tab("all");
   await select("青鸟");await choose("隐藏");
   await tab("all");await $("#orgQuery").fill("青鸟");await idle();
   check(!await $(".orgCard").count(),"hidden from search");

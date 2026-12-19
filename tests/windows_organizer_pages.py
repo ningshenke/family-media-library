@@ -30,6 +30,8 @@ def fixture(root, size):
         db.executemany("INSERT INTO book_embedded(book,fields) VALUES(?,?)",
                        ((key, json.dumps({"author": "École" if i == 90 else "合成作者"}))
                         for i, (key, _) in enumerate(data)))
+        db.executemany("INSERT INTO pages(book,number,heading,body) VALUES(?,?,NULL,?)",
+                       ((data[61][0], page, "林间来信。" * 50) for page in range(10)))
         db.execute("INSERT INTO opds_owners(book,user_id) SELECT 'private-only',id FROM users WHERE name='other'")
         db.execute("INSERT INTO books VALUES('private-only','私人副本','txt',1)")
         db.execute("INSERT INTO locations VALUES('.reader-acquired/other/book.txt','private-only')")

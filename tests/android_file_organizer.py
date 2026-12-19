@@ -36,8 +36,15 @@ def exercise(root, args):
         for title in ("我的", "我的文件", "详细信息"):
             tap(title)
         wait_for(lambda: client.call(route)["layout"] == "details", "layout from phone")
-        for title in ("标签", "夜读 1 项", "隐藏标签"):
-            tap(title)
+        tap("标签")
+        tap("新建标签")
+        wait_for(lambda: any(n.get("text") == "保存" for n in controls(adb)), "tag editor")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        # The IME normally consumes Back before the foreground dialog.
+        if any(n.get("text") == "保存" for n in controls(adb)):
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap("夜读 1 项")
+        tap("隐藏标签")
         wait_for(lambda: not client.call("/books"), "file hidden on server")
         print("PASS phone detail view, tag and cross-client hide", flush=True)
         for title in ("隐藏区", "恢复标签 · 夜读", "全部文件", "打开 海上行记"):
@@ -45,6 +52,10 @@ def exercise(root, args):
         wait_for(lambda: any(n.get("text") == "排版" for n in controls(adb)), "reading")
         assert client.call("/books")[0]["id"] == item["id"]
         print("PASS restore tag and open novel on phone", flush=True)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: any(n.get("text") == "关闭我的文件" or n.get("content-desc") == "关闭我的文件"
+                             for n in controls(adb)), "system back to files")
+        print("PASS system Back returns to personal files", flush=True)
 
 
 if __name__ == "__main__":
