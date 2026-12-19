@@ -7,6 +7,7 @@ function createLocalNotebook(){
   let copies=new Map();
   let filter=emptyNoteFilter(),rows=[],limit=batch,version=0,anchor=null;
   const visible=()=>viewName==="localNotebook" && !!owner && sameLogin();
+  const restore=createLocalRestore(visible,()=>filter,()=>reload());
   const icon=downloadShelf.icon;
   const view=createNotebookView({
     element:node,icon,run,getScope:()=>filter,applyNoteScope:apply,
@@ -201,6 +202,7 @@ function createLocalNotebook(){
     draw({restore});
   }
   function reset(){
+    restore.reset();
     notebookExport.clear();
     version++;
     rows=[];
@@ -284,7 +286,7 @@ function createLocalNotebook(){
        !e.target.matches("input,select") && !back())$("notesBack").click();
   });
   async function synchronized(){
-    if(!visible() || $("noteExport").open || $("copyReview").open || $("noteFilter").contains(document.activeElement))return;
+    if(!visible() || $("localRestore").open || $("noteExport").open || $("copyReview").open || $("noteFilter").contains(document.activeElement))return;
     if($("noteTerm").value.trim()!==filter.q || $("noteTag").value.trim()!==filter.tag)return;
     const selected=$("reviewBook").value;
     await reload();

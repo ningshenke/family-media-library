@@ -451,7 +451,39 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
 }
 
 /* Downloaded book reviews share the notebook's type and palette. */
-#localNotebook #exportLocalNotes { flex:none; padding:0 12px; min-height:44px; color:var(--accent); }
+#localNotebook :is(#exportLocalNotes,#restoreLocalNotes) { flex:none; padding:0 10px; min-height:44px; color:var(--accent); }
+@media(max-width:430px){
+  .localNoteHeading { flex-wrap:wrap; padding-block:8px; }
+  .localNoteHeading #noteAccount { order:1; width:100%; padding-left:6px; }
+  #localNotebook #exportLocalNotes { margin-left:auto; }
+}
+#localRestore { width:min(94vw,40rem); max-height:92dvh; overflow:auto; overscroll-behavior:contain; padding:0 14px; overflow-wrap:anywhere; }
+#localRestore::backdrop { background:#12221988; }
+#localRestore :is(.restoreHead,.restoreNav,.restoreActions) { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:8px 0; }
+#localRestore :is(.restoreHead,.restoreActions) { position:sticky; background:inherit; z-index:1; }
+#localRestore .restoreHead { top:0; border-bottom:1px solid var(--edge,#c3d4cc); }
+#localRestore .restoreActions { bottom:0; border-top:1px solid var(--edge,#c3d4cc); }
+#localRestore .restoreActions > * { flex:auto; }
+#localRestore button { min-height:44px; font-size:14px; padding-inline:10px; }
+#localRestore .restorePrimary { background:var(--action,#196151); color:white; border-color:transparent; }
+#localRestore :is(textarea,input[type=file]) { width:100%; min-width:0; font-size:15px; }
+#localRestore :is(summary,label) { cursor:pointer; }
+#restoreSource { padding-bottom:16px; }
+#restoreSource label { display:grid; grid-template-columns:minmax(0,1fr); }
+#restoreSource summary { min-height:42px; padding:6px 0; }
+#restorePreview { width:100%; }
+#localRestore p { line-height:1.55; margin:9px 0; font-size:15px; }
+#localRestore #restoreScope,#localRestore small { color:var(--muted); font-size:14px; }
+#localRestore #restoreStatus:not(:empty) { padding:10px; color:var(--accent); border-radius:8px; background:var(--soft); font-weight:600; }
+#localRestore .restoreRow { border-top:1px solid var(--edge,#c3d4cc); padding:10px 0; }
+#localRestore .restoreRow label { display:flex; gap:8px; align-items:center; min-height:44px; margin:0; flex-wrap:wrap; }
+#localRestore .restoreRow strong { flex:1; min-width:5em; font-size:15px; }
+#localRestore .restoreRow span { font-size:14px; color:var(--accent); }
+#localRestore .restoreRow[data-mode=replace] span { color:var(--notice,#915116); font-weight:600; }
+#localRestore .restoreRow[data-mode=skip] span { color:var(--muted); }
+#localRestore .restoreRow input { margin:2px; width:21px; height:21px; accent-color:var(--action,#196151); }
+#localRestore .restoreRow p { max-height:27dvh; overflow:auto; white-space:pre-wrap; }
+#localRestore blockquote { font-size:14px; }
 .localNoteHeading #noteAccount { min-width:0; }
 #noteExport { box-sizing:border-box; max-height:90dvh; overflow:auto; }
 #noteExport::backdrop { background:#12221988; }

@@ -53,7 +53,8 @@ def pick_file(adb):
         target=picked
         if target is None:
             target=next((n for n in documents if n.get("text","").lower() in ("downloads","下载") and
-                         "root" in n.get("resource-id","")),None)
+                         ("root" in n.get("resource-id","") or
+                          (drawer and n.get("resource-id")=="android:id/title"))),None)
         if target is None and not drawer:
             target=next((n for n in documents if any(x in n.get("content-desc","").lower()
                 for x in ("show roots","navigation drawer","显示根目录","打开导航"))),None)

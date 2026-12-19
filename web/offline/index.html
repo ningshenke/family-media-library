@@ -64,6 +64,7 @@
     <script src="/offline/note-export.js" defer></script>
     <script src="/offline/note-list.js" defer></script>
     <script src="/offline/reviews.js" defer></script>
+    <script src="/offline/local-restore.js" defer></script>
     <script src="/offline/local-notebook.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
@@ -228,6 +229,7 @@
           <h1 id="localNoteTitle" tabindex="-1">离线笔记</h1>
           <span id="noteAccount"></span>
           <button id="exportLocalNotes" aria-label="导出当前结果">导出</button>
+          <button id="restoreLocalNotes" aria-label="从 JSON 恢复">恢复</button>
           <button id="refreshNotebook" data-symbol="refresh" title="重新读取本机记录" aria-label="重新读取本机记录"></button>
         </div>
         <div id="noteLibrary">
@@ -269,7 +271,7 @@
         <h2 id="exportTitle">导出本机笔记</h2>
         <p id="exportHint"></p>
         <label>文件格式<select id="exportKind">
-          <option value="json">JSON（可在在线书房恢复）</option>
+          <option value="json">JSON（可在线或离线恢复）</option>
           <option value="md">Markdown（适合阅读）</option>
         </select></label>
         <label>导出内容<textarea readonly id="exportText" rows="7"></textarea></label>
@@ -279,6 +281,37 @@
           <button id="closeExport">关闭</button>
         </div>
         <p id="exportStatus" role="status"></p>
+      </dialog>
+      <dialog id="localRestore" aria-labelledby="localRestoreTitle">
+        <div class="restoreHead">
+          <h2 id="localRestoreTitle">恢复到本机</h2>
+          <button id="restoreClose">关闭</button>
+        </div>
+        <p id="restoreScope"></p>
+        <p role="status" id="restoreStatus"></p>
+        <div id="restoreSource">
+          <p>选择笔记 JSON，核对后再写入。重连时会同步到当前账号。</p>
+          <label>选择文件<input id="restoreFile" type="file" accept="application/json,.json"></label>
+          <details id="restorePaste">
+            <summary>或粘贴 JSON</summary>
+            <textarea id="restoreRaw" aria-label="粘贴笔记 JSON" rows="5" spellcheck="false" autocapitalize="none"></textarea>
+          </details>
+          <button class="restorePrimary" id="restorePreview">预览记录</button>
+        </div>
+        <div id="restoreResults" hidden>
+          <div class="restoreNav">
+            <button id="restoreChoose">重新选择</button>
+            <button id="restorePrev">上一组</button>
+            <span id="restorePage"></span>
+            <button id="restoreNext">下一组</button>
+          </div>
+          <p id="restoreSummary"></p>
+          <div id="restoreRows"></div>
+          <div class="restoreActions">
+            <button id="restoreNew">选中本组新增</button>
+            <button class="restorePrimary" id="restoreApply">恢复所选</button>
+          </div>
+        </div>
       </dialog>
       <dialog id="copyReview" aria-labelledby="copyReviewTitle">
         <form id="copyReviewForm">
