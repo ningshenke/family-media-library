@@ -81,6 +81,7 @@ const BOOKS: &str = concat!("SELECT b.id,b.title,b.format,b.pages,p.page,s.book 
     LEFT JOIN book_last_opened v ON v.book=b.id AND v.user_id=?1
     LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page");
 
+pub(crate) mod picks;
 mod volumes;
 
 fn effective_mark(
@@ -139,6 +140,7 @@ pub struct ListOptions {
     preview: Option<u32>,
     compact: Option<u8>,
     volume: Option<u32>,
+    picking: Option<u8>,
     order: Option<String>,
     anchor: Option<String>,
     kind: Option<String>,

@@ -211,7 +211,7 @@ const shelfPreview=(()=>{
   }
   function enabled(returning=false){
     return (returning || (!familySearch.scoped() && !$("search").value && !personalShelf.filtered())) &&
-      !shelfSelection.active && !bookGallery.expanded() && !$("shelfOptions").open &&
+      (returning || !shelfSelection.active) && !bookGallery.expanded() && !$("shelfOptions").open &&
       $("shelfDensity").value!=="compact" && $("shelfSort").value==="added" &&
       $("shelfOrder").value!=="asc";
   }
@@ -288,7 +288,7 @@ function unpackGallery(data){
   }
   delete data.columns;
 }
-async function collectionData(view,{full=false,focus=shelfPreview.focus(),standalone=familySearch.scoped(),returning=false,signal}={}) {
+async function collectionData(view,{full=false,focus=shelfPreview.focus(),standalone=familySearch.scoped(),returning=false,signal,picking=false}={}) {
   if (view === "shelf") {
     if(!full && standalone && !returning)return bookGallery.request(false,undefined,signal,true);
     // A local checkpoint may exist before the first progress write succeeds.
@@ -301,13 +301,13 @@ async function collectionData(view,{full=false,focus=shelfPreview.focus(),standa
     // A previous server simply ignores the new query parameters.
     return {books:data, series:await api("/comic-series?gallery=1")};
   }
-  return bookGallery.request(full);
+  return bookGallery.request(full,undefined,signal,false,picking);
 }
 async function visibleBook(id) {
   const books = await api("/books?only=" + encodeURIComponent(id));
   return books.find(b=>b.id===id);
 }
-async function loadCollection(view = collection, {switchSpace=false,returning=false,full=false,focus,seek} = {}) {
+async function loadCollection(view = collection, {switchSpace=false,returning=false,full=false,focus,seek,picking=false} = {}) {
   const section = $("collection");
   bookGallery.cancelPage();
   if(view===collection)bookGallery.rememberShelf();
@@ -315,7 +315,7 @@ async function loadCollection(view = collection, {switchSpace=false,returning=fa
   try {
     const account=token;
     const selected=seek!=null ? $("lastReading").dataset.book : null;
-    let [data, home] = await Promise.all([collectionData(view,{full,standalone:switchSpace || familySearch.scoped(),returning,focus}),
+    let [data, home] = await Promise.all([collectionData(view,{full,standalone:switchSpace || familySearch.scoped(),returning,focus,picking}),
       view==="shelf"?homeLayout.request():null,updateBookTasks()]);
     if (account!==token) return;
     // Another device may have pinned an older book between these two reads.

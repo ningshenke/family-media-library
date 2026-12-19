@@ -215,6 +215,8 @@ pub fn router(store: db::Store) -> Router {
         .route("/vendor/js-sha256/LICENSE.txt",get(|| async { include_str!("../../web/vendor/js-sha256/LICENSE.txt") }))
         .route("/api/v1/settings/library-shelf",get(browse::settings).put(browse::configure))
         .route("/api/v1/library/browse",get(browse::directory))
+        .route("/api/v1/library/browse/review",post(reading_status::picks::review).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)))
+        .route("/api/v1/library/browse/commit",post(reading_status::picks::commit).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)))
         .route("/api/v1/library/browse/shelf",post(browse::change_shelf).layer(axum::extract::DefaultBodyLimit::max(262144)))
         .route("/book-replacements.js",get(||async { javascript(include_str!("../../web/book-replacements.js")) }))
         .route("/api/v1/book-replacements/preview",post(book_replacements::preview))

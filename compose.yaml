@@ -1,7 +1,7 @@
 name: family-media-library
 services:
   server:
-    image: family-media-library:0.255.41
+    image: family-media-library:0.255.42
     build:
       context: .
     ports:

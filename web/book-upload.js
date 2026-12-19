@@ -214,11 +214,11 @@ async function performBookUpload(files, resume = null) {
       $("upload").disabled = false;
       if (user === account) {
         await updateBookTasks();
-        if (!$("collection").hidden) {
+        if (!$("collection").hidden && !shelfSelection.active) {
           const view = collection;
           const current=library;
           const data = await collectionData(view);
-          if (user !== account || collection !== view || $("collection").hidden || library!==current) return;
+          if (user !== account || collection !== view || $("collection").hidden || library!==current || shelfSelection.active) return;
           if(data.layoutRevision!=null && data.layoutRevision!==homeLayout.revision())return loadCollection(view);
           if(data.shelfGaps && !shelfPreview.enabled())return loadCollection(view,{full:true});
           bookGallery.adopt(data);

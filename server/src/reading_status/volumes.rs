@@ -282,7 +282,7 @@ fn scan(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn fold(s: &str) -> String {
+pub(super) fn fold(s: &str) -> String {
     ComposingNormalizer::new_nfkc()
         .normalize(s)
         .to_lowercase()
@@ -516,6 +516,8 @@ pub(super) fn select(
         || query.chars().count() > 512
         || options.reading.unwrap_or(0) > 1
         || options.inspect.unwrap_or(0) > 1
+        || options.picking.unwrap_or(0) > 1
+        || (inspect && options.picking == Some(1))
         || filter.author.chars().count() > 500
         || !matches!(direction, "default" | "asc" | "desc")
         || (!personal && (!filter.group.is_empty() || direction != "default"))
@@ -541,7 +543,9 @@ pub(super) fn select(
         &filter,
     )?;
     // Small libraries can still filter and switch views without a round trip.
+    let continuing = options.picking == Some(1) && options.revision.is_some();
     if !inspect
+        && !continuing
         && (entries.len() <= SIZE
             || (personal && entries.iter().filter(|e| e.shelved).count() <= SIZE))
     {
@@ -658,12 +662,27 @@ pub(super) fn select(
         }
         rows.push(row);
     }
+    let mut result = json!({"filters":true,"personal":personal,"total":total,"page":page,"pageSize":SIZE,"rows":rows,"available":available,"kept":kept});
+    if options.picking == Some(1) {
+        let index = super::picks::Index::load(db, uid, personal, options.revision.as_deref())?;
+        let mut matches = Vec::new();
+        for work in &works {
+            if let Some(g) = work.series {
+                matches.extend(
+                    work.subset
+                        .iter()
+                        .map(|&i| series[g].chapters[i].book.as_str()),
+                );
+            } else {
+                matches.push(work.representative.id.as_str());
+            }
+        }
+        result["pick"] = index.page(db, matches.into_iter())?;
+    }
     let mut i = 0;
     series.retain(|_| {
         i += 1;
         selected.contains(&(i - 1))
     });
-    Ok(Some(
-        json!({"filters":true,"personal":personal,"total":total,"page":page,"pageSize":SIZE,"rows":rows,"available":available,"kept":kept}),
-    ))
+    Ok(Some(result))
 }
