@@ -70,7 +70,8 @@ const readingGestures = (() => {
     root.classList.remove("showFocusExit");
     if (next) root.dataset.readingFocus=next;
     else delete root.dataset.readingFocus;
-    if(bookmark!=null)scrollToCompact(edition,bookmark);
+    if(edition?.pager)edition.pager.reflow();
+    else if(bookmark!=null)scrollToCompact(edition,bookmark);
     if(restore)restore();
     if (align && surface && !comic) {
       if (visible) {
@@ -101,6 +102,10 @@ const readingGestures = (() => {
   }
   function back() {
     if (otherDialog()) return false;
+    if (byId("editionDialog")?.open && byId("editionDialog").classList.contains("editionOptionsOpen")){
+      hideEditionPanel();
+      return true;
+    }
     if (typeof comicPage!=="undefined" && comicPage.back()) return true;
     if (!mode()) return textTools.closeExtra();
     setFocus(undefined);
@@ -218,6 +223,10 @@ const readingGestures = (() => {
   function textStep(dir){
     // Android volume keys call this directly without a DOM key event.
     stopTimed?.();
+    if(byId("editionDialog")?.open && editionView?.pager){
+      if(!otherDialog() && !document.body.hasAttribute("aria-busy"))controls.run(()=>turnEditionScreen(dir));
+      return true;
+    }
     if(!root.dataset.readingTheme || document.querySelector("dialog[open]") || pageSurface()?.id!=="text")return false;
     controls.run(()=>pageStep(byId("text"),dir));
     return true;
@@ -386,6 +395,7 @@ const readingGestures = (() => {
       blockedTarget:item.fixed?"a,button,input,select,textarea":"a,button,input,select,textarea,img,svg,video,audio",
       clickCenter:true,
       step:dir=>controls.run(async()=>{
+        if(view.pager)return turnEditionScreen(view.pager.direction(dir));
         let n=editionSheetStep(view,dir>0?"ArrowRight":"ArrowLeft");
         if(!item.fixed){
           const sideways=vertical();

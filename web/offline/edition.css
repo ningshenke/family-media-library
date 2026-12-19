@@ -121,3 +121,79 @@
 #editionProgressLabel:not([hidden]) { display:flex; align-items:center; gap:.4rem; font-size:.85rem; }
 #editionProgress { flex:1; min-width:3rem; }
 #editionPercent { min-width:3.4em; font-variant-numeric:tabular-nums; }
+
+/* Reflowable publications share a compact header and a screen-turn bar.
+   Chapter jumps and selection tools are available without resizing the book. */
+#editionScreenBar, #editionWarning:empty { display:none; }
+#editionWarning {
+  color:#682510; background:#fff1df; font:14px/1.4 system-ui,sans-serif;
+  padding:5px 10px; max-height:22%; overflow:auto; overflow-wrap:anywhere;
+}
+#editionDialog.flowingBook[open] {
+  --edition-rule:#d6dfd8;
+  --edition-ink:#275b4b;
+  position:fixed; inset:var(--edition-top,0px) 0 auto;
+  width:min(100vw,64rem); height:var(--edition-height,100dvh); max-height:var(--edition-height,100dvh);
+  padding:0; border:0; border-radius:0; margin:0 auto;
+  overflow:hidden; background:white; color:#25372f;
+}
+#editionDialog.flowingBook #editionTools {
+  border-bottom:1px solid var(--edition-rule);
+  padding:calc(3px + env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) 3px max(6px,env(safe-area-inset-left));
+}
+#editionDialog.flowingBook #editionTools > .editionBar {
+  gap:3px; flex-wrap:nowrap;
+}
+#editionDialog.flowingBook #editionTools .editionSection {
+  display:flex; margin:0; font-size:0; min-width:0;
+}
+#editionDialog.flowingBook #editionToc {
+  margin:0; min-width:0; width:100%; font:600 15px/1.35 system-ui,sans-serif;
+  color:inherit; padding:4px; background:transparent; border:0;
+  text-overflow:ellipsis; height:42px;
+}
+#editionDialog.flowingBook :is(#editionTools,#editionScreenBar) button {
+  display:inline-flex; align-items:center; justify-content:center;
+  margin:0; padding:0 9px; min-height:44px; min-width:44px;
+  color:var(--edition-ink); border:0; background:transparent; font-size:14px; white-space:nowrap;
+}
+#editionDialog.flowingBook #editionTools button:is(:active,[aria-expanded=true]) { background:#e7f1ec; }
+#editionDialog.flowingBook #editionClose::before { content:"‹"; font:24px/1 system-ui; margin-right:4px; }
+#editionDialog.flowingBook #editionStage { margin:0 env(safe-area-inset-right) 0 env(safe-area-inset-left); overflow:clip; background:white; }
+html[data-reading-focus=edition] #editionDialog.flowingBook #editionStage { margin:0; }
+#editionDialog.flowingBook #editionStage iframe { display:block; }
+html:not([data-reading-focus=edition]) #editionDialog.flowingBook #editionScreenBar {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:2px max(6px,env(safe-area-inset-right)) calc(2px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
+  border-top:1px solid var(--edition-rule);
+}
+#editionDialog.flowingBook #editionProgressLabel { flex:1; min-width:0; margin:0; white-space:nowrap; }
+#editionDialog.flowingBook #editionProgress { min-width:0; padding:0; accent-color:var(--edition-ink); }
+#editionDialog.flowingBook #editionPercent { min-width:2.4em; }
+#editionDialog.flowingBook #editionScreenBar button { font:27px/1 system-ui; }
+#editionDialog.flowingBook #editionScreenBar button:disabled { opacity:.32; }
+#editionDialog.flowingBook #editionActions {
+  display:none; position:absolute; z-index:3; top:calc(50px + env(safe-area-inset-top)); right:max(6px,env(safe-area-inset-right));
+  width:min(24rem,100% - 12px); max-height:calc(100% - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow:auto;
+  padding:12px; box-sizing:border-box; background:white; color:inherit;
+  border:1px solid var(--edition-rule); border-radius:12px;
+  box-shadow:0 8px 28px #152c2033;
+}
+#editionDialog.flowingBook.editionOptionsOpen #editionActions {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;
+}
+#editionDialog.flowingBook #editionActions :is(button,label,select) { min-width:0; margin:0; width:100%; }
+#editionDialog.flowingBook #editionActions :is(button,select) { min-height:44px; font-size:14px; }
+#editionDialog.flowingBook #editionActions #editionNext { order:1; }
+#editionDialog.flowingBook #editionActions #editionPrev { order:1; }
+#editionDialog.flowingBook #editionActions :is(#editionStatus,#editionUnmatched) { grid-column:1/-1; order:2; }
+#editionDialog.flowingBook #editionUnmatched:empty { display:none; }
+html[data-reading-focus=edition] #editionDialog.flowingBook[open] {
+  width:100vw; height:var(--edition-height,100dvh); max-height:var(--edition-height,100dvh);
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+html[data-reading-focus=edition] #editionDialog.flowingBook #exitEditionFocus { top:calc(var(--edition-top,0px) + .6rem); }
+@media(max-width:370px) {
+  #editionDialog.flowingBook #editionTools button { padding-inline:4px; }
+  #editionDialog.flowingBook #editionTools:has(#editionReturn:not([hidden])) #editionClose { font-size:0; }
+}

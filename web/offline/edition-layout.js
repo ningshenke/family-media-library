@@ -288,3 +288,258 @@ function mountEditionSheets(view, sheets, index) {
   });
   view.resize.observe(stage);
 }
+
+// Coordinates along the book's reading direction, in CSS pixels. Keep
+// the publisher's DOM intact: inline links, corrections and note ranges
+// continue to refer to the same nodes when the screen changes size.
+function editionPager(view) {
+  const {doc,frame,textMap}=view;
+  const win=doc.defaultView, root=doc.documentElement;
+  const scroller=doc.scrollingElement || root;
+  const padding=root.style.getPropertyValue("padding-block-end");
+  const priority=root.style.getPropertyPriority("padding-block-end");
+  let rows=[], vertical, rtl, extent, width, height, originalPadding;
+  let anchor=null, settled=null, past=[], pending=0;
+  const position=()=>vertical ? (rtl ? -win.scrollX : win.scrollX) : win.scrollY;
+  const low=r=>vertical ? (rtl ? width-r.right : r.left) : r.top;
+  const high=r=>vertical ? (rtl ? width-r.left : r.right) : r.bottom;
+  const matches=()=>editionView===view && view.frame===frame;
+  const limit=()=>Math.max(0,vertical ? scroller.scrollWidth-width : scroller.scrollHeight-height);
+  const indexAt=y=>{
+    let l=0,r=rows.length;
+    while(l<r){
+      const m=(l+r)>>>1;
+      if(rows[m].end<=y+.01)l=m+1;else r=m;
+    }
+    return l;
+  };
+  function measure(){
+    root.style.setProperty("padding-block-end",padding,priority);
+    const writing=win.getComputedStyle(doc.body).writingMode;
+    vertical=writing.startsWith("vertical");
+    rtl=writing==="vertical-rl";
+    width=win.innerWidth;height=win.innerHeight;
+    extent=vertical ? width : height;
+    originalPadding=parseFloat(win.getComputedStyle(root).paddingBlockEnd)||0;
+    const pos=position(), fragments=[], range=doc.createRange();
+    function add(rect,node){
+      if(!rect.width || !rect.height)return;
+      fragments.push({start:low(rect)+pos,end:high(rect)+pos,node});
+    }
+    for(const run of textMap.visible){
+      range.selectNodeContents(run.node);
+      for(const rect of range.getClientRects())add(rect,run.node);
+    }
+    for(const image of doc.querySelectorAll("img,svg"))add(image.getBoundingClientRect(),null);
+    fragments.sort((a,b)=>a.start-b.start);
+    rows=[];
+    for(const part of fragments){
+      const last=rows.at(-1);
+      if(last && part.start<last.end-.5){
+        last.end=Math.max(last.end,part.end);
+        if(!last.node || (part.node && (part.node.compareDocumentPosition(last.node)&Node.DOCUMENT_POSITION_FOLLOWING)))
+          last.node=part.node;
+      }else rows.push(part);
+    }
+    past=[];
+  }
+  // A text run can wrap over many lines. Binary search only on the row
+  // where we land. DOM offsets count UTF-16, stored positions count scalars.
+  function compact(i){
+    const row=rows[i];
+    if(!row?.node)return null;
+    if(row.compact!=null)return row.compact;
+    const range=doc.createRange(), node=row.node;
+    range.selectNodeContents(node);
+    const edge=row.start-position()+.1;
+    let l=0,r=node.length;
+    while(l<r){
+      const mid=(l+r)>>>1;
+      range.setEnd(node,mid+1);
+      if(high(range.getBoundingClientRect())<=edge)l=mid+1;else r=mid;
+    }
+    if(l && /[\uDC00-\uDFFF]/.test(node.data[l]))l--;
+    return row.compact=compactPoint(view,node,l);
+  }
+  function visible(){
+    const start=indexAt(position());
+    for(let i=start;i<rows.length && rows[i].start<position()+extent;i++){
+      const at=compact(i);
+      if(at!=null)return at;
+    }
+    return null;
+  }
+  function update(){
+    const pos=position(), edge=pos+extent;
+    const cut=rows[indexAt(edge)];
+    const hide=cut && cut.start>pos && cut.start<edge && cut.end-cut.start<=extent ?
+      Math.ceil(edge-cut.start) : 0;
+    frame.style.clipPath=!hide ? "" : vertical ?
+      (rtl ? "inset(0 0 0 "+hide+"px)" : "inset(0 "+hide+"px 0 0)") : "inset(0 0 "+hide+"px 0)";
+    $("editionScreenPrev").disabled=pos<=1 && $("editionPrev").disabled;
+    $("editionScreenNext").disabled=!cut && $("editionNext").disabled;
+  }
+  function start(i){
+    if(!i)return 0;
+    const row=rows[i], gap=Math.max(0,row.start-rows[i-1].end);
+    return Math.floor(row.start-Math.min(9,gap/2));
+  }
+  function land(target,at){
+    target=Math.max(0,Math.round(target));
+    // A short final screen needs enough scroll range to put its first
+    // unread line at the top without repeating the preceding paragraphs.
+    if(target>limit()){
+      const extra=(parseFloat(win.getComputedStyle(root).paddingBlockEnd)||0)-originalPadding;
+      root.style.setProperty("padding-block-end",originalPadding+extra+target-limit()+1+"px","important");
+    }
+    win.scrollTo({left:vertical?(rtl?-target:target):0,top:vertical?0:target,behavior:"instant"});
+    settled=position();
+    anchor=at ?? visible();
+    update();
+  }
+  function place(at){
+    const interval=textMap.character(at);
+    const span=interval && textMap.displayRange(...interval);
+    const rect=span?.getClientRects()[0];
+    if(!rect)return false;
+    const i=indexAt(low(rect)+position());
+    if(i>=rows.length)return false;
+    land(start(i),at);
+    return true;
+  }
+  function endingAt(i){
+    let first=i;
+    while(first>0 && rows[i].end-start(first-1)<=extent)first--;
+    return rows[i].end-start(first)>extent ? Math.ceil(rows[i].end-extent) : start(first);
+  }
+  function reflow(){
+    if(!matches())return;
+    const keep=anchor, was=position();
+    measure();
+    if(keep==null || !place(keep))land(Math.min(was,limit()));
+  }
+  function sync(){
+    if(width!==win.innerWidth || height!==win.innerHeight)reflow();
+  }
+  function step(n){
+    sync();
+    const pos=position();
+    if(!rows.length || extent<1)return false;
+    if(n>0){
+      const i=indexAt(pos+extent);
+      if(i>=rows.length)return false;
+      const target=start(i);
+      past.push({pos,anchor});
+      if(past.length>64)past.shift();
+      land(target>pos+1 ? target : pos+extent);
+    }else{
+      if(pos<=1)return false;
+      const old=past.pop();
+      if(old)land(old.pos,old.anchor);
+      else{
+        const i=indexAt(pos);
+        const target=i && rows[i-1].end>pos-extent ? endingAt(i-1) : pos-extent;
+        land(target);
+      }
+    }
+    return true;
+  }
+  measure();
+  const observer=new ResizeObserver(sync);
+  observer.observe(frame);
+  function changed(){
+    cancelAnimationFrame(pending);
+    pending=requestAnimationFrame(reflow);
+  }
+  doc.fonts.addEventListener("loadingdone",changed);
+  doc.addEventListener("load",changed,true);
+  return {step,place,reflow,sync,visible,
+    last:()=>{if(rows.length)land(endingAt(rows.length-1));},
+    location:()=>anchor ?? visible(),
+    direction:n=>rtl?-n:n,
+    snapshot(){anchor=visible();settled=position();update();},
+    onScroll(){
+      if(!matches() || Math.abs(position()-settled)<.75)return false;
+      if(width!==win.innerWidth || height!==win.innerHeight){reflow();return false;}
+      past=[];anchor=visible();settled=position();update();
+      return true;
+    },
+    close(){
+      observer.disconnect();cancelAnimationFrame(pending);
+      doc.fonts.removeEventListener("loadingdone",changed);
+      doc.removeEventListener("load",changed,true);
+    }};
+}
+
+// Reuse the same chapter selectors and editing commands in both layouts.
+// The compact reader keeps only its navigation and progress bars in flow.
+function arrangeEditionTools(flow){
+  const dialog=$("editionDialog");
+  if(dialog.classList.contains("flowingBook")===flow)return;
+  dialog.classList.toggle("flowingBook",flow);
+  dialog.classList.remove("editionOptionsOpen");
+  const footer=dialog.querySelector(".editionFooter");
+  const header=$("editionTools").firstElementChild;
+  const options=$("editionOptions"),focus=$("enterEditionFocus");
+  options.setAttribute("aria-expanded","false");
+  options.setAttribute("aria-controls",flow?"editionActions":"editionTools");
+  options.textContent=flow?"工具":"目录与排版";
+  focus.textContent=flow?"专注":"专注阅读";
+  if(flow){
+    header.append(focus,options);
+    footer.prepend($("editionThemeLabel"),$("editionNavLabel"));
+    $("editionScreenBar").insertBefore($("editionProgressLabel"),$("editionScreenNext"));
+    $("editionClose").textContent="文字版";
+    $("editionReturn").textContent="返回";
+  }else{
+    header.append($("editionThemeLabel"),$("editionNavLabel"));
+    footer.prepend(focus,options);
+    footer.before($("editionProgressLabel"));
+    $("editionClose").textContent=editionView?.sections.some(s=>s.visual) ? "返回阅读工具" : "返回文字阅读";
+    $("editionReturn").textContent="返回引用处";
+  }
+}
+
+function fitEditionDialog(){
+  const dialog=$("editionDialog");
+  if(!dialog?.open)return;
+  const v=window.visualViewport;
+  const normal=v && v.scale<=1.02 && v.height>0;
+  const top=normal?Math.max(0,Math.ceil(v.offsetTop)):0;
+  const bottom=normal?Math.min(innerHeight,Math.floor(v.offsetTop+v.height)):innerHeight;
+  dialog.style.setProperty("--edition-top",top+"px");
+  dialog.style.setProperty("--edition-height",Math.max(1,bottom-top)+"px");
+}
+
+function hideEditionPanel(){
+  $("editionDialog").classList.remove("editionOptionsOpen");
+  $("editionOptions").setAttribute("aria-expanded","false");
+}
+
+async function turnEditionScreen(step){
+  const view=editionView;
+  if(!view || view.doc.getSelection()?.isCollapsed===false)return;
+  hideEditionPanel();
+  readingGestures.hideTools();
+  await flushEdition(view);
+  if(editionView!==view)return;
+  if(view.pager?.step(step)){
+    view.navChoice=-1;
+    document.dispatchEvent(new Event("reader-edition-activity"));
+    await recordEdition(view,view.pager.location());
+    return;
+  }
+  await moveEdition(step,true);
+}
+
+function editionScreenKey(event){
+  const view=editionView;
+  if(!view?.pager || event.target.closest?.("input,select,textarea,[contenteditable]") ||
+     event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented ||
+     document.querySelector("dialog[open]:not(#editionDialog)") || view.doc.getSelection()?.isCollapsed===false)return;
+  let n=editionSheetStep(view,event.key);
+  if(!n)return;
+  if(event.key.startsWith("Arrow"))n=view.pager.direction(n);
+  event.preventDefault();
+  if(!document.body.hasAttribute("aria-busy"))action(()=>turnEditionScreen(n));
+}

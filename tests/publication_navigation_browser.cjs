@@ -4,16 +4,17 @@ async page=>{
   const fruit="𠮷打开果篮，只留下两只红苹果。";
   await page.setViewportSize({width:390,height:844});
   await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();await el("books").waitFor();await idle();
-  await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"港口手记",exact:true})}).getByRole("button",{name:/^(继续)?阅读$/}).click();
+  await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"港口手记",exact:true})}).locator("button.volumeName").click();
   await el("reader").waitFor();await idle();await el("openChapters").click();await el("filterChapter").fill("清点");await el("chapterRows").locator("button").click();await idle();
   await page.waitForFunction(()=>document.querySelector("#chapter").textContent==="清点");
   await el("toggleTools").click();
   await el("pageNotes").locator("summary").click();await el("summaryChapter").click();await el("chapterSummaryDialog").waitFor();
   if((await el("summaryQuote").textContent()).trim()!=="清点\n"+fruit)throw Error("Text chapter preview differs");
-  await el("summaryClose").click();await el("openEdition").click();await el("editionSummary").waitFor();await idle();
+  await el("summaryClose").click();await el("openEdition").click();await el("editionStage").locator("iframe").waitFor();await idle();
   async function navigate(index){
     if(!(await el("editionNav").isVisible()))await el("editionOptions").click();
     await el("editionNav").selectOption(String(index));await idle();
+    if(await el("editionSummary").count() && !await el("editionSummary").isVisible())await el("editionOptions").click();
   }
   await navigate(0);await el("editionSummary").click();await el("chapterSummaryDialog").waitFor();
   const parent=await el("summaryQuote").innerText();

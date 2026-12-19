@@ -37,6 +37,7 @@ async function indexedText(view, page) {
 }
 
 function scrollToCompact(view, compact) {
+  if(view.pager?.place(compact))return;
   const at=view.textMap.character(compact);
   const range=at && view.textMap.displayRange(...at);
   if (!range) return;
@@ -158,6 +159,7 @@ async function refreshEditionText(view) {
   if (view!==editionView || view.epoch!==epoch) return;
   updateEditionTextTools(view);
   await paintEditionNotes(view);
+  view.pager?.reflow();
 }
 
 function updateEditionTextTools(view) {
@@ -188,6 +190,7 @@ async function changeEditionText(undo) {
 }
 
 function viewportPosition(view) {
+  if(view.pager)return view.pager.location();
   const w = view.frame.clientWidth, h = view.frame.clientHeight, doc = view.doc;
   const vertical = view.frame.contentWindow.getComputedStyle(doc.body).writingMode.startsWith("vertical");
   const xs = vertical ? [.95,.85,.7,.5,.25] : [.05,.12,.25,.5,.75];
@@ -217,7 +220,10 @@ function editionTheme(view) {
   const palette=Object.hasOwn(colors,theme)?colors[theme]:null;
   select.value=palette ? theme : "original";
   $("editionThemeLabel").hidden=view.fixed || !view.section?.starts.length;
+  const surface=$("editionStage").style;
+  surface.removeProperty("background-color");
   if($("editionThemeLabel").hidden) return;
+  if(palette)surface.backgroundColor=palette[0];
   const doc=view.doc;
   const previous=view.themeSheet;
   doc.adoptedStyleSheets=doc.adoptedStyleSheets.filter(sheet=>sheet!==previous);
@@ -229,17 +235,32 @@ function editionTheme(view) {
   view.themeSheet=sheet;
 }
 
+function warnEdition(view, message) {
+  if(view!==editionView)return;
+  $("editionStatus").textContent=message;
+  $("editionWarning").textContent=message;
+}
+
+async function saveEditionPosition(view,page,offset) {
+  if(view.conflict)return;
+  try { await view.adapter.save(page,offset); }
+  catch(error) {
+    view.conflict=true;
+    warnEdition(view,"进度未保存，请重开本书核对位置。"+error.message);
+  }
+}
+
 function recordEdition(view, compact) {
-  if (compact == null || !view.section?.starts.length || view.conflict) return Promise.resolve();
+  if (compact == null || !view.section?.starts.length) return Promise.resolve();
   const section = view.section, epoch = view.epoch;
   const write = async () => {
-    if (editionView !== view || view.epoch!==epoch || view.conflict) return;
+    if (editionView !== view || view.epoch!==epoch) return;
     const i = lastAt(section.starts,compact,n=>n);
     const page = section.firstPage + i;
     const text = await indexedText(view,page);
     if (editionView !== view || view.epoch!==epoch) return;
     const offset = scalarOffset(text,compact-section.starts[i]);
-    await view.adapter.save(page,offset);
+    await saveEditionPosition(view,page,offset);
     view.at = {page,offset};
     editionProgress(page,offset,text);
     $("editionStatus").textContent = positionLabel(page,offset);
@@ -247,7 +268,7 @@ function recordEdition(view, compact) {
   view.pending = view.pending.then(write).catch(e => {
     if (view!==editionView) return;
     view.conflict = true;
-    $("editionStatus").textContent = e.message;
+    warnEdition(view,e.message);
   });
   return view.pending;
 }
@@ -257,7 +278,7 @@ function trackEdition(view) {
   const current = () => editionView===view && view.frame?.contentWindow===win;
   view.doc.addEventListener("selectionchange",()=>{if(current()) rememberEditionSelection(view);});
   win.addEventListener("scroll", () => {
-    if (!current()) return;
+    if (!current() || (view.pager && !view.pager.onScroll())) return;
     view.navChoice=-1;
     globalThis.document.dispatchEvent(new Event("reader-edition-activity"));
     clearTimeout(view.timer);
@@ -268,6 +289,9 @@ function trackEdition(view) {
   },{passive:true});
   view.doc.addEventListener("click", event => {
     if (!current()) return;
+    if(view.pager && $("editionDialog").classList.contains("editionOptionsOpen")){
+      hideEditionPanel();event.preventDefault();return;
+    }
     const link = event.target.closest("a[data-reader-document]");
     if (link) {
       event.preventDefault();
@@ -310,9 +334,10 @@ async function displayEdition(view, destination) {
   try {sheets=await prepareEditionGroup(view,destination,section,index);}
   catch(e){
     if(view!==editionView || epoch!==view.epoch)return;
-    $("editionToc").selectedIndex=view.sections.indexOf(view.section);$("editionStatus").textContent=e.message;throw e;
+    $("editionToc").selectedIndex=view.sections.indexOf(view.section);warnEdition(view,e.message);throw e;
   }
   if(view!==editionView || view.epoch!==epoch){sheets.forEach(s=>s.sheet.remove());return;}
+  if(!view.conflict)$("editionWarning").textContent="";
   view.selection=null;$("editionNote").disabled=true;$("editionAi").disabled=true;$("editionSummary").hidden=true;
   if(view.path && view.section!==section) {
     $("editionDialog").classList.remove("editionOptionsOpen");
@@ -320,7 +345,10 @@ async function displayEdition(view, destination) {
   }
   view.navChoice=destination.navIndex ?? (destination.fragment ? view.toc?.findIndex(e=>e.path===destination.path && e.fragment===destination.fragment) : -1);
   view.path=destination.path;view.section=section;
+  view.pager?.close();view.pager=null;
   mountEditionSheets(view,sheets,index);
+  arrangeEditionTools(!view.fixed && !section?.visual && !section?.media && !view.imageOnly);
+  fitEditionDialog();
   $("editionProgressLabel").hidden=true;
   editionTheme(view);
   const {frame,doc}=view;
@@ -337,7 +365,7 @@ async function displayEdition(view, destination) {
     $("editionNote").hidden=$("editionCorrect").hidden=$("editionUndo").hidden=true;
     $("editionUnmatched").textContent="";
     if(section?.starts.length) {
-      await view.adapter.save(section.firstPage,0);
+      await saveEditionPosition(view,section.firstPage,0);
       view.at={page:section.firstPage,offset:0};
     }
     $("editionStatus").textContent=sheets.length===2
@@ -350,22 +378,30 @@ async function displayEdition(view, destination) {
   view.textMap=sheets.find(s=>s.index===index).textMap;
   updateEditionTextTools(view);
   if (editionView!==view || view.epoch!==epoch) return;
+  if(!view.fixed){
+    $("editionProgressLabel").hidden=!section?.starts.length;
+    view.pager=editionPager(view);
+    doc.addEventListener("keydown",editionScreenKey);
+  }
   const fragment = destination.fragment && doc.getElementById(destination.fragment);
   if (fragment) {
     fragment.scrollIntoView({block:"start"});
     if(destination.at){
       const {page,offset}=destination.at;
-      await view.adapter.save(page,offset);view.at={page,offset};
+      await saveEditionPosition(view,page,offset);view.at={page,offset};
       editionProgress(page,offset,await indexedText(view,page));
     }else await recordEdition(view,compactPoint(view,fragment,0));
   } else if (destination.fragment && !destination.at) {
-    $("editionStatus").textContent="此引用的书内锚点未找到。";
+    warnEdition(view,"此引用的书内锚点未找到。");
+  } else if (destination.lastScreen && view.pager && view.section?.starts.length) {
+    view.pager.last();
+    await recordEdition(view,view.pager.location() ?? 0);
   } else if (destination.at && view.section?.starts.length) {
     const {page,offset}=destination.at;
     const text=await indexedText(view,page);
     const compact=view.section.starts[page-view.section.firstPage]+scalarCount(Array.from(text).slice(0,offset).join(""));
     scrollToCompact(view,compact);
-    await view.adapter.save(page,offset);
+    await saveEditionPosition(view,page,offset);
     view.at={page,offset};
     editionProgress(page,offset,text);
     $("editionStatus").textContent=positionLabel(page,offset);
@@ -375,7 +411,11 @@ async function displayEdition(view, destination) {
   if (destination.x!=null) frame.contentWindow.scrollTo(destination.x,destination.y);
   // Wait for the programmatic jump before tracking user scrolls.
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-  if (editionView===view && view.epoch===epoch) trackEdition(view);
+  if (editionView===view && view.epoch===epoch) {
+    view.pager?.sync();
+    view.pager?.snapshot();
+    trackEdition(view);
+  }
 }
 
 async function openEdition(requested) {
@@ -432,17 +472,18 @@ async function showEdition(state, data, at, adapter) {
   $("editionCorrect").hidden=$("editionUndo").hidden=!adapter.correct;
   $("editionClose").textContent=data.sections.some(s=>s.visual) ? "返回阅读工具" : "返回文字阅读";
   $("editionDialog").showModal();
+  fitEditionDialog();
   try { await displayEdition(view,{path:section.path,index:view.sections.indexOf(section),at}); }
   catch(e){discardEdition();throw e;}
 }
 
-async function moveEdition(step) {
+async function moveEdition(step,byScreen=false) {
   const view=editionView;
   const edge=step>0 ? view?.sheets?.at(-1) : view?.sheets?.[0];
   const section=edge && view.sections[edge.index+step];
   if (!section) return;
   await flushEdition(view);
-  await displayEdition(view,{path:section.path,index:view.sections.indexOf(section)});
+  await displayEdition(view,{path:section.path,index:view.sections.indexOf(section),lastScreen:byScreen && step<0});
 }
 
 function discardEdition() {
@@ -450,6 +491,8 @@ function discardEdition() {
   if (editionView) {
     clearTimeout(editionView.timer);
     editionView.resize?.disconnect();
+    editionView.pager?.close();
+    arrangeEditionTools(false);
     editionView.orientation?.removeEventListener("change",editionView.reorient);
     editionView.adapter.release?.();
     $("prev").disabled=editionView.originalPrev;
@@ -483,14 +526,16 @@ function initEdition(open = openEdition) {
   $("editionDialogs").innerHTML = `
     <dialog id="editionDialog" aria-label="出版排版">
     <div id="editionTools"><div class="editionBar"><button id="editionClose">返回文字阅读</button><button id="editionReturn" hidden>返回引用处</button>
-    <label>出版章节<select id="editionToc"></select></label>
+    <label class="editionSection">出版章节<select id="editionToc" aria-label="出版章节"></select></label>
     <label id="editionThemeLabel" hidden>出版阅读主题<select id="editionTheme"><option value="original">原书配色</option><option value="paper">纸白</option><option value="warm">暖纸</option><option value="green">豆绿</option><option value="night">夜读</option></select></label>
     <label id="editionNavLabel" hidden>书内目录<select id="editionNav"></select></label></div>
     <div class="editionBar"><label id="editionSpreadLabel" hidden>页面排列<select id="editionSpread"><option value="auto">随原书与屏幕</option><option value="single">单页</option><option value="double">双页</option></select></label><button id="editionCompanion" hidden></button><label id="editionFitLabel" hidden>图页适配<select id="editionFit"><option value="page">整页</option><option value="width">适宽</option></select></label><label id="editionDirectionLabel" hidden>翻页方向<select id="editionDirection"><option value="book">随原书</option><option value="ltr">从左到右</option><option value="rtl">从右到左</option></select></label></div></div>
     <button id="exitEditionFocus" class="focusExit" type="button">退出专注</button>
+    <div id="editionWarning" role="alert"></div>
     <div id="editionStage"></div>
     <label id="editionProgressLabel" hidden>全书进度 <output id="editionPercent"></output><input id="editionProgress" aria-label="出版排版全书进度" type="range" min="0" max="100" step="0.1"></label>
-    <div class="editionBar editionFooter"><button id="enterEditionFocus" type="button">专注阅读</button><button id="editionOptions" aria-controls="editionTools" aria-expanded="false">目录与排版</button><button id="editionPrev">上一节</button><button id="editionSummary" hidden>总结当前章节</button><button id="editionAi" hidden disabled>询问选区</button><button id="editionNote" disabled>为选区写批注</button><button id="editionCorrect" disabled>纠正选区</button><button id="editionUndo" disabled>撤销纠错</button><span id="editionUnmatched"></span><span role="status" id="editionStatus"></span><button id="editionNext">下一节</button></div>
+    <div id="editionScreenBar"><button id="editionScreenPrev" type="button" aria-label="上一屏">‹</button><button id="editionScreenNext" type="button" aria-label="下一屏">›</button></div>
+    <div class="editionBar editionFooter" id="editionActions"><button id="enterEditionFocus" type="button">专注阅读</button><button id="editionOptions" aria-controls="editionTools" aria-expanded="false">目录与排版</button><button id="editionPrev">上一节</button><button id="editionSummary" hidden>总结当前章节</button><button id="editionAi" hidden disabled>询问选区</button><button id="editionNote" disabled>为选区写批注</button><button id="editionCorrect" disabled>纠正选区</button><button id="editionUndo" disabled>撤销纠错</button><span id="editionUnmatched"></span><span role="status" id="editionStatus"></span><button id="editionNext">下一节</button></div>
     </dialog>
     <dialog id="editionEditDialog" aria-label="个人正文纠错">
     <p>选区原文</p><blockquote id="editionOriginal"></blockquote>
@@ -512,6 +557,17 @@ function initEdition(open = openEdition) {
     await flushEdition(view);
     const offset=at.pageFraction==null ? at.offset : Math.round(at.pageFraction*Math.max(0,Array.from(await indexedText(view,at.page)).length-1));
     await displayEdition(view,{path:view.sections[index].path,index,at:{page:at.page,offset}});
+  });
+  $("editionScreenPrev").onclick=()=>action(()=>turnEditionScreen(-1));
+  $("editionScreenNext").onclick=()=>action(()=>turnEditionScreen(1));
+  window.addEventListener("resize",fitEditionDialog);
+  window.visualViewport?.addEventListener("resize",fitEditionDialog);
+  window.visualViewport?.addEventListener("scroll",fitEditionDialog);
+  $("editionDialog").addEventListener("keydown",editionScreenKey);
+  $("editionDialog").addEventListener("click",event=>{
+    if(!editionView?.pager || event.target.closest("#editionOptions"))return;
+    if(event.target.closest("#editionActions"))return;
+    hideEditionPanel();
   });
   $("editionOptions").onclick=()=>{
     const open=$("editionDialog").classList.toggle("editionOptionsOpen");
@@ -556,6 +612,7 @@ function initEdition(open = openEdition) {
   $("editionNav").onchange=()=>action(async()=>{
     const view=editionView, entry=view.toc[$("editionNav").value];
     if (!entry) return;
+    hideEditionPanel();
     await flushEdition(view);
     view.history.push(editionLocation(view));
     if(view.history.length>64) view.history.shift();

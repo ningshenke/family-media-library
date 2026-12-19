@@ -4,7 +4,7 @@ async page=>{
   await page.setViewportSize({width:390,height:844});
   await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
   await el("books").waitFor();await idle();
-  await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"测试航记",exact:true})}).getByRole("button",{name:/^(继续)?阅读$/}).click();
+  await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"测试航记",exact:true})}).locator("button.volumeName").click();
   await el("reader").waitFor();await idle();
   let calls=0;
   page.on("request",r=>{if(r.method()==="POST" && r.url().endsWith("/chapter-summary"))calls++;});
@@ -33,8 +33,9 @@ async page=>{
   await el("summaryChapter").click();await el("summarySave").waitFor();
   if(calls!==total || await el("summaryAnswer").innerText()!==answer)throw Error("Cached summary was not restored");
   await el("summaryClose").click();await el("toolLeave").click();await idle();
-  await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"波光手记",exact:true})}).getByRole("button",{name:/^(继续)?阅读$/}).click();
-  await el("reader").waitFor();await idle();await el("toggleTools").click();await el("openEdition").click();await el("editionSummary").waitFor();await idle();
+  await el("books").locator(".book").filter({has:page.getByRole("heading",{name:"波光手记",exact:true})}).locator("button.volumeName").click();
+  await el("reader").waitFor();await idle();await el("toggleTools").click();await el("openEdition").click();await el("editionStage").locator("iframe").waitFor();await idle();
+  if(!await el("editionSummary").isVisible())await el("editionOptions").click();
   await el("editionSummary").click();await el("chapterSummaryDialog").waitFor();
   const published=await el("summaryQuote").innerText();
   if(!published.includes("帆船离开东港") || published.includes("礁石"))throw Error("EPUB summary crossed spine sections");
