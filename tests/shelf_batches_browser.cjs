@@ -2,7 +2,8 @@ async page=>{
   page.setDefaultTimeout(10000);
   const $=selector=>page.locator(selector);
   const check=(ok,why)=>{if(!ok)throw Error(why);};
-  const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy"));
+  const idle=()=>page.waitForFunction(()=>!document.body.hasAttribute("aria-busy") &&
+    !document.getElementById("books").hasAttribute("aria-busy"));
   const press=async s=>{await idle();await (typeof s==="string"?$(s):s).click();await idle();};
   const errors=[];
   page.on("pageerror",e=>errors.push(e.message));
@@ -39,9 +40,9 @@ async page=>{
   check(await $("#jumpShelf").isHidden(),"search not expanded");
   await press("#expandShelf");
   check(await cards.count()===72 && await $("#volumesTop").isVisible(),"full shelf DOM unbounded");
-  await $("#search").fill("000061");
+  await $("#search").fill("000061");await idle();
   check(await cards.count()===1 && await $("#volumesTop").isHidden(),"search only looked at the first page");
-  await $("#search").fill("");
+  await $("#search").fill("");await idle();
   const pageOfBook=Math.floor((count-62)/72)+1;
   await $("#volumesTop input").fill(String(pageOfBook));await press("#volumesTop form button");
   const tile=cards.filter({hasText:"000061"});

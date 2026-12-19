@@ -524,7 +524,13 @@ const familySearch = (() => {
     window.scrollTo(0,0);
     $("bookSpaces").querySelector('[aria-pressed="true"]').focus({preventScroll:true});
   }
-  function cancelShelf(){
+  async function cancelShelf(){
+    if(bookGallery.personalPage()){
+      await action(()=>loadCollection("shelf",{returning:true}));
+      if(bookGallery.personalPage())return false;
+      window.scrollTo(0,0);
+      return true;
+    }
     if(fullShelf())personalShelf.clearFilters();
     searchingShelf=false;
     $("search").value=$("familyQuery").value="";
@@ -534,12 +540,13 @@ const familySearch = (() => {
     priorPick=null;
     drawBooks(selected);
     window.scrollTo(0,0);
+    return true;
   }
-  function widen(){
+  async function widen(){
     if (busy || shelfSelection.active)return;
     const term=$("search").value.trim();
     if(collection==="shelf"){
-      if(!term)cancelShelf();
+      if(!term && !await cancelShelf())return;
     }else{
       $("bookFind").hidden=true;
       $("closeShelfSearch").hidden=true;
@@ -624,11 +631,13 @@ const familySearch = (() => {
     $("profileMenu").before(jump);
     jump.onclick=()=>action(async()=>{
       if(collection!=="shelf" || $("collection").hidden)return;
-      await shelfPreview.complete();
-      priorPick=library.find(b=>b.id===$("lastReading").dataset.book);
-      searchingShelf="browse";
-      $("search").value="";
-      drawBooks();
+      if(shelfPreview.partial())await loadCollection("shelf",{switchSpace:true});
+      else{
+        priorPick=library.find(b=>b.id===$("lastReading").dataset.book);
+        searchingShelf="browse";
+        $("search").value="";
+        drawBooks();
+      }
       const title=$("collectionTitle");
       title.tabIndex=-1;
       title.focus({preventScroll:true});
@@ -639,12 +648,18 @@ const familySearch = (() => {
       if(!$("bookFind").hidden){$("search").focus();return;}
       const term=$("familyQuery").value;
       action(async()=>{
-        if($("familyResults").hidden)await shelfPreview.complete();
+        const before=searchingShelf, previous=$("search").value;
         priorPick=library.find(b=>b.id===$("lastReading").dataset.book);
         searchingShelf="search";
         $("search").value=term;
-        if(!$("familyResults").hidden)await loadCollection("shelf",{full:true});
-        else drawBooks();
+        try{
+          if(!$("familyResults").hidden || shelfPreview.partial())await loadCollection("shelf");
+          else drawBooks();
+        }catch(error){
+          searchingShelf=before;
+          $("search").value=previous;
+          throw error;
+        }
         window.scrollTo(0,0);
         $("search").focus();
       });
@@ -653,13 +668,13 @@ const familySearch = (() => {
       if($("bookFind").hidden)$("familyQuery").focus();
       else widen();
     };
-    $("closeShelfSearch").onclick=()=>{
+    $("closeShelfSearch").onclick=async()=>{
       if(collection==="library"){
         $("navigation").querySelector('[data-view="shelf"]').click();
         return;
       }
       const browsing=fullShelf();
-      cancelShelf();
+      if(!await cancelShelf())return;
       if(browsing && !jump.hidden)jump.focus({preventScroll:true});
       else close();
     };

@@ -6,10 +6,13 @@ const personalShelf = (() => {
   let groupedLibrary;
   function selectFilter(next) {
     if(shelfPreview.partial())return action(async()=>{await shelfPreview.complete();selectFilter(next);});
+    setStatus(next);
+    drawBooks();
+  }
+  function setStatus(next) {
     filter = next;
     for (const btn of $("shelfFilter").querySelectorAll("button"))
       btn.setAttribute("aria-pressed", String(btn.dataset.status === next));
-    drawBooks();
   }
   function init() {
     for (const btn of $("shelfFilter").querySelectorAll("button"))
@@ -102,6 +105,37 @@ const personalShelf = (() => {
     $("shelfSort").value = "added";
     $("shelfOrder").value = "default";
   }
+  function options() {
+    return {order:$("shelfSort").value,direction:$("shelfOrder").value,status:filter,
+      kind:$("shelfKind").value,author:$("shelfAuthor").value,group:$("shelfGroup").value};
+  }
+  function restore({order,direction,status,kind,author,group}) {
+    setStatus(status);
+    $("shelfSort").value=order;
+    $("shelfOrder").value=direction;
+    $("shelfKind").value=kind;
+    $("shelfAuthor").value=author;
+    $("shelfGroup").value=group;
+  }
+  function fill(select,title,values) {
+    const selected=select.value;
+    const choices=document.createDocumentFragment();
+    choices.append(new Option(title,""));
+    for(const [label,value] of values)choices.append(new Option(label,value));
+    // A label may have disappeared since the current query was run.
+    // Keep that condition removable until the reader explicitly clears it.
+    if(selected && !values.some(([,key])=>key===selected))
+      choices.append(new Option(select.selectedOptions[0].text,selected));
+    select.replaceChildren(choices);
+    select.value=selected;
+  }
+  function labels({authors,series,tags}) {
+    fill($("shelfAuthor"),"全部作者",authors.sort(collator.compare).map(name=>[name,name]));
+    fill($("shelfGroup"),"全部分组",[
+      ...series.sort(collator.compare).map(name=>["系列 · "+name,"series:"+name]),
+      ...tags.sort(collator.compare).map(name=>["标签 · "+name,"tag:"+name]),
+    ]);
+  }
   function arrange(books) {
     const shown = collection === "shelf";
     $("shelfControls").hidden = !shown;
@@ -109,7 +143,7 @@ const personalShelf = (() => {
       "compactShelf",
       shown && $("shelfDensity").value === "compact",
     );
-    if (!shown) return books;
+    if (!shown || bookGallery.personalPage()) return books;
     const group = $("shelfGroup");
     if (groupedLibrary !== library) {
       groupedLibrary = library;
@@ -196,7 +230,8 @@ const personalShelf = (() => {
             "PUT",
             { mark, revision: book.shelf.revision },
           );
-          drawBooks();
+          if(bookGallery.personalPage() && filter)await loadCollection();
+          else drawBooks();
         } catch (e) {
           if (e.status === 409 || e.status === 404) await loadCollection();
           throw e;
@@ -208,6 +243,7 @@ const personalShelf = (() => {
     init,
     reset,
     clearFilters,
+    options, restore, labels,
     arrange,
     control,
     describe,

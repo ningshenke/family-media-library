@@ -209,8 +209,8 @@ const shelfPreview=(()=>{
     historyPartial=!!data.historyPartial;
     focus=data.focus || 0;
   }
-  function enabled(){
-    return !familySearch.scoped() && !$("search").value && !personalShelf.filtered() &&
+  function enabled(returning=false){
+    return (returning || (!familySearch.scoped() && !$("search").value && !personalShelf.filtered())) &&
       !shelfSelection.active && !bookGallery.expanded() && !$("shelfOptions").open &&
       $("shelfDensity").value!=="compact" && $("shelfSort").value==="added" &&
       $("shelfOrder").value!=="asc";
@@ -288,13 +288,14 @@ function unpackGallery(data){
   }
   delete data.columns;
 }
-async function collectionData(view,{full=false,focus=shelfPreview.focus()}={}) {
+async function collectionData(view,{full=false,focus=shelfPreview.focus(),standalone=familySearch.scoped(),returning=false,signal}={}) {
   if (view === "shelf") {
+    if(!full && standalone && !returning)return bookGallery.request(false,undefined,signal,true);
     // A local checkpoint may exist before the first progress write succeeds.
     // Never expose its book, device identity or position in this request.
     const recovery = stripRecovery.hasPending() ? "&recovery=1" : "";
-    const windowed=!full && shelfPreview.enabled();
-    const data = await api("/books?view=home" + recovery + (windowed ? "&preview="+focus+"&compact=1" : ""));
+    const windowed=!full && shelfPreview.enabled(returning);
+    const data = await api("/books?view=home" + recovery + (windowed ? "&preview="+focus+"&compact=1" : ""),"GET",undefined,signal);
     unpackGallery(data);
     if (!Array.isArray(data)) return {...data,focus:windowed?focus:0};
     // A previous server simply ignores the new query parameters.
@@ -306,7 +307,7 @@ async function visibleBook(id) {
   const books = await api("/books?only=" + encodeURIComponent(id));
   return books.find(b=>b.id===id);
 }
-async function loadCollection(view = collection, {switchSpace=false,full=false,focus,seek} = {}) {
+async function loadCollection(view = collection, {switchSpace=false,returning=false,full=false,focus,seek} = {}) {
   const section = $("collection");
   bookGallery.cancelPage();
   if(view===collection)bookGallery.rememberShelf();
@@ -314,7 +315,7 @@ async function loadCollection(view = collection, {switchSpace=false,full=false,f
   try {
     const account=token;
     const selected=seek!=null ? $("lastReading").dataset.book : null;
-    let [data, home] = await Promise.all([collectionData(view,{full:full||(view==="shelf" && switchSpace),focus}),
+    let [data, home] = await Promise.all([collectionData(view,{full,standalone:switchSpace || familySearch.scoped(),returning,focus}),
       view==="shelf"?homeLayout.request():null,updateBookTasks()]);
     if (account!==token) return;
     // Another device may have pinned an older book between these two reads.
@@ -329,7 +330,11 @@ async function loadCollection(view = collection, {switchSpace=false,full=false,f
     stripRecovery.show();
     homeLayout.reset(home);
     collection = view;
-    if (switchSpace) familySearch.enterSpace(view);
+    if (returning) {
+      familySearch.leaveShelf();
+      personalShelf.clearFilters();
+      $("search").value=$("familyQuery").value="";
+    } else if (switchSpace) familySearch.enterSpace(view);
     reading = null;
     $("search").placeholder = view === "shelf" ? "在书架中查找" : "在书库中查找";
     $("search").title="可输入书名、作者、系列或标签";

@@ -1,4 +1,4 @@
-//! Work pages for the shared gallery. Sort a narrow index first. Only join
+//! Work pages for the shared gallery and personal shelf. Sort a narrow index first. Only join
 //! covers, page layouts and detailed reading records for the visible works.
 //! Grouping happens *after* checking access, before counting and slicing.
 use super::{CATALOG, ListOptions, effective_mark};
@@ -58,7 +58,36 @@ pub(super) fn authors(db: &Connection, uid: i64, page: u32, query: &str) -> Resu
     )
 }
 
+// The filter menu is opened much less often than a page is turned.
+// Return distinct labels, never the books or the other accounts' shelves.
+pub(super) fn facets(db: &Connection, uid: i64) -> Result<Value> {
+    let mut q = db.prepare(&format!(
+        "{CATALOG}
+         SELECT json_extract(b.fields,'$.author'),json_extract(b.fields,'$.series'),
+                json_extract(b.fields,'$.tags')
+         FROM shelf s JOIN catalog b ON s.book=b.id WHERE s.user_id=?1 AND {ACCESS}"
+    ))?;
+    let mut authors = std::collections::BTreeSet::new();
+    let mut series = std::collections::BTreeSet::new();
+    let mut tags = std::collections::BTreeSet::new();
+    let mut rows = q.query([uid])?;
+    while let Some(r) = rows.next()? {
+        if let Some(name) = r.get::<_, Option<String>>(0)?.filter(|v| !v.is_empty()) {
+            authors.insert(name);
+        }
+        if let Some(name) = r.get::<_, Option<String>>(1)?.filter(|v| !v.is_empty()) {
+            series.insert(name);
+        }
+        if let Some(raw) = r.get::<_, Option<String>>(2)? {
+            tags.extend(crate::metadata::decode::<Vec<String>>(raw)?);
+        }
+    }
+    Ok(json!({"authors":authors,"tags":tags,"series":series}))
+}
+
 struct Filter<'a> {
+    personal: bool,
+    group: &'a str,
     member: &'a str,
     author: &'a str,
     status: &'a str,
@@ -66,7 +95,10 @@ struct Filter<'a> {
 
 impl Filter<'_> {
     fn active(&self) -> bool {
-        !self.member.is_empty() || !self.author.is_empty() || !self.status.is_empty()
+        !self.member.is_empty()
+            || !self.author.is_empty()
+            || !self.status.is_empty()
+            || !self.group.is_empty()
     }
     fn accepts(
         &self,
@@ -87,8 +119,8 @@ impl Filter<'_> {
         let effective = effective_mark(shelved, mark, progress, page);
         // Match comicReadingState: a book marked "want" can still be unread,
         // and an off-shelf checkpoint at the very start counts as reading.
-        if self.status == "want" {
-            return effective == Some("want");
+        if self.personal || self.status == "want" {
+            return effective == Some(self.status);
         }
         let state = if mark == Some("finished") || effective == Some("finished") {
             "finished"
@@ -106,8 +138,9 @@ struct Entry {
     title: String,
     author: String,
     kind: &'static str,
-    added: i64,
-    last: i64,
+    added: Option<i64>,
+    joined: i64,
+    last: Option<i64>,
     started: bool,
     shelved: bool,
     matches: bool,
@@ -123,7 +156,7 @@ fn scan(
     filter: &Filter<'_>,
 ) -> Result<Vec<Entry>> {
     // Do not parse or even project every metadata record on normal page turns.
-    let fields = if !query.is_empty() {
+    let fields = if !query.is_empty() || !filter.group.is_empty() {
         "json_extract(b.fields,'$.author'), json_extract(b.fields,'$.series'), json_extract(b.fields,'$.tags')"
     } else if order == "author" || !filter.author.is_empty() {
         "json_extract(b.fields,'$.author'), NULL,NULL"
@@ -138,12 +171,26 @@ fn scan(
         "author" => ("0", !groups.is_empty()),
         _ => ("0", false),
     };
+    let (shelf_join, arrival, joined) = if filter.personal {
+        let join = if groups.is_empty() {
+            "JOIN"
+        } else {
+            "LEFT JOIN"
+        };
+        (
+            format!("{join} shelf s ON s.user_id=?1 AND s.book=b.id"),
+            "s.added_at",
+            "coalesce(s.rowid,0)",
+        )
+    } else {
+        (String::new(), arrival, "0")
+    };
     let preview = groups.iter().any(|s| s.preview.is_some());
     let status = !filter.status.is_empty();
     let (page, last, joins) = if history {
         (
             "p.page",
-            "max(coalesce(p.updated_at,0),coalesce(v.opened_at,0))",
+            "CASE WHEN v.opened_at IS NULL THEN p.updated_at ELSE MAX(v.opened_at,COALESCE(p.updated_at,0)) END",
             "LEFT JOIN progress p ON p.book=b.id AND p.user_id=?1
          LEFT JOIN book_last_opened v ON v.book=b.id AND v.user_id=?1",
         )
@@ -156,7 +203,9 @@ fn scan(
     } else {
         ("NULL", "0", "")
     };
-    let shelved = if preview || !filter.member.is_empty() || status {
+    let shelved = if filter.personal {
+        "s.book IS NOT NULL"
+    } else if preview || !filter.member.is_empty() || status {
         "EXISTS(SELECT 1 FROM shelf WHERE user_id=?1 AND book=b.id)"
     } else {
         "0"
@@ -173,8 +222,8 @@ fn scan(
     };
     let mut q = db.prepare(&format!(
         "{CATALOG}
-        SELECT b.id,b.title,b.format,{arrival},{page},{shelved},{last},{fields},{mark},{fraction}
-        FROM catalog b {joins} {marks}
+        SELECT b.id,b.title,b.format,{arrival},{page},{shelved},{last},{fields},{mark},{fraction},{joined}
+        FROM catalog b {shelf_join} {joins} {marks}
         WHERE {ACCESS} ORDER BY b.title,b.id"
     ))?;
     let rows = q.query_map([uid], |r| {
@@ -186,33 +235,43 @@ fn scan(
             _ => "text",
         };
         let contains = |s: &str| s.to_lowercase().contains(query);
+        let series = r.get::<_, Option<String>>(8)?;
+        let tags = r
+            .get::<_, Option<String>>(9)?
+            .map(crate::metadata::decode::<Vec<String>>)
+            .transpose()?
+            .unwrap_or_default();
+        let grouped = filter.group.is_empty()
+            || filter
+                .group
+                .strip_prefix("series:")
+                .is_some_and(|name| series.as_deref() == Some(name))
+            || filter
+                .group
+                .strip_prefix("tag:")
+                .is_some_and(|name| tags.iter().any(|v| v == name));
         let matches = query.is_empty()
             || contains(&title)
             || contains(&author)
-            || r.get::<_, Option<String>>(8)?
-                .as_deref()
-                .is_some_and(contains)
-            || match r.get::<_, Option<String>>(9)? {
-                Some(raw) => crate::metadata::decode::<Vec<String>>(raw)?
-                    .iter()
-                    .any(|s| contains(s)),
-                None => false,
-            };
+            || series.as_deref().is_some_and(contains)
+            || tags.iter().any(|s| contains(s));
         let page: Option<i64> = r.get(4)?;
         let shelved = r.get(5)?;
-        let eligible = filter.accepts(
-            &author,
-            shelved,
-            page,
-            r.get::<_, Option<String>>(10)?.as_deref(),
-            r.get(11)?,
-        );
+        let eligible = grouped
+            && filter.accepts(
+                &author,
+                shelved,
+                page,
+                r.get::<_, Option<String>>(10)?.as_deref(),
+                r.get(11)?,
+            );
         Ok(Entry {
             id: r.get(0)?,
             title,
             author,
             kind,
             added: r.get(3)?,
+            joined: r.get(12)?,
             started: page.is_some(),
             shelved,
             eligible,
@@ -286,13 +345,14 @@ struct Catalog<'a> {
     groups: &'a [Series],
     index: HashMap<&'a str, usize>,
     search: Search,
+    personal: bool,
 }
 impl<'a> Catalog<'a> {
     fn works(&self, kind: &str, filtered: bool, search: bool) -> Vec<Work<'a>> {
         let mut result = Vec::new();
         let mut grouped = HashSet::new();
         let mut previews = HashSet::new();
-        let eligible = |e: &Entry| !filtered || e.eligible;
+        let eligible = |e: &Entry| (!self.personal || e.shelved) && (!filtered || e.eligible);
         for (g, group) in self.groups.iter().enumerate() {
             if let Some(id) = &group.preview {
                 previews.insert(id.as_str());
@@ -310,7 +370,7 @@ impl<'a> Catalog<'a> {
             for (i, c) in group.chapters.iter().enumerate() {
                 let j = self.index[c.book.as_str()];
                 let e = &self.entries[j];
-                added = added.max(e.added);
+                added = added.max(e.added.unwrap_or_default());
                 grouped.insert(j);
                 if !eligible(e) || (search && !self.search.matches(c, &folder, e)) {
                     continue;
@@ -367,7 +427,7 @@ impl<'a> Catalog<'a> {
                 },
                 representative: e,
                 position: i,
-                added: e.added,
+                added: e.added.unwrap_or_default(),
                 series: None,
                 subset: Vec::new(),
                 preview,
@@ -377,6 +437,44 @@ impl<'a> Catalog<'a> {
     }
 }
 
+// Shelf order belongs to files. The first eligible file in that order
+// determines a series' position, even if another issue was opened last.
+fn order_shelf(entries: &mut [Entry], order: &str, desc: bool) -> Result<()> {
+    let names = Collator::try_new(locale!("zh-CN-u-kn").into(), CollatorOptions::default())
+        .map_err(Error::internal)?;
+    let directed = |order: std::cmp::Ordering| if desc { order.reverse() } else { order };
+    entries.sort_by(|a, b| {
+        let title = || {
+            names
+                .compare(&a.title, &b.title)
+                .then_with(|| a.id.cmp(&b.id))
+        };
+        match order {
+            "author" => a
+                .author
+                .is_empty()
+                .cmp(&b.author.is_empty())
+                .then_with(|| directed(names.compare(&a.author, &b.author).then_with(title))),
+            "title" => directed(title()),
+            // Missing timestamps sort last in either direction, including shelves
+            // migrated from before join times were recorded.
+            "read" => a
+                .last
+                .is_none()
+                .cmp(&b.last.is_none())
+                .then_with(|| directed(a.last.cmp(&b.last)))
+                .then_with(title),
+            _ => a
+                .added
+                .is_none()
+                .cmp(&b.added.is_none())
+                .then_with(|| directed((a.added, a.joined).cmp(&(b.added, b.joined))))
+                .then_with(title),
+        }
+    });
+    Ok(())
+}
+
 pub(super) fn select(
     db: &Connection,
     uid: i64,
@@ -384,10 +482,18 @@ pub(super) fn select(
     page: u32,
     series: &mut Vec<Series>,
 ) -> Result<Option<Value>> {
-    let order = options.order.as_deref().unwrap_or("title");
+    let personal = options.view.as_deref() == Some("home");
+    let direction = options.direction.as_deref().unwrap_or("default");
+    let order = options
+        .order
+        .as_deref()
+        .unwrap_or(if personal { "added" } else { "title" });
+    let desc = direction == "desc" || (direction == "default" && matches!(order, "added" | "read"));
     let kind = options.kind.as_deref().unwrap_or_default();
     let inspect = options.inspect == Some(1);
     let filter = Filter {
+        personal,
+        group: options.group.as_deref().unwrap_or_default(),
         member: options.member.as_deref().unwrap_or_default(),
         author: options.author.as_deref().unwrap_or_default(),
         status: options
@@ -411,13 +517,22 @@ pub(super) fn select(
         || options.reading.unwrap_or(0) > 1
         || options.inspect.unwrap_or(0) > 1
         || filter.author.chars().count() > 500
+        || !matches!(direction, "default" | "asc" | "desc")
+        || (!personal && (!filter.group.is_empty() || direction != "default"))
+        || (personal && (!filter.member.is_empty() || filter.status == "new" || inspect))
+        || (!filter.group.is_empty()
+            && !filter
+                .group
+                .strip_prefix("tag:")
+                .or_else(|| filter.group.strip_prefix("series:"))
+                .is_some_and(|s| !s.is_empty() && s.chars().count() <= 500))
         || !matches!(filter.member, "" | "on" | "off")
         || !matches!(filter.status, "" | "reading" | "finished" | "want" | "new")
         || (options.reading == Some(1) && filter.status != "reading")
     {
         return Err(Error::bad("请检查排序、筛选和关键词长度。"));
     }
-    let entries = scan(
+    let mut entries = scan(
         db,
         uid,
         if inspect { "title" } else { order },
@@ -426,8 +541,14 @@ pub(super) fn select(
         &filter,
     )?;
     // Small libraries can still filter and switch views without a round trip.
-    if !inspect && entries.len() <= SIZE {
+    if !inspect
+        && (entries.len() <= SIZE
+            || (personal && entries.iter().filter(|e| e.shelved).count() <= SIZE))
+    {
         return Ok(None);
+    }
+    if personal {
+        order_shelf(&mut entries, order, desc)?;
     }
     let index: HashMap<_, _> = entries
         .iter()
@@ -451,6 +572,7 @@ pub(super) fn select(
         groups: series,
         index,
         search: Search::new(&query),
+        personal,
     };
     let mut works = catalog.works(kind, true, !query.is_empty());
     let total = works.len();
@@ -476,6 +598,14 @@ pub(super) fn select(
     let names =
         Collator::try_new(locale!("zh-CN-u-kn").into(), preferences).map_err(Error::internal)?;
     works.sort_by(|a, b| {
+        if personal {
+            let position = a.position.cmp(&b.position);
+            if order != "title" {
+                return position;
+            }
+            let by_title = names.compare(&a.title, &b.title).then(position);
+            return if desc { by_title.reverse() } else { by_title };
+        }
         let x = a.representative;
         let y = b.representative;
         match order {
@@ -534,6 +664,6 @@ pub(super) fn select(
         selected.contains(&(i - 1))
     });
     Ok(Some(
-        json!({"filters":true,"total":total,"page":page,"pageSize":SIZE,"rows":rows,"available":available,"kept":kept}),
+        json!({"filters":true,"personal":personal,"total":total,"page":page,"pageSize":SIZE,"rows":rows,"available":available,"kept":kept}),
     ))
 }

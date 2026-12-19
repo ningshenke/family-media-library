@@ -145,6 +145,9 @@ pub struct ListOptions {
     reading: Option<u8>,
     status: Option<String>,
     member: Option<String>,
+    direction: Option<String>,
+    group: Option<String>,
+    facets: Option<u8>,
     author: Option<String>,
     authors: Option<u32>,
     inspect: Option<u8>,
@@ -254,8 +257,8 @@ fn home(
     uid: i64,
     recovery: bool,
     compact: bool,
+    series: Vec<crate::comic_series::Series>,
 ) -> Result<(Vec<crate::comic_series::Series>, Option<String>)> {
-    let series = crate::comic_series::home_gallery(db, uid)?;
     db.execute_batch("CREATE TEMP TABLE home_books(id TEXT PRIMARY KEY) WITHOUT ROWID")?;
     {
         let mut add = db.prepare("INSERT OR IGNORE INTO home_books VALUES (?)")?;
@@ -396,6 +399,10 @@ pub async fn list(
             if options.view.as_deref() == Some("library") && let Some(page)=options.authors {
                 return volumes::authors(&tx, uid, page, options.query.as_deref().unwrap_or_default()).map(Json);
             }
+            let personal = options.view.as_deref() == Some("home");
+            if personal && options.facets == Some(1) {
+                return volumes::facets(&tx, uid).map(Json);
+            }
             let mut gallery = None;
             let mut window = None;
             let mut partial = false;
@@ -404,7 +411,7 @@ pub async fn list(
             let scope = if let Some(id) = options.only {
                 args.push(rusqlite::types::Value::Text(id));
                 "b.id=?2 AND"
-            } else if options.view.as_deref() == Some("library") {
+            } else if personal || options.view.as_deref() == Some("library") {
                 let mut series = crate::comic_series::home_gallery(&tx, uid)?;
                 if let Some(page) = options.volume {
                     window = volumes::select(&tx, uid, &options, page, &mut series)?;
@@ -412,27 +419,29 @@ pub async fn list(
                         return Ok(Json(window.ok_or_else(|| Error::internal("missing filter count"))?));
                     }
                 }
-                gallery = Some((series, None));
-                if window.is_some() { "b.id IN (SELECT id FROM volume_books) AND" } else { "" }
-            } else if options.view.as_deref() == Some("home") {
-                let compact = options.compact == Some(1) && options.preview.is_some();
-                gallery = Some(home(&tx, uid, options.recovery == Some(1), compact)?);
-                if let Some(focus) = options.preview {
-                    gaps = shelf_batch(&tx, uid, focus)?;
-                    if compact {
-                        partial = tx.query_row(
-                            "SELECT EXISTS (SELECT 1 FROM progress p WHERE user_id=?1
-                             AND p.book NOT IN (SELECT id FROM home_books)
-                             AND EXISTS (SELECT 1 FROM book_access WHERE book=p.book AND owner IN(0,?1)))",
-                            [uid], |row|row.get(0))?;
-                    }
+                if !personal || window.is_some() {
+                    gallery = Some((series, None));
+                    if window.is_some() { "b.id IN (SELECT id FROM volume_books) AND" } else { "" }
                 } else {
-                    tx.execute(
-                        "INSERT OR IGNORE INTO home_books SELECT book FROM shelf WHERE user_id=?1",
-                        [uid],
-                    )?;
+                    let compact = options.compact == Some(1) && options.preview.is_some();
+                    gallery = Some(home(&tx, uid, options.recovery == Some(1), compact, series)?);
+                    if let Some(focus) = options.preview {
+                        gaps = shelf_batch(&tx, uid, focus)?;
+                        if compact {
+                            partial = tx.query_row(
+                                "SELECT EXISTS (SELECT 1 FROM progress p WHERE user_id=?1
+                                 AND p.book NOT IN (SELECT id FROM home_books)
+                                 AND EXISTS (SELECT 1 FROM book_access WHERE book=p.book AND owner IN(0,?1)))",
+                                [uid], |row|row.get(0))?;
+                        }
+                    } else {
+                        tx.execute(
+                            "INSERT OR IGNORE INTO home_books SELECT book FROM shelf WHERE user_id=?1",
+                            [uid],
+                        )?;
+                    }
+                    "b.id IN (SELECT id FROM home_books) AND"
                 }
-                "b.id IN (SELECT id FROM home_books) AND"
             } else {
                 ""
             };
@@ -468,7 +477,7 @@ pub async fn list(
             if let Some(window) = window {
                 result["volume"] = window;
             }
-            if options.view.as_deref() == Some("library") || result.get("layoutRevision").is_some() {
+            if result.get("volume").is_some() || options.view.as_deref() == Some("library") || result.get("layoutRevision").is_some() {
                 pack_gallery(&mut result, &mut books);
             }
             result["books"] = Value::Array(books);

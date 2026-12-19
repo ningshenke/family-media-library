@@ -23,22 +23,25 @@ const bookGallery=(()=>{
     $("books").removeAttribute("aria-busy");
     for(const id of ["volumesTop","volumesBottom"]) $(id).inert=false;
   }
-  function state(){
-    return {order:$("libraryOrder").value,query:$("search").value.trim(),
-      ...filters};
+  const personalPage=()=>!!volume?.personal;
+  function state(personal=personalPage()){
+    return {query:$("search").value.trim(),...(personal ? personalShelf.options() :
+      {order:$("libraryOrder").value,...filters})};
   }
   function samePage(options){
     return volume && Object.keys(options).every(k=>options[k]===volume.options[k]);
   }
-  async function request(full=false, page, signal){
-    const options=state();
-    const params=new URLSearchParams({view:"library"});
+  async function request(full=false, page, signal,personal=false){
+    const options=state(personal);
+    const params=new URLSearchParams({view:personal?"home":"library"});
+    if(personal && (full || shelfSelection.active || stripRecovery.hasPending() || options.query.length>512))
+      return collectionData("shelf",{full:true,signal});
     // Whole-result selection needs every eligible file ID. A pending strip
     // checkpoint can refer to an issue outside the current work page.
     if(!full && !shelfSelection.active && !stripRecovery.hasPending() && options.query.length<=512){
-      const same=samePage(options);
+      const same=personal===personalPage() && samePage(options);
       params.set("volume",page ?? (same ? volume.page : 0));
-      if(page==null && same && shelfSpot?.view==="library" && shelfSpot.key)
+      if(page==null && same && shelfSpot?.view===(personal?"shelf":"library") && shelfSpot.key)
         params.set("anchor",shelfSpot.key);
       for(const [key,value] of Object.entries(options))if(value)params.set(key,value);
       if(options.status==="reading")params.set("reading","1");
@@ -66,7 +69,7 @@ const bookGallery=(()=>{
   async function complete(){
     if(!volume)return;
     const account=token, before=library;
-    const data=await request(true);
+    const data=await request(true,undefined,undefined,personalPage());
     if(account!==token || before!==library)throw Error("书库已变化，请重试。");
     adopt(data);
     if(!$("collection").hidden)drawBooks();
@@ -75,7 +78,7 @@ const bookGallery=(()=>{
     cancelPage();
     const active=transfer=new AbortController(),account=token;
     const pageTurn=next!=null;
-    const previous=volume.options;
+    const previous=volume.options,personal=personalPage();
     const grid=$("books");
     grid.inert=true;
     grid.setAttribute("aria-busy","true");
@@ -83,8 +86,8 @@ const bookGallery=(()=>{
     notice();
     debounce=setTimeout(async()=>{
       try{
-        const data=await request(false,next??0,active.signal);
-        if(transfer!==active || account!==token || collection!=="library" || $("collection").hidden)return;
+        const data=await request(false,next??0,active.signal,personal);
+        if(transfer!==active || account!==token || collection!==(personal?"shelf":"library") || $("collection").hidden)return;
         adopt(data);
         drawBooks();
         if(pageTurn){
@@ -100,9 +103,12 @@ const bookGallery=(()=>{
         // The list remains a usable snapshot on a failed turn. Never pair
         // stale rows with the newly requested filter, keyword or page number.
         $("search").value=previous.query;
-        $("libraryOrder").value=previous.order;
-        const {kind,status,member,author}=previous;
-        filters={kind,status,member,author};
+        if(personal)personalShelf.restore(previous);
+        else{
+          $("libraryOrder").value=previous.order;
+          const {kind,status,member,author}=previous;
+          filters={kind,status,member,author};
+        }
         drawBooks();
         notice("书库加载失败，已保留原来的结果。"+error.message,true);
       }finally{
@@ -111,7 +117,7 @@ const bookGallery=(()=>{
     },delay);
   }
   function needsPage(){
-    if(!volume || collection!=="library")return false;
+    if(!volume || (personalPage() ? !familySearch.scoped() : collection!=="library"))return false;
     if(samePage(state())){
       if(transfer)cancelPage();
       return false;
@@ -185,10 +191,15 @@ const bookGallery=(()=>{
       !$("collection").hidden && !$("bookPanel").open && !busy);
     $("shelfOptions").querySelector("summary").addEventListener("click",e=>{
       const menu=$("shelfOptions");
-      if(menu.open || !shelfPreview.partial())return;
+      if(menu.open || (!personalPage() && !shelfPreview.partial()))return;
       e.preventDefault();
       action(async()=>{
-        await shelfPreview.complete();
+        if(personalPage()){
+          const account=token;
+          const labels=await api("/books?view=home&facets=1");
+          if(token!==account || !personalPage() || $("collection").hidden)return;
+          personalShelf.labels(labels);
+        }else await shelfPreview.complete();
         menu.open=true;
       });
     });
@@ -968,7 +979,7 @@ const bookGallery=(()=>{
       else works.sort((a,b)=>(b.book.shelf?.lastReadAt??0)-(a.book.shelf?.lastReadAt??0) || byTitle(a,b));
     }
     $("libraryCount").textContent=(volume?.total??works.length)+" 部";
-    $("shelfCount").textContent=shelfPreview.total(works)+" 部";
+    $("shelfCount").textContent=(volume?.total??shelfPreview.total(works))+" 部";
     const gallery=shelf && !shelfSelection.active && !compactView();
     grid.classList.toggle("shelfGallery",gallery);
     if(shelfPreview.total(works)>batchSize)expanded=false;
@@ -1547,7 +1558,7 @@ const bookGallery=(()=>{
     const found=comicSeries.works(eligible,query);
     return selected ? found.filter(w=>w.kind===selected) : found;
   }
-  return {draw,works,noResults,init,reset,close,visibility,request,complete,adopt,cancelPage,needsPage,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
+  return {draw,works,noResults,init,reset,close,visibility,request,complete,personalPage,adopt,cancelPage,needsPage,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
     expanded:()=>expanded,
     fold(){expanded=false;anchor=shelfSpot=null;batchIndex=0;shelfPreview.first();}};
 })();
