@@ -107,7 +107,8 @@ class AddressRecoveryActivity : Activity() {
         button("核对待同步的批注") { showNotes() }
         button("核对待同步的影音进度") { showMedia() }
         button("接续未完成的影音下载") { showDownloads() }
-        button("接续未完成的电子书下载") { showBookDownloads() }
+        button("接续未完成的电子书下载") { showBookDownloads(completed = false) }
+        button("复制已下载的电子书") { showBookDownloads(completed = true) }
     }
 
     private fun refresh(prefix: String = "") {
@@ -141,27 +142,35 @@ class AddressRecoveryActivity : Activity() {
         }
     }
 
-    private fun showBookDownloads(after: String? = null, previous: List<String?> = emptyList()) {
+    private fun showBookDownloads(completed: Boolean, after: String? = null, previous: List<String?> = emptyList()) {
         val room = positions ?: return
         actions()
-        work("正在核对电子书下载…", { room.identify(); room.source("bookTasks",JSONObject().put("after",after)) }) { page ->
+        work("正在核对电子书下载…", { room.identify(); room.source("bookTasks",JSONObject().put("after",after).put("completed",completed)) }) { page ->
             val items = page.getJSONArray("items")
-            status.text = if (items.length() == 0) "此组没有未完成的电子书。"
-                else "选择要接到新地址的电子书 · 第 ${previous.size + 1} 组"
+            status.text = when {
+                items.length() == 0 -> if (completed) "此组没有已下载的电子书。" else "此组没有未完成的电子书。"
+                completed -> "选择要复制到新地址的电子书 · 第 ${previous.size + 1} 组"
+                else -> "选择要接到新地址的电子书 · 第 ${previous.size + 1} 组"
+            }
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
-                button(item.getString("title") + " · 已存正文 " + item.getInt("cursor") + " / " + item.getInt("count")) {
+                val size = if (completed) "已下载 ${item.getInt("count")} 页"
+                    else "已存正文 ${item.getInt("cursor")} / ${item.getInt("count")}"
+                button(item.getString("title") + " · " + size) {
                     AlertDialog.Builder(this).setTitle(item.getString("title"))
-                        .setMessage("在新书房继续原下载范围。手机会核对已存正文和资源，下载缺少或变化的部分。旧副本继续占用原存储空间。")
-                        .setNegativeButton("稍后",null).setPositiveButton("接到新地址") { _, _ ->
+                        .setMessage(if (completed)
+                            "复制原下载范围并核对新书房，只补下缺少或变化的内容。两份下载都占用手机空间。进度、书签和批注以新书房为准，旧地址待同步的记录请返回单独核对。"
+                            else "在新书房继续原下载范围。手机会核对已存正文和资源，下载缺少或变化的部分。旧副本继续占用原存储空间。")
+                        .setNegativeButton("稍后",null).setPositiveButton(if (completed) "复制到新地址" else "接到新地址") { _, _ ->
                             startActivity(Intent(this,ReadingActivity::class.java).putExtra("server",current).putExtra("offline",true)
                                 .putExtra("loginGeneration",getSharedPreferences("server",MODE_PRIVATE).getLong("loginGeneration:$current",0))
-                                .putExtra("bookSource",source).putExtra("transferBook",item.getString("id")).putExtra("transferGen",item.getString("gen")))
+                                .putExtra("bookSource",source).putExtra("transferCompleted",completed)
+                                .putExtra("transferBook",item.getString("id")).putExtra("transferGen",item.getString("gen")))
                         }.show()
                 }
             }
-            if (previous.isNotEmpty()) button("上一组电子书") { showBookDownloads(previous.last(),previous.dropLast(1)) }
-            if (!page.isNull("after")) button("下一组电子书") { showBookDownloads(page.getString("after"),previous+listOf(after)) }
+            if (previous.isNotEmpty()) button("上一组电子书") { showBookDownloads(completed,previous.last(),previous.dropLast(1)) }
+            if (!page.isNull("after")) button("下一组电子书") { showBookDownloads(completed,page.getString("after"),previous+listOf(after)) }
         }
     }
 

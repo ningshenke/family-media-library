@@ -330,7 +330,8 @@ class ReadingActivity : Activity() {
                     if(current.encodedPath=="/offline/")attachDownloadedAudio(view,origin)
                     if (bookSource != null && bookTransfer == null && url == "$origin/offline/?recoverBook=1") {
                         bookTransfer = BookTransferPort(this@ReadingActivity,view,origin,bookSource,
-                            intent.getStringExtra("transferBook") ?: return,intent.getStringExtra("transferGen") ?: return)
+                            intent.getStringExtra("transferBook") ?: return,intent.getStringExtra("transferGen") ?: return,
+                            intent.getBooleanExtra("transferCompleted",false))
                     }
                     if (current.encodedPath == "/") {
                         attachAudio(view, origin)

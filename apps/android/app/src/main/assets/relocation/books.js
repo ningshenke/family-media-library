@@ -3,9 +3,12 @@
 const transferableBook = f => ["txt","epub","kindle","pdf","cbz","comic-dir"].includes(f);
 
 async function readBookTask(op,owner,input) {
-  if(op==="bookTasks") return transaction(["jobs"],"readonly",s=>new Promise((resolve,reject)=>{
+  // A pending replacement and an available download can coexist for one book.
+  // Keep the chosen store and generation fixed throughout the copy.
+  const completed=input.completed===true, store=completed?"books":"jobs";
+  if(op==="bookTasks") return transaction([store],"readonly",s=>new Promise((resolve,reject)=>{
     const items=[],range=input.after?IDBKeyRange.bound([owner,input.after],[owner,[]],true):prefix(owner);
-    const request=s.jobs.openCursor(range);
+    const request=s[store].openCursor(range);
     request.onerror=()=>reject(request.error);
     request.onsuccess=()=>{
       const c=request.result;
@@ -18,10 +21,10 @@ async function readBookTask(op,owner,input) {
       c.continue();
     };
   }));
-  const found=await transaction(["jobs","pages","assets"],"readonly",async s=>{
-    const key=[owner,input.id,input.gen], j=await read(s.jobs.get(key.slice(0,2)));
-    if(!j || j.gen!==input.gen || !transferableBook(j.format))throw Error("旧地址的下载任务已移除或更换。");
-    if(op==="bookTask")return {id:j.id,format:j.format,first:j.plan.first,count:j.plan.count,
+  const found=await transaction([store,"pages","assets"],"readonly",async s=>{
+    const key=[owner,input.id,input.gen], j=await read(s[store].get(key.slice(0,2)));
+    if(!j || j.gen!==input.gen || !transferableBook(j.format))throw Error("旧地址的下载已移除或更换。");
+    if(op==="bookTask")return {id:j.id,completed,format:j.format,first:j.plan.first,count:j.plan.count,
       order:j.plan.numbers?sha256(JSON.stringify(j.plan.numbers)):null,images:Boolean(j.imagePublication),
       cursor:j.cursor, assets:j.assetCursor || 0, chunk:j.pdfSource?.chunk,
       pdf:Boolean(j.pdfSource),layout:!!j.assetCount && ["epub","kindle"].includes(j.format)};

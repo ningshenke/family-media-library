@@ -26,9 +26,9 @@ internal class RecoveryStorage(private val context: Context, source: String, add
     fun close() { old.close(); current.close() }
 }
 
-// The installed offline document may read only the one old-origin job selected on the connection screen.
+// The installed offline document may read only the one old-origin download selected on the connection screen.
 internal class BookTransferPort(private val host: Activity, view: WebView, origin: Uri, source: String,
-                                private val book: String, private val gen: String) {
+                                private val book: String, private val gen: String, private val completed: Boolean) {
     private val worker = Executors.newSingleThreadExecutor()
     private val storage = RecoveryStorage(host,source,origin.toString())
     private val channels = view.createWebMessageChannel()
@@ -51,7 +51,7 @@ internal class BookTransferPort(private val host: Activity, view: WebView, origi
                         check(op in setOf("bookTask","bookPages","bookAsset","bookSlice"))
                         if (!identified) { storage.room.identify(); identified = true }
                         check(storage.room.matchesLogin(packet.getString("owner"),packet.getString("tag"))) { "新书房账号已切换。" }
-                        val input = packet.getJSONObject("input").put("id",book).put("gen",gen)
+                        val input = packet.getJSONObject("input").put("id",book).put("gen",gen).put("completed",completed)
                         reply.put("result",storage.room.source(op,input))
                     } catch (e: Exception) { reply.put("error",e.message ?: "无法读取旧下载。") }
                     reply.put("seq",seq)

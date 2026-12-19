@@ -52,16 +52,20 @@ const bookTransfer=(()=>{
       Boolean(j.pdfSource)===s.pdf && Boolean(publicationFormat(format) && j.assetCount)===s.layout;
     let job=await one("jobs",owner,s.id);
     if(job && !planMatches(job))throw Error("新地址已有其他范围或格式的任务，请先在离线书房处理。");
-    if(!job){
+    if(!job || s.completed){
       const prior=await one("books",owner,s.id);
       if(prior){
         if(!planMatches(prior))throw Error("新地址已有不同范围或格式的完整下载，请先在离线书房核对。");
         tell("新地址已有这份完整下载，可以直接打开。");return;
       }
+      if(job && !job.movedDownload)throw Error("新地址已有下载任务，请先到离线书房继续或取消。");
+    }
+    if(!job){
       const publication=s.layout?(await editionManifest(s.id)).manifest:null;
       const pdf=s.pdf?await pdfDownloadInfo(s.id):null;
       check();
-      job=await beginJob(owner,s.id,book,detail,s.first+1,s.first+s.count,publication,pdf);
+      // Reject a new destination copy published during the manifest check.
+      job=await beginJob(owner,s.id,book,detail,s.first+1,s.first+s.count,publication,pdf,undefined,{previous:undefined});
     }
     if(!job.movedDownload){
       job=await transaction(["jobs"],"readwrite",async ({jobs})=>{

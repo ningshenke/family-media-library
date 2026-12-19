@@ -1,4 +1,4 @@
-"""Resume offline book jobs on a migrated library with a different Android origin."""
+"""Resume book jobs or reuse completed copies after an Android origin change."""
 import argparse
 from contextlib import closing
 from copy import copy
@@ -98,14 +98,19 @@ def exercise(root,args):
         creds=dict(member if login is None else login,ids=ids)
         return run_webview(args,adb,base,creds,script,enter,(action,kind))
 
-    def select(old):
+    def select(old, shelf=False):
         launcher(adb)
         tap_control(adb,"text","换址后找回旧下载")
         tap_control(adb,"text","选择旧地址")
         tap_control(adb,"text",origin(old))
-        tap_control(adb,"text","接续未完成的电子书下载")
+        if shelf:
+            tap_control(adb,"text","打开旧地址的离线书房")
+        else:
+            tap_control(adb,"text","复制已下载的电子书" if args.completed else "接续未完成的电子书下载")
 
-    traffic=BookTraffic(True)
+    traffic=BookTraffic(not args.completed)
+    if args.completed:
+        traffic.cut_comic = traffic.cut_txt = False
     with instance(original,args.old_image) as (guest,box),endpoint(guest.base,traffic) as old:
         code=subprocess.check_output(["docker","exec",box,"reader-rs-server","setup-code"],text=True).strip()
         manager=Client(guest.base,guest.call("/auth/setup","POST",dict(admin,code=code))["token"])
@@ -114,15 +119,19 @@ def exercise(root,args):
             ids[fmt]=manager.call("/books?"+urlencode(dict(name=name)),"POST",data)["id"]
             titles[fmt]=manager.call("/books/"+ids[fmt])["title"]
         traffic.txt=ids["txt"]
-        web(old,"partial",enter=True)
-    print("PASS legacy app interrupted TXT range, EPUB publication, comic images and original PDF",flush=True)
+        web(old,"complete" if args.completed else "partial",enter=True)
+    print("PASS legacy app", "completed" if args.completed else "interrupted",
+          "TXT range, EPUB publication, comic images and original PDF",flush=True)
     adb=install_emulator_apk(args)
     moved=root/"moved"
     shutil.copytree(original,moved)
     with closing(sqlite3.connect(moved/"data"/"reader.sqlite3")) as db, db:
-        db.execute("UPDATE pages SET body='搬迁后重排的第三页。' WHERE book=? AND number=2",(ids["txt"],))
+        replacement = "搬迁后重排的第三页，再次校正。" if args.completed else "搬迁后重排的第三页。"
+        db.execute("UPDATE pages SET body=? WHERE book=? AND number=2",(replacement,ids["txt"]))
     reassigned=Traffic()
     live=BookTraffic()
+    if args.completed:
+        live.cut_comic = live.cut_txt = False
     live.txt=ids['txt']
     with endpoint(None,reassigned,urlsplit(old).port),instance(moved,args.image) as (guest,_),endpoint(guest.base,live) as new:
         web(new,"login",enter=True,login=admin,script="android_address_recovery.cjs")
@@ -133,15 +142,15 @@ def exercise(root,args):
         web(new,"login",script="android_address_recovery.cjs")
         for fmt,title in titles.items():
             select(old)
-            tap_prefix(adb,title+" · 已存正文")
-            tap_control(adb,"text","接到新地址")
-            if fmt=="txt":
+            tap_prefix(adb,title+(" · 已下载" if args.completed else " · 已存正文"))
+            tap_control(adb,"text","复制到新地址" if args.completed else "接到新地址")
+            if fmt=="txt" and not args.completed:
                 web(new,"paused",fmt)
                 with closing(sqlite3.connect(moved/"data"/"reader.sqlite3")) as db, db:
                     assert db.execute("UPDATE pages SET body='搬迁后重排的第三页，再次校正。' WHERE book=? AND number=2",(ids[fmt],)).rowcount==1
                 enter_room(adb,origin(new),offline=True)
                 web(new,"resume",fmt)
-            if fmt=="cbz":
+            if fmt=="cbz" and not args.completed:
                 web(new,"damaged",fmt)
                 select(old)
                 tap_prefix(adb,title+" · 已存正文")
@@ -149,21 +158,32 @@ def exercise(root,args):
             web(new,"done",fmt)
             print("PASS published moved "+fmt,flush=True)
         first=[(r,v) for r,v in live.batches if r["pages"]==list(range(2,66))]
-        assert len(first)==2 and all(len(r["known"])==64 and v==[2] for r,v in first),first
-        assert any(r["pages"]==list(range(66,82)) and len(v)==16 for r,v in live.batches)
+        assert len(first)==(1 if args.completed else 2) and all(len(r["known"])==64 and v==[2] for r,v in first),first
+        assert any(r["pages"]==list(range(66,82)) and len(v)==(0 if args.completed else 16) for r,v in live.batches)
         original_file=next(n for m,k,n in traffic.resources if m=="GET" and k=="edition")
         for tag,unit in [("edition",original_file),("comic",0)]:
             assert ("HEAD",tag,unit) in live.resources and ("GET",tag,unit) not in live.resources,live.resources
-        assert ("GET","pdf",0) not in live.resources and ("GET","pdf",262144) in live.resources
+        assert ("GET","pdf",0) not in live.resources
+        if args.completed:
+            assert not [r for r in live.resources if r[0]=="GET"], live.resources
+            select(old,shelf=True)
+            web(old,"kept","txt")
+        else:
+            assert ("GET","pdf",262144) in live.resources
         assert reassigned.calls==0
     for fmt in titles:
         enter_room(adb,origin(new),offline=True)
         web(new,"read",fmt)
-    print("PASS both attempts resent only one changed page of 64; damaged destination comic repaired; EPUB and comic validated by HEAD; PDF original resumed at 256 KiB; cold offline reading of all four formats; zero requests to the former address",flush=True)
+    if args.completed:
+        print("PASS only changed text resent, no resource downloads, old copy intact",flush=True)
+    else:
+        print("PASS interrupted copy rechecked, damaged comic repaired, PDF resumed at 256 KiB",flush=True)
+    print("PASS cold offline reading of all four formats, zero requests to former address",flush=True)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--completed",action="store_true",help="Copy finished downloads instead of interrupted jobs")
     parser.add_argument("--image",required=True)
     parser.add_argument("--old-image",required=True)
     parser.add_argument("--apk",type=Path,required=True)
