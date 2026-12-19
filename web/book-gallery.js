@@ -551,7 +551,7 @@ const bookGallery=(()=>{
     const row=same || singleBook;
     const card=element("article","","book volume"+(group?" seriesVolume":"")+(row?" shelfCurrent":""));
     const browsing=familySearch.fullShelf() || collection==="library";
-    if(browsing)card.workKey=group ? "series/"+group.folder : "book/"+book.id;
+    if(browsing || compactView())card.workKey=group ? "series/"+group.folder : "book/"+book.id;
     const description=element("div","","volumeText");
     const heading=element("h2",title,"bookTitle");
     heading.title=title;
@@ -589,6 +589,12 @@ const bookGallery=(()=>{
       main.replaceChildren(room.icon("grid"),element("span","选话"));
     }
     actions.append(main,menu);
+    if(compactView() && !singleBook){
+      const name=element("button",title,"volumeName");
+      name.onclick=()=>main.click();
+      if(group)name.setAttribute("aria-haspopup","dialog");
+      heading.replaceChildren(name);
+    }
     if(gaps && inline)description.append(gaps);
     if (solo) {
       const resume=button(book.page==null?"开始阅读":"继续阅读",()=>read(w),"primary");
@@ -739,6 +745,11 @@ const bookGallery=(()=>{
   // chapter becomes the latest one. Do not write navigation to progress.
   let anchor=null, shelfSpot=null;
   function previewPosition(work){
+    if(shelfPreview.batch()?.mode==="list" && !$("home").hidden){
+      const key=work.group?"series/"+work.group.folder:"book/"+work.book.id;
+      const row=Array.from($("books").children).find(node=>node.workKey===key);
+      if(row)return {view:"homeList",key,top:row.getBoundingClientRect().top,y:scrollY};
+    }
     const card=preview?.nodes.get(work);
     if(!card || !card.isConnected || $("home").hidden)return null;
     // On return the newly opened work may have its own banner. A nearby
@@ -787,6 +798,14 @@ const bookGallery=(()=>{
     const spot=shelfSpot;
     shelfSpot=null;
     if(spot?.view==="home")return restorePreview(spot);
+    if(spot?.view==="homeList" && !$("home").hidden){
+      const row=Array.from($("books").children).find(node=>node.workKey===spot.key);
+      if(!row)return window.scrollTo(0,spot.y);
+      const align=()=>window.scrollBy(0,row.getBoundingClientRect().top-spot.top);
+      align();
+      const y=scrollY;
+      return ()=>{if(scrollY===y && row.isConnected && !$("home").hidden)align();};
+    }
     if (!spot || spot.view!==collection || (collection==="shelf" && !familySearch.fullShelf()) || shelfSelection.active) return;
     // The grid was rebuilt while hidden. Set columns for the current viewport
     // before measuring the work, including after rotating inside the reader.
@@ -952,9 +971,11 @@ const bookGallery=(()=>{
       collection==="library" ? [filters,$("libraryOrder").value] : [personalShelf.status(),
         ...["shelfAuthor","shelfKind","shelfGroup","shelfSort","shelfOrder"].map(id=>$(id).value)]]);
     if(scope!==batchScope){batchIndex=0;batchScope=scope;}
-    const pages=Math.ceil((volume?.total??works.length)/(volume?.pageSize??batchSize));
+    const home=shelfPreview.batch();
+    const remote=volume || home;
+    const pages=Math.ceil((remote?.total??works.length)/(remote?.pageSize??batchSize));
     if(pages<=1){batchIndex=0;return works;}
-    if(volume)batchIndex=volume.page;
+    if(remote)batchIndex=remote.page;
     else if(shelfSpot?.view===collection && shelfSpot.key){
       const at=works.findIndex(w=>(w.group?"series/"+w.group.folder:"book/"+w.book.id)===shelfSpot.key);
       if(at>=0)batchIndex=Math.floor(at/batchSize);
@@ -965,6 +986,12 @@ const bookGallery=(()=>{
     function go(next){
       if(busy || !Number.isInteger(next) || next<0 || next>=pages || next===batchIndex)return;
       if(volume)return refreshPage(next);
+      if(home)return action(async()=>{
+        await shelfPreview.reload(next);
+        if(top.hidden)return;
+        top.scrollIntoView({block:"start"});
+        top.focus({preventScroll:true});
+      });
       batchIndex=next;
       drawBooks(library.find(b=>b.id===$("lastReading").dataset.book));
       top.scrollIntoView({block:"start"});
@@ -982,7 +1009,7 @@ const bookGallery=(()=>{
       jump.onsubmit=e=>{e.preventDefault();go(field.valueAsNumber-1);};
       bar.append(prev,jump,next);bar.hidden=false;
     }
-    return volume ? works : works.slice(batchIndex*batchSize,(batchIndex+1)*batchSize);
+    return remote ? works : works.slice(batchIndex*batchSize,(batchIndex+1)*batchSize);
   }
 
   function draw(grid,works,last,seek) {
@@ -998,7 +1025,7 @@ const bookGallery=(()=>{
       $("bookDensity").setAttribute("aria-label","切换到"+label);
     }
     // Never reorder a server page independently of its neighbors.
-    if(!volume){
+    if(!volume && !shelfPreview.batch()){
       const byTitle=(a,b)=>names.compare(a.title,b.title) || a.position-b.position;
       const author=w=>w.book.metadata?.author || "";
       const descending=shelf && $("shelfOrder").value==="desc";
@@ -1020,7 +1047,7 @@ const bookGallery=(()=>{
     $("libraryOrder").parentElement.title=$("libraryOrder").selectedOptions[0].text;
     $("bookDensity").title=$("bookDensity").getAttribute("aria-label");
     shelfSelection.prepare(works,volume?.pick);
-    if(!volume){
+    if(!volume && !shelfPreview.batch()){
       const counts=new Map();
       for (const work of works) counts.set(work.title,(counts.get(work.title)||0)+1);
       for(const work of works)work.duplicate=work.group && counts.get(work.title)>1;
@@ -1628,7 +1655,8 @@ const bookGallery=(()=>{
     grid.append(box);
   }
   function works(eligible,query) {
-    if(volume)return comicSeries.volumeWorks(eligible,volume.rows);
+    const remote=volume || shelfPreview.batch();
+    if(remote)return comicSeries.volumeWorks(eligible,remote.rows);
     if(collection==="library")return matching(eligible,query,filters);
     const selected=$("shelfKind").value;
     const found=comicSeries.works(eligible,query);
@@ -1636,6 +1664,7 @@ const bookGallery=(()=>{
   }
   return {draw,works,noResults,init,reset,close,visibility,request,complete,loadForPick,personalPage,adopt,cancelPage,needsPage,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,openNames,localNames,allKinds,
     expanded:()=>expanded,
+    homeAnchor:()=>shelfSpot?.view==="homeList"?shelfSpot.key:null,
     fold(){expanded=false;anchor=shelfSpot=null;batchIndex=0;shelfPreview.first();}};
 })();
 

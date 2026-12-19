@@ -220,7 +220,7 @@ async function performBookUpload(files, resume = null) {
           const data = await collectionData(view);
           if (user !== account || collection !== view || $("collection").hidden || library!==current || shelfSelection.active) return;
           if(data.layoutRevision!=null && data.layoutRevision!==homeLayout.revision())return loadCollection(view);
-          if(data.shelfGaps && !shelfPreview.enabled())return loadCollection(view,{full:true});
+          if((data.shelfGaps || data.shelfWindow) && !shelfPreview.enabled())return loadCollection(view,{full:true});
           bookGallery.adopt(data);
           drawBooks();
           await libraryFolders.display(collection);

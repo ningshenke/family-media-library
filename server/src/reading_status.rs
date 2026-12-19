@@ -138,6 +138,8 @@ pub struct ListOptions {
     only: Option<String>,
     recovery: Option<u8>,
     preview: Option<u32>,
+    #[serde(rename = "shelfMode")]
+    shelf_mode: Option<String>,
     compact: Option<u8>,
     volume: Option<u32>,
     picking: Option<u8>,
@@ -343,36 +345,58 @@ fn shelf_batch(db: &Connection, uid: i64, focus: u32) -> Result<Vec<ShelfGap>> {
     )?;
     let mut rows = q.query([uid])?;
     let mut keep = Vec::new();
-    let mut gaps: Vec<ShelfGap> = Vec::new();
-    let mut before = 0;
-    let mut offset = 0;
-    // Keep the opening rows for a wrap to page one. A centered batch also
-    // leaves room to change columns on rotation or switch the featured card.
-    let start = (focus as usize).saturating_sub(24).max(24);
+    let mut batch = ShelfBatch::new(focus);
     while let Some(row) = rows.next()? {
-        if row.get::<_, bool>(1)? {
-            before += 1;
-            continue;
-        }
-        if offset < 24 || (start..start.saturating_add(48)).contains(&offset) {
+        let present: bool = row.get(1)?;
+        if batch.retain(present) && !present {
             keep.push(row.get::<_, String>(0)?);
-            before += 1;
-        } else if let Some(gap) = gaps.last_mut().filter(|gap| gap.before == before) {
-            gap.count += 1;
-        } else {
-            gaps.push(ShelfGap {
-                before,
-                offset,
-                count: 1,
-            });
         }
-        offset += 1;
     }
     let mut add = db.prepare("INSERT INTO home_books VALUES (?)")?;
     for id in keep {
         add.execute([id])?;
     }
-    Ok(gaps)
+    Ok(batch.gaps)
+}
+
+// Always include the opening rows and a movable window around the requested
+// independent entry. Recent shortcuts and whole series are already resident.
+// For custom sorts the counters refer to grouped works, not individual files.
+struct ShelfBatch {
+    start: usize,
+    before: usize,
+    offset: usize,
+    gaps: Vec<ShelfGap>,
+}
+
+impl ShelfBatch {
+    fn new(focus: u32) -> Self {
+        Self {
+            start: (focus as usize).saturating_sub(24).max(24),
+            before: 0,
+            offset: 0,
+            gaps: Vec::new(),
+        }
+    }
+
+    fn retain(&mut self, present: bool) -> bool {
+        let offset = self.offset;
+        self.offset += usize::from(!present);
+        if present || offset < 24 || (self.start..self.start.saturating_add(48)).contains(&offset) {
+            self.before += 1;
+            return true;
+        }
+        if let Some(gap) = self.gaps.last_mut().filter(|g| g.before == self.before) {
+            gap.count += 1;
+        } else {
+            self.gaps.push(ShelfGap {
+                before: self.before,
+                offset,
+                count: 1,
+            });
+        }
+        false
+    }
 }
 
 pub async fn list(
@@ -405,6 +429,16 @@ pub async fn list(
                 return volumes::authors(&tx, uid, page, options.query.as_deref().unwrap_or_default()).map(Json);
             }
             let personal = options.view.as_deref() == Some("home");
+            let ordered = options.shelf_mode.is_some();
+            if ordered && (!personal || !matches!(options.shelf_mode.as_deref(), Some("list" | "covers"))
+                || options.preview.is_none() || options.compact != Some(1)
+                || options.volume.is_some() || options.picking.is_some() || options.inspect.is_some()
+                || options.facets.is_some() || options.only.is_some()
+                || options.query.is_some() || options.kind.is_some() || options.status.is_some()
+                || options.author.is_some() || options.member.is_some() || options.group.is_some()
+                || options.reading.is_some()) {
+                return Err(Error::bad("请检查首页书架的显示方式和排序参数。"));
+            }
             if personal && options.facets == Some(1) {
                 return volumes::facets(&tx, uid, &options).map(Json);
             }
@@ -429,9 +463,18 @@ pub async fn list(
                     if window.is_some() { "b.id IN (SELECT id FROM volume_books) AND" } else { "" }
                 } else {
                     let compact = options.compact == Some(1) && options.preview.is_some();
-                    gallery = Some(home(&tx, uid, options.recovery == Some(1), compact, series)?);
+                    let (mut groups, revision) = home(&tx, uid, options.recovery == Some(1), compact, series)?;
                     if let Some(focus) = options.preview {
-                        gaps = shelf_batch(&tx, uid, focus)?;
+                        if ordered {
+                            // Keep Recent, arrivals and the complete comic directory even
+                            // when no work on the chosen page refers to them.
+                            window = volumes::select(&tx, uid, &options, focus, &mut groups)?;
+                            if window.is_none() {
+                                tx.execute("INSERT OR IGNORE INTO home_books SELECT book FROM shelf WHERE user_id=?1", [uid])?;
+                            }
+                        } else {
+                            gaps = shelf_batch(&tx, uid, focus)?;
+                        }
                         if compact {
                             partial = tx.query_row(
                                 "SELECT EXISTS (SELECT 1 FROM progress p WHERE user_id=?1
@@ -445,6 +488,7 @@ pub async fn list(
                             [uid],
                         )?;
                     }
+                    gallery = Some((groups, revision));
                     "b.id IN (SELECT id FROM home_books) AND"
                 }
             } else {
@@ -479,7 +523,10 @@ pub async fn list(
                 result["layoutRevision"]=json!(revision);
                 result["historyPartial"]=json!(partial);
             }
-            if let Some(window) = window {
+            if ordered {
+                // A null value explicitly signals a complete, small shelf.
+                result["shelfWindow"] = window.unwrap_or(Value::Null);
+            } else if let Some(window) = window {
                 result["volume"] = window;
             }
             if result.get("volume").is_some() || options.view.as_deref() == Some("library") || result.get("layoutRevision").is_some() {

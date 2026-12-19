@@ -708,11 +708,33 @@ pub(super) fn select(
     for w in &works {
         *names.entry(&w.title).or_insert(0) += 1;
     }
-    db.execute_batch("CREATE TEMP TABLE volume_books(id TEXT PRIMARY KEY) WITHOUT ROWID")?;
-    let mut add = db.prepare("INSERT OR IGNORE INTO volume_books VALUES(?)")?;
+    let home = options.shelf_mode.as_deref();
+    let covers = home == Some("covers");
+    let mut batch = super::ShelfBatch::new(options.preview.unwrap_or_default());
+    let present: HashSet<String> = if covers {
+        db.prepare("SELECT id FROM home_books")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    } else {
+        HashSet::new()
+    };
+    let mut add = if home.is_some() {
+        db.prepare("INSERT OR IGNORE INTO home_books VALUES(?)")?
+    } else {
+        db.execute_batch("CREATE TEMP TABLE volume_books(id TEXT PRIMARY KEY) WITHOUT ROWID")?;
+        db.prepare("INSERT OR IGNORE INTO volume_books VALUES(?)")?
+    };
     let mut selected = HashSet::new();
     let mut rows = Vec::new();
-    for w in works.iter().skip(page * SIZE).take(SIZE) {
+    let visible = if covers {
+        &works[..]
+    } else {
+        &works[page * SIZE..((page + 1) * SIZE).min(total)]
+    };
+    for w in visible {
+        if covers && !batch.retain(w.series.is_some() || present.contains(&w.representative.id)) {
+            continue;
+        }
         let mut row = json!({"key":w.key});
         if let Some(g) = w.series {
             let group = &series[g];
@@ -733,6 +755,10 @@ pub(super) fn select(
             }
         }
         rows.push(row);
+    }
+    if let Some(mode) = home {
+        return Ok(Some(json!({"mode":mode, "total":total, "pageSize":SIZE,
+            "page":if covers {0} else {page}, "rows":rows, "gaps":batch.gaps})));
     }
     let mut result = json!({"filters":true,"personal":personal,"total":total,"page":page,"pageSize":SIZE,"rows":rows,"available":available,"kept":kept});
     if options.picking == Some(1) {

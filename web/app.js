@@ -203,17 +203,17 @@ async function showAccount() {
 // Keep runs compressed until a row is actually requested. A numeric slot
 // identifies a missing book's position, never an ID or a progress record.
 const shelfPreview=(()=>{
-  let gaps=[],focus=0,historyPartial=false;
+  let gaps=[],focus=0,historyPartial=false,ordered=null;
   function reset(data={}){
-    gaps=data.shelfGaps || [];
+    const batch=data.shelfWindow;
+    ordered=batch && batch.total>batch.rows.length ? batch : null;
+    gaps=ordered?.gaps || data.shelfGaps || [];
     historyPartial=!!data.historyPartial;
-    focus=data.focus || 0;
+    focus=ordered?.mode==="list" ? ordered.page : data.focus || 0;
   }
   function enabled(returning=false){
     return (returning || (!familySearch.scoped() && !$("search").value && !personalShelf.filtered())) &&
-      (returning || !shelfSelection.active) && !bookGallery.expanded() && !$("shelfOptions").open &&
-      $("shelfDensity").value!=="compact" && $("shelfSort").value==="added" &&
-      $("shelfOrder").value!=="asc";
+      (returning || !shelfSelection.active) && !bookGallery.expanded();
   }
   function merge(works){
     if(!gaps.length)return works;
@@ -257,13 +257,30 @@ const shelfPreview=(()=>{
     }
     return {length,slice,findIndex,find:test=>real.find(test),indexOf:work=>findIndex(w=>w===work)};
   }
+  const partial=()=>!!ordered || !!gaps.length;
   async function complete(){
-    if(gaps.length)await loadCollection("shelf",{full:true});
+    if(partial())await loadCollection("shelf",{full:true});
   }
-  return {reset,index,merge,complete,enabled,partial:()=>!!gaps.length,
+  // Avoid rebuilding the rest of Home or losing the active shortcut on a
+  // page turn. Keep the previous batch mounted until the new one arrives.
+  async function reload(at,first=false){
+    const account=token, before=library, selected=$("lastReading").dataset.book;
+    const section=$("collection");
+    section.inert=true;
+    try{
+      const data=await collectionData("shelf",{focus:at});
+      if(account!==token || section.hidden || collection!=="shelf" || before!==library)return;
+      if(data.layoutRevision!=null && data.layoutRevision!==homeLayout.revision())
+        return loadCollection("shelf",{focus:at,seek:first?0:undefined});
+      if(first)bookGallery.fold();
+      bookGallery.adopt(data);
+      drawBooks(library.find(book=>book.id===selected));
+    }finally{section.inert=false;}
+  }
+  return {reset,index,merge,complete,enabled,partial,reload,batch:()=>ordered,
     historyPartial:()=>historyPartial,
     focus:()=>focus,first(){focus=0;},
-    total:works=>gaps.reduce((n,g)=>n+g.count,works.length)};
+    total:works=>ordered?.total ?? gaps.reduce((n,g)=>n+g.count,works.length)};
 })();
 
 // Unpack before any consumer sees the catalogue. A series index is local to
@@ -295,7 +312,27 @@ async function collectionData(view,{full=false,focus=shelfPreview.focus(),standa
     // Never expose its book, device identity or position in this request.
     const recovery = stripRecovery.hasPending() ? "&recovery=1" : "";
     const windowed=!full && shelfPreview.enabled(returning);
-    const data = await api("/books?view=home" + recovery + (windowed ? "&preview="+focus+"&compact=1" : ""),"GET",undefined,signal);
+    const params=new URLSearchParams();
+    let mode;
+    if(windowed){
+      const {order,direction}=personalShelf.options();
+      params.set("preview",focus);
+      params.set("compact",1);
+      if($("shelfDensity").value==="compact")mode="list";
+      else if(order!=="added" || direction==="asc")mode="covers";
+      if(mode){
+        params.set("shelfMode",mode);
+        params.set("order",order);
+        params.set("direction",direction);
+        const anchor=bookGallery.homeAnchor();
+        if(mode==="list" && anchor)params.set("anchor",anchor);
+      }
+    }
+    const data=await api("/books?view=home"+recovery+(windowed?"&"+params:""),"GET",undefined,signal);
+    // Older servers may ignore shelfMode and send gaps in added order.
+    // Never display that partial result in a differently sorted view.
+    if(mode && data.shelfGaps?.length && !("shelfWindow" in data))
+      return collectionData(view,{full:true,signal});
     unpackGallery(data);
     if (!Array.isArray(data)) return {...data,focus:windowed?focus:0};
     // A previous server simply ignores the new query parameters.

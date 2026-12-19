@@ -14,7 +14,7 @@ async page=>{
     await id("bookPanel").waitFor({timeout:4000});
   };
   const settle=()=>page.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
-  const screen=async width=>{await page.setViewportSize({width,height:844});await settle();};
+  const screen=async (width,height=844)=>{await page.setViewportSize({width,height});await settle();};
   const count=()=>id("books").locator(".volume:visible").count();
   const label=()=>id("lastReading").locator("h2").innerText();
   const view=id("shelfView"),options=id("shelfOptions").locator("summary");
@@ -85,8 +85,8 @@ async page=>{
   check(await cover.locator(".spineTitle small").textContent()==="第二卷" &&
     (await cover.locator(".spineTitle").textContent()).length<18,"long title crowded out volume");
   check(await book("Far Beyond the Clouds • Vol. 3").locator(".spineTitle small").textContent()==="Vol. 3","Latin volume lost");
-  for(const width of [320,360,376,390,680,742,1280]){
-    await screen(width);
+  for(const [width,height] of [[320,568],[320,844],[360,844],[376,844],[390,844],[500,600],[680,844],[742,844],[1280,844]]){
+    await screen(width,height);
     const problem=await page.evaluate(()=>{
       const rect=n=>n.getBoundingClientRect();
       if(document.documentElement.scrollWidth>innerWidth)return "page overflow";
@@ -100,7 +100,7 @@ async page=>{
       }
       return "";
     });
-    check(!problem,problem+" at "+width);
+    check(!problem,problem+" at "+width+"×"+height);
   }
   await screen(390);
   await details(book(title));

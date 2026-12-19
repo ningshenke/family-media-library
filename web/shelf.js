@@ -3,7 +3,7 @@ const personalShelf = (() => {
   const collator = new Intl.Collator("zh-CN", { numeric: true });
   const statuses = ["", "reading", "want", "finished"];
   let filter = "";
-  let groupedLibrary;
+  let groupedLibrary, applied;
   function selectFilter(next) {
     setStatus(next);
     applyFilter();
@@ -53,11 +53,18 @@ const personalShelf = (() => {
     for (const field of ["shelfGroup", "shelfKind", "shelfAuthor"])
       $(field).onchange = applyFilter;
     $("shelfSort").onchange = $("shelfOrder").onchange = () => {
+      if(shelfPreview.partial()){
+        const restoreOrder=()=>{
+          $("shelfSort").value=applied.order;
+          $("shelfOrder").value=applied.direction;
+        };
+        if(busy)return restoreOrder();
+        return action(async()=>{
+          try{await shelfPreview.reload(0,true);}
+          catch(error){restoreOrder();throw error;}
+        });
+      }
       bookGallery.fold();
-      if(shelfPreview.partial())return action(async()=>{
-        try{await shelfPreview.complete();}
-        catch(error){$("shelfSort").value="added";$("shelfOrder").value="default";throw error;}
-      });
       drawBooks(library.find(b => b.id === $("lastReading").dataset.book));
     };
     const density = $("shelfDensity"), view = $("shelfView");
@@ -81,22 +88,29 @@ const personalShelf = (() => {
         menu.querySelector("summary").focus({ preventScroll: true });
       }
     };
-    density.onchange = () => {
+    function saveDensity(){
       if (density.value !== "compact") {
         covers = density.value;
         localStorage.setItem("reader.shelfCovers", covers);
       }
       localStorage.setItem("reader.shelfDensity", density.value);
       viewLabel();
-      if(shelfPreview.partial() && density.value==="compact")return action(async()=>{
-        try{await shelfPreview.complete();}
-        catch(error){
-          density.value=covers;
-          localStorage.setItem("reader.shelfDensity",covers);
-          viewLabel();
-          throw error;
-        }
-      });
+    }
+    density.onchange = () => {
+      if(shelfPreview.partial() && (applied.density==="compact")!==(density.value==="compact")){
+        if(busy){density.value=applied.density;return;}
+        return action(async()=>{
+          try{
+            await shelfPreview.reload(0,true);
+            saveDensity();
+          }catch(error){
+            density.value=applied.density;
+            viewLabel();
+            throw error;
+          }
+        });
+      }
+      saveDensity();
       const id = $("lastReading").dataset.book;
       const y = view.getBoundingClientRect().top;
       drawBooks(library.find(b => b.id === id));
@@ -232,9 +246,10 @@ const personalShelf = (() => {
     if(!shown)return books;
     updateLabel($("shelfAuthor"));
     updateLabel($("shelfGroup"));
-    if(bookGallery.personalPage())return books;
+    applied={order:$("shelfSort").value,direction:$("shelfOrder").value,density:$("shelfDensity").value};
+    if(bookGallery.personalPage() || shelfPreview.batch())return books;
     const group = $("shelfGroup");
-    if (groupedLibrary !== library) {
+    if (!shelfPreview.partial() && groupedLibrary !== library) {
       groupedLibrary = library;
       const authors=new Set(),series=new Set(),tags=new Set();
       for (const book of books) {
