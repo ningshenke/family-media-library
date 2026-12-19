@@ -497,7 +497,7 @@ html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) { tex
 }
 html[data-reading-theme] #reader .readerBar #readBook { letter-spacing:.06em; }
 html[data-reading-theme] #reader .readerBar #enterReadingFocus { border-radius:22px; padding-inline:10px; background:var(--tint); }
-html[data-reading-theme] #reader :is(#chapter,.leadLine)::first-line { color:var(--accent); }
+html[data-reading-theme] #reader :is(#chapter,.chapterTitleRun) { color:var(--accent); }
 @media(max-width:375px) {
   html[data-reading-theme] #reader .readerBar #enterReadingFocus { padding-inline:6px; }
 }
@@ -676,7 +676,7 @@ html[data-reading-theme]:not([data-reading-focus]):has(#readingDock.compactReadi
   html[data-reading-theme]:not([data-reading-focus]) #readingDock.compactReading:has(#undoJump:not([hidden])) {
     --side:41px;
   }
-  html[data-reading-theme] #reader :is(article#text,article#flowText,article#flowPrevious,article.screenMeasure,.screenPart).leadLine::first-line {
+  html[data-reading-theme] #reader .chapterTitleRun {
     font-size:1.1em;
   }
 }

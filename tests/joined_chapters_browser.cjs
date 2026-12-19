@@ -32,7 +32,7 @@ async page=>{
       const top=visualViewport.offsetTop;
       const crop=f.getBoundingClientRect().bottom;
       const range=document.createRange();
-      let i=prefix[saved.page],first,last,bottom,clipped,visible="",parts=0;
+      let i=prefix[saved.page],first,last,firstTop,savedTop,bottom,clipped,visible="",parts=0;
       for(const el of [t,...f.querySelectorAll(".screenPart")]){
         if(!el.offsetWidth)continue;
         parts++;
@@ -47,13 +47,14 @@ async page=>{
             const rect=range.getBoundingClientRect(),limit=el===t?edge-mask:Math.min(crop,edge-mask);
             if(rect.width && rect.bottom>top && rect.top<limit){
               if(rect.top<top-.01 || rect.bottom>limit+.01)clipped??=[pos,rect.top,rect.bottom,limit];
-              first??=pos;last=pos;bottom=rect.bottom;
+              first??=pos;firstTop??=rect.top;last=pos;bottom=rect.bottom;
+              if(pos===prefix[saved.page]+saved.offset)savedTop=rect.top;
               visible+=c;
             }
           }
         }
       }
-      return {first,last,visible,clipped,space:edge-bottom,page:saved.page,offset:saved.offset,position:prefix[saved.page]+saved.offset,
+      return {first,last,firstTop,savedTop,visible,clipped,space:edge-bottom,page:saved.page,offset:saved.offset,position:prefix[saved.page]+saved.offset,
         parts,mask,revision:saved.revision};
     },{local,prefix});
   };
@@ -140,6 +141,53 @@ async page=>{
     },[first,start,last,end,backwards]);
     await $("#selectionNote").waitFor();
   }
+  async function configure(font,leading){
+    await click("#openTypeset");
+    await $("#fontSizeRange").evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event("input",{bubbles:true}));},font);
+    await click('[data-leading="'+leading+'"]');await click("#closeTypeset");
+    await page.waitForTimeout(140);
+  }
+  // The second title takes several visual lines. A note splits its text
+  // across three DOM nodes. The fifth title has a storage page to itself.
+  await size(360,820);await configure(30,1.85);await start();
+  const tall=await read();whole(tall);
+  const title=info.toc[1].title,body=prefix[1]+Array.from(title).length+1;
+  check(tall.last>=body,"missing first body line",stats(tall));
+  await span(1,9,1,16);await click("#selectionNote");
+  await $("#noteBody").fill("长章名");await click("#noteForm .primary");
+  await $("#flowText [data-reading-note]").waitFor();
+  const runs=$("#flowText .screenPart").first().locator(".chapterTitleRun");
+  check(await runs.count()>=3 && (await runs.allTextContents()).join("")===title,"incomplete title");
+  for(const h of [620,700,820]){
+    await size(360,h);await page.waitForTimeout(180);
+    const x=await read();whole(x);
+    check(x.revision===tall.revision && (h<820?x.last===prefix[1]-1:x.last===tall.last),
+      "split title or changed position",h,stats(x));
+  }
+  await size(360,620);await page.waitForTimeout(160);
+  const nextTitle=await turn(1);whole(nextTitle);
+  check(nextTitle.first===prefix[1] && nextTitle.last>=body,"lost chapter start",stats(nextTitle));
+  await click("#text [data-reading-note] .chapterTitleRun");
+  check(await $("#noteBody").inputValue()==="长章名","cannot open title note");
+  await click("#cancelNote");
+  const back=await turn(-1);whole(back);
+  check(!back.first && back.last===prefix[1]-1,"reverse into title",stats(back));
+
+  // A stored character can move horizontally after wrapping. It must
+  // stay on the first whole row while changing font size or line height.
+  await size(380,720);await configure(34,2.2);
+  await click("#openProgress");await click('[data-unit="page"]');
+  await $(".journeyNumber").fill("6");await click(".journeyForm button");
+  await read();const ref=await turn(1);whole(ref);
+  check(ref.page===5 && ref.offset>0,"no long paragraph",stats(ref));
+  for(const [font,leading] of [[15,1.55],[24,1.85],[19,1.55],[34,2.2]]){
+    await configure(font,leading);
+    const x=await read();
+    check(x.revision===ref.revision && x.position===ref.position && !x.clipped &&
+      x.savedTop!=null && Math.abs(x.savedTop-x.firstTop)<2,"reflow at top",font,stats(x));
+  }
+  await size(390,844);await click("#openTypeset");await click("#resetType");await click("#closeTypeset");
+  await start();await read();
   await span(0,prefix[1]-6,1,8);
   await click("#selectionNote");
   check(await $("#noteQuote").textContent()===chars.slice(prefix[1]-6,prefix[1]+8).join(""),"chapter quote");

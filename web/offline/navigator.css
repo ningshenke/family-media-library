@@ -426,8 +426,8 @@ html[data-reading-theme] #reader #chapter {
   font:600 1.35rem/1.6 var(--book-serif); color:var(--ink);
   margin:24px 0 12px; overflow-wrap:anywhere;
 }
-html[data-reading-theme] #reader :is(article#text,article#flowText,article#flowPrevious,article.screenMeasure,.screenPart).leadLine::first-line {
-  font-size:1.24em; font-weight:600; line-height:2.2;
+html[data-reading-theme] #reader .chapterTitleRun {
+  display:inline; font-size:1.2em; font-weight:600; line-height:1.65;
 }
 html[data-reading-theme] #reader :is(#title,#readBook) {
   text-overflow:ellipsis; overflow:hidden; white-space:nowrap; min-width:0;
@@ -517,7 +517,7 @@ html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px s
   #readingSheet #chapterGroup { font-size:13px; max-width:91px; }
   #chaptersPane .readingShortcuts { align-self:end; }
   #typesetPane > :is(#basicType,#spacingType):not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
-  html[data-reading-theme] #reader :is(article#text,article#flowText,article#flowPrevious,article.screenMeasure,.screenPart).leadLine::first-line { line-height:1.55; font-size:1.12em; }
+  html[data-reading-theme] #reader .chapterTitleRun { line-height:1.55; font-size:1.12em; }
   html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious,.screenMeasure) { margin-block:8px; }
   #readingSheet .paperRow { margin:4px 3px; gap:7px; }
   #readingSheet [data-paper] { font-size:14px; }

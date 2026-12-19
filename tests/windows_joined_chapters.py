@@ -16,7 +16,8 @@ def sample(guest, code, login):
     chapters = []
     for i, count in enumerate([3, 4, 25, 5, 43, 4, 1, 8, 21, 1], 1):
         body = "".join(f"{i:02}{j:02}江风拂过渡口，船夫撑开一把伞。" for j in range(count))
-        chapters.append(f"第{i}章 过江\n" + body)
+        title = "一封来自江南的旧信和一个等了许多年的约定" if i in (2, 5) else "过江"
+        chapters.append(f"第{i}章 {title}\n" + body)
     name = urlencode({"name": "渡口札记.txt"})
     path = "/books/" + user.call("/books?" + name, "POST", "\n".join(chapters).encode())["id"]
     user.call(path + "/shelf", "PUT", dict(on=True), 204)

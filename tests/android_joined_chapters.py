@@ -1,6 +1,7 @@
 """Exercise touch, volume turns and restart across short chapters on Android."""
 import argparse
 from pathlib import Path
+import re
 import secrets
 import tempfile
 from urllib.parse import urlsplit
@@ -46,6 +47,44 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
         wait_for(lambda: at() == third, "same screen after process restart")
         print("PASS same screen and position after WebView restart", flush=True)
+
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+        wait_for(lambda: at() == (0, 0), "return before changing type")
+        tap_control(adb, "text", "排版")
+        # Use the accessibility label to operate the actual range control.
+        def set_size(large):
+            slider = next(n for n in controls(adb) if n.get("class") == "android.widget.SeekBar")
+            x, y, right, bottom = map(int, re.findall(r"\d+", slider.get("bounds")))
+            adb("shell", "input", "tap", str(right - 2 if large else x + 2), str((y + bottom)//2))
+            # Android exposes the output as “字号”. At each range limit
+            # only the button in that direction should be disabled.
+            end, other = ("增大字号", "减小字号") if large else ("减小字号", "增大字号")
+
+            def reached_limit():
+                buttons = {n.get("text"): n.get("enabled") for n in controls(adb)}
+                return buttons.get(end) == "false" and buttons.get(other) == "true"
+
+            wait_for(reached_limit, "font size applied")
+
+        set_size(True)
+        tap_control(adb, "text", "宽松")
+        tap_control(adb, "text", "收起阅读设置")
+        wait_for(lambda: visible("排版"), "large type")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        wait_for(lambda: at() != (0, 0), "large type turn")
+        large = at()
+        assert large < third
+        wait_for(lambda: visible("排版"), "large text rendered")
+        saved = client.call(path)["revision"]
+        tap_control(adb, "text", "排版")
+        set_size(False)
+        tap_control(adb, "text", "紧凑")
+        tap_control(adb, "text", "收起阅读设置")
+        wait_for(lambda: visible("排版"), "compact type")
+        assert at() == large and client.call(path)["revision"] == saved
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        wait_for(lambda: at() > third, "small type continued past original screen")
+        print("PASS volume turn fits less in large type, shrinking preserves saved character", flush=True)
 
 
 if __name__ == "__main__":

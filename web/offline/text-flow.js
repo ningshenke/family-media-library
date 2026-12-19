@@ -188,7 +188,9 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
   function appendPart(item,page,raw,projection){
     const block=document.createElement("span");
     block.className="screenPart";
-    if(joined() && !source.sameChapter(page-1,page)){
+    if(!joined() && page===item.page && item.side.preview.classList.contains("leadLine")){
+      block.classList.add("leadLine");
+    }else if(joined() && !source.sameChapter(page-1,page)){
       const first=projection.text.split("\n",1)[0].trim();
       const lead=first && first===source.titleAt(page,0)?.trim();
       block.classList.add(lead?"leadLine":"chapterBreak");
@@ -345,18 +347,29 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     const item=after.item;
     if(!joined() || item?.phase!=="ready")return null;
     for(let i=item.parts.length-1;i>=0;i--){
-      const {page,block,raw,projection}=item.parts[i];
+      const {page,block,raw}=item.parts[i];
       if(!block.classList.contains("leadLine") || block.getBoundingClientRect().top>=edge)continue;
       const rows=readingLines(block);
       if(!rows.length || rows[0].top>=edge)continue;
       if(rows[0].top<=readingTop() || rows[0].bottom>edge)return null;
-      // A long first paragraph can force the title onto its own storage page.
-      const separate=!projection.text.trim().includes("\n");
-      if(separate && (!source.continues(page+1) || !source.sameChapter(page,page+1)))return null;
-      const following=item.parts[i+1];
-      const body=separate ? following && readingLines(following.block)[0] : rows[1];
-      if(!body || body.bottom>edge)return {page,offset:0,raw,top:rows[0].top};
-      return null;
+      // A narrow screen can wrap one title over several visual lines.
+      // A note can split the title into several spans. Find the body
+      // after the last one, even if it starts on another storage page.
+      const title=block.querySelectorAll(".chapterTitleRun");
+      const last=title[title.length-1];
+      if(!last)return null;
+      const end=last.getBoundingClientRect().bottom;
+      let body=rows.find(row=>row.top>=end);
+      if(!body){
+        if(!source.continues(page+1) || !source.sameChapter(page,page+1))return null;
+        const following=item.parts[i+1];
+        if(following)body=readingLines(following.block)[0];
+      }
+      // Keep reading possible when even a whole screen cannot contain
+      // this title plus one body line.
+      if(body && (body.bottom<=edge ||
+         body.bottom-block.getBoundingClientRect().top>edge-readingTop()))return null;
+      return {page,offset:0,raw,top:rows[0].top};
     }
     return null;
   }

@@ -739,9 +739,32 @@ function stepReadingScreen(article,dir,entering=false,view=readingViewport()){
   return true;
 }
 
+// The first visual line can be only part of the title. Wrap its actual
+// text runs inside any existing note/search marks, preserving the original
+// nodes and the offsets used by both online and offline selections.
+function markBookHeading(article) {
+  if(!article.classList.contains("leadLine"))return;
+  const walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
+  const runs=[];
+  while(walker.nextNode()){
+    const node=walker.currentNode;
+    const end=node.data.search(/[\r\n]/);
+    if(end!==0 && node.length)runs.push([node,end]);
+    if(end>=0)break;
+  }
+  for(const [node,end] of runs){
+    if(end>0)node.splitText(end);
+    const span=document.createElement("span");
+    span.className="chapterTitleRun";
+    node.before(span);
+    span.append(node);
+  }
+}
+
 // Leave the original characters and all note/search wrappers in place. Each
 // marker only changes the first line box after a hard break, never a soft wrap.
 function markBookParagraphs(article, firstParagraph) {
+  markBookHeading(article);
   const body=article.textContent;
   const starts=[];
   for (const line of body.matchAll(/[^\r\n]+/g)) {
@@ -834,7 +857,14 @@ function positionReadingMatch(active,resume){
   }
   // On a larger device the saved line may be closer than one screen to
   // the page end. Leave room below it so it is still easy to spot.
-  const article=document.getElementById("text"), lines=readingLines(article);
+  alignReadingAnchor(document.getElementById("text"),active);
+}
+
+// Changing type can shrink the gap between two rows below the old
+// top inset. Recompute it from the new lines to avoid the previous row
+// peeking in above the saved character. Keep the character itself.
+function alignReadingAnchor(article,active){
+  const lines=readingLines(article);
   const mark=active.getClientRects()[0] || active.getBoundingClientRect();
   const i=lines.findIndex(line=>line.bottom>mark.top+mark.height/2);
   const top=i<0 ? mark.top-12 : readingLineTop(lines,i,article.getBoundingClientRect().top);
@@ -1374,7 +1404,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     dock.querySelector("i").style.width=(percent||0)+"%";
     requestAnimationFrame(edges);
   }
-  let line, width, top, frame, alignedY, match;
+  let line, width, frame, alignedY, match;
   function locateMatch(){
     if(!root.dataset.readingTheme)return;
     match=article.querySelector(".passageFocus,.focus");
@@ -1401,14 +1431,13 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const rect=article.getBoundingClientRect();
     const inset=readingTop();
     line=scrollY>0 && rect.top<=inset+1 && rect.bottom>inset ? firstReadingLine(article) : null;
-    if(line)top=line.getBoundingClientRect().top-inset;
     alignedY=scrollY;
   }
   function alignLine(){
     if(match && article.contains(match) && !el("findJumps").hidden){
       locateMatch();
     }else if(line && article.contains(line.startContainer)){
-      shiftReadingSurface(article,line.getBoundingClientRect().top-readingTop()-top);
+      alignReadingAnchor(article,line);
       alignedY=scrollY;
     }
     width=article.clientWidth;
