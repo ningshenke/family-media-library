@@ -135,15 +135,23 @@ impl Series {
     }
 }
 
-pub(crate) fn issue_titles(db: &rusqlite::Connection) -> Result<BTreeMap<String, String>> {
-    let mut titles = BTreeMap::new();
-    for series in groups(db, None, false)? {
-        let title = series.folder.rsplit('/').next().unwrap_or_default();
-        for ch in series.chapters {
-            titles.insert(ch.book, title.to_owned());
+// Keep the same ordering as the chapter picker, including covers, numbered
+// issues with edited display titles and different folders of the same name.
+// Expose only the work title to the client. Each catalog ID appears once.
+pub(crate) fn index_for_organizer(db: &rusqlite::Connection) -> Result<()> {
+    let mut add = db.prepare("INSERT OR IGNORE INTO organizer_issues VALUES(?,?,?,?)")?;
+    for (collection, series) in groups(db, None, false)?.into_iter().enumerate() {
+        let title = series.name();
+        for (ordinal, ch) in series.chapters.iter().enumerate() {
+            add.execute(rusqlite::params![
+                ch.book,
+                title,
+                collection as i64,
+                ordinal as i64
+            ])?;
         }
     }
-    Ok(titles)
+    Ok(())
 }
 
 fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> Result<Vec<Series>> {

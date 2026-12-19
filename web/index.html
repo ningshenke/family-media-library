@@ -213,7 +213,7 @@
       </div>
       <dialog id="organizer" aria-labelledby="orgTitle">
         <header>
-          <div><h2 id="orgTitle">我的文件</h2><small>仅自己可见 · 整理不会移动原件</small></div>
+          <div><h2 id="orgTitle">我的文件</h2><small>个人整理 · 不移动原件</small></div>
           <button id="orgRefresh" class="quiet">刷新</button>
           <button id="orgClose" data-icon="close" aria-label="关闭我的文件" class="quiet" autofocus></button>
         </header>
@@ -231,13 +231,22 @@
             <option value="comics">漫画</option><option value="videos">影视</option>
             <option value="music">音乐</option><option value="audiobooks">有声书</option>
           </select>
+          <select id="orgOrder" aria-label="文件排序">
+            <option value="series">按系列</option>
+            <option value="title">名称升序</option>
+            <option value="reverse">名称降序</option>
+          </select>
           <div role="group" aria-label="显示方式" id="orgViews">
             <button data-layout="grid" data-icon="grid" aria-label="封面网格" title="封面网格"></button>
             <button data-layout="list" data-icon="list" aria-label="列表" title="列表"></button>
             <button data-layout="details" data-icon="details" aria-label="详细信息" title="详细信息"></button>
           </div>
         </div>
-        <div id="orgStrip"><span id="orgCount"></span><button id="orgSelect" class="quiet">选中本页</button></div>
+        <div id="orgStrip">
+          <span id="orgCount"></span>
+          <button id="orgSelect" class="quiet">选中本页</button>
+          <button id="orgAll" class="quiet" hidden>全选结果</button>
+        </div>
         <div id="orgScroll"><div id="orgItems"></div><div id="orgPages"></div></div>
         <div id="orgMessage" role="status"></div>
         <footer id="orgBatch" hidden></footer>

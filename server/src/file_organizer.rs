@@ -13,6 +13,7 @@ use axum::{
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 // Store::work opens a fresh connection for a single request. Only install these
 // views in browsing queries, before grouping, counting and limiting results.
@@ -60,14 +61,19 @@ pub(crate) fn browse(db: &Connection, uid: i64) -> Result<()> {
 const FILES: &str = "
 SELECT 'books' AS kind,b.id,b.title,b.format,
     coalesce(json_extract(b.fields,'$.author'),'') AS subtitle,
-    NULL AS parent,b.pages AS amount
+    NULL AS parent,b.pages AS amount,
+    CAST(json_extract(b.fields,'$.series') AS TEXT) AS work, NULL AS collection,
+    json_extract(b.fields,'$.seriesIndex') AS part,0 AS number,0 AS ordinal
 FROM catalog b WHERE EXISTS(SELECT 1 FROM book_access a WHERE a.book=b.id AND a.owner IN(0,?1))
 UNION ALL
-SELECT 'videos',v.id,v.title,v.mime,coalesce(v.series,''),NULL,v.size
+SELECT 'videos',v.id,v.title,v.mime,coalesce(v.series,''),NULL,v.size,
+    coalesce(v.series,v.group_title),coalesce(v.series_key,v.group_id),
+    coalesce(v.season,0),coalesce(v.episode,v.position,0),0
 FROM video_editions v WHERE EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id)
 UNION ALL
 SELECT CASE WHEN c.is_music THEN 'music' ELSE 'audiobooks' END,c.id,c.title,c.mime,
-    CASE WHEN c.artist='' THEN c.album ELSE c.artist||' · '||c.album END,c.book,f.size
+    CASE WHEN c.artist='' THEN c.album ELSE c.artist||' · '||c.album END,c.book,f.size,
+    c.album,c.book,c.disc,c.track,c.ordinal
 FROM audio_display c JOIN audio_chapters f ON f.id=c.id WHERE c.available";
 
 fn settings(db: &Connection, uid: i64) -> Result<(String, String)> {
@@ -93,6 +99,7 @@ pub struct View {
     group: Option<i64>,
     kind: String,
     q: String,
+    order: String,
 }
 
 impl View {
@@ -103,10 +110,14 @@ impl View {
         ) || !matches!(
             self.kind.as_str(),
             "" | "books" | "comics" | "music" | "videos" | "audiobooks"
-        ) || self.q.chars().count() > 200
+        ) || !matches!(self.order.as_str(), "" | "series" | "title" | "reverse")
+            || self.q.chars().count() > 200
             || self.group.is_some() && !matches!(self.space.as_str(), "tag" | "folder")
             || self.page.is_none()
-                && (!self.space.is_empty() || !self.kind.is_empty() || !self.q.is_empty())
+                && (!self.space.is_empty()
+                    || !self.kind.is_empty()
+                    || !self.q.is_empty()
+                    || !self.order.is_empty())
         {
             return Err(Error::bad("请检查文件筛选条件。"));
         }
@@ -145,23 +156,61 @@ fn group_index(db: &Connection, uid: i64, groups: &mut [Value]) -> Result<()> {
     Ok(())
 }
 
-fn page_rows(db: &Connection, uid: i64, view: &View, page: usize) -> Result<(Vec<Value>, usize)> {
+struct Window {
+    files: Vec<Value>,
+    total: usize,
+    individually_hidden: usize,
+    snapshot: String,
+}
+
+fn prepare_view(db: &Connection, view: &View) -> Result<()> {
+    db.create_collation("file_number", crate::comic::natural)?;
+    db.execute_batch(
+        "CREATE TEMP TABLE organizer_issues (
+        book TEXT PRIMARY KEY, title TEXT, collection INTEGER, ordinal INTEGER
+    ) WITHOUT ROWID",
+    )?;
+    if matches!(view.kind.as_str(), "" | "books" | "comics") {
+        crate::comic_series::index_for_organizer(db)?;
+    }
+    Ok(())
+}
+
+fn page_rows(
+    db: &Connection,
+    uid: i64,
+    view: &View,
+    page: usize,
+    mut selection: Option<&mut Vec<Item>>,
+) -> Result<Window> {
     let text = view.q.trim().to_lowercase();
+    // Only fixed fragments enter the query. Existing clients keep their title order.
+    let order = match view.order.as_str() {
+        "series" => {
+            "COALESCE(i.title,NULLIF(f.work,''),f.title) COLLATE file_number,
+            f.kind, i.collection, f.collection, COALESCE(i.ordinal,f.part),f.number,f.ordinal,
+            f.title COLLATE file_number,f.id"
+        }
+        "title" => "f.title COLLATE file_number,f.kind,f.id",
+        "reverse" => "f.title COLLATE file_number DESC,f.kind,f.id",
+        _ => "f.title COLLATE NOCASE,f.kind,f.id",
+    };
     let mut query = db.prepare(&format!(
         "{CATALOG}, files AS ({FILES})
-         SELECT f.*,h.item IS NOT NULL,
+         SELECT f.kind,f.id,f.title,f.format,f.subtitle,f.parent,f.amount,h.item IS NOT NULL,
            (SELECT json_group_array(group_id) FROM organizer_members m
             WHERE m.owner=?1 AND m.kind=f.kind AND m.item=f.id),
            CASE WHEN ?6 THEN (SELECT group_concat(g.name,' ') FROM organizer_members m
             JOIN organizer_groups g ON g.owner=m.owner AND g.id=m.group_id
-            WHERE m.owner=?1 AND m.kind=f.kind AND m.item=f.id) END
+            WHERE m.owner=?1 AND m.kind=f.kind AND m.item=f.id) END,i.title,f.work
          FROM files f LEFT JOIN organizer_hidden h ON h.owner=?1 AND h.kind=f.kind AND h.item=f.id
+         LEFT JOIN organizer_issues i ON f.kind='books' AND i.book=f.id
          WHERE (?2='' OR f.kind=?2)
            AND (?3 IS NULL OR EXISTS (SELECT 1 FROM organizer_members m
               WHERE m.owner=?1 AND m.group_id=?3 AND m.kind=f.kind AND m.item=f.id))
            AND (?4 OR ?5=EXISTS (SELECT 1 FROM organizer_omitted o
               WHERE o.owner=?1 AND o.kind=f.kind AND o.item=f.id))
-         ORDER BY f.title COLLATE NOCASE,f.kind,f.id"
+         ORDER BY {order}"
     ))?;
     let family = if view.kind == "comics" {
         "books"
@@ -176,21 +225,22 @@ fn page_rows(db: &Connection, uid: i64, view: &View, page: usize) -> Result<(Vec
         view.space == "hidden",
         !text.is_empty()
     ])?;
-    let issues = if family.is_empty() || family == "books" {
-        crate::comic_series::issue_titles(db)?
-    } else {
-        Default::default()
-    };
-    let mut result = Vec::new();
+    let mut files = Vec::new();
     let mut total = 0;
+    let mut individually_hidden = 0;
+    // A page-independent snapshot detects changes from scanning or rescanning
+    // even when the count and the account's organizer revision did not change.
+    let mut digest = Sha256::new();
+    digest.update(uid.to_le_bytes());
+    for s in [&view.space, &view.kind, &view.order, &text] {
+        digest.update((s.len() as u64).to_le_bytes());
+        digest.update(s.as_bytes());
+    }
+    digest.update(view.group.unwrap_or_default().to_le_bytes());
     while let Some(r) = rows.next()? {
         let kind: String = r.get(0)?;
         let id: String = r.get(1)?;
-        let comic = if kind == "books" {
-            issues.get(&id)
-        } else {
-            None
-        };
+        let comic: Option<String> = r.get(10)?;
         let format: String = r.get(3)?;
         if kind == "books" && !view.kind.is_empty() {
             let image = comic.is_some() || matches!(format.as_str(), "cbz" | "comic-dir");
@@ -201,30 +251,50 @@ fn page_rows(db: &Connection, uid: i64, view: &View, page: usize) -> Result<(Vec
         if !text.is_empty() {
             let fields = [
                 r.get::<_, String>(2)?,
-                comic.cloned().unwrap_or_default(),
+                comic.clone().unwrap_or_default(),
                 r.get::<_, String>(4)?,
                 r.get::<_, Option<String>>(9)?.unwrap_or_default(),
+                r.get::<_, Option<String>>(11)?.unwrap_or_default(),
             ];
             if !fields.join(" ").to_lowercase().contains(&text) {
                 continue;
             }
         }
         total += 1;
+        let hidden: bool = r.get(7)?;
+        individually_hidden += usize::from(hidden);
+        for key in [&kind, &id] {
+            digest.update((key.len() as u64).to_le_bytes());
+            digest.update(key.as_bytes());
+        }
+        if let Some(all) = &mut selection {
+            all.push(Item { kind, id });
+            continue;
+        }
         if view.page.is_some() && (total - 1) / PAGE_SIZE != page {
             continue;
         }
         let memberships: Vec<i64> = crate::metadata::decode(r.get(8)?)?;
-        result.push(json!({
+        let mut file = json!({
             "kind":kind, "id":id, "comic":comic, "format":format,
             "title": r.get::<_, String>(2)?,
             "subtitle": r.get::<_, String>(4)?,
             "parent": r.get::<_, Option<String>>(5)?,
             "amount": r.get::<_, i64>(6)?,
-            "hidden": r.get::<_, bool>(7)?,
+            "hidden": hidden,
             "groups": memberships
-        }));
+        });
+        if !view.order.is_empty() {
+            file["work"] = json!(r.get::<_, Option<String>>(11)?);
+        }
+        files.push(file);
     }
-    Ok((result, total))
+    Ok(Window {
+        files,
+        total,
+        individually_hidden,
+        snapshot: hex::encode(digest.finalize()),
+    })
 }
 
 fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
@@ -248,22 +318,32 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
         && !groups
             .iter()
             .any(|g| g["id"].as_i64() == view.group && g["category"] == view.space);
-    let (mut files, total) = if index {
+    let mut window = if index {
         group_index(db, uid, &mut groups)?;
-        (Vec::new(), 0)
+        Window {
+            files: vec![],
+            total: 0,
+            individually_hidden: 0,
+            snapshot: String::new(),
+        }
     } else {
-        page_rows(db, uid, view, page)?
+        page_rows(db, uid, view, page, None)?
     };
     // The last page can disappear after a hide or a concurrent rescan.
+    let total = window.total;
     let last = total.saturating_sub(1) / PAGE_SIZE;
     if page > last {
         page = last;
         if total > 0 {
-            files = page_rows(db, uid, view, page)?.0;
+            window = page_rows(db, uid, view, page, None)?;
         }
     }
-    let mut response = json!({"owner":preference_owner(db,uid)?,"revision":revision,"layout":layout,"groups":groups,"files":files});
+    let mut response = json!({"owner":preference_owner(db,uid)?,"revision":revision,"layout":layout,"groups":groups,"files":window.files});
     if view.page.is_some() {
+        if !index && !view.order.is_empty() {
+            response["snapshot"] = json!(window.snapshot);
+            response["individualHidden"] = json!(window.individually_hidden);
+        }
         response["page"] = json!(page);
         response["total"] = json!(total);
         response["pageSize"] = json!(PAGE_SIZE);
@@ -282,6 +362,7 @@ pub async fn get(
         .work(move |db| {
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
+            prepare_view(&tx, &view)?;
             snapshot(&tx, uid, &view)
         })
         .await
@@ -303,7 +384,7 @@ enum Change {
     Create {
         category: String,
         name: String,
-        files: Option<Vec<Item>>,
+        files: Option<Targets>,
     },
     Rename {
         group: i64,
@@ -319,14 +400,65 @@ enum Change {
     Membership {
         group: i64,
         add: bool,
-        files: Vec<Item>,
+        files: Targets,
     },
     Hide {
         hidden: bool,
-        files: Vec<Item>,
+        files: Targets,
     },
 }
 #[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Targets {
+    Items(Vec<Item>),
+    Results { snapshot: String, except: Vec<Item> },
+}
+
+impl Targets {
+    fn resolve(self, db: &Connection, uid: i64, view: &View) -> Result<Vec<Item>> {
+        match self {
+            Self::Items(files) => {
+                if files.is_empty() || files.len() > 200 {
+                    return Err(Error::bad("逐项勾选一次可整理 1 到 200 个文件。"));
+                }
+                Ok(files)
+            }
+            Self::Results { snapshot, except } => {
+                if view.page.is_none() || view.order.is_empty() || except.len() > 200 {
+                    return Err(Error::bad("请重新选择当前范围内的文件。"));
+                }
+                if matches!(view.space.as_str(), "tag" | "folder")
+                    && group_type(
+                        db,
+                        uid,
+                        view.group.ok_or_else(|| Error::bad("请先进入分组。"))?,
+                    )? != view.space
+                {
+                    return Err(Error::bad("请重新选择分组。"));
+                }
+                let mut files = Vec::new();
+                let current = page_rows(db, uid, view, 0, Some(&mut files))?;
+                if current.snapshot != snapshot {
+                    return Err(Error::conflict(
+                        "筛选结果已变化，本次未保存。请刷新后重新选择。",
+                    ));
+                }
+                let count = except.len();
+                let mut omitted: std::collections::HashSet<_> = except.into_iter().collect();
+                if count != omitted.len() {
+                    return Err(Error::bad("请勿重复排除同一文件。"));
+                }
+                files.retain(|f| !omitted.remove(f));
+                if files.is_empty() || !omitted.is_empty() {
+                    return Err(Error::bad("选择为空或包含范围外的文件，请重新选择。"));
+                }
+                Ok(files)
+            }
+        }
+    }
+}
+
+#[derive(Deserialize, Eq, PartialEq, Hash)]
 #[serde(deny_unknown_fields)]
 struct Item {
     kind: String,
@@ -358,9 +490,6 @@ fn edit_files(
     add: bool,
     files: &[Item],
 ) -> Result<()> {
-    if files.is_empty() || files.len() > 200 {
-        return Err(Error::bad("一次可整理 1 到 200 个文件。"));
-    }
     if let Some(id) = group {
         group_type(db, uid, id)?;
     }
@@ -401,7 +530,7 @@ fn edit_files(
     Ok(())
 }
 
-fn apply(db: &Connection, uid: i64, change: Change) -> Result<()> {
+fn apply(db: &Connection, uid: i64, view: &View, change: Change) -> Result<()> {
     match change {
         Change::Layout { layout } => {
             if !matches!(layout.as_str(), "grid" | "list" | "details") {
@@ -428,7 +557,13 @@ fn apply(db: &Connection, uid: i64, change: Change) -> Result<()> {
                 return Err(Error::conflict("已存在同名分组。"));
             }
             if let Some(files) = files {
-                edit_files(db, uid, Some(db.last_insert_rowid()), true, &files)?;
+                edit_files(
+                    db,
+                    uid,
+                    Some(db.last_insert_rowid()),
+                    true,
+                    &files.resolve(db, uid, view)?,
+                )?;
             }
         }
         Change::Rename { group, name } => {
@@ -457,8 +592,12 @@ fn apply(db: &Connection, uid: i64, change: Change) -> Result<()> {
                 params![hidden, uid, group],
             )?;
         }
-        Change::Membership { group, add, files } => edit_files(db, uid, Some(group), add, &files)?,
-        Change::Hide { hidden, files } => edit_files(db, uid, None, hidden, &files)?,
+        Change::Membership { group, add, files } => {
+            edit_files(db, uid, Some(group), add, &files.resolve(db, uid, view)?)?
+        }
+        Change::Hide { hidden, files } => {
+            edit_files(db, uid, None, hidden, &files.resolve(db, uid, view)?)?
+        }
     }
     Ok(())
 }
@@ -478,7 +617,8 @@ pub async fn save(
   if settings(&tx,uid)?.0!=input.revision{return Err(Error::conflict("其他页面已修改整理设置，请刷新后重试。"))}
   tx.execute("INSERT INTO organizer_settings(owner,revision) VALUES(?,lower(hex(randomblob(16))))
             ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision",[uid])?;
-  apply(&tx,uid,input.change)?;
+  prepare_view(&tx,&view)?;
+  apply(&tx,uid,&view,input.change)?;
   let result=snapshot(&tx,uid,&view)?;
   tx.commit()?;
   Ok(result)

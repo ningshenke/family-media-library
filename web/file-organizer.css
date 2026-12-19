@@ -16,7 +16,8 @@
 #organizer :is(header,nav,footer) { background:var(--surface); margin:0 }
 #organizer header { padding-block:20px 12px }
 #organizer h2,#orgEdit h2 { font-size:21px; margin:0 0 3px; letter-spacing:.03em }
-#organizer header div { margin-right:auto }
+#organizer header div { min-width:0; margin-right:auto }
+#organizer header button { flex:none; white-space:nowrap }
 #organizer small,#orgStrip,#orgGroup,#orgEdit p { color:var(--muted); font-size:13px }
 #organizer nav { gap:24px; border-bottom:1px solid var(--line) }
 #orgTabs button { background:none; border:none; border-radius:0; padding:11px 1px; color:var(--muted); border-bottom:3px solid transparent }
@@ -32,9 +33,12 @@
 #orgTools select { height:40px; padding:0 10px }
 #orgViews button { border:0; background:transparent; color:var(--muted) }
 #orgViews button[aria-pressed=true] { background:var(--solid,var(--accent)); color:white }
-#orgStrip { justify-content:space-between; padding-block:3px }
+#orgStrip { padding-block:3px }
+#orgCount { flex:1; min-width:0; font-variant-numeric:tabular-nums }
+#orgStrip button { flex:none; white-space:nowrap }
+#organizer #orgAll { background:var(--soft); color:var(--accent); font-weight:600 }
 #orgStrip button, #orgBatch button.quiet { color:var(--accent) }
-#orgScroll { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; padding:2px var(--pad) 24px; scrollbar-gutter:stable }
+#orgScroll { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; padding:5px var(--pad) 24px; scrollbar-gutter:stable }
 #orgItems { display:grid; line-height:1.45; grid-template-columns:minmax(0,1fr) }
 #orgItems.org-grid { grid-template-columns:repeat(auto-fill,minmax(146px,1fr)); gap:24px 18px; align-items:start }
 #orgItems.orgFolders { grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; padding-top:16px }
@@ -73,7 +77,8 @@
 .orgText strong { font-size:15px }
 #organizer .orgPick { margin:0; justify-content:center; position:absolute; display:grid; place-items:center; top:0; right:0; width:44px; height:44px; cursor:pointer }
 #orgItems input[type=checkbox] { margin:0; min-height:0; width:20px; height:20px; accent-color:var(--accent); cursor:pointer; box-shadow:0 1px 5px #15282b40 }
-.orgCard:has(input:checked) { background:var(--soft); outline:2px solid var(--accent); outline-offset:2px }
+.orgCard:has(input:checked) { background:var(--soft); outline:2px solid var(--accent); outline-offset:-2px }
+.org-grid .orgCard:has(input:checked) { outline-offset:2px }
 .orgLabels { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
 #organizer .orgPill { display:inline-block; padding:4px 8px; border-radius:7px; background:var(--soft); border:0; font-size:12px; min-height:28px; color:var(--accent); max-width:100%; overflow-wrap:anywhere }
 #organizer .orgPill svg { vertical-align:middle; width:14px; height:14px; margin-right:4px }
@@ -113,9 +118,12 @@
   #organizer header { padding-block:12px 4px }
   #organizer h2 { font-size:19px }
   #orgItems.org-grid { grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:18px 14px }
-  #orgTools { display:grid; grid-template-columns:1fr auto; padding-top:10px }
+  #orgTools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; padding-top:10px; gap:6px }
+  #orgTools select { min-width:0; width:100%; padding-inline:5px; font-size:14px }
+  #organizer #orgStrip { gap:4px }
+  #organizer #orgStrip button { font-size:14px; padding-inline:7px }
   #orgTools label { grid-column:1/-1 }
-  #orgViews button { width:46px }
+  #orgViews button { width:clamp(36px,11.5vw,46px); padding-inline:0 }
   #organizer nav { gap:0; justify-content:space-between }
   #orgTabs button:last-child { margin:0 }
   #orgGroup,#orgBatch { gap:4px }
@@ -125,6 +133,9 @@
 @media(max-height:500px) {
   #organizer header { padding-block:3px }
   #organizer header small { display:none }
-  #orgTools { padding-top:4px; display:flex }
+  #orgTools { padding-top:4px }
+  #orgGroup { padding-top:4px }
+  #organizer footer { padding-block:4px; gap:4px }
+  #organizer #orgBatch button { font-size:13px; padding-inline:6px }
   #organizer #orgStrip { padding-block:0 }
 }

@@ -15,6 +15,7 @@
   const key=f=>f.kind+"/"+f.id;
   const ref=({kind,id})=>({kind,id});
   const selected=new Map();
+  let snapshot=null;
   let data, groups, visible=[], page=0, space="all", group=null, dirty=false, readingFile=false;
   let pending=false, saving=false, generation=0, timer, read;
   const note=(txt="")=>$("orgMessage").textContent=txt;
@@ -55,13 +56,13 @@
     saving=!!change;
     dialog.setAttribute("aria-busy","true");
     $("orgError").textContent="";
-    $("orgQuery").disabled=$("orgKind").disabled=saving;
+    $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=saving;
     $("orgScroll").inert=$("orgBatch").inert=true;
     note(change?"正在保存…":"正在载入…");
     if(!change)read=new AbortController();
     const signal=change?undefined:read.signal;
     const request=async()=>{
-      const params=new URLSearchParams({space,page,kind:$("orgKind").value,q:$("orgQuery").value.trim()});
+      const params=new URLSearchParams({space,page,order:$("orgOrder").value,kind:$("orgKind").value,q:$("orgQuery").value.trim()});
       if(group)params.set("group",group);
       try{
         const next=await api("/me/organizer?"+params,change?"PUT":"GET",
@@ -69,20 +70,21 @@
         if(now!==generation || !dialog.open)return;
         if(!Number.isInteger(next.page))throw Error("请更新家庭库服务后重新打开我的文件。");
         const conflict=!change && data && (data.owner!==next.owner || data.revision!==next.revision);
-        const cleared=conflict && preserve && selected.size;
+        const changed=snapshot && snapshot!==next.snapshot;
+        const cleared=(conflict || changed) && (preserve || change?.op==="layout") && countSelected();
         if(conflict || changesVisibility(change))dirty=true;
         accept(next);
-        if(conflict || !preserve && change?.op!=="layout")selected.clear();
+        if(conflict || changed || !preserve && change?.op!=="layout")clearSelection();
         after?.();
         editor.close();
         render(top);
         if(restore && restore.group===group && restore.page===page)$("orgScroll").scrollTop=restore.scroll;
-        note(cleared?"其他设备已更改分组，已载入最新内容并取消跨页选择。":message);
+        note(cleared?"文件或分组已变化，已载入最新结果并取消跨页选择。":message);
       }catch(e){
         if(now!==generation)return;
         if(!change){
           clearArt();
-          selected.clear();visible=[];
+          clearSelection();visible=[];
           items.replaceChildren();$("orgPages").replaceChildren();
           $("orgCount").textContent="";
           batch();
@@ -92,7 +94,7 @@
       }finally{
         if(now===generation){
           pending=saving=false;
-          $("orgQuery").disabled=$("orgKind").disabled=false;
+          $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=false;
           $("orgScroll").inert=$("orgBatch").inert=false;
           dialog.removeAttribute("aria-busy");
         }
@@ -137,9 +139,10 @@
       return ()=>update({op:"remove",group:g.id});
     });
   }
-  function assign(category,files){
+  function assign(category,files,count){
     const label=categories[category], options=data.groups.filter(g=>g.category===category);
-    edit((category==="tag"?"添加标签":"加入虚拟文件夹")+" · "+files.length+" 项","确定",fields=>{
+    edit((category==="tag"?"添加标签":"加入虚拟文件夹")+" · "+count+" 项","确定",fields=>{
+      if(snapshot)fields.append(element("p",scopeText()));
       const select=element("select","");
       select.setAttribute("aria-label","选择"+label);
       for(const g of options)select.add(new Option(g.name+(g.hidden?"（已隐藏）":""),g.id));
@@ -164,7 +167,7 @@
   function changeSpace(next,id=null){
     if(pending || !data)return;
     space=next;group=id;page=0;
-    selected.clear();$("orgQuery").value=$("orgKind").value="";
+    clearSelection();$("orgQuery").value=$("orgKind").value="";
     update(null,null,{top:true});
   }
   function renderGroups(current,index){
@@ -200,36 +203,77 @@
     box.append(room.icon("folder"),element("strong",title),element("span",hint));
     items.append(box);
   }
-  function choose(f,value){
-    if(value && selected.size>=200){note("一次最多选择 200 项。");render();return;}
-    if(value)selected.set(key(f),f);else selected.delete(key(f));
+  // With a snapshot, the small map holds exceptions instead of inclusions.
+  // Neither mode needs to fetch titles from the other pages.
+  function clearSelection(){
+    selected.clear();
+    snapshot=null;
+  }
+  const checked=f=>snapshot ? !selected.has(key(f)) : selected.has(key(f));
+  const countSelected=()=>snapshot ? data.total-selected.size : selected.size;
+  function choose(files,value){
+    const include=snapshot ? !value : value;
+    const extra=files.filter(f=>!selected.has(key(f))).length;
+    if(include && selected.size+extra>200){
+      note(snapshot?"全选后最多排除 200 项，可缩小筛选范围。":"逐项勾选最多 200 项，也可以全选结果。");
+      render();
+      return;
+    }
+    note();
+    for(const f of files)if(include)selected.set(key(f),f);else selected.delete(key(f));
+    if(!countSelected())clearSelection();
     batch();
   }
+  function scopeText(){
+    const scope=[groups.get(group)?.name || (space==="hidden"?"隐藏区":"全部文件"),
+      kinds[$("orgKind").value] || "全部类型"];
+    if($("orgQuery").value.trim())scope.push("搜索「"+$("orgQuery").value.trim()+"」");
+    return scope.join(" · ")+"，共 "+data.total+" 项"+
+      (selected.size?"，已排除 "+selected.size+" 项":"")+"。";
+  }
   function batch(){
-    const foot=$("orgBatch");
+    const foot=$("orgBatch"),across=$("orgAll");
     foot.replaceChildren();
-    foot.hidden=!selected.size;
-    const all=visible.length && visible.every(f=>selected.has(key(f)));
+    const count=countSelected();
+    foot.hidden=!count;
+    const all=visible.length && visible.every(checked);
     $("orgSelect").textContent=all?"取消本页":"选中本页";
     $("orgSelect").disabled=!visible.length;
-    if(!selected.size)return;
-    const picked=[...selected.values()],files=picked.map(ref);
-    foot.append(control("取消 ("+files.length+")",()=>{selected.clear();render();}),
-      control("加标签",()=>assign("tag",files),"primary"),
-      control("加入文件夹",()=>assign("folder",files)));
-    if(group)foot.append(control(space==="tag"?"移除标签":"移出文件夹",
-      ()=>update({op:"membership",group,files,add:false})));
-    if(space!=="hidden")foot.append(control("隐藏",()=>update({op:"hide",hidden:true,files})));
-    else if(picked.some(f=>f.hidden))foot.append(control("取消单独隐藏",()=>update({op:"hide",hidden:false,files})));
+    across.hidden=!visible.length || !data?.snapshot || data.total<=data.pageSize;
+    across.textContent=snapshot && !selected.size?"取消全选":"全选结果";
+    if(!count)return;
+    const picked=[...selected.values()],refs=picked.map(ref);
+    const files=snapshot?{snapshot,except:refs}:refs;
+    const change=(label,operation)=>{
+      if(!snapshot)return update(operation);
+      edit(label+" · "+count+" 项","确认"+label,fields=>{
+        fields.append(element("p",scopeText()));
+        fields.append(element("p",operation.op==="membership"?"仅移出当前分组，保留原件和其他分组。":
+          operation.hidden?"仅从自己的日常浏览、首页和搜索隐藏，可到隐藏区恢复。":
+          "仅取消单独隐藏。仍带有隐藏标签的文件会留在隐藏区。"));
+        return ()=>update(operation);
+      });
+    };
+    foot.append(control("取消 ("+count+")",()=>{clearSelection();render();}),
+      control("加标签",()=>assign("tag",files,count),"primary"),
+      control("加入文件夹",()=>assign("folder",files,count)));
+    if(group){
+      const label=space==="tag"?"移除标签":"移出文件夹";
+      foot.append(control(label,()=>change(label,{op:"membership",group,files,add:false})));
+    }
+    const individual=picked.filter(f=>f.hidden).length;
+    if(space!=="hidden")foot.append(control("隐藏",()=>change("隐藏",{op:"hide",hidden:true,files})));
+    else if(snapshot?data.individualHidden>individual:individual)
+      foot.append(control("取消单独隐藏",()=>change("取消单独隐藏",{op:"hide",hidden:false,files})));
   }
   function card(f){
     const card=element("div","","orgCard");
     card.dataset.kind=f.type;
     const box=element("input","");
     box.type="checkbox";
-    box.checked=selected.has(key(f));
+    box.checked=checked(f);
     box.setAttribute("aria-label","选择 "+f.title);
-    box.onchange=()=>choose(f,box.checked);
+    box.onchange=()=>choose([f],box.checked);
     const pick=element("label","","orgPick");
     pick.append(box);
     const open=control("",()=>launch(f),"orgOpen");
@@ -243,7 +287,8 @@
     }
     const title=element("strong",f.title);
     title.title=f.title;
-    const subtitle=[f.comic,f.subtitle].filter(Boolean).join(" · ");
+    const work=f.comic || (f.kind==="books" || !f.subtitle ? f.work : null);
+    const subtitle=[...new Set([work,f.subtitle].filter(Boolean))].join(" · ");
     text.append(title);
     if(subtitle || data.layout!=="details")
       text.append(element("small",subtitle || (data.layout==="grid"?f.format.split("/").pop().toUpperCase():kinds[f.type])));
@@ -361,7 +406,7 @@
       return;
     }
     const point={kind:f.kind,session:token,space,group,page,
-      filter:$("orgKind").value,query:$("orgQuery").value,scroll:$("orgScroll").scrollTop};
+      filter:$("orgKind").value,order:$("orgOrder").value,query:$("orgQuery").value,scroll:$("orgScroll").scrollTop};
     readingFile=true;
     dialog.close();
     action(async()=>{
@@ -394,6 +439,7 @@
     pending=saving=readingFile=dirty=false;
     space=point?.space || "all";group=point?.group ?? null;page=point?.page || 0;
     $("orgKind").value=point?.filter || "";
+    $("orgOrder").value=point?.order || "series";
     $("orgQuery").value=point?.query || "";
     $("orgTools").hidden=$("orgStrip").hidden=true;
     dialog.showModal();
@@ -411,10 +457,10 @@
   dialog.onclose=()=>{
     generation++;pending=saving=false;
     clearTimeout(timer);read?.abort();
-    $("orgQuery").disabled=$("orgKind").disabled=false;
+    $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=false;
     $("orgScroll").inert=$("orgBatch").inert=false;
     dialog.removeAttribute("aria-busy");
-    clearArt();selected.clear();visible=[];groups=data=null;
+    clearArt();clearSelection();visible=[];groups=data=null;
     for(const id of ["orgGroup","orgItems","orgPages","orgBatch","orgFields"])$(id).replaceChildren();
     $("orgBatch").hidden=true;
     $("orgQuery").value="";
@@ -426,19 +472,23 @@
   };
   function filter(delay){
     if(saving)return;
-    page=0;selected.clear();
+    page=0;clearSelection();
     update(null,null,{top:true,delay});
   }
-  $("orgKind").onchange=()=>filter(0);
+  $("orgOrder").onchange=$("orgKind").onchange=()=>filter(0);
   $("orgQuery").oninput=e=>{if(!e.isComposing)filter(170);};
   $("orgQuery").oncompositionend=()=>filter(170);
+  $("orgAll").onclick=()=>{
+    if(pending || !data?.snapshot)return;
+    const cancel=snapshot && !selected.size;
+    clearSelection();
+    if(!cancel)snapshot=data.snapshot;
+    note();
+    render();
+  };
   $("orgSelect").onclick=()=>{
     if(pending)return;
-    const clear=visible.every(f=>selected.has(key(f)));
-    if(!clear && selected.size+visible.filter(f=>!selected.has(key(f))).length>200){
-      note("一次最多选择 200 项，请先整理已选文件。");return;
-    }
-    for(const f of visible)if(clear)selected.delete(key(f));else selected.set(key(f),f);
+    choose(visible,!visible.every(checked));
     render();
   };
 })();

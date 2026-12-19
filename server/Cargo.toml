@@ -13,7 +13,7 @@ tokio.workspace = true
 tower-http = { version = "0.6", features = ["compression-gzip"] }
 tokio-util = { version = "0.7", features = ["io", "rt"] }
 serde = { version = "1", features = ["derive"] }
-rusqlite = { version = "0.38", features = ["bundled","backup"] }
+rusqlite = { version = "0.38", features = ["bundled","backup","collation"] }
 argon2 = "0.5"
 aho-corasick = "1.1"
 base64 = "0.22"
