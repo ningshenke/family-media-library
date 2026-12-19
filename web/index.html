@@ -504,6 +504,23 @@
         </section>
         </div>
         <div id="appliedFilters" aria-label="已选条件" role="group" hidden></div>
+        <dialog id="libraryAuthors" aria-labelledby="libraryAuthorsTitle">
+          <div class="bookPanelHead">
+            <h2 id="libraryAuthorsTitle">选择作者</h2>
+            <button id="authorDismiss" data-icon="close" aria-label="返回筛选"></button>
+          </div>
+          <div class="authorLookup">
+            <input id="authorTerm" type="search" maxlength="500" placeholder="查找作者" aria-label="查找作者" enterkeyhint="search">
+            <button id="authorClear" class="quiet">全部作者</button>
+          </div>
+          <p id="authorSummary" role="status"></p>
+          <div id="authorNames" tabindex="-1" role="group" aria-label="匹配作者"></div>
+          <div id="authorPages" hidden>
+            <button class="quiet" id="authorPrev">上一页</button>
+            <span id="authorPage"></span>
+            <button class="quiet" id="authorNext">下一页</button>
+          </div>
+        </dialog>
         <dialog id="bookFilters" aria-labelledby="bookFiltersTitle">
           <div class="bookPanelHead">
             <h2 id="bookFiltersTitle">筛选书库</h2>

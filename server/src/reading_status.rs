@@ -1,5 +1,3 @@
-mod volumes;
-
 use crate::metadata::CATALOG;
 use crate::{
     auth::{session, user},
@@ -53,14 +51,21 @@ pub struct ShelfState {
     last_read_at: Option<i64>,
 }
 
-const BOOKS: &str = "SELECT b.id,b.title,b.format,b.pages,p.page,s.book IS NOT NULL,m.mark,
-    coalesce(m.revision,0),
-    CASE
+// Both the full reading record and the narrow filter scan use this expression.
+// b = catalog, p = progress and w = the page span.
+macro_rules! progress_fraction {
+    () => {
+        "CASE
       WHEN p.page IS NULL THEN NULL
       WHEN w.total>0 THEN (w.start_units + w.units*MIN(1.0,1.0*p.offset/MAX(1,w.units-1))) / w.total
       WHEN b.format='pdf' THEN (p.page + MIN(1.0,1.0*p.offset/MAX(1,w.units-1))) / b.pages
       ELSE 1.0*p.page/b.pages
-    END,s.added_at,s.rowid,CASE WHEN v.opened_at IS NULL THEN p.updated_at
+    END"
+    };
+}
+const BOOKS: &str = concat!("SELECT b.id,b.title,b.format,b.pages,p.page,s.book IS NOT NULL,m.mark,
+    coalesce(m.revision,0),
+    ",progress_fraction!(),",s.added_at,s.rowid,CASE WHEN v.opened_at IS NULL THEN p.updated_at
                                ELSE MAX(v.opened_at,COALESCE(p.updated_at,0)) END,
     json_remove(b.fields,'$.description','$.isbn','$.publisher','$.pubdate','$.language','$.title'),
     coalesce(choice.image,base.image),choice.image IS NOT NULL,coalesce(choice.revision,0),
@@ -74,17 +79,20 @@ const BOOKS: &str = "SELECT b.id,b.title,b.format,b.pages,p.page,s.book IS NOT N
     LEFT JOIN shelf_marks m ON m.book=b.id AND m.user_id=?1
     LEFT JOIN progress p ON p.book=b.id AND p.user_id=?1
     LEFT JOIN book_last_opened v ON v.book=b.id AND v.user_id=?1
-    LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page";
+    LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page");
 
-fn state(r: &Row<'_>) -> rusqlite::Result<ShelfState> {
-    let page: Option<i64> = r.get(4)?;
-    let on_shelf: bool = r.get(5)?;
-    let mark: Option<String> = r.get(6)?;
-    let fraction: Option<f64> = r.get(8)?;
-    let effective = if !on_shelf {
+mod volumes;
+
+fn effective_mark(
+    on_shelf: bool,
+    mark: Option<&str>,
+    fraction: Option<f64>,
+    page: Option<i64>,
+) -> Option<&str> {
+    if !on_shelf {
         None
     } else {
-        match mark.as_deref() {
+        match mark {
             Some(explicit @ ("reading" | "finished")) => Some(explicit),
             _ if fraction.is_some_and(|p| p >= 0.99) => Some("finished"),
             _ if fraction.is_some_and(|p| p > 0.0) || (fraction.is_none() && page.is_some()) => {
@@ -93,7 +101,14 @@ fn state(r: &Row<'_>) -> rusqlite::Result<ShelfState> {
             other => other,
         }
     }
-    .map(str::to_owned);
+}
+
+fn state(r: &Row<'_>) -> rusqlite::Result<ShelfState> {
+    let page: Option<i64> = r.get(4)?;
+    let on_shelf: bool = r.get(5)?;
+    let mark: Option<String> = r.get(6)?;
+    let fraction: Option<f64> = r.get(8)?;
+    let effective = effective_mark(on_shelf, mark.as_deref(), fraction, page).map(str::to_owned);
     Ok(ShelfState {
         on_shelf,
         effective,
@@ -128,6 +143,11 @@ pub struct ListOptions {
     anchor: Option<String>,
     kind: Option<String>,
     reading: Option<u8>,
+    status: Option<String>,
+    member: Option<String>,
+    author: Option<String>,
+    authors: Option<u32>,
+    inspect: Option<u8>,
     pick: Option<u32>,
     query: Option<String>,
     selected: Option<String>,
@@ -373,6 +393,9 @@ pub async fn list(
                 return Ok(Json(data));
             }
             crate::file_organizer::browse(&tx, uid)?;
+            if options.view.as_deref() == Some("library") && let Some(page)=options.authors {
+                return volumes::authors(&tx, uid, page, options.query.as_deref().unwrap_or_default()).map(Json);
+            }
             let mut gallery = None;
             let mut window = None;
             let mut partial = false;
@@ -385,6 +408,9 @@ pub async fn list(
                 let mut series = crate::comic_series::home_gallery(&tx, uid)?;
                 if let Some(page) = options.volume {
                     window = volumes::select(&tx, uid, &options, page, &mut series)?;
+                    if options.inspect == Some(1) {
+                        return Ok(Json(window.ok_or_else(|| Error::internal("missing filter count"))?));
+                    }
                 }
                 gallery = Some((series, None));
                 if window.is_some() { "b.id IN (SELECT id FROM volume_books) AND" } else { "" }

@@ -16,7 +16,7 @@ async page=>{
     let full=0;
     page.on("request",req=>{
       const url=new URL(req.url());
-      if(url.pathname.endsWith("/api/v1/books") && !url.searchParams.has("volume") &&
+      if(url.pathname.endsWith("/api/v1/books") && !url.searchParams.has("volume") && !url.searchParams.has("authors") &&
          !url.searchParams.has("only") && url.searchParams.get("view")!=="home")full++;
     });
     const start=Date.now();
@@ -70,7 +70,8 @@ async page=>{
     await page.setViewportSize({width:1240,height:820});
     await click(id("refineBooks"));
     await id("libraryAuthor").selectOption("École");
-    check((await id("applyFilters").innerText()).includes("2 部"),"advanced count");
+    await page.waitForFunction(()=>!document.getElementById("applyFilters").hasAttribute("aria-busy"));
+    check((await id("applyFilters").innerText()).includes("2 部") && full===0,"advanced count");
     await click(id("cancelFilters"));
     stage="selection";
     await click(id("pickStart"));

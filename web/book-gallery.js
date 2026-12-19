@@ -25,7 +25,7 @@ const bookGallery=(()=>{
   }
   function state(){
     return {order:$("libraryOrder").value,query:$("search").value.trim(),
-      kind:filters.kind,reading:Number(filters.status==="reading")};
+      ...filters};
   }
   function samePage(options){
     return volume && Object.keys(options).every(k=>options[k]===volume.options[k]);
@@ -33,22 +33,27 @@ const bookGallery=(()=>{
   async function request(full=false, page, signal){
     const options=state();
     const params=new URLSearchParams({view:"library"});
-    // Whole-result selection and the advanced dialog use the complete list
-    // for live counts. A pending strip checkpoint can refer to any issue.
-    if(!full && !shelfSelection.active && !stripRecovery.hasPending() &&
-       !filters.author && !filters.member && (!filters.status || filters.status==="reading") &&
-       options.query.length<=512){
+    // Whole-result selection needs every eligible file ID. A pending strip
+    // checkpoint can refer to an issue outside the current work page.
+    if(!full && !shelfSelection.active && !stripRecovery.hasPending() && options.query.length<=512){
       const same=samePage(options);
       params.set("volume",page ?? (same ? volume.page : 0));
       if(page==null && same && shelfSpot?.view==="library" && shelfSpot.key)
         params.set("anchor",shelfSpot.key);
       for(const [key,value] of Object.entries(options))if(value)params.set(key,value);
+      if(options.status==="reading")params.set("reading","1");
     }
     const data=await api("/books?"+params,"GET",undefined,signal);
     // Earlier servers ignore view=library and return the original array.
     if(Array.isArray(data))return {books:data,series:await api("/comic-series?gallery=1","GET",undefined,signal)};
     unpackGallery(data);
-    if(data.volume)data.volume.options=options;
+    if(data.volume){
+      // A server predating advanced filters would otherwise silently ignore
+      // author, membership and most reading states after returning from a book.
+      if(!data.volume.filters && (options.author || options.member ||
+          (options.status && options.status!=="reading")))return request(true,0,signal);
+      data.volume.options=options;
+    }
     return data;
   }
   function adopt(data){
@@ -96,7 +101,8 @@ const bookGallery=(()=>{
         // stale rows with the newly requested filter, keyword or page number.
         $("search").value=previous.query;
         $("libraryOrder").value=previous.order;
-        filters={...defaults(),kind:previous.kind,status:previous.reading?"reading":""};
+        const {kind,status,member,author}=previous;
+        filters={kind,status,member,author};
         drawBooks();
         notice("书库加载失败，已保留原来的结果。"+error.message,true);
       }finally{
@@ -144,7 +150,10 @@ const bookGallery=(()=>{
     $("libraryCount").textContent="";
     $("search").value="";
   }
+  let endFilters;
   function clearDraft(){
+    endFilters?.();
+    endFilters=null;
     $("filterKeyword").replaceChildren();
     $("filterKeyword").title="";
     $("filterKeyword").removeAttribute("aria-label");
@@ -206,7 +215,9 @@ const bookGallery=(()=>{
     }
     $("bookPanel").onclose=()=>{if (!$("bookPanel").open) close();};
     $("closeBookPanel").onclick=close;
-    $("refineBooks").onclick=()=>volume ? action(async()=>{await complete();refine();}) : refine();
+    $("refineBooks").onclick=()=>volume && !volume.filters ? action(async()=>{
+      await complete();refine();
+    }) : refine();
     $("bookFilters").onclose=()=>{if(!$("bookFilters").open)clearDraft();};
     $("libraryOrder").onchange=drawBooks;
     $("bookDensity").onclick=()=>{
@@ -1174,11 +1185,159 @@ const bookGallery=(()=>{
     const found=comicSeries.works(candidates,query);
     return kind ? found.filter(w=>w.kind===kind) : found;
   }
+  // Keep native selection for short author lists. Longer lists use a second
+  // dialog, before the filter dialog in DOM order for Android Back handling.
+  function authorControl(draft,remote,update){
+    const field=$("libraryAuthor"),label=field.previousElementSibling;
+    const box=$("libraryAuthors"),input=$("authorTerm"),list=$("authorNames");
+    const summary=$("authorSummary"),pages=$("authorPages");
+    const previous=$("authorPrev"),next=$("authorNext");
+    const launch=element("button","","authorLaunch");
+    launch.id="authorLaunch";
+    launch.setAttribute("aria-haspopup","dialog");
+    const account=token;
+    let active=null,timer=null,disposed=false,local=null;
+    function cancel(){
+      active?.abort();active=null;clearTimeout(timer);
+    }
+    function name(){
+      launch.replaceChildren(element("span",draft.author||"全部作者"),room.icon("right"));
+      launch.setAttribute("aria-label","选择作者，"+(draft.author||"全部作者"));
+    }
+    function choose(value){
+      draft.author=value;
+      name();
+      box.close();
+      update();
+    }
+    function clear(){
+      cancel();
+      list.replaceChildren();
+      input.value=summary.textContent=$("authorPage").textContent="";
+      previous.onclick=next.onclick=null;
+      pages.hidden=true;
+      list.removeAttribute("aria-busy");
+    }
+    function display(data,focus){
+      const {authors,total,page,pageSize}=data;
+      const count=Math.ceil(total/pageSize);
+      summary.textContent=total ? "共 "+total+" 位作者" : "没有匹配的作者，试试更短的名字。";
+      list.replaceChildren();
+      for(const value of authors){
+        const item=element("button","");
+        item.append(element("span",value));
+        item.setAttribute("aria-pressed",String(value===draft.author));
+        if(value===draft.author)item.append(room.icon("check"));
+        item.onclick=()=>choose(value);
+        list.append(item);
+      }
+      list.scrollTop=0;
+      pages.hidden=count<2;
+      $("authorPage").textContent=(page+1)+" / "+count;
+      previous.disabled=page===0;next.disabled=page+1>=count;
+      previous.onclick=()=>search(page-1,true);
+      next.onclick=()=>search(page+1,true);
+      if(focus)list.focus({preventScroll:true});
+    }
+    async function fetchNames(page,query,signal){
+      if(remote)return api("/books?"+new URLSearchParams({view:"library",authors:page,query}),
+        "GET",undefined,signal);
+      const fold=s=>s.normalize("NFKC").toLowerCase().replace(/\s+/g,"");
+      const term=fold(query);
+      const matches=term?local.filter(n=>fold(n).includes(term)):local;
+      return {authors:matches.slice(page*40,page*40+40),page,pageSize:40,total:matches.length};
+    }
+    function search(page,focus=false,delay=0){
+      cancel();
+      const req=active=new AbortController();
+      const query=input.value.trim();
+      list.replaceChildren();
+      list.setAttribute("aria-busy","true");
+      summary.textContent="正在查找作者…";
+      previous.disabled=next.disabled=true;
+      timer=setTimeout(async()=>{
+        try{
+          const data=await fetchNames(page,query,req.signal);
+          if(active!==req || token!==account || !box.open)return;
+          display(data,focus);
+        }catch(e){
+          if(active!==req || !box.open || token!==account)return;
+          summary.textContent="作者加载失败";
+          const retry=element("button","重新加载","quiet");
+          retry.onclick=()=>search(page,true);
+          list.replaceChildren(retry);
+        }finally{
+          if(active===req)list.removeAttribute("aria-busy");
+        }
+      },delay);
+    }
+    launch.onclick=()=>{
+      clear();box.showModal();search(0);
+    };
+    $("authorClear").onclick=()=>choose("");
+    $("authorDismiss").onclick=()=>box.close();
+    box.onclose=()=>{if(!box.open)clear();};
+    input.oninput=()=>search(0,false,160);
+    input.onkeydown=e=>{if(e.key==="Enter" && !e.isComposing){e.preventDefault();input.blur();}};
+    field.onchange=()=>{draft.author=field.value;update();};
+    function picker(){
+      name();
+      field.hidden=true;
+      label.htmlFor=launch.id;
+      field.after(launch);
+    }
+    async function prepare(){
+      if(!remote){
+        local=[...new Set(library.map(b=>b.metadata?.author).filter(Boolean))].sort(names.compare);
+        if(local.length>40)picker();
+        else authors(field,library,draft.author);
+        return;
+      }
+      field.disabled=true;
+      field.replaceChildren(new Option("正在加载作者…",""));
+      const req=active=new AbortController();
+      try{
+        const data=await fetchNames(0,"",req.signal);
+        if(disposed || token!==account || active!==req)return;
+        if(data.total>data.pageSize || (draft.author && !data.authors.includes(draft.author)))picker();
+        else{
+          field.replaceChildren(new Option("全部作者",""),...data.authors.map(n=>new Option(n,n)));
+          field.value=draft.author;
+          field.disabled=false;
+        }
+      }catch(e){
+        // Leave the other filters usable. A tap will request names again.
+        if(!disposed && token===account && active===req)picker();
+      }
+    }
+    prepare();
+    return {
+      reset(){field.value="";name();},
+      dispose(){
+        disposed=true;
+        if(box.open)box.close();
+        clear();
+        launch.remove();
+        field.disabled=field.hidden=false;
+        label.htmlFor=field.id;
+        box.onclose=input.oninput=input.onkeydown=$("authorClear").onclick=$("authorDismiss").onclick=null;
+      }
+    };
+  }
   function refine(){
-    const dialog=$("bookFilters"),options=$("filterChoices"),author=$("libraryAuthor");
-    const apply=$("applyFilters");
-    const draft={...filters};
-    authors(author,library,draft.author);
+    clearDraft();
+    const dialog=$("bookFilters"),options=$("filterChoices");
+    const apply=$("applyFilters"),hint=$("filterHint");
+    const draft={...filters},account=token;
+    const remote=!!volume?.filters;
+    const chooser=authorControl(draft,remote,update);
+    let counting=null,timer=null;
+    endFilters=()=>{
+      clearTimeout(timer);
+      counting?.abort();counting=null;
+      apply.removeAttribute("aria-busy");
+      chooser.dispose();
+    };
     options.replaceChildren();
     const term=$("search").value.trim();
     const query=term.toLocaleLowerCase();
@@ -1187,25 +1346,56 @@ const bookGallery=(()=>{
     keyword.hidden=!term;
     keyword.title=term;
     keyword.onclick=()=>{includeTerm=!includeTerm;update();};
-    const available=query ? comicSeries.works(library,query).length : 0;
+    const available=!remote && query ? comicSeries.works(library,query).length : 0;
+    function showCount(count,unfiltered){
+      apply.removeAttribute("aria-busy");
+      hint.hidden=!!count;
+      hint.textContent=count ? "" : includeTerm && unfiltered ?
+        "清除筛选后可查看 "+unfiltered+" 部匹配的作品。" : includeTerm ?
+        "书库里没有匹配的作品，试试移除关键词。" : "试试减少筛选条件。";
+      apply.textContent=count ? "查看 "+count+" 部作品" : "没有匹配的作品";
+      apply.disabled=!count;
+    }
+    function countMatches(){
+      if(!remote)return showCount(matching(library,includeTerm?query:"",draft).length,available);
+      clearTimeout(timer);
+      counting?.abort();
+      const req=counting=new AbortController();
+      const params=new URLSearchParams({view:"library",volume:0,inspect:1});
+      if(includeTerm)params.set("query",term);
+      for(const [k,v] of Object.entries(draft))if(v)params.set(k,v);
+      hint.hidden=true;
+      apply.disabled=true;
+      apply.setAttribute("aria-busy","true");
+      apply.textContent="正在统计…";
+      timer=setTimeout(async()=>{
+        try{
+          const data=await api("/books?"+params,"GET",undefined,req.signal);
+          if(counting!==req || token!==account || !dialog.open)return;
+          if(!Number.isInteger(data.total))throw Error("无法获取匹配数量");
+          showCount(data.total,data.available);
+        }catch(e){
+          if(counting!==req || token!==account || !dialog.open)return;
+          apply.removeAttribute("aria-busy");
+          hint.hidden=false;
+          hint.textContent="暂时无法统计作品，已保留筛选条件。";
+          const retry=element("button","重试","quiet");
+          retry.onclick=countMatches;
+          hint.append(retry);
+          apply.textContent="等待重试";
+        }
+      },100);
+    }
     function update(){
-      draft.author=author.value;
       for(const option of options.querySelectorAll("button"))
         option.setAttribute("aria-pressed",String(draft[option.name]===option.value));
       keyword.setAttribute("aria-pressed",String(includeTerm));
       keyword.replaceChildren(room.icon(includeTerm?"close":"plus"),element("span",term));
       keyword.setAttribute("aria-label",(includeTerm?"移除关键词，":"恢复关键词，")+term);
-      const count=matching(library,includeTerm?query:"",draft).length;
       const total=Object.values(draft).filter(Boolean).length;
       $("resetFilters").textContent=total?"清除 "+total+" 项":"重置";
       $("resetFilters").disabled=!total;
-      const hint=$("filterHint");
-      hint.hidden=!!count;
-      hint.textContent=count ? "" : includeTerm && available ?
-        "清除筛选后可查看 "+available+" 部匹配的作品。" : includeTerm ?
-        "书库里没有匹配的作品，试试移除关键词。" : "试试减少筛选条件。";
-      apply.textContent=count ? "查看 "+count+" 部作品" : "没有匹配的作品";
-      apply.disabled=!count;
+      countMatches();
     }
     for(const [key,label,values] of choices){
       const row=element("div","","filterRow");
@@ -1222,10 +1412,9 @@ const bookGallery=(()=>{
       section.append(element("h3",label),row);
       options.append(section);
     }
-    author.onchange=update;
     $("resetFilters").onclick=()=>{
       Object.assign(draft,defaults());
-      author.value="";
+      chooser.reset();
       update();
     };
     $("cancelFilters").onclick=()=>dialog.close();

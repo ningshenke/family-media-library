@@ -1,7 +1,7 @@
 //! Work pages for the shared gallery. Sort a narrow index first. Only join
 //! covers, page layouts and detailed reading records for the visible works.
 //! Grouping happens *after* checking access, before counting and slicing.
-use super::{BOOKS, CATALOG, ListOptions, state};
+use super::{CATALOG, ListOptions, effective_mark};
 use crate::{
     comic_series::{Chapter, Series},
     db::{Error, Result},
@@ -21,6 +21,86 @@ use std::sync::LazyLock;
 const SIZE: usize = 72;
 const ACCESS: &str = "EXISTS(SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1))";
 
+const AUTHOR_PAGE: usize = 40;
+
+pub(super) fn authors(db: &Connection, uid: i64, page: u32, query: &str) -> Result<Value> {
+    if query.chars().count() > 512 {
+        return Err(Error::bad("作者关键词过长。"));
+    }
+    // Keep exact names distinct even if the search key folds two spellings.
+    // Neither counts nor suggestions may include a hidden or private title.
+    let mut q = db.prepare(&format!(
+        "{CATALOG}
+        SELECT DISTINCT json_extract(b.fields,'$.author') FROM catalog b WHERE {ACCESS}"
+    ))?;
+    let key = fold(query);
+    let mut names = Vec::new();
+    let mut rows = q.query([uid])?;
+    while let Some(row) = rows.next()? {
+        if let Some(name) = row.get::<_, Option<String>>(0)?
+            && !name.is_empty()
+            && (key.is_empty() || fold(&name).contains(&key))
+        {
+            names.push(name);
+        }
+    }
+    let mut prefs = CollatorOptions::default();
+    prefs.strength = Some(Strength::Primary);
+    let collator =
+        Collator::try_new(locale!("zh-CN-u-kn").into(), prefs).map_err(Error::internal)?;
+    names.sort_unstable_by(|a, b| collator.compare(a, b).then_with(|| a.cmp(b)));
+    let total = names.len();
+    let page = (page as usize).min(total.saturating_sub(1) / AUTHOR_PAGE);
+    let start = page * AUTHOR_PAGE;
+    Ok(
+        json!({"authors":&names[start..total.min(start+AUTHOR_PAGE)],"page":page,
+        "pageSize":AUTHOR_PAGE,"total":total}),
+    )
+}
+
+struct Filter<'a> {
+    member: &'a str,
+    author: &'a str,
+    status: &'a str,
+}
+
+impl Filter<'_> {
+    fn active(&self) -> bool {
+        !self.member.is_empty() || !self.author.is_empty() || !self.status.is_empty()
+    }
+    fn accepts(
+        &self,
+        author: &str,
+        shelved: bool,
+        page: Option<i64>,
+        mark: Option<&str>,
+        progress: Option<f64>,
+    ) -> bool {
+        if (!self.author.is_empty() && self.author != author)
+            || (!self.member.is_empty() && (self.member == "on") != shelved)
+        {
+            return false;
+        }
+        if self.status.is_empty() {
+            return true;
+        }
+        let effective = effective_mark(shelved, mark, progress, page);
+        // Match comicReadingState: a book marked "want" can still be unread,
+        // and an off-shelf checkpoint at the very start counts as reading.
+        if self.status == "want" {
+            return effective == Some("want");
+        }
+        let state = if mark == Some("finished") || effective == Some("finished") {
+            "finished"
+        } else if page.is_some() || mark == Some("reading") {
+            "reading"
+        } else {
+            "new"
+        };
+        self.status == state
+    }
+}
+
 struct Entry {
     id: String,
     title: String,
@@ -31,6 +111,7 @@ struct Entry {
     started: bool,
     shelved: bool,
     matches: bool,
+    eligible: bool,
 }
 
 fn scan(
@@ -39,11 +120,12 @@ fn scan(
     order: &str,
     query: &str,
     groups: &[Series],
+    filter: &Filter<'_>,
 ) -> Result<Vec<Entry>> {
     // Do not parse or even project every metadata record on normal page turns.
     let fields = if !query.is_empty() {
         "json_extract(b.fields,'$.author'), json_extract(b.fields,'$.series'), json_extract(b.fields,'$.tags')"
-    } else if order == "author" {
+    } else if order == "author" || !filter.author.is_empty() {
         "json_extract(b.fields,'$.author'), NULL,NULL"
     } else {
         "NULL,NULL,NULL"
@@ -57,31 +139,42 @@ fn scan(
         _ => ("0", false),
     };
     let preview = groups.iter().any(|s| s.preview.is_some());
-    let (started, last, joins) = if history {
+    let status = !filter.status.is_empty();
+    let (page, last, joins) = if history {
         (
-            "p.page IS NOT NULL",
+            "p.page",
             "max(coalesce(p.updated_at,0),coalesce(v.opened_at,0))",
             "LEFT JOIN progress p ON p.book=b.id AND p.user_id=?1
          LEFT JOIN book_last_opened v ON v.book=b.id AND v.user_id=?1",
         )
-    } else if preview {
+    } else if preview || status {
         (
-            "p.page IS NOT NULL",
+            "p.page",
             "0",
             "LEFT JOIN progress p ON p.book=b.id AND p.user_id=?1",
         )
     } else {
-        ("0", "0", "")
+        ("NULL", "0", "")
     };
-    let shelved = if preview {
+    let shelved = if preview || !filter.member.is_empty() || status {
         "EXISTS(SELECT 1 FROM shelf WHERE user_id=?1 AND book=b.id)"
     } else {
         "0"
     };
+    let (mark, fraction, marks) = if status {
+        (
+            "m.mark",
+            progress_fraction!(),
+            "LEFT JOIN shelf_marks m ON m.book=b.id AND m.user_id=?1
+                LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page",
+        )
+    } else {
+        ("NULL", "NULL", "")
+    };
     let mut q = db.prepare(&format!(
         "{CATALOG}
-        SELECT b.id,b.title,b.format,{arrival},{started},{shelved},{last},{fields}
-        FROM catalog b {joins}
+        SELECT b.id,b.title,b.format,{arrival},{page},{shelved},{last},{fields},{mark},{fraction}
+        FROM catalog b {joins} {marks}
         WHERE {ACCESS} ORDER BY b.title,b.id"
     ))?;
     let rows = q.query_map([uid], |r| {
@@ -105,36 +198,29 @@ fn scan(
                     .any(|s| contains(s)),
                 None => false,
             };
+        let page: Option<i64> = r.get(4)?;
+        let shelved = r.get(5)?;
+        let eligible = filter.accepts(
+            &author,
+            shelved,
+            page,
+            r.get::<_, Option<String>>(10)?.as_deref(),
+            r.get(11)?,
+        );
         Ok(Entry {
             id: r.get(0)?,
             title,
             author,
             kind,
             added: r.get(3)?,
-            started: r.get(4)?,
-            shelved: r.get(5)?,
+            started: page.is_some(),
+            shelved,
+            eligible,
             last: r.get(6)?,
             matches,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-fn reading_ids(db: &Connection, uid: i64) -> Result<HashSet<String>> {
-    // Reuse the gallery's exact progress rules, including the automatic 99%
-    // threshold and manual marks. An off-shelf checkpoint is still readable.
-    let mut q = db.prepare(&format!(
-        "{CATALOG} {BOOKS} WHERE (p.page IS NOT NULL OR m.mark='reading') AND {ACCESS}"
-    ))?;
-    let mut rows = q.query([uid])?;
-    let mut ids = HashSet::new();
-    while let Some(row) = rows.next()? {
-        let s = state(row)?;
-        if s.mark.as_deref() != Some("finished") && s.effective.as_deref() != Some("finished") {
-            ids.insert(row.get(0)?);
-        }
-    }
-    Ok(ids)
 }
 
 fn fold(s: &str) -> String {
@@ -199,16 +285,14 @@ struct Catalog<'a> {
     entries: &'a [Entry],
     groups: &'a [Series],
     index: HashMap<&'a str, usize>,
-    reading: Option<HashSet<String>>,
     search: Search,
 }
 impl<'a> Catalog<'a> {
-    fn works(&self, kind: &str, reading: bool, search: bool) -> Vec<Work<'a>> {
+    fn works(&self, kind: &str, filtered: bool, search: bool) -> Vec<Work<'a>> {
         let mut result = Vec::new();
         let mut grouped = HashSet::new();
         let mut previews = HashSet::new();
-        let eligible =
-            |e: &Entry| !reading || self.reading.as_ref().is_none_or(|set| set.contains(&e.id));
+        let eligible = |e: &Entry| !filtered || e.eligible;
         for (g, group) in self.groups.iter().enumerate() {
             if let Some(id) = &group.preview {
                 previews.insert(id.as_str());
@@ -302,7 +386,19 @@ pub(super) fn select(
 ) -> Result<Option<Value>> {
     let order = options.order.as_deref().unwrap_or("title");
     let kind = options.kind.as_deref().unwrap_or_default();
-    let reading = options.reading == Some(1);
+    let inspect = options.inspect == Some(1);
+    let filter = Filter {
+        member: options.member.as_deref().unwrap_or_default(),
+        author: options.author.as_deref().unwrap_or_default(),
+        status: options
+            .status
+            .as_deref()
+            .unwrap_or(if options.reading == Some(1) {
+                "reading"
+            } else {
+                ""
+            }),
+    };
     let query = options
         .query
         .as_deref()
@@ -313,12 +409,24 @@ pub(super) fn select(
         || !matches!(kind, "" | "text" | "comic" | "pdf")
         || query.chars().count() > 512
         || options.reading.unwrap_or(0) > 1
+        || options.inspect.unwrap_or(0) > 1
+        || filter.author.chars().count() > 500
+        || !matches!(filter.member, "" | "on" | "off")
+        || !matches!(filter.status, "" | "reading" | "finished" | "want" | "new")
+        || (options.reading == Some(1) && filter.status != "reading")
     {
         return Err(Error::bad("请检查排序、筛选和关键词长度。"));
     }
-    let entries = scan(db, uid, order, &query, series)?;
+    let entries = scan(
+        db,
+        uid,
+        if inspect { "title" } else { order },
+        &query,
+        series,
+        &filter,
+    )?;
     // Small libraries can still filter and switch views without a round trip.
-    if entries.len() <= SIZE {
+    if !inspect && entries.len() <= SIZE {
         return Ok(None);
     }
     let index: HashMap<_, _> = entries
@@ -343,22 +451,20 @@ pub(super) fn select(
         groups: series,
         index,
         search: Search::new(&query),
-        reading: if reading {
-            Some(reading_ids(db, uid)?)
-        } else {
-            None
-        },
     };
-    let mut works = catalog.works(kind, reading, !query.is_empty());
+    let mut works = catalog.works(kind, true, !query.is_empty());
     let total = works.len();
-    let no_hits = total == 0 && !query.is_empty() && (reading || !kind.is_empty());
+    let no_hits = total == 0 && !query.is_empty() && (filter.active() || !kind.is_empty());
     let available = if no_hits {
         catalog.works("", false, true).len()
     } else {
         0
     };
+    if inspect {
+        return Ok(Some(json!({"total":total,"available":available})));
+    }
     let kept = if no_hits && available == 0 {
-        catalog.works(kind, reading, false).len()
+        catalog.works(kind, true, false).len()
     } else {
         0
     };
@@ -428,6 +534,6 @@ pub(super) fn select(
         selected.contains(&(i - 1))
     });
     Ok(Some(
-        json!({"total":total,"page":page,"pageSize":SIZE,"rows":rows,"available":available,"kept":kept}),
+        json!({"filters":true,"total":total,"page":page,"pageSize":SIZE,"rows":rows,"available":available,"kept":kept}),
     ))
 }
