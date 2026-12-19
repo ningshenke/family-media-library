@@ -100,6 +100,8 @@
     <script src="/home.js" defer></script>
     <script src="/room.js" defer></script>
     <script src="/app.js" defer></script>
+    <script src="/file-organizer.js" defer></script>
+    <link rel="stylesheet" href="/file-organizer.css" />
     <link rel="stylesheet" href="/text-tools.css" />
     <link rel="stylesheet" href="/appearance.css" />
   </head>
@@ -124,6 +126,7 @@
           <button data-view="music" data-icon="music">音乐</button>
           <button id="moreViews" aria-haspopup="dialog" aria-expanded="false" aria-controls="memberHub" data-icon="person">我的</button>
           <div id="extraViews">
+            <button id="openOrganizer" data-icon="folder" aria-haspopup="dialog" aria-controls="organizer">我的文件</button>
             <button data-view="audioBooks" data-icon="headset">有声书</button>
             <button data-view="sources" data-icon="globe">外部书库</button>
             <button data-view="statistics" data-icon="chart">时长统计</button>
@@ -208,6 +211,46 @@
         </div>
       </details>
       </div>
+      <dialog id="organizer" aria-labelledby="orgTitle">
+        <header>
+          <div><h2 id="orgTitle">我的文件</h2><small>仅自己可见 · 整理不会移动原件</small></div>
+          <button id="orgRefresh" class="quiet">刷新</button>
+          <button id="orgClose" data-icon="close" aria-label="关闭我的文件" class="quiet" autofocus></button>
+        </header>
+        <nav aria-label="文件分组" id="orgTabs">
+          <button data-space="all">全部文件</button>
+          <button data-space="tag">标签</button>
+          <button data-space="folder">虚拟文件夹</button>
+          <button data-space="hidden">隐藏区</button>
+        </nav>
+        <div id="orgGroup"></div>
+        <div id="orgTools">
+          <label data-icon="search"><input type="search" id="orgQuery" placeholder="搜索文件、标签或文件夹" aria-label="搜索我的文件"></label>
+          <select id="orgKind" aria-label="文件类型">
+            <option value="">全部类型</option><option value="books">书籍</option>
+            <option value="comics">漫画</option><option value="videos">影视</option>
+            <option value="music">音乐</option><option value="audiobooks">有声书</option>
+          </select>
+          <div role="group" aria-label="显示方式" id="orgViews">
+            <button data-layout="grid" data-icon="grid" aria-label="封面网格" title="封面网格"></button>
+            <button data-layout="list" data-icon="list" aria-label="列表" title="列表"></button>
+            <button data-layout="details" data-icon="details" aria-label="详细信息" title="详细信息"></button>
+          </div>
+        </div>
+        <div id="orgStrip"><span id="orgCount"></span><button id="orgSelect" class="quiet">选中本页</button></div>
+        <div id="orgScroll"><div id="orgItems"></div><div id="orgPages"></div></div>
+        <div id="orgMessage" role="status"></div>
+        <footer id="orgBatch" hidden></footer>
+      </dialog>
+      <dialog id="orgEdit" aria-labelledby="orgEditTitle">
+        <form id="orgForm">
+          <h2 id="orgEditTitle"></h2>
+          <div id="orgFields"></div>
+          <p id="orgError" role="alert"></p>
+          <div><button type="button" id="orgCancel">取消</button>
+          <button class="primary" id="orgSave">保存</button></div>
+        </form>
+      </dialog>
       <dialog id="queueMenu" aria-labelledby="queueHeading"></dialog>
       <dialog id="songDialog"><h2 id="addSongName"></h2>
         <label>已有歌单<select id="addSongList"></select></label><label>或新建歌单<input id="newSongList" maxlength="80"></label>

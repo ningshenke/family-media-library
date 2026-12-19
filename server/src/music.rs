@@ -159,7 +159,11 @@ pub async fn list(
         return Err(Error::bad("搜索词过长"));
     }
     store
-        .work(move |db| album_page(db, user(db, &key)?.id, search, configured))
+        .work(move |db| {
+            let uid = user(db, &key)?.id;
+            crate::file_organizer::browse(db, uid)?;
+            album_page(db, uid, search, configured)
+        })
         .await
 }
 
@@ -229,6 +233,7 @@ pub async fn album(
     store
         .work(move |db| {
             let uid = user(db, &key)?.id;
+            crate::file_organizer::browse(db, uid)?;
             let exists: bool = db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM music_albums WHERE book=?)",
                 [&id],

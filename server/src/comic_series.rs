@@ -90,6 +90,7 @@ pub async fn list(
     store
         .work(move |db| {
             let uid = user(db, &key)?.id;
+            crate::file_organizer::browse(db, uid)?;
             let offline = (options.offline == Some(1)).then_some(books.as_path());
             let gallery = options.gallery == Some(1);
             let mut items = groups(db, offline, gallery)?;
@@ -114,6 +115,17 @@ pub async fn list(
 
 pub(crate) mod jacket;
 pub(crate) mod search;
+
+pub(crate) fn issue_titles(db: &rusqlite::Connection) -> Result<BTreeMap<String, String>> {
+    let mut titles = BTreeMap::new();
+    for series in groups(db, None, false)? {
+        let title = series.folder.rsplit('/').next().unwrap_or_default();
+        for ch in series.chapters {
+            titles.insert(ch.book, title.to_owned());
+        }
+    }
+    Ok(titles)
+}
 
 fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> Result<Vec<Series>> {
     let root = offline.and_then(|books| books.canonicalize().ok());

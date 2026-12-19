@@ -46,6 +46,7 @@ pub async fn list(
     let configured = store.audiobooks.is_some();
     store.work(move|db|{
         let uid=user(db,&key)?.id;
+        crate::file_organizer::browse(db, uid)?;
         let mut q=db.prepare("SELECT b.id,b.title,(SELECT count(*) FROM audio_chapters c WHERE c.book=b.id AND c.available=1) AS chapters,
               c.title,p.position_ms,p.updated_at,c.id,c.available,p.duration_ms,
               (SELECT n.title FROM audio_chapters n WHERE n.book=b.id AND n.available
@@ -110,6 +111,7 @@ pub async fn resume(
     store
         .work(move |db| {
             let uid = user(db, &key)?.id;
+            crate::file_organizer::browse(db, uid)?;
             let available: bool = db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM audio_chapters WHERE book=? AND available=1)",
                 [&book],
@@ -133,6 +135,7 @@ pub async fn chapters(
     store
         .work(move |db| {
             let uid = user(db, &key)?.id;
+            crate::file_organizer::browse(db, uid)?;
             let mut query = db.prepare(
                 "SELECT id,title FROM audio_chapters
              WHERE book=? AND available AND NOT is_music ORDER BY ordinal,id",

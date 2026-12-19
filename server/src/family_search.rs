@@ -237,6 +237,7 @@ pub async fn search(
         .work(move |db| {
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
+            crate::file_organizer::browse(&tx, uid)?;
             let mut kinds = vec![Kind::Books, Kind::Videos, Kind::Music, Kind::Audiobooks];
             if query.with_comics {
                 kinds.insert(1, Kind::Comics);

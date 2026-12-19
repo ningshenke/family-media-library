@@ -182,9 +182,15 @@ pub async fn catalog(State(store): State<Store>, h: HeaderMap) -> Result<Json<Va
     let key = session(&h)?;
     store.work(move|db|{
         let uid=user(db,&key)?.id;defaults(db,uid)?;
-        let mut q=db.prepare("SELECT id,name,json_array_length(tracks),revision FROM music_lists WHERE owner=? ORDER BY CASE id WHEN 'queue' THEN 0 WHEN 'favorites' THEN 1 ELSE 2 END,name,id")?;
+        crate::file_organizer::browse(db,uid)?;
+        let mut q=db.prepare("SELECT id,name,
+            (SELECT count(*) FROM json_each(l.tracks) t JOIN audio_chapters c ON c.id=t.value),
+            revision FROM music_lists l WHERE owner=? ORDER BY CASE id WHEN 'queue' THEN 0 WHEN 'favorites' THEN 1 ELSE 2 END,name,id")?;
         let lists=q.query_map([uid],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"count":r.get::<_,i64>(2)?,"revision":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Json(json!({"lists":lists,"favorites":get(db,uid,"favorites")?.tracks})))
+        let favorites = db.prepare("SELECT c.id FROM music_lists l, json_each(l.tracks) t
+            JOIN audio_chapters c ON c.id=t.value WHERE l.owner=? AND l.id='favorites' ORDER BY t.key")?
+            .query_map([uid],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Json(json!({"lists":lists,"favorites":favorites})))
     }).await
 }
 pub async fn detail(
@@ -197,6 +203,7 @@ pub async fn detail(
         .work(move |db| {
             let uid = user(db, &key)?.id;
             defaults(db, uid)?;
+            crate::file_organizer::browse(db, uid)?;
             Ok(Json(get(db, uid, &id)?.detail(db)?))
         })
         .await
@@ -311,6 +318,8 @@ pub async fn edit(
                 _ => return Err(Error::bad("此歌单不支持该操作")),
             }
             list.store(&tx, uid)?;
+            // Filter the response after persisting the complete playlist.
+            crate::file_organizer::browse(&tx, uid)?;
             let state = list.detail(&tx)?;
             tx.commit()?;
             Ok(Json(state))

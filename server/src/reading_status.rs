@@ -119,6 +119,7 @@ pub async fn list(State(store): State<Store>, headers: HeaderMap) -> Result<Json
     store
         .work(move |db| {
             let uid = user(db, &key)?.id;
+            crate::file_organizer::browse(db, uid)?;
             let mut q = db.prepare(&format!(
                 "{CATALOG} {BOOKS}
             WHERE EXISTS (SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1)) ORDER BY b.title,b.id"

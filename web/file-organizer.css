@@ -1,0 +1,126 @@
+/* Personal catalog. Keep the actions reachable while scrolling large libraries. */
+#organizer, #orgEdit { box-sizing:border-box; overscroll-behavior:contain }
+#organizer {
+  --pad:clamp(16px,3vw,32px); width:min(1120px,95vw); max-width:100vw;
+  height:min(890px,93dvh); max-height:100dvh; padding:0; overflow:hidden;
+  box-shadow:0 26px 100px #061d2440; background:var(--paper);
+}
+#organizer[open] { display:flex; flex-direction:column }
+#organizer [hidden] { display:none !important }
+#organizer :is(button,select,input),#orgEdit :is(input,select,button) { min-height:38px }
+#organizer button { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:7px 11px }
+#organizer svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+#organizer :is(header,nav,footer),#orgTools,#orgGroup,#orgStrip,#orgPages {
+  flex:none; display:flex; gap:8px; align-items:center; padding:0 var(--pad)
+}
+#organizer :is(header,nav,footer) { background:var(--surface); margin:0 }
+#organizer header { padding-block:20px 12px }
+#organizer h2,#orgEdit h2 { font-size:21px; margin:0 0 3px; letter-spacing:.03em }
+#organizer header div { margin-right:auto }
+#organizer small,#orgStrip,#orgGroup,#orgEdit p { color:var(--muted); font-size:13px }
+#organizer nav { gap:24px; border-bottom:1px solid var(--line) }
+#orgTabs button { background:none; border:none; border-radius:0; padding:11px 1px; color:var(--muted); border-bottom:3px solid transparent }
+#orgTabs button[aria-pressed=true] { color:var(--accent); font-weight:700; border-color:currentColor }
+#orgTabs button:last-child { margin-left:auto }
+#orgGroup { padding-top:12px; flex-wrap:wrap; max-height:20dvh; overflow:auto }
+#orgGroup > span,#orgGroup .orgBack { margin-right:auto; text-align:left; font-weight:500 }
+#orgGroup .orgBack { font-size:16px; color:var(--accent); overflow-wrap:anywhere; max-width:100% }
+#orgTools { padding-top:16px }
+#orgTools label,#orgViews { display:flex; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; color:var(--muted) }
+#orgTools label { margin:0; flex:1; min-width:0; gap:7px; padding-inline:12px }
+#orgTools input { min-width:0; width:100%; border:0; padding:0; background:transparent }
+#orgTools select { height:40px; padding:0 10px }
+#orgViews button { border:0; background:transparent; color:var(--muted) }
+#orgViews button[aria-pressed=true] { background:var(--solid,var(--accent)); color:white }
+#orgStrip { justify-content:space-between; padding-block:3px }
+#orgStrip button, #orgBatch button.quiet { color:var(--accent) }
+#orgScroll { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; padding:2px var(--pad) 24px; scrollbar-gutter:stable }
+#orgItems { display:grid; line-height:1.45; grid-template-columns:minmax(0,1fr) }
+#orgItems.org-grid { grid-template-columns:repeat(auto-fill,minmax(146px,1fr)); gap:24px 18px; align-items:start }
+#orgItems.orgFolders { grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; padding-top:16px }
+#orgItems .orgFolder { display:grid; grid-template-columns:auto minmax(0,1fr) auto; padding:18px; text-align:left; gap:10px }
+#orgItems .orgFolder svg { color:var(--accent); width:26px; height:26px }
+#orgItems .orgFolder strong { overflow-wrap:anywhere }
+.orgCard { position:relative; border-radius:12px; min-width:0; --tone:#275e56 }
+.orgCard[data-kind=comics] { --tone:#854c42 }
+.orgCard[data-kind=music] { --tone:#764569 }
+.orgCard[data-kind=audiobooks] { --tone:#8c602a }
+.orgCard[data-kind=videos] { --tone:#365978 }
+#orgItems .orgOpen { min-width:0; width:100%; text-align:left; display:flex; flex-direction:column; padding:0; border:0; background:transparent; align-items:stretch; gap:10px }
+#orgItems .orgOpen:hover strong { color:var(--accent); text-decoration:underline }
+.orgArt {
+  display:flex; align-items:center; justify-content:center; position:relative; isolation:isolate;
+  background:linear-gradient(155deg,#ffffff1a,transparent 62%,#0003),var(--tone);
+  color:white; overflow:hidden; aspect-ratio:4/5; border-radius:10px; box-shadow:0 3px 7px #10282b18;
+}
+#orgItems .orgArt svg { width:34%; height:34%; opacity:.85; stroke-width:1.3 }
+.orgSpine { display:none }
+.org-grid .orgSpine {
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
+  color:#fffcf1; font:600 21px/1.55 var(--serif); letter-spacing:.08em;
+  padding-inline:20px; text-wrap:balance; overflow-wrap:anywhere
+}
+#orgItems.org-grid [data-kind=books] .orgArt {
+  background:linear-gradient(90deg,#0003,transparent 4%,#fff3 5%,transparent 6%),
+    radial-gradient(135% 65% at 100% 115%,transparent 75%,#fff3 76%,transparent 77% 81%,#fff2 82%,transparent 83% 87%,#fff2 88%,transparent 89%),
+    linear-gradient(145deg,#fff1,transparent 50%,#0002),var(--tone)
+}
+#orgItems.org-grid [data-kind=books] .orgArt svg { display:none }
+.orgArt img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
+#orgItems .orgArt small { position:absolute; bottom:7px; left:7px; color:white; background:#0b1e26ad; border-radius:5px; padding:2px 6px; font-size:12px; z-index:1 }
+.orgText { display:flex; flex-direction:column; gap:3px; min-width:0; overflow-wrap:anywhere }
+.orgText strong,.orgText small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.orgText strong { font-size:15px }
+#organizer .orgPick { margin:0; justify-content:center; position:absolute; display:grid; place-items:center; top:0; right:0; width:44px; height:44px; cursor:pointer }
+#orgItems input[type=checkbox] { margin:0; min-height:0; width:20px; height:20px; accent-color:var(--accent); cursor:pointer; box-shadow:0 1px 5px #15282b40 }
+.orgCard:has(input:checked) { background:var(--soft); outline:2px solid var(--accent); outline-offset:2px }
+.orgLabels { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
+#organizer .orgPill { display:inline-block; padding:4px 8px; border-radius:7px; background:var(--soft); border:0; font-size:12px; min-height:28px; color:var(--accent); max-width:100%; overflow-wrap:anywhere }
+#organizer .orgPill svg { vertical-align:middle; width:14px; height:14px; margin-right:4px }
+#organizer .orgReason { color:var(--ink); border:1px dashed var(--muted); background:transparent }
+#orgItems:not(.org-grid) .orgCard { --side:42px; padding:10px 42px 10px 9px; border-bottom:1px solid var(--line); border-radius:5px }
+#orgItems:not(.org-grid) .orgOpen { align-items:center; justify-content:flex-start; flex-direction:row }
+#orgItems:not(.org-grid) .orgArt { width:var(--side); flex:none; border-radius:5px }
+#orgItems:not(.org-grid) .orgArt small { display:none }
+#orgItems:not(.org-grid) .orgLabels { margin-left:calc(var(--side) + 10px) }
+#orgItems:not(.org-grid) .orgPick { top:50%; transform:translateY(-50%) }
+#orgItems.org-details { gap:10px }
+#orgItems.org-details .orgCard { --side:76px; border:1px solid var(--line); background:var(--surface); padding-block:14px }
+#orgItems.org-details .orgText > * { white-space:normal }
+#orgPages { justify-content:center; margin-top:20px }
+#organizer footer { border-top:1px solid var(--line); padding-block:10px; flex-wrap:wrap; box-shadow:0 -6px 20px #0c242408 }
+#orgBatch button:first-child { margin-right:auto }
+#orgMessage:not(:empty) { padding:8px var(--pad); color:var(--accent); font-size:14px }
+#orgEdit { width:min(400px,94vw); padding:24px }
+#orgFields { display:grid; gap:12px; margin:16px 0; overflow-wrap:anywhere }
+#orgFields p { margin:0 }
+#orgForm > div:last-child { display:flex; justify-content:flex-end; gap:8px }
+#orgError { color:var(--danger,#b44936) }
+.orgEmpty { grid-column:1/-1; padding:9vh 0; display:grid; justify-items:center; gap:10px; color:var(--muted); font-size:14px; text-align:center }
+#orgItems .orgEmpty svg { width:44px; height:44px; stroke-width:1.3 }
+.orgEmpty strong { color:var(--ink); font-size:17px }
+@media(max-width:900px) {
+  #navigation #openOrganizer { width:100%; margin-top:10px; color:var(--accent); background:var(--soft) }
+  #organizer { width:100%; height:100dvh; margin:0; border-radius:0; border:0; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom) }
+  #organizer nav { gap:16px }
+  #orgScroll { scrollbar-gutter:auto }
+}
+@media(max-width:560px) {
+  #organizer header { padding-block:12px 4px }
+  #organizer h2 { font-size:19px }
+  #orgItems.org-grid { grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:18px 14px }
+  #orgTools { display:grid; grid-template-columns:1fr auto; padding-top:10px }
+  #orgTools label { grid-column:1/-1 }
+  #orgViews button { width:46px }
+  #organizer nav { gap:0; justify-content:space-between }
+  #orgTabs button:last-child { margin:0 }
+  #orgGroup,#orgBatch { gap:4px }
+  #orgGroup button,#orgBatch button { padding-inline:7px; font-size:13px }
+  #orgGroup span { font-size:12px; flex:1; min-width:120px }
+}
+@media(max-height:500px) {
+  #organizer header { padding-block:3px }
+  #organizer header small { display:none }
+  #orgTools { padding-top:4px; display:flex }
+  #organizer #orgStrip { padding-block:0 }
+}

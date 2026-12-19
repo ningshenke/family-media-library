@@ -32,6 +32,7 @@ pub async fn resume(
         .work(move |db| {
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
+            crate::file_organizer::browse(&tx, uid)?;
             // The compact response is also used by installed clients and the music page.
             let videos = watch_history::resume(&tx, uid, if options.extended { 24 } else { 4 })?;
             let (revision, layout) = if options.extended && options.layout {
@@ -248,7 +249,8 @@ pub async fn arrivals(State(store): State<Store>, headers: HeaderMap) -> Result<
     store
         .work(move |db| {
             let tx = db.transaction()?;
-            user(&tx, &key)?;
+            let uid = user(&tx, &key)?.id;
+            crate::file_organizer::browse(&tx, uid)?;
             let films = latest_films(&tx)?;
             let albums = if music {
                 latest_audio(&tx, true)?

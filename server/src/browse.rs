@@ -92,6 +92,7 @@ pub async fn directory(
     }
     store.work(move |db| {
         let uid = user(db, &key)?.id;
+        crate::file_organizer::browse(db, uid)?;
         let (prefix, end) = bounds(&query.path);
         let mut statement = db.prepare(
             "WITH children AS (
@@ -155,6 +156,7 @@ pub async fn change_shelf(
     store.work(move |db| {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let uid = user(&tx, &key)?.id;
+        crate::file_organizer::browse(&tx, uid)?;
         tx.execute("CREATE TEMP TABLE shelf_selection(book TEXT PRIMARY KEY) WITHOUT ROWID", [])?;
         let mut failed = Vec::new();
         {

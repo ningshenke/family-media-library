@@ -25,6 +25,7 @@ const room = (() => {
     chart: "M4 4v16h17M9 15V9m5 6V4m5 11v-4",
     settings: "M12 2l3 1 1 3 3 0 2 4-2 2 2 3-2 3-3 0-1 3-3 1-3-1-1-3H5l-2-3 2-3-2-2 2-4h3l1-3ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
     grid: "M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 0h6v6h-6Z",
+    details: "M3 4h18v16H3ZM7 8h4v5H7Zm8 0h2m-2 4h2M7 16h10",
     search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
     sliders: "M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
     upload: "M12 16V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
@@ -150,12 +151,14 @@ const room = (() => {
     // Move the actual buttons. There is one active view, one permission
     // check and one handler per destination at every screen width.
     if(compact.matches){
+      if($("openOrganizer"))$("memberShortcuts").before($("openOrganizer"));
       $("memberShortcuts").append(entry("statistics"));
       $("memberServices").append(entry("sources"),$("manageTab"));
       $("memberAccount").append($("changeMyPassword"),$("logout"));
       accountButton.setAttribute("aria-haspopup","dialog");
       accountButton.setAttribute("aria-controls",hub.id);
     }else{
+      if($("openOrganizer"))$("extraViews").append($("openOrganizer"));
       $("extraViews").append(entry("sources"),entry("statistics"),$("manageTab"));
       $("profileActions").append($("changeMyPassword"),$("logout"));
       accountButton.removeAttribute("aria-haspopup");

@@ -39,6 +39,7 @@ pub async fn list(
         .work(move |db| {
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
+            crate::file_organizer::browse(&tx, uid)?;
             let include_works = page.works && page.before.is_none() && !page.unfinished;
             let Json(mut result) = history_page(&tx, uid, page, None)?;
             // Only the first page needs the independent, per-work resume list.

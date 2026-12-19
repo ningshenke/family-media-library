@@ -124,6 +124,7 @@ pub async fn list(
     let key = session(&headers)?;
     store.work(move |db| {
         let actor = user(db, &key)?;
+        crate::file_organizer::browse(db, actor.id)?;
         let mut query = db.prepare(
             "SELECT v.id,v.title,v.mime,v.size,EXISTS(SELECT 1 FROM video_files f WHERE f.video=v.id),
                     p.position_ms,p.duration_ms,p.revision,p.updated_at,v.year,v.genre,v.series_key,v.series,v.season,v.episode,v.file_title,v.folder,v.season_name,v.edition,v.sort_order,

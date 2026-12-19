@@ -294,6 +294,7 @@ impl Store {
             include_str!("reading_presets.sql"),
             include_str!("home_layout.sql"),
             include_str!("comic_jackets.sql"),
+            include_str!("file_organizer.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));

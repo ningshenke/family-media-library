@@ -41,7 +41,8 @@ pub async fn list(
     }
     store
         .work(move |db| {
-            user(db, &key)?;
+            let uid = user(db, &key)?.id;
+            crate::file_organizer::browse(db, uid)?;
             let mut q = db.prepare(&format!(
                 "{CREDITS}
             SELECT min(credit),count(*),count(DISTINCT book),min(id)
@@ -208,7 +209,8 @@ pub async fn songs(
     let key = session(&headers)?;
     let configured = store.music.is_some();
     store.work(move|db|{
-        user(db,&key)?;
+        let uid = user(db,&key)?.id;
+        crate::file_organizer::browse(db, uid)?;
         let (tracks,total)=filter.songs(db)?;
         let version=snapshot(&tracks)?;
         Ok(Json(json!({"configured":configured,"tracks":tracks,"total":total,"limit":LIMIT,"snapshot":version})))
@@ -247,7 +249,8 @@ pub async fn detail(
     let key = session(&headers)?;
     store.work(move |db| {
         let tx=db.transaction()?;
-        user(&tx,&key)?;
+        let uid = user(&tx,&key)?.id;
+        crate::file_organizer::browse(&tx, uid)?;
         let (songs,total)=filter.songs(&tx)?;
         let mut q=tx.prepare(&format!("{CREDITS}
             SELECT c.book,c.original,count(*),m.artist FROM credits c JOIN music_albums m ON m.book=c.book

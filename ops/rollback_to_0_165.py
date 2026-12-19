@@ -12,8 +12,8 @@ def rollback(source, destination):
     copy = destination / "reader.sqlite3"
     if version == 63:
         return copy
-    if version not in (64, 65, 66, 67):
-        raise ValueError("Expected database schema 63 through 67")
+    if version not in (64, 65, 66, 67, 68):
+        raise ValueError("Expected database schema 63 through 68")
     # The clock tables do not change the shape or units of progress.
     # Keep their triggers in the copy so saves made on 0.165 are dated too.
     with closing(sqlite3.connect(copy)) as db:

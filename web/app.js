@@ -82,6 +82,8 @@ async function resetSession() {
   readingAssist.reset();mediaClasses.reset();
   statistics.close();
   familySearch.reset();
+  $("orgEdit")?.close();
+  $("organizer")?.close();
   passwords.close();
   readingPresets.disconnect();
   cinema.setViewer(null);
