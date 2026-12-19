@@ -308,6 +308,7 @@ function trackEdition(view) {
     if (img) {
       $("zoomImage").src = img.currentSrc;
       $("zoomImage").alt = img.alt || "书内插图";
+      setEditionImageWidth(false);
       $("editionZoom").showModal();
       return;
     }
@@ -522,6 +523,12 @@ async function editionBack() {
   await displayEdition(view,view.history.pop());
 }
 
+function setEditionImageWidth(wide){
+  $("editionZoom").classList.toggle("zoomWide",wide);
+  $("zoomWidth").textContent=wide?"适合屏幕":"按宽查看";
+  $("zoomViewport").scrollTop=0;
+}
+
 function initEdition(open = openEdition) {
   $("editionDialogs").innerHTML = `
     <dialog id="editionDialog" aria-label="出版排版">
@@ -541,7 +548,10 @@ function initEdition(open = openEdition) {
     <p>选区原文</p><blockquote id="editionOriginal"></blockquote>
     <label>替换文字（留空隐藏）<textarea id="editionReplacement" rows="3"></textarea></label>
     <p role="alert" id="editionEditError"></p><button id="editionSave">保存修改</button><button id="editionCancel">取消</button></dialog>
-    <dialog id="editionZoom" aria-label="插图"><button id="zoomClose">关闭插图</button><img id="zoomImage" alt=""></dialog>
+    <dialog id="editionZoom" aria-label="插图">
+      <div class="editionBar"><button id="zoomClose">关闭插图</button><button id="zoomWidth">按宽查看</button></div>
+      <div id="zoomViewport" tabindex="0" role="region" aria-label="插图内容"><img id="zoomImage" alt=""></div>
+    </dialog>
   `;
   readingGestures.editionControls();
   restoreReadingTheme("reader.edition.theme",()=>{if(editionView?.doc) editionTheme(editionView);});
@@ -623,6 +633,7 @@ function initEdition(open = openEdition) {
     await flushEdition(view); await displayEdition(view,{path:section.path,index:view.sections.indexOf(section)});
   });
   $("editionReturn").onclick=()=>action(editionBack);
+  $("zoomWidth").onclick=()=>setEditionImageWidth(!$("editionZoom").classList.contains("zoomWide"));
   $("zoomClose").onclick=()=>$("editionZoom").close();
   $("editionZoom").onclose=()=>$("zoomImage").removeAttribute("src");
 }

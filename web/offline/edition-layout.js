@@ -296,8 +296,7 @@ function editionPager(view) {
   const {doc,frame,textMap}=view;
   const win=doc.defaultView, root=doc.documentElement;
   const scroller=doc.scrollingElement || root;
-  const padding=root.style.getPropertyValue("padding-block-end");
-  const priority=root.style.getPropertyPriority("padding-block-end");
+  let paddingSide,padding,priority;
   let rows=[], vertical, rtl, extent, width, height, originalPadding;
   let anchor=null, settled=null, past=[], pending=0;
   const position=()=>vertical ? (rtl ? -win.scrollX : win.scrollX) : win.scrollY;
@@ -313,24 +312,101 @@ function editionPager(view) {
     }
     return l;
   };
+  // Only constrain art larger than this screen. Measure the original layout
+  // again after rotation, so small icons and an author's relative sizes survive.
+  let fitted=[],spaced=[];
+  function fitArt(){
+    const images=Array.from(doc.querySelectorAll("img,svg"));
+    const line=parseFloat(win.getComputedStyle(doc.body).lineHeight) || 28;
+    const room=Math.max(.72*extent,extent-2*line-24);
+    const maxWidth=vertical ? room : width;
+    const maxHeight=vertical ? height : room;
+    for(const image of images){
+      const rect=image.getBoundingClientRect();
+      if(!rect.width || !rect.height || rect.width<=maxWidth && rect.height<=maxHeight)continue;
+      const scale=Math.min(maxWidth/rect.width,maxHeight/rect.height);
+      const parent=image.parentElement;
+      const standalone=parent?.matches("p,figure,div") && parent.childElementCount===1 &&
+        !parent.textContent.trim() && win.getComputedStyle(image).float==="none";
+      fitted.push({image,standalone,style:image.style.cssText,width:rect.width*scale,height:rect.height*scale});
+    }
+    for(const item of fitted){
+      const style=item.image.style;
+      style.setProperty("width",item.width+"px","important");
+      style.setProperty("height",item.height+"px","important");
+      style.setProperty("min-width","0","important");
+      style.setProperty("min-height","0","important");
+      if(item.standalone){
+        style.setProperty("display","block","important");
+        style.setProperty("margin-inline","auto","important");
+      }
+    }
+    return images;
+  }
+  function measureLines(){
+    const range=doc.createRange(), cramped=new Map();
+    function scan(check){
+      const lines=[];
+      for(const run of textMap.visible){
+        range.selectNodeContents(run.node);
+        let last,block;
+        for(const rect of range.getClientRects()){
+          if(!rect.width || !rect.height)continue;
+          lines.push({start:low(rect),end:high(rect),node:run.node});
+          if(!check)continue;
+          // Several fonts in one line can generate multiple rectangles.
+          // Only adjust a wrapped run if successive lines overlap.
+          if(last){
+            const advance=low(rect)-low(last), ink=high(last)-low(last);
+            if(advance>ink*.45 && advance<ink+1){
+              if(!block){
+                block=run.node.parentElement;
+                while(block!==doc.body && ["inline","contents"].includes(win.getComputedStyle(block).display))
+                  block=block.parentElement;
+              }
+              cramped.set(block,Math.max(ink,high(rect)-low(rect),cramped.get(block)||0));
+            }
+          }
+          last=rect;
+        }
+      }
+      return lines;
+    }
+    const lines=scan(true);
+    for(const [block,ink] of cramped){
+      const css=win.getComputedStyle(block),size=parseFloat(css.fontSize);
+      if(size>0 && ink+4>(parseFloat(css.lineHeight)||0))
+        spaced.push({block,style:block.style.cssText,ratio:(ink+4)/size});
+    }
+    for(const {block,ratio} of spaced)block.style.setProperty("line-height",String(ratio),"important");
+    return spaced.length?scan(false):lines;
+  }
   function measure(){
-    root.style.setProperty("padding-block-end",padding,priority);
+    for(const {block,style} of spaced)block.style.cssText=style;
+    for(const {image,style} of fitted)image.style.cssText=style;
+    fitted=[];spaced=[];
+    if(paddingSide)root.style.setProperty(paddingSide,padding,priority);
     const writing=win.getComputedStyle(doc.body).writingMode;
     vertical=writing.startsWith("vertical");
     rtl=writing==="vertical-rl";
     width=win.innerWidth;height=win.innerHeight;
     extent=vertical ? width : height;
-    originalPadding=parseFloat(win.getComputedStyle(root).paddingBlockEnd)||0;
-    const pos=position(), fragments=[], range=doc.createRange();
-    function add(rect,node){
-      if(!rect.width || !rect.height)return;
-      fragments.push({start:low(rect)+pos,end:high(rect)+pos,node});
+    // The body can set vertical writing without the root adopting it.
+    // Padding the root's logical block end then shortens the columns instead.
+    paddingSide=vertical ? (rtl ? "padding-left" : "padding-right") : "padding-bottom";
+    padding=root.style.getPropertyValue(paddingSide);
+    priority=root.style.getPropertyPriority(paddingSide);
+    originalPadding=parseFloat(win.getComputedStyle(root).getPropertyValue(paddingSide))||0;
+    const images=fitArt();
+    const fragments=measureLines(),pos=position();
+    for(const image of images){
+      const rect=image.getBoundingClientRect();
+      if(rect.width && rect.height)fragments.push({start:low(rect),end:high(rect),node:null});
     }
-    for(const run of textMap.visible){
-      range.selectNodeContents(run.node);
-      for(const rect of range.getClientRects())add(rect,run.node);
+    for(const part of fragments){
+      part.start+=pos;
+      part.end+=pos;
     }
-    for(const image of doc.querySelectorAll("img,svg"))add(image.getBoundingClientRect(),null);
     fragments.sort((a,b)=>a.start-b.start);
     rows=[];
     for(const part of fragments){
@@ -389,8 +465,8 @@ function editionPager(view) {
     // A short final screen needs enough scroll range to put its first
     // unread line at the top without repeating the preceding paragraphs.
     if(target>limit()){
-      const extra=(parseFloat(win.getComputedStyle(root).paddingBlockEnd)||0)-originalPadding;
-      root.style.setProperty("padding-block-end",originalPadding+extra+target-limit()+1+"px","important");
+      const extra=(parseFloat(win.getComputedStyle(root).getPropertyValue(paddingSide))||0)-originalPadding;
+      root.style.setProperty(paddingSide,originalPadding+extra+target-limit()+1+"px","important");
     }
     win.scrollTo({left:vertical?(rtl?-target:target):0,top:vertical?0:target,behavior:"instant"});
     settled=position();
@@ -404,7 +480,11 @@ function editionPager(view) {
     if(!rect)return false;
     const i=indexAt(low(rect)+position());
     if(i>=rows.length)return false;
-    land(start(i),at);
+    // A standalone illustration has no character of its own. When the
+    // saved line follows it, keep both on screen if they still fit together.
+    let first=i;
+    while(first>0 && !rows[first-1].node && rows[i].end-start(first-1)<=extent)first--;
+    land(start(first),at);
     return true;
   }
   function endingAt(i){
