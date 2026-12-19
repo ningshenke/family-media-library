@@ -392,6 +392,105 @@
     if(books)return picked?"连读所选":"按组连读";
     if(media)return picked?"播放所选":"按组播放";
   }
+  // Keep this in the same dialog: native Back and Escape return to the
+  // confirmation step, including the original scope and starting number.
+  let leavePicker=null;
+  function chooseStart(scope,kind,at,pageSize,trigger,valid,pick){
+    if(leavePicker || !valid())return;
+    const form=$("orgForm"),panel=element("section","","orgPicker");
+    const header=element("div","","orgPickHead");
+    const heading=element("h2",kind==="spoken"?"选择起始章节":kind==="videos"?"选择起始影片":"选择起始读物");
+    heading.id="orgPickTitle";
+    const back=control("返回",()=>close());
+    header.append(heading,back);
+    const input=element("input");
+    input.type="search";input.autocomplete="off";input.maxLength=120;
+    input.placeholder=kind==="spoken"?"搜索书名或章名":kind==="videos"?"搜索片名或剧集":"搜索书名、系列或作者";
+    input.setAttribute("aria-label",input.placeholder);
+    const status=element("p");
+    status.setAttribute("role","status");
+    const recent=element("div","","orgRecent"),list=element("div","","orgPickRows");
+    const pager=element("div","","orgPickPages"),range=element("span");
+    const prev=control("上一页",()=>load(page-1)),next=control("下一页",()=>load(page+1));
+    pager.append(prev,range,next);
+    panel.append(header,input,status,recent,list,pager);
+    let page=0,delay,request,result;
+    function close(row){
+      if(leavePicker!==close)return;
+      leavePicker=null;
+      clearTimeout(delay);request?.abort();
+      editor.setAttribute("aria-labelledby","orgEditTitle");
+      panel.remove();
+      form.hidden=false;
+      if(row && valid() && editor.open)pick(row);
+      if(editor.open)trigger.focus();
+    }
+    function choice(row,last=false){
+      const btn=control("",()=>close(row),"quiet orgPickItem");
+      const num=element("span",String(row.index+1),"orgPickNumber");
+      const text=element("span");
+      text.append(element("strong",row.title));
+      const position=row.position==null?"":kind==="books"?"有阅读记录":clockTime(row.position);
+      const info=[last?"最近进度":"",row.detail,position].filter(Boolean).join(" · ");
+      if(info)text.append(element("small",info));
+      btn.append(num,text);
+      if(!last && row.index===at){
+        btn.setAttribute("aria-current","true");
+        btn.append(element("span","起点"));
+      }
+      return btn;
+    }
+    function load(target,wait=0){
+      clearTimeout(delay);request?.abort();
+      const run=request=new AbortController();
+      page=target;result=null;
+      const q=input.value.trim();
+      list.replaceChildren();recent.replaceChildren();pager.hidden=true;
+      status.textContent="正在查找…";
+      const current=()=>valid() && editor.open && panel.isConnected && !run.signal.aborted;
+      delay=setTimeout(async()=>{
+        if(!current())return;
+        try{
+          const data=await api("/me/organizer/starts","POST",{scope,kind,q,page:target},run.signal);
+          if(!current())return;
+          result=data;
+          const offset=page*data.pageSize;
+          status.textContent=!data.total?"没有匹配项，请换个关键词。":
+            (q?"找到 "+data.total+" 项":"共 "+data.total+" 项")+" · 序号按原列表计算";
+          if(data.recent)recent.append(choice(data.recent,true));
+          list.replaceChildren(...data.rows.map(row=>choice(row)));
+          list.scrollTop=0;
+          pager.hidden=data.total<=data.pageSize;
+          prev.disabled=!page;
+          next.disabled=offset+data.rows.length>=data.total;
+          range.textContent=(page+1)+" / "+Math.ceil(data.total/data.pageSize);
+          if(!q)list.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
+          if(!panel.contains(document.activeElement))back.focus();
+        }catch(error){
+          if(current())status.textContent=error.message;
+        }
+      },wait);
+    }
+    input.oninput=e=>{
+      if(!e.isComposing)load(0,200);
+      else{clearTimeout(delay);request?.abort();result=null;list.replaceChildren();recent.replaceChildren();pager.hidden=true;}
+    };
+    input.oncompositionend=()=>load(0,200);
+    input.onkeydown=e=>{
+      if(e.key==="Enter" && !e.isComposing && e.keyCode!==229){
+        e.preventDefault();
+        if(result?.total===1)close(result.rows[0]);
+        else list.querySelector("button")?.focus();
+      }
+    };
+    leavePicker=close;
+    form.hidden=true;
+    editor.append(panel);
+    editor.setAttribute("aria-labelledby",heading.id);
+    back.focus();
+    load(Number.isInteger(at) && at>0?Math.floor(at/pageSize):0);
+  }
+
   function playback(){
     const turn=generation, account=token, picked=countSelected();
     const scope={
@@ -428,46 +527,87 @@
         start.type="number";start.inputMode="numeric";start.min=1;
         const line=element("label","从第几项开始","orgStart");
         line.append(start);
-        fields.append(type,line,first,hint);
-        const explain=()=>{
-          const at=start.valueAsNumber;
-          const spoken=type.value==="spoken";
-          const item=(spoken?plan.listenWindow:plan.reading)?.find(row=>row.index===at-1);
-          const title=item && (spoken?item.album+" · "+item.title:item.title);
-          first.textContent=title?"从《"+title+"》开始":start.validity.valid?"从第 "+at+" 项开始":"请输入 1 到 "+start.max+" 的整数";
-          $("orgSave").disabled=!start.validity.valid || (spoken && plan.spoken>plan.spokenLimit);
-        };
-        start.oninput=explain;
-        type.onchange=()=>{
-          const books=type.value==="books",spoken=type.value==="spoken";
-          line.hidden=start.disabled=!(books || spoken);
-          start.required=books || spoken;
-          $("orgSave").textContent=spoken?"开始连听":books?"开始连读":"开始播放";
-          if(books || spoken){
-            start.max=spoken?plan.spoken:plan.books;
-            start.value=1;
-            explain();
-            hint.textContent=books?"每项接着上次的位置打开。读到末尾再翻一屏，或点列表切换。":
-              plan.spoken>plan.spokenLimit?"一次最多连听 "+plan.spokenLimit+" 章，请缩小范围。":
-                "按当前顺序跨作品连听，分别保存每本书的进度。音乐队列保持不变。";
+        const trigger=control("查找起点",()=>{
+          chooseStart(scope,type.value,start.validity.valid?start.valueAsNumber-1:0,plan.startPageSize,trigger,valid,row=>{
+            start.value=row.index+1;
+            explain(row);
+          });
+        },"quiet orgFindStart","search");
+        const summary=element("div","","orgStartSummary");
+        first.setAttribute("role","status");
+        summary.append(first,trigger);
+        fields.append(type,line,summary,hint);
+        let timer,request;
+        const cancel=()=>{clearTimeout(timer);request?.abort();};
+        editor.addEventListener("close",cancel,{once:true});
+        function explain(selected){
+          cancel();
+          const at=start.valueAsNumber-1,kind=type.value;
+          const spoken=kind==="spoken",over=spoken && plan.spoken>plan.spokenLimit;
+          const save=$("orgSave");
+          save.disabled=true;
+          $("orgError").textContent="";
+          if(!start.validity.valid){
+            first.textContent="请输入 1 到 "+start.max+" 的整数";
             return;
           }
-          const music=type.value==="music",tooMany=music && plan.music>plan.musicLimit;
-          first.textContent="从《"+(music?plan.firstSong:plan.nearby[0].title)+"》开始";
+          const find=p=>(spoken?p.listenWindow:kind==="books"?p.reading:p.nearby)?.find(r=>r.index===at);
+          const showTitle=item=>{
+            const name=spoken?[item.album || item.detail,item.title].filter(Boolean).join(" · "):item.title;
+            first.textContent="从《"+name+"》开始";
+            save.disabled=over;
+          };
+          const local=selected || find(plan);
+          if(local)return showTitle(local);
+          first.textContent="正在核对第 "+(at+1)+" 项…";
+          const run=request=new AbortController();
+          const current=()=>!run.signal.aborted && editor.open && fields.contains(start) && valid();
+          timer=setTimeout(async()=>{
+            if(!current())return;
+            try{
+              const item=find(await preview(scope,at,run.signal));
+              if(!current())return;
+              if(!item)throw Error("找不到这一项，请重新选择。");
+              showTitle(item);
+            }catch(error){
+              if(current()){first.textContent="";$("orgError").textContent=error.message;}
+            }
+          },180);
+        }
+        start.oninput=()=>explain();
+        type.onchange=()=>{
+          cancel();
+          const books=type.value==="books",spoken=type.value==="spoken",music=type.value==="music";
+          line.hidden=start.disabled=music;
+          start.required=!music;
+          trigger.hidden=music || plan[type.value]<2;
+          $("orgError").textContent="";
+          $("orgSave").textContent=spoken?"开始连听":books?"开始连读":"开始播放";
+          if(!music){
+            start.max=plan[type.value];
+            start.value=1;
+            explain();
+            if(books)hint.textContent="每项接着上次的位置打开。读到末尾再翻一屏，或点列表切换。";
+            else if(spoken)hint.textContent=plan.spoken>plan.spokenLimit?"一次最多连听 "+plan.spokenLimit+" 章，请缩小范围。":
+                "按当前顺序跨作品连听，分别保存每本书的进度。音乐队列保持不变。";
+            else hint.textContent="按列表顺序连播影片，保留每部的观看位置。可在播放器中切换影片或关闭连播。";
+            return;
+          }
+          const tooMany=plan.music>plan.musicLimit;
+          first.textContent="从《"+plan.firstSong+"》开始";
           hint.textContent=tooMany?"音乐队列最多 "+plan.musicLimit+" 首，请缩小范围。":
-            music?"将替换当前播放队列，按顺序播放选中的歌曲。歌单和收藏保持不变。":
-              "按列表顺序连播影片，保留每部的观看位置。可在播放器中切换影片或关闭连播。";
+            "将替换当前播放队列，按顺序播放选中的歌曲。歌单和收藏保持不变。";
           $("orgSave").disabled=tooMany;
         };
         type.onchange();
         return ()=>{
-          if(busy || !valid())return;
+          if(busy || !valid() || leavePicker || $("orgSave").disabled)return;
           if(type.value==="books"){
             editor.close();
             launch({kind:"books"},{scope,label,start:start.valueAsNumber-1});
           }else if(type.value==="videos"){
             editor.close();
-            launch({...plan.nearby[0],kind:"videos"},{scope,label,auto:true});
+            launch({kind:"videos"},{scope,label,auto:true,start:start.valueAsNumber-1});
           }else action(async()=>{
             $("orgSave").disabled=true;
             try{
@@ -483,7 +623,7 @@
       });
     });
   }
-  const preview=(scope,index)=>api("/me/organizer/playback","POST",{scope,index});
+  const preview=(scope,index,signal)=>api("/me/organizer/playback","POST",{scope,index},signal);
   async function playAt(program,index){
     const point=origin;
     if(!returning("videos") || point.program!==program)return;
@@ -551,7 +691,7 @@
       try{
         if(program){
           if(f.kind==="books")return await readingList.visit(program.start);
-          await playAt(program,0);
+          await playAt(program,program.start);
           if(origin===point && !watching){origin=null;show(point,"已取消准备影片。");}
           return;
         }
@@ -587,8 +727,12 @@
     origin=null;
     show();
   };
-  dialog.oncancel=editor.oncancel=e=>{if(saving)e.preventDefault();};
-  $("orgCancel").onclick=()=>{if(!pending)editor.close();};
+  dialog.oncancel=editor.oncancel=e=>{
+    if(leavePicker){e.preventDefault();leavePicker();}
+    else if(saving)e.preventDefault();
+  };
+  editor.onclose=()=>{if(!editor.open)leavePicker?.();};
+  $("orgCancel").onclick=()=>{if(leavePicker)leavePicker();else if(!pending)editor.close();};
   $("orgClose").onclick=()=>{if(!saving)dialog.close();};
   $("orgRefresh").onclick=()=>update(null,()=>{dirty=true;});
   dialog.onclose=()=>{

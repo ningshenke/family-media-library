@@ -33,18 +33,23 @@ def exercise(root, args):
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, login)
-        for label in ("我的", "我的文件", "标签", "小品", "按组连读", "开始连读"):
+        for label in ("我的", "我的文件", "标签", "小品", "按组连读", "查找起点"):
             tap(label)
+        wait_for(lambda: any("选择起始读物" in n.get("text", "") for n in controls(adb)), "picker")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap("查找起点")
+        tap("2")
+        tap("开始连读")
 
         def showing(index):
             return any(f"第{index}篇短文" in n.get("text", "") for n in controls(adb))
 
-        wait_for(lambda: showing(1), "first book")
-        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
-        wait_for(lambda: showing(2), "volume next")
+        wait_for(lambda: showing(2), "second book selected before starting")
         assert client.call("/books/"+ids["小记2"])["revision"] > 0
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
         wait_for(lambda: showing(1), "volume previous")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        wait_for(lambda: showing(2), "volume next")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: any(n.get("text") == "按组连读" for n in controls(adb)), "return to tag")
         assert client.call("/books/"+ids["小记3"])["revision"] == 0

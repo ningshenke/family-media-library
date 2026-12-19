@@ -174,3 +174,49 @@
   overflow-wrap:anywhere; line-height:1.5; border-radius:9px; color:inherit;
 }
 .orgReadingItems button[aria-current] { background:var(--soft); color:var(--accent); font-weight:650 }
+
+/* Keep selection, search and confirmation in one focus boundary. */
+#orgEdit [hidden] { display:none !important }
+#orgEdit { max-height:94dvh; overflow:auto }
+#orgFields { grid-template-columns:minmax(0,1fr) }
+#orgFields > select { min-width:0; width:100% }
+.orgStartSummary { display:flex; gap:12px; align-items:center; justify-content:space-between }
+.orgStartSummary strong { font-size:15px; line-height:1.5; overflow-wrap:anywhere }
+#orgEdit .orgFindStart {
+  display:inline-flex; flex:none; gap:5px; align-items:center; justify-content:center;
+  padding:6px 10px; color:var(--accent); background:var(--soft); font-size:14px
+}
+.orgFindStart svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round }
+#orgEdit:has(.orgPicker) { width:min(498px,96vw); padding:16px; overflow:hidden }
+.orgPicker { display:flex; flex-direction:column; gap:10px; height:min(660px,90dvh - 38px); min-height:0 }
+.orgPicker > :not(.orgPickRows) { flex:none }
+.orgPicker .orgPickHead,.orgPicker .orgPickPages { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.orgPickHead button,.orgPickPages button { padding-inline:12px }
+#orgEdit .orgPicker h2,#orgEdit .orgPicker p { margin:0 }
+.orgPicker > input { min-width:0; width:100%; font-size:16px }
+.orgPickPages span { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums }
+.orgPickRows { min-height:0; overflow:auto; overscroll-behavior:contain; flex:1 1 0 }
+.orgRecent:empty { display:none }
+#orgEdit .orgPickItem {
+  display:flex; align-items:center; width:100%; text-align:left; background:transparent;
+  padding:10px 8px; line-height:1.4; white-space:normal; border-radius:10px; color:var(--ink); gap:12px
+}
+.orgPickItem > span:nth-child(2) { flex:1 1 0; min-width:0 }
+.orgPickItem strong,.orgPickItem small { display:block; overflow-wrap:anywhere }
+.orgPickItem strong { font-size:15px; font-weight:600 }
+.orgPickItem small { color:var(--muted); font-size:13px; margin-top:3px }
+.orgPickNumber { min-width:2.2em; color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; text-align:center }
+#orgEdit .orgPickItem:is(:hover,:focus-visible,[aria-current]) { color:var(--accent); background:var(--soft) }
+#orgEdit .orgRecent .orgPickItem { background:var(--tint); border:1px solid var(--line) }
+.orgRecent strong,.orgRecent small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.orgPickItem[aria-current] > span:last-child { font-size:13px; color:var(--accent) }
+@media(max-width:420px){
+  #orgEdit { padding:16px }
+  #orgEdit:has(.orgPicker) { padding:12px }
+}
+@media(max-height:480px){
+  #orgEdit:has(.orgPicker) { padding:8px 12px }
+  .orgPicker { height:calc(94dvh - 22px); gap:5px; overflow:auto }
+  #orgEdit .orgRecent .orgPickItem { padding-block:4px }
+  .orgPickRows { min-height:64px }
+}

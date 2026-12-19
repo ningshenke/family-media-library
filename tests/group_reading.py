@@ -73,7 +73,24 @@ def exercise(root, serve, host):
         subset = client.call(url, "POST", dict(body, scope=dict(scope, items=[omit])))
         assert subset["books"] == 51 and subset["reading"][6]["row"] == 48
         assert not any(b["id"] == omit["id"] for b in subset["reading"])
-        print("PASS bounded reading window, exclusions, stable original rows and private account")
+        starts = "/me/organizer/starts"
+        query = dict(scope=scope, kind="books", q="", page=0)
+        guest.call(starts, "POST", query, 401)
+        member.call(starts, "POST", query, 409)
+        client.call(starts, "POST", dict(query, q="a"*121), 400)
+        listed = client.call(starts, "POST", query)
+        assert listed["total"] == 52 and len(listed["rows"]) == plan["startPageSize"] == 24
+        assert listed["rows"][0]["index"] == 0
+        assert listed["recent"]["title"] in ("小记47", "第3话")
+        tail = client.call(starts, "POST", dict(query, page=2))
+        assert [r["index"] for r in tail["rows"]] == [48, 49, 50, 51]
+        assert client.call(starts, "POST", dict(query, page=4294967295))["rows"] == []
+        query["scope"] = dict(scope, items=[dict(kind="books", id=ids["小记47"])])
+        hits = client.call(starts, "POST", dict(query, q="小记 4"))
+        assert hits["recent"] is None and all(r["title"] != "小记47" for r in hits["rows"])
+        assert next(r for r in hits["rows"] if r["title"] == "小记48")["index"] == 46
+        assert client.call(starts, "POST", dict(query, q="第2话"))["total"] == 0
+        print("PASS bounded reading window, paged start search, exclusions and private account")
         with browser_session(guest.base, root, login["password"]) as run:
             out = run(Path(__file__).with_name("group_reading_browser.cjs"))
             assert "readingListOK" in out.split("### Ran Playwright code")[0], out[:330]

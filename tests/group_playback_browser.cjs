@@ -47,6 +47,13 @@ async page=>{
   check(await $("#orgFields option").count()===1 && (await $("#orgFields select").innerText()).includes("1 首"),
     "selected entire list");
   await press("#orgCancel");await $("#orgKind").selectOption("");await idle();
+  await press("#orgGroup .orgPlay");
+  await $("#orgFields select").selectOption("videos");
+  await press(".orgFindStart");
+  await $(".orgPickRows button").nth(2).click();
+  check(await $(".orgStart input").inputValue()==="3","wrong video starting index");
+  await press("#orgSave");await waitMovie(ids[3]);
+  await press("#backVideo");await $("#organizer[open] .orgCard").first().waitFor();
   await choose("videos");await waitMovie(ids[0]);
   check(await $("#movie").evaluate(v=>v.currentTime>=4),"wrong resume");
   await finish();await waitMovie(ids[1]);

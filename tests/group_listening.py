@@ -83,6 +83,9 @@ def large_selection(root, host, client):
         plan = Client(guest.base, grant["control"]).call("/listen")
         assert len(plan["chapters"]) == 2000 and plan["playFrom"]["chapter"] == "2001"
         assert plan["chapters"][1]["id"] == "3"
+        search = dict(scope=scope, kind="spoken", page=0, q="长篇2001")
+        listed = client.call("/me/organizer/starts", "POST", search)
+        assert listed["total"] == 1 and listed["rows"][0]["index"] == 1999
     print("PASS 2001 catalog rows, exclude one across pages, start at chapter 2000")
 
 
@@ -148,12 +151,24 @@ def exercise(root, serve, host, old):
         client.call("/listen/recover", "POST", recovery, 409)
         print("PASS cross-work resume, ticket scope, isolation, lost acknowledgement and stale device")
 
+        starts = "/me/organizer/starts"
+        query = dict(scope=scope, kind="spoken", q="湖边 故事", page=0)
+        match = client.call(starts, "POST", query)
+        assert [item["index"] for item in match["rows"]] == [1, 2]
+        assert match["recent"]["index"] == 1 and match["recent"]["position"] == 10000
+        assert client.call(starts, "POST", dict(query, q="故事2"))["total"] == 0
+        mine = dict(space="all", page=0, order="title")
+        visible = member.call(route(**mine))
+        personal = dict(scope, view=mine, owner=visible["owner"], snapshot=visible["snapshot"])
+        assert member.call(starts, "POST", dict(query, scope=personal))["recent"] is None
+        assert album(client, second).call("/listen")["progress"]["revision"] == 3
         with browser_session(guest.base, root, login["password"]) as run:
             out = run(Path(__file__).with_name("group_listening_browser.cjs"))
             assert "listeningListOK" in out.split("### Ran Playwright code")[0], out[:330]
         assert client.call("/me/organizer/playback", "POST", body)["queueRevision"] == preview["queueRevision"]
         change(client, ROUTE, client.call(ROUTE), op="hideTag", group=tag, hidden=True)
         client.call(url, "POST", body, 409)
+        client.call(starts, "POST", query, 409)
         print("PASS Web playback, previous/next, chapter start, queue preserved and hidden group refused")
 
     def check(guest):

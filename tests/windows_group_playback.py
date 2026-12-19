@@ -74,6 +74,10 @@ def exercise(root, args):
         assert preview["videos"] == 3 and preview["music"] == 2
         assert preview["nearby"][0]["row"] == 0 and preview["nearby"][2]["row"] >= 48
         assert preview["firstSong"] == "林间" and second not in [f["id"] for f in preview["nearby"]]
+        picks = client.call("/me/organizer/starts", "POST", dict(scope=scope, kind="videos", page=0, q=""))
+        assert picks["total"] == 3 and picks["recent"]["position"] == 4000
+        assert picks["recent"]["index"] == 0
+        assert [r["title"] for r in picks["rows"]] == [r["title"] for r in preview["nearby"]]
         songs = client.call(route(space="folder", group=group, kind="music"))["files"]
         refs = [dict(kind="music", id=f["id"]) for f in songs]
         for exclude, items, count, first in [(True, refs[:1], 1, "潮声"), (False, refs[::-1], 2, "林间")]:

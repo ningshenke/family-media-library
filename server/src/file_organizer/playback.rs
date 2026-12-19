@@ -1,5 +1,6 @@
 //! Preview an ordered file selection without starting a player or changing a
 //! queue. Rebuild the same selection at queue commit and at every video change.
+pub(crate) mod starts;
 use super::{Item, View, group_type, page_rows, prepare_view};
 use crate::{
     auth::{preference_owner, session, user},
@@ -49,7 +50,7 @@ struct Program {
 }
 
 impl Scope {
-    fn program(self, db: &Connection, uid: i64, index: usize) -> Result<Program> {
+    fn visit(self, db: &Connection, uid: i64, each: &mut super::OnMatch<'_>) -> Result<()> {
         let view = &self.view;
         view.validate()?;
         if self.owner != preference_owner(db, uid)? {
@@ -77,7 +78,6 @@ impl Scope {
             return Err(Error::bad("选择中有重复文件。"));
         }
         prepare_view(db, view)?;
-        let mut program = Program::default();
         let window = page_rows(
             db,
             uid,
@@ -87,42 +87,7 @@ impl Scope {
                 if wanted.remove(&item) == self.exclude {
                     return Ok(());
                 }
-                match item.kind.as_str() {
-                    "music" => {
-                        if program.tracks.is_empty() {
-                            program.first_song = Some(r.get(2)?);
-                        }
-                        program.tracks.push(item.id);
-                    }
-                    "audiobooks" => {
-                        let i = program.spoken.len();
-                        if i.abs_diff(index) <= 6 {
-                            let title = r.get::<_, String>(2)?;
-                            let album = r.get::<_, String>(4)?;
-                            program
-                                .listen_window
-                                .push(json!({"index":i,"title":title,"album":album}));
-                        }
-                        program.spoken.push(item.id);
-                    }
-                    "books" | "videos" => {
-                        // Each player has its own index. The row always refers to the
-                        // original mixed view, including files omitted from the list.
-                        let (count, window) = if item.kind == "books" {
-                            (&mut program.books, &mut program.reading)
-                        } else {
-                            (&mut program.videos, &mut program.nearby)
-                        };
-                        if count.abs_diff(index) <= 6 {
-                            let title = r.get::<_, String>(2)?;
-                            window
-                                .push(json!({"id":item.id,"title":title,"row":row,"index":*count}));
-                        }
-                        *count += 1;
-                    }
-                    _ => {}
-                }
-                Ok(())
+                each(item, row, r)
             }),
         )?;
         if self.snapshot != window.snapshot || !wanted.is_empty() {
@@ -130,6 +95,48 @@ impl Scope {
                 "分组或筛选结果已变化，请返回我的文件重新选择。",
             ));
         }
+        Ok(())
+    }
+
+    fn program(self, db: &Connection, uid: i64, index: usize) -> Result<Program> {
+        let mut program = Program::default();
+        self.visit(db, uid, &mut |item, row, r| {
+            match item.kind.as_str() {
+                "music" => {
+                    if program.tracks.is_empty() {
+                        program.first_song = Some(r.get(2)?);
+                    }
+                    program.tracks.push(item.id);
+                }
+                "audiobooks" => {
+                    let i = program.spoken.len();
+                    if i.abs_diff(index) <= 6 {
+                        let title = r.get::<_, String>(2)?;
+                        let album = r.get::<_, String>(4)?;
+                        program
+                            .listen_window
+                            .push(json!({"index":i,"title":title,"album":album}));
+                    }
+                    program.spoken.push(item.id);
+                }
+                "books" | "videos" => {
+                    // Each player has its own index. The row always refers to the
+                    // original mixed view, including files omitted from the list.
+                    let (count, window) = if item.kind == "books" {
+                        (&mut program.books, &mut program.reading)
+                    } else {
+                        (&mut program.videos, &mut program.nearby)
+                    };
+                    if count.abs_diff(index) <= 6 {
+                        let title = r.get::<_, String>(2)?;
+                        window.push(json!({"id":item.id,"title":title,"row":row,"index":*count}));
+                    }
+                    *count += 1;
+                }
+                _ => {}
+            }
+            Ok(())
+        })?;
         Ok(program)
     }
 }
@@ -180,6 +187,7 @@ pub async fn preview(
                 .optional()?
                 .unwrap_or(0);
             Ok(Json(json!({
+                "startPageSize":starts::PAGE,
                 "music":program.tracks.len(), "musicLimit":crate::music_lists::LIMIT,
                 "firstSong":program.first_song, "queueRevision":revision,
                 "videos":program.videos, "nearby":program.nearby,

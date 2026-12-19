@@ -35,7 +35,50 @@ async page=>{
     await press('[data-space="folder"]');await press(".orgFolder");
     stage="text across pages";
     await filter("books");
-    await start(48);await now("小记48");
+    stage="find a starting book";
+    await press("#orgGroup .orgPlay");
+    const number=$(".orgStart input"),search=$(".orgPicker input");
+    await number.fill("48");
+    await page.waitForFunction(()=>document.querySelector(".orgStartSummary strong")?.textContent.includes("小记48"));
+    await press(".orgFindStart");
+    await $(".orgPickRows [aria-current]").waitFor();
+    check((await $(".orgPickRows [aria-current]").innerText()).includes("小记48"),"wrong page for 48");
+    check((await $(".orgRecent").innerText()).includes("小记47"),"missing recent record");
+    await press(".orgPickPages button:last-child");
+    await page.waitForFunction(()=>document.querySelectorAll(".orgPickRows button").length===2);
+    check((await $(".orgPickRows").innerText()).includes("小记50"),"last page");
+    await press(".orgPickPages button:first-child");
+    await $(".orgPickRows [aria-current]").waitFor();
+    for(const [width,height] of [[320,568],[844,390],[1280,800],[360,780]]){
+      await page.setViewportSize({width,height});
+      check(await $("#orgEdit").evaluate(d=>d.scrollWidth<=d.clientWidth+1 && d.scrollHeight<=d.clientHeight+1 &&
+        d.getBoundingClientRect().bottom<=innerHeight+1 && d.querySelector(".orgPickRows").clientHeight>=80),
+        "picker overflow "+width);
+    }
+    await page.keyboard.press("Escape");
+    check(await number.inputValue()==="48" && await $(".orgFindStart").isVisible(),"back lost start");
+    await press(".orgFindStart");
+    await $(".orgRecent button").click();
+    check(await number.inputValue()==="47","resume did not choose recent work");
+    await press(".orgFindStart");
+    await search.fill("无此标题");
+    await page.waitForFunction(()=>document.querySelector(".orgPicker p").textContent.includes("没有匹配项"));
+    let release;
+    const blocked=new Promise(resolve=>{release=resolve;});
+    await page.route("**/me/organizer/starts",async route=>{
+      if(route.request().postDataJSON().q==="小记1")await blocked;
+      await route.continue().catch(()=>{});
+    });
+    const started=page.waitForRequest(req=>req.url().endsWith("/organizer/starts") && req.postDataJSON().q==="小记1");
+    await search.fill("小记1");await started;
+    await search.fill("小记48");
+    await $(".orgPickRows button").first().waitFor();
+    release();
+    check(await $(".orgPickRows button").count()===1 &&
+      (await $(".orgPickRows").innerText()).includes("小记48"),"wrong results after quick search");
+    await search.press("Enter");
+    check(await number.inputValue()==="48" && await $("#orgSave").isEnabled(),"wrong start after search");
+    await press("#orgSave");await now("小记48");
     await page.waitForFunction(()=>["text","flowText"].some(id=>document.getElementById(id)?.innerText.includes("第48篇短文")),null,{timeout:4000});
     await turn("PageDown");await now("小记49");
     await turn("PageUp");await now("小记48");

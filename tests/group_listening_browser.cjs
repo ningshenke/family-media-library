@@ -20,7 +20,15 @@ async page=>{
   const start=$(".orgStart input");
   await start.fill("4");
   check(await $("#orgSave").isDisabled(),"invalid start");
-  await start.fill("2");
+  await press(".orgFindStart");
+  await $(".orgRecent button").waitFor();
+  check((await $(".orgRecent").innerText()).includes("0:10"),"resume time");
+  const search=$(".orgPicker input");
+  await search.fill("湖边 故事3");
+  await page.waitForFunction(()=>document.querySelectorAll(".orgPickRows button").length===1);
+  await press(".orgPickRows button");
+  check(await start.inputValue()==="2","lost original ordinal");
+  check(!await audio.count(),"started without confirmation");
   check((await $("#orgFields strong").innerText()).includes("故事3"),"missing starting chapter");
   await press("#orgSave");await waitTrack("故事3");
   check(await audio.evaluate(a=>a.currentTime>=10),"start position");
