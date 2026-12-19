@@ -117,6 +117,9 @@ html[data-reading-theme] {
   --book-serif:"Source Han Serif SC","Noto Serif CJK SC","Songti SC",STSong,SimSun,serif;
   --book-sans:"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;
 }
+/* Pan the reading surface with an unzoomed visual viewport. Fixed
+   controls use the same inset independently of document scrolling. */
+html[data-reading-theme] body { padding-top:var(--reading-visible-top,0px); }
 html[data-reading-theme] #reader {
   --focus-tail:max(0px,100dvh - var(--remaining-height,100dvh));
   padding-bottom:calc(72px + env(safe-area-inset-bottom) + var(--focus-tail));
@@ -586,7 +589,7 @@ html[data-reading-theme] #reader #text mark.resumePoint {
 #focusBar,#focusQuick { display:none; }
 html[data-reading-theme][data-reading-focus=page].showFocusExit #focusBar {
   display:grid; grid-template-columns:1fr minmax(0,2fr) 1fr; gap:6px;
-  position:fixed; inset:0 0 auto; align-items:center; max-width:46rem; margin-inline:auto;
+  position:fixed; inset:var(--reading-visible-top,0px) 0 auto; align-items:center; max-width:46rem; margin-inline:auto;
   padding:calc(4px + env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 4px max(10px,env(safe-area-inset-left));
   background:var(--paper); box-shadow:0 4px 24px #10271f1a;
   border-bottom:1px solid var(--rule); border-radius:0 0 16px 16px;

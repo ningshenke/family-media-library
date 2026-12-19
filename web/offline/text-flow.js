@@ -97,7 +97,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     let known;
     if(item && from && article.readerProjection){
       item.destination=source;
-      if(item.top!=null)item.top=Math.min(0,(item.active.block || item.side.preview).getBoundingClientRect().top);
+      if(item.top!=null)item.top=Math.min(0,(item.active.block || item.side.preview).getBoundingClientRect().top-readingTop());
       known={page:from.page,raw:from.raw,projection:article.readerProjection};
     }
     toggle.checked=textChoice(key)==="on";
@@ -269,16 +269,16 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     return probe;
   }
 
-  async function previousScreen(edge,signal,pages){
+  async function previousScreen({top,height},signal,pages){
     if(!source || toggle.checked)return null;
     const current=source;
     const bounds=article.getBoundingClientRect();
     const lines=readingLines(article);
-    const last=lines.findLast(line=>line.bottom<=2);
+    const last=lines.findLast(line=>line.bottom<=top+2);
     let carry=last ? last.bottom-bounds.top : 0;
     // With a full screen of earlier lines in this article, the ordinary
     // intra-page turn can use its actual DOM without fetching more text.
-    if(last && last.bottom-Math.round(bounds.top)>edge)return null;
+    if(last && last.bottom-Math.round(bounds.top)>height)return null;
     let best=last?{page:current.page,offset:0,raw:current.raw}:null;
     for(let back=1;back<=12;back++){
       const page=current.page-back;
@@ -301,8 +301,8 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
         const bottom=carry ? rect.bottom+carry : rows.at(-1).bottom;
         // Measure on the same pixel grid as the displayed page. Rounding
         // only after testing a fit can leave the bottom glyph clipped.
-        const shift=bounds.top-rect.top;
-        const i=rows.findIndex((_,i)=>bottom+shift-readingLineTop(rows,i,rect.top,shift)<=edge);
+        const shift=bounds.top-top-rect.top;
+        const i=rows.findIndex((_,i)=>bottom+shift-readingLineTop(rows,i,rect.top,shift)<=height);
         if(i<0)break;
         let offset=0;
         if(i){
@@ -349,8 +349,9 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
   function crossed(item){
     const {back,preview}=item.side;
     const rect=preview.getBoundingClientRect();
-    if(!back)return rect.top<=2;
-    return rect.bottom>12 && (rect.top>=0 || !!firstReadingLine(preview));
+    const inset=readingTop();
+    if(!back)return rect.top<=inset+2;
+    return rect.bottom>inset+12 && (rect.top>=inset || !!firstReadingLine(preview));
   }
   // Don't switch if the reader reversed direction during I/O. Convert a
   // UTF-16 DOM range through the corrected text to the original scalar index.
@@ -361,7 +362,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     const at=line ? locationAt(item,line) : item.parts[0];
     if(item.active.page!==at.page)return null;
     if(raw!==at.raw)throw Error("相邻页内容已变化，请重试。");
-    item.top=(at.block || preview).getBoundingClientRect().top;
+    item.top=(at.block || preview).getBoundingClientRect().top-readingTop();
     if(!line || item.top>=0)return 0;
     return Math.max(0,Math.min(Array.from(raw).length-1,at.offset));
   }
@@ -383,7 +384,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
         }
         if(item.destination && item.destination===source && article.getClientRects().length){
           if(explicit && item.side.back)stepReadingScreen(article,-1,true);
-          if(item.top!=null)shiftReadingSurface(article,article.getBoundingClientRect().top-item.top);
+          if(item.top!=null)shiftReadingSurface(article,article.getBoundingClientRect().top-readingTop()-item.top);
           if(!explicit || item.side.back)continued();
         }
         if(item===item.side.item)item.phase="ready";

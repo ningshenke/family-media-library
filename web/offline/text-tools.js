@@ -338,13 +338,14 @@ const textTools=(()=>{
     if(!preview && !article.contains(range.commonAncestorContainer))return;
     selections.classList.toggle("crossPage",!!preview?.crossPage);
     el("selectionBoundary").hidden=!preview?.crossPage;
+    const edge=readingViewport().bottom;
     const anchor=range.getBoundingClientRect();
     const view=window.visualViewport;
     const left=view?.offsetLeft || 0, top=view?.offsetTop || 0;
     const width=view?.width || innerWidth;
     // Selection and the dock can receive the same resize in either order.
     // Refresh the dock inset before using its top as the last usable row.
-    const bottom=Math.min(top+(view?.height || innerHeight),readingHeight());
+    const bottom=Math.min(top+(view?.height || innerHeight),edge);
     if(!anchor.height || anchor.bottom<=top || anchor.top>=bottom || bottom-top<60)return;
     const disabled=preview ? preview.endOffset-preview.offset>4096 : el(offline?"write":"newNote").disabled;
     el("selectionExtend").disabled=el("selectionNote").disabled=el("selectionHighlight").disabled=disabled;
@@ -379,7 +380,7 @@ const textTools=(()=>{
     if(!input?.matches("input:not([type=range]):not([type=checkbox]),textarea"))return;
     const panel=input.closest("dialog[open]:is(.textNote,#readingSheet,#readerActions)");
     if(!panel)return;
-    readingHeight();
+    readingViewport();
     const box=panel.getBoundingClientRect();
     const field=input.getBoundingClientRect();
     const head=panel.querySelector(".readingTabs,.actionHeading");

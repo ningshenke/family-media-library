@@ -26,7 +26,7 @@ async page=>{
           for(const c of walk.currentNode.data){
             caret.setStart(walk.currentNode,i);i+=c.length;caret.setEnd(walk.currentNode,i);
             const r=caret.getBoundingClientRect();
-            if(r.width && r.top>=0 && r.bottom<=edge){
+            if(r.width && r.top>=visualViewport.offsetTop && r.bottom<=edge){
               first??=n;last=n;top??=r.top;
               if(n===base+offset)mark=r.top;
             }
@@ -46,6 +46,33 @@ async page=>{
   }
   const first=await snap();
   check(first.at===first.first && first.revision===state.revision,"cold restore");
+  // A shift of the top edge alone keeps the dock at the same screen
+  // coordinate but changes the number of complete lines above it.
+  async function topInset(inset){
+    await page.evaluate(inset=>{
+      for(const [name,value] of Object.entries({height:innerHeight-inset,offsetTop:inset})){
+        if(inset)Object.defineProperty(visualViewport,name,{value,configurable:true});
+        else delete visualViewport[name];
+      }
+      visualViewport.dispatchEvent(new Event("scroll"));
+    },inset);
+    await page.waitForTimeout(140);
+  }
+  await topInset(68);
+  const shifted=await snap();
+  check(shifted.first===first.first && shifted.last<first.last && shifted.revision===first.revision,
+    "top obscured "+JSON.stringify([first,shifted]));
+  const prev=await turn("PageUp");
+  check(prev.first===prev.at && prev.last+1===shifted.first && prev.revision===shifted.revision+1,
+    "panned cold reverse "+JSON.stringify([shifted,prev]));
+  const back=await turn("PageDown");
+  check(back.first===shifted.first && back.last===shifted.last && back.revision===prev.revision+1,
+    "panned cold return "+JSON.stringify([shifted,back]));
+  await topInset(0);
+  const unshifted=await snap();
+  check(unshifted.first===first.first && unshifted.last===first.last && unshifted.revision===back.revision,
+    "after top restored "+JSON.stringify([first,unshifted]));
+  await page.reload();await $("#lastReading .primary").click();await $("#text").waitFor();await idle();
   // Keep width constant as browser controls change height. Delay either
   // the measurement read or the final annotated read. The latter also runs
   // when the previous screen was remembered during this session.
@@ -76,7 +103,7 @@ async page=>{
   await size(390,844);
   await page.reload();await $("#lastReading .primary").click();await $("#text").waitFor();
   const restored=await snap();
-  check(restored.at===first.at && restored.revision===first.revision+6,"cold return");
+  check(restored.at===first.at && restored.revision===first.revision+8,"cold return");
   // Rotate during a delayed read of the immediately preceding storage page.
   // The obsolete turn may not commit an intermediate page or a stale line.
   let release;

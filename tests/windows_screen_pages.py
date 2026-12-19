@@ -53,8 +53,8 @@ if __name__ == "__main__":
                 if phase == "firstDevice":
                     first = state
                 else:
-                    # Three height-changing round trips, one cancelled rotation,
-                    # and one reverse turn after reopening at the new width.
-                    assert state["revision"] == first["revision"] + 7
+                    # One top-inset round trip, three height changes, a cancelled
+                    # rotation and a reverse turn after reopening at the new width.
+                    assert state["revision"] == first["revision"] + 9
                     assert (state["page"], state["offset"]) < (first["page"], first["offset"])
         print("PASS reverse while loading text and notes, cached return, rotation cancellation and exact progress writes")

@@ -87,30 +87,31 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     const expected=position;
     await finish();
     if(!position || position!==expected || signal?.aborted)return;
-    let edge=readingHeight();
-    const from={page:position.page,offset:position.offset,top:article.getBoundingClientRect().top};
+    let view=readingViewport();
+    const articleTop=()=>article.getBoundingClientRect().top-readingTop();
+    const from={page:position.page,offset:position.offset,top:articleTop()};
     const typesetting=()=>[innerWidth,article.clientWidth,article.dataset.face,
       document.documentElement.dataset.readingFocus,
       ...["size","leading","tracking","indent","gap"].map(key=>article.style.getPropertyValue("--book-"+key))].join("|");
     const style=typesetting();
-    const layout=[style,innerHeight,edge].join("|");
+    const layout=[style,innerHeight,view.height].join("|");
     const prior=screens.at(-1);
     if(prior && (prior.to!==position || prior.offset!==from.offset || prior.layout!==layout))screens.length=0;
-    const next=dir>0 && flow.nextScreen(edge);
+    const next=dir>0 && flow.nextScreen(view.bottom);
     readingGestures.hideTools();
     if(dir<0){
       // Browser bars can slide while a previous page or its annotations
       // load. Reuse only this turn's raw pages, never a stale line break.
       // Width, typography, scrolling and navigation still cancel the turn.
       const valid=()=>position===expected && !signal?.aborted && from.offset===expected.offset &&
-        Math.abs(article.getBoundingClientRect().top-from.top)<1 && style===typesetting();
+        Math.abs(articleTop()-from.top)<1 && style===typesetting();
       const pages=new Map();
       while(valid()){
-        edge=readingHeight();
+        view=readingViewport();
         const restore=screens.at(-1)?.from;
-        const previous=restore || await flow.previousScreen(edge,signal,pages);
+        const previous=restore || await flow.previousScreen(view,signal,pages);
         if(!valid())return;
-        if(edge!==readingHeight()){
+        if(view.height!==readingViewport().height){
           screens.length=0;
           continue;
         }
@@ -118,7 +119,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
         let resize=false;
         await go(previous.page,previous.offset,{resume:true,flowAnchor:raw=>{
           if(!valid())return null;
-          if(edge!==readingHeight()){
+          if(view.height!==readingViewport().height){
             resize=true;
             return null;
           }
@@ -130,7 +131,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
           continue;
         }
         if(restore && position?.page===restore.page && position.offset===restore.offset){
-          shiftReadingSurface(article,article.getBoundingClientRect().top-restore.top);
+          shiftReadingSurface(article,articleTop()-restore.top);
           screens.pop();
           if(screens.length)screens.at(-1).to=position;
         }
@@ -138,7 +139,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
       }
       if(!valid())return;
     }
-    if(stepReadingScreen(article,dir,false,edge)){
+    if(stepReadingScreen(article,dir,false,view)){
       await checkpoint();
     }else{
       const page=next ? next.page : from.page+dir;
@@ -300,10 +301,10 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     const expected=position;
     if(!expected)return;
     const article=document.getElementById("text"),rect=article.getBoundingClientRect();
-    if(rect.bottom<10 || rect.top>=window.innerHeight || !article.readerProjection)return expected.writing;
+    if(rect.bottom<readingTop()+10 || rect.top>=window.innerHeight || !article.readerProjection)return expected.writing;
     const {page,length}=expected;
     let offset=0;
-    if(rect.top < -1){
+    if(rect.top < readingTop()-1){
       const caret=menu.anchor();
       if(!caret)return expected.writing;
       const span=document.createRange();
@@ -599,7 +600,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
 
 // The modal prevents hit testing the page underneath. Locate the first visible
 // text run by geometry instead, keeping UTF-16 DOM offsets inside text nodes.
-function firstReadingLine(article, y=2) {
+function firstReadingLine(article, y=readingTop()+2) {
   const walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT);
   const range=document.createRange(), nodes=[];
   while(walker.nextNode())if(walker.currentNode.length)nodes.push(walker.currentNode);
@@ -651,7 +652,13 @@ function readingLines(article){
   return lines;
 }
 
-function readingHeight(){
+// DOM rectangles are relative to the layout viewport. Use the inset
+// already applied to the text, even between two visual viewport events.
+function readingTop(){
+  return parseFloat(document.documentElement.style.getPropertyValue("--reading-visible-top")) || 0;
+}
+
+function readingViewport(){
   const dock=document.getElementById("readingDock");
   const view=window.visualViewport;
   // Some mobile browsers shrink only the visual viewport. Keep the dock
@@ -670,22 +677,25 @@ function readingHeight(){
   set("--reading-visible-top",top);
   set("--reading-visible-height",Math.max(1,bottom-top));
   root.toggleAttribute("data-reading-inset",top>0 || covered>0);
-  return Math.max(1,Math.floor(dock.offsetHeight ? Math.min(bottom,dock.getBoundingClientRect().top) : bottom));
+  const edge=dock.offsetHeight ? Math.min(bottom,Math.floor(dock.getBoundingClientRect().top)) : bottom;
+  return {top,bottom:edge,height:Math.max(1,edge-top)};
 }
 
 // When search, speech or other tools are expanded above a new page,
 // start at its text instead of leaving the entire passage below the fold.
 function positionReadingStart(){
   const article=document.getElementById("text");
-  const y=article.getBoundingClientRect().top+scrollY;
-  if(document.documentElement.dataset.readingTheme && article.classList.contains("continuation")){
+  if(!document.documentElement.dataset.readingTheme)return window.scrollTo(0,0);
+  const view=readingViewport();
+  const y=article.getBoundingClientRect().top-view.top+scrollY;
+  if(article.classList.contains("continuation")){
     // A very short run may have no scroll range until the loading slot
     // has been created. Reserve it before positioning its first line.
-    bookNavigator.fit(readingHeight());
-    shiftReadingSurface(article,article.getBoundingClientRect().top);
+    bookNavigator.fit(view.bottom);
+    shiftReadingSurface(article,article.getBoundingClientRect().top-view.top);
     return;
   }
-  window.scrollTo(0,document.documentElement.dataset.readingTheme && y>readingHeight()*.45 ? y : 0);
+  window.scrollTo(0,y>view.height*.45 ? y : 0);
 }
 
 // Use the same half-leading for a swipe, a resumed line, and measurement
@@ -698,7 +708,8 @@ function readingLineTop(lines,i,origin,shift=0){
 
 // Align to the first unread complete line, including when the viewport
 // ends just before the final line in a storage page.
-function stepReadingScreen(article,dir,entering=false,height=readingHeight()){
+function stepReadingScreen(article,dir,entering=false,view=readingViewport()){
+  const {height}=view;
   const bounds=article.getBoundingClientRect();
   const lines=readingLines(article);
   if(!lines.length)return false;
@@ -712,16 +723,16 @@ function stepReadingScreen(article,dir,entering=false,height=readingHeight()){
   if(entering){
     target=dir>0 ? 0 : endingAt(lines.length-1);
   }else if(dir>0){
-    const next=lines.findIndex(line=>line.bottom>height);
+    const next=lines.findIndex(line=>line.bottom>view.bottom);
     if(next<0)return false;
     target=next;
   }else{
-    if(bounds.top>=-2)return false;
-    const first=lines.findIndex(line=>line.top>=0);
+    if(bounds.top>=view.top-2)return false;
+    const first=lines.findIndex(line=>line.top>=view.top);
     const i=first<0?lines.length-1:first;
     target=endingAt(Math.max(0,i-1));
   }
-  const delta=top(target);
+  const delta=top(target)-view.top;
   if(!entering && dir*delta<=1){
     // A very short viewport may not even fit one whole line.
     window.scrollBy(0,dir*Math.max(1,Math.floor(height*.8)));
@@ -793,7 +804,8 @@ function shiftReadingSurface(surface,delta) {
   // When a continuation is present, give the spare room to the end of
   // the preview instead of inserting blank space before its first line.
   const fill=reader.querySelector("#readingFlow.screenFill");
-  const remaining=document.scrollingElement.scrollHeight-target;
+  // Reserve space for the same line after a temporary top inset disappears.
+  const remaining=document.scrollingElement.scrollHeight-target-readingTop();
   if(fill){
     // The following article already has a dynamic viewport height.
     const current=parseFloat(fill.style.getPropertyValue("--focus-tail")) || 0;
@@ -821,7 +833,7 @@ function positionReadingMatch(active,resume){
   const mark=active.getClientRects()[0] || active.getBoundingClientRect();
   const i=lines.findIndex(line=>line.bottom>mark.top+mark.height/2);
   const top=i<0 ? mark.top-12 : readingLineTop(lines,i,article.getBoundingClientRect().top);
-  shiftReadingSurface(article,top);
+  shiftReadingSurface(article,top-readingTop());
 }
 
 function readingMenu(host,run,go,theme,applyTheme,canContinue){
@@ -1263,9 +1275,9 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   el("openProgress").onclick=()=>display("progress");
   function edges(){
     if(!root.dataset.readingTheme)return;
+    const {top,bottom}=readingViewport();
     const rect=article.getBoundingClientRect();
-    const bottom=readingHeight();
-    el("previousScreen").disabled=el("prev").disabled && rect.top>=-2;
+    el("previousScreen").disabled=el("prev").disabled && rect.top>=top-2;
     el("nextScreen").disabled=bookNavigator.endVisible(bottom) || (el("next").disabled &&
       (rect.bottom<=bottom || !readingLines(article).some(line=>line.bottom>bottom)));
   }
@@ -1359,12 +1371,12 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   function locateMatch(){
     if(!root.dataset.readingTheme)return;
     match=article.querySelector(".passageFocus,.focus");
+    const view=readingViewport();
     const rect=match?.getClientRects()[0];
     if(!rect)return;
     // Account for the results strip as well as the ordinary dock. Reflow
     // around this exact match until the reader scrolls away from it.
-    const height=readingHeight();
-    shiftReadingSurface(article,rect.top-Math.round(height*.36));
+    shiftReadingSurface(article,rect.top-view.top-Math.round(view.height*.36));
     line=null;alignedY=scrollY;
     captureLine();
     trackLine();
@@ -1380,15 +1392,16 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     if(alignedY!==scrollY)match=null;
     if(line && article.contains(line.startContainer) && scrollY===alignedY)return;
     const rect=article.getBoundingClientRect();
-    line=scrollY>0 && rect.top<=1 && rect.bottom>0 ? firstReadingLine(article) : null;
-    top=line?.getBoundingClientRect().top;
+    const inset=readingTop();
+    line=scrollY>0 && rect.top<=inset+1 && rect.bottom>inset ? firstReadingLine(article) : null;
+    if(line)top=line.getBoundingClientRect().top-inset;
     alignedY=scrollY;
   }
   function alignLine(){
     if(match && article.contains(match) && !el("findJumps").hidden){
       locateMatch();
     }else if(line && article.contains(line.startContainer)){
-      shiftReadingSurface(article,line.getBoundingClientRect().top-top);
+      shiftReadingSurface(article,line.getBoundingClientRect().top-readingTop()-top);
       alignedY=scrollY;
     }
     width=article.clientWidth;
@@ -1404,13 +1417,13 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const rect=article.getBoundingClientRect();
     // Blank the fragment cut by the toolbar. It will appear in full on
     // the next screen. The overlay never takes part in text layout.
-    const edge=readingHeight();
+    const edge=readingViewport().bottom;
     bookNavigator.fit(edge);
     const following=el("flowText");
     const cut=rect.bottom>edge ? firstReadingLine(article,edge) :
       following && !following.hidden && following.getBoundingClientRect().top<edge && firstReadingLine(following,edge);
     const y=cut && cut.getBoundingClientRect().top;
-    const mask=y>0 && y<edge?Math.ceil(edge-y+1)+"px":"0px";
+    const mask=y>readingTop() && y<edge?Math.ceil(edge-y+1)+"px":"0px";
     dock.style.setProperty("--partial-line",mask);
     article.style.setProperty("--partial-line",mask);
   }

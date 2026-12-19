@@ -37,7 +37,7 @@ async page=>{
           for(const c of node.data){
             caret.setStart(node,i);i+=c.length;caret.setEnd(node,i);
             const r=caret.getBoundingClientRect();
-            if(r.width && r.top>=0 && r.bottom<=edge-mask){
+            if(r.width && r.top>=visualViewport.offsetTop && r.bottom<=edge-mask){
               first??=at;last=at;bottom=r.bottom;
             }
             at++;
@@ -85,6 +85,15 @@ async page=>{
     const back=await read(offline);
     check(back.first===reduced.first && back.last===reduced.last,"visual viewport reverse");
     await change(105,45,1,"scroll");
+    const panned=await read(offline);
+    check(panned.first===reduced.first && panned.last===reduced.last,
+      "pan changed readable lines "+JSON.stringify([reduced,panned]));
+    await page.keyboard.press("PageDown");
+    const after=await read(offline);
+    check(after.first===panned.last+1,"panned gap "+JSON.stringify([panned,after]));
+    await page.keyboard.press("PageUp");
+    const before=await read(offline);
+    check(before.first===panned.first && before.last===panned.last,"panned back "+JSON.stringify([panned,before]));
     await change(105,0,1.5);
     await change(0);
     const restored=await read(offline);

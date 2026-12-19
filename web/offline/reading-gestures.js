@@ -293,7 +293,8 @@ const readingGestures = (() => {
       });
       if(active!==session)return;
       if(!moved)return stop(); // Preserve any error reported by the normal turn path.
-      if(byId("next").disabled && !readingLines(surface).some(line=>line.bottom>readingHeight()))
+      const {bottom}=readingViewport();
+      if(byId("next").disabled && !readingLines(surface).some(line=>line.bottom>bottom))
         return stop("已到末屏，自动翻屏结束");
       session.next=performance.now()+session.interval;
       schedule(session);
