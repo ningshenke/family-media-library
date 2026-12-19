@@ -236,9 +236,10 @@
               <button class="primary">查找</button>
               <button type="button" id="noteScope" data-symbol="sliders" aria-label="筛选书籍和标签" title="筛选书籍和标签" aria-expanded="false" aria-controls="noteFields"></button>
             </div>
+            <label class="noteSpace" hidden>文件分组<select id="noteSpace" aria-label="按文件标签或虚拟文件夹查找笔记"></select></label>
             <div id="noteFields" hidden>
               <label>书籍<select id="noteBook"><option value="">全部书籍</option></select></label>
-              <label>精确标签<input id="noteTag" maxlength="32" placeholder="输入标签名"></label>
+              <label>笔记标签<input id="noteTag" maxlength="32" placeholder="输入完整标签名"></label>
               <button>应用筛选</button>
             </div>
             <div id="noteCriteria" hidden></div>

@@ -273,7 +273,16 @@ function initNotes() {
     $("reloadReview").hidden=true;
   });
   $("exportNotes").onclick = () => action(async () => {
-    exportData = await api("/me/notebook/export?" + new URLSearchParams(noteFilter));
+    const account=user,ticket=libraryRequest;
+    let data;
+    try{data=await api("/me/notebook/export?"+noteParams());}
+    catch(error){
+      if(error.status===409 && user===account && ticket===libraryRequest && !$("noteLibrary").hidden)
+        await openNoteLibrary();
+      throw error;
+    }
+    if(user!==account || ticket!==libraryRequest || $("noteLibrary").hidden)return;
+    exportData=data;
     renderExport(); $("noteExport").showModal();
   });
   $("exportKind").onchange = renderExport;

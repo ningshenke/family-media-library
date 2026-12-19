@@ -2,7 +2,12 @@
 
 // The entry point chooses a scope. Reader Back restores the same query and
 // loaded pages, even when a bookmark and a highlight share a numeric ID.
-let noteView;
+let noteView,noteRevision=null;
+function noteParams(){
+  const params=new URLSearchParams(noteFilter);
+  if(noteRevision!==null)params.set("revision",noteRevision);
+  return params;
+}
 let noteFilter=emptyNoteFilter(), selectedReview=null;
 let noteOrigin="shelf", notePages=1, noteAnchor=null, nextNotes=null;
 const noteKey=item=>(item.kind==="bookmark"?"b":"n")+item.id;
@@ -10,6 +15,8 @@ const noteKey=item=>(item.kind==="bookmark"?"b":"n")+item.id;
 function resetNotebook(){
   noteFilter=emptyNoteFilter();
   noteOrigin="shelf";
+  noteRevision=null;
+  noteView.spaces();
   noteAnchor=nextNotes=null;
   notePages=1;
   $("noteCriteria").replaceChildren();
@@ -24,7 +31,7 @@ function renderNoteScope(){
 async function openNoteLibrary(scope){
   const fresh=!!scope;
   if(fresh){
-    noteOrigin=document.body.dataset.panel==="collection"?collection:"shelf";
+    if(document.body.dataset.panel!=="noteLibrary")noteOrigin=document.body.dataset.panel==="collection"?collection:"shelf";
     noteFilter={...emptyNoteFilter(),...scope};
     noteAnchor=null;
     notePages=1;
@@ -38,6 +45,8 @@ async function openNoteLibrary(scope){
   $("notesBack").title=back;
   $("notebookTitle").focus({preventScroll:true});
   $("personalNotes").replaceChildren();
+  $("noteBook").replaceChildren();
+  $("noteCriteria").replaceChildren();
   $("noteCount").textContent="正在读取…";
   $("nextNotes").hidden=true;
   showReview(null);
@@ -45,8 +54,12 @@ async function openNoteLibrary(scope){
   $("noteFiles").inert=true;
   $("noteKind").inert=true;
   try{
-    const books=await api("/me/notebook/books");
+    const data=await api("/me/notebook/books?"+new URLSearchParams({space:noteFilter.space}));
     if(user!==account || request!==libraryRequest || $("noteLibrary").hidden)return;
+    const books=Array.isArray(data)?data:data.books;
+    if(Array.isArray(data) && noteFilter.space)throw Error("当前服务不支持分组，请更新家庭库。");
+    noteRevision=data.revision ?? null;
+    noteView.spaces(data.groups,data.hidden);
     const options=[new Option("全部书籍","")];
     for(const book of books){
       const option=new Option(book.title+(book.hasReview?" · 有书评":""),book.id);
@@ -109,7 +122,7 @@ async function refreshNotebook(restore=false,more=false){
   const current=()=>user===account && request===libraryRequest && !$("noteLibrary").hidden;
   const list=$("personalNotes");
   const anchor=restore && noteAnchor;
-  const params=new URLSearchParams(noteFilter);
+  const params=noteParams();
   const getBatch=cursor=>{
     if(cursor)params.set("before",cursor);
     return api("/me/notebook?"+params);
@@ -142,7 +155,8 @@ async function refreshNotebook(restore=false,more=false){
     let first;
     for(const item of items){
       if(seen.has(noteKey(item)))continue;
-      const row=noteView.entry(item);
+      const row=noteView.entry(noteFilter.space==="hidden" && item.anchor==="matched" ?
+        {...item,anchor:"unavailable",reason:"请在「我的文件」恢复后打开原书"}:item);
       list.append(row);
       first??=row;
     }
@@ -171,15 +185,25 @@ async function refreshNotebook(restore=false,more=false){
       noteAnchor=null;
     }
   }catch(error){
-    if(current() && !more)failedNotes(()=>refreshNotebook(restore));
+    if(current() && error.status===409){
+      $("noteBook").replaceChildren();
+      $("noteCriteria").replaceChildren();
+      $("noteFiles").inert=true;
+      $("noteFilter").inert=$("noteKind").inert=true;
+      $("nextNotes").hidden=true;
+      showReview(null);
+      failedNotes(()=>openNoteLibrary());
+    }else if(current() && !more)failedNotes(()=>refreshNotebook(restore));
     throw error;
   }
 }
 async function applyNoteScope(scope){
+  const changed=noteFilter.space!==scope.space;
   noteFilter=scope;
   if(scope.kind==="bookmark")noteFilter.tag="";
   noteAnchor=null;
   notePages=1;
+  if(changed)return openNoteLibrary(scope);
   renderNoteScope();
   noteView.fields(false);
   if(scrollY>0)window.scrollTo(0,0);

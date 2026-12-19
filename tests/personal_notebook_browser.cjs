@@ -57,9 +57,14 @@ async page=>{
       return btn.closest(".entry")?.dataset.key===key && r.bottom>0 && r.top<innerHeight-65;
     },key),"restore second group and focus");
   await click("#notesBack");
-  await page.route("**/api/v1/me/notebook/books",route=>route.abort(),{times:1});
+  let intercepted=false;
+  await page.route(url=>url.pathname==="/api/v1/me/notebook/books",route=>{
+    intercepted=true;return route.abort();
+  },{times:1});
   await click("#showNotes");
-  check(await entries.count()===0 && await $("#noteFiles").evaluate(el=>el.inert),"failed load shows stale rows");
+  check(intercepted,"missing catalog request");
+  check(await entries.count()===0 && await $("#noteBook option").count()===0 &&
+    await $("#noteFiles").evaluate(el=>el.inert),"failed load shows stale rows");
   await click("#personalNotes button");await click("#nextNotes");
   check(await entries.count()===50 && await entries.locator(".resultButton").count()===50,"colliding ids");
   await click("#profileMenu summary");await click("#memberSecurity");await click("#logout");

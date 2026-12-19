@@ -2,7 +2,7 @@
 
 // Web and downloaded books use the same controls and quoted text. Each
 // caller owns its access checks, persistence and navigation back to a book.
-const emptyNoteFilter=()=>({q:"",tag:"",kind:"",book:""});
+const emptyNoteFilter=()=>({q:"",tag:"",kind:"",book:"",space:""});
 const foldNoteText=s=>s.replace(/[A-Z]/g,c=>c.toLowerCase());
 function createNotebookView({element,icon,button,run,getScope,applyNoteScope,keyOf,locationOf,visit,decorate}){
   const noteSidebar=matchMedia("(min-width:1101px) and (min-height:540px)");
@@ -11,7 +11,31 @@ function createNotebookView({element,icon,button,run,getScope,applyNoteScope,key
     $("noteFields").hidden=!open && !noteSidebar.matches;
     $("noteScope").setAttribute("aria-expanded",String(open));
   }
+  // The file's labels and the tags on an individual annotation are
+  // independent. Keep the file scope visible while refining the text query.
+  function spaces(groups=[],hidden=false){
+    const select=$("noteSpace"),current=getScope().space;
+    select.replaceChildren(new Option("全部可见书籍",""));
+    for(const [kind,label] of [["folder","虚拟文件夹"],["tag","文件标签"]]){
+      const section=document.createElement("optgroup");
+      section.label=label;
+      const ordered=groups.filter(g=>g.category===kind).sort((a,b)=>
+        a.name.localeCompare(b.name,"zh-CN",{numeric:true}));
+      for(const group of ordered){
+        const prefix=kind==="folder"?"文件夹":"标签";
+        section.append(new Option(prefix+" · "+group.name,String(group.id)));
+      }
+      if(section.childElementCount)select.append(section);
+    }
+    if(hidden || current==="hidden")select.add(new Option("隐藏区","hidden"));
+    // Never widen the scope after a group disappears on another device.
+    if(current && ![...select.options].some(o=>o.value===current))
+      select.add(new Option("原分组暂无可用书籍",current));
+    select.value=current;
+    select.parentElement.hidden=select.options.length<2;
+  }
   function renderNoteScope(){
+    $("noteSpace").value=getScope().space;
     const {q,kind,book,tag}=getScope();
     $("noteBook").value=book;
     $("noteTag").value=tag;
@@ -99,9 +123,11 @@ function createNotebookView({element,icon,button,run,getScope,applyNoteScope,key
     else renderNoteScope();
   };
   const apply=(kind=getScope().kind)=>applyNoteScope({q:$("noteTerm").value.trim(),
-    tag:$("noteTag").value.trim(),kind,book:$("noteBook").value});
+    tag:$("noteTag").value.trim(),kind,book:$("noteBook").value,space:getScope().space});
+  $("noteSpace").onchange=()=>run(()=>applyNoteScope({...getScope(),book:"",space:$("noteSpace").value,
+    q:$("noteTerm").value.trim(),tag:$("noteTag").value.trim()}));
   $("noteFilter").onsubmit=e=>{e.preventDefault();run(()=>apply());};
   $("noteBook").onchange=()=>run(()=>apply());
   for(const btn of $("noteKind").children)btn.onclick=()=>run(()=>apply(btn.dataset.kind));
-  return {fields:showNoteFields,scope:renderNoteScope,entry:notebookEntry};
+  return {spaces,fields:showNoteFields,scope:renderNoteScope,entry:notebookEntry};
 }

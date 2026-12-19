@@ -19,15 +19,46 @@ const OWN_BOOK: &str = "EXISTS(SELECT 1 FROM book_access WHERE book=b.id AND own
     OR EXISTS(SELECT 1 FROM bookmarks WHERE user_id=?1 AND book=b.id)
     OR EXISTS(SELECT 1 FROM book_reviews WHERE user_id=?1 AND book=b.id AND body<>'')";
 
-pub async fn books(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
+// ?1 is the authenticated owner and ?2 is the selected space. Filter before
+// pagination, and include review-only books in precisely the same scope.
+// An explicit single-book download predates spaces. Sync must receive that
+// book's own records even after hiding, or a refresh can drop local notes.
+const SCOPE: &str = "(?2=-2 OR (
+    (?2=-1) = (b.id IN (SELECT item FROM organizer_omitted WHERE owner=?1 AND kind='books'))
+    AND (?2<=0 OR b.id IN (SELECT item FROM organizer_members
+        WHERE owner=?1 AND kind='books' AND group_id=?2))))";
+
+pub async fn books(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Query(f): Query<Filter>,
+) -> Result<Json<Value>> {
     let key = session(&headers)?;
     store.work(move |db| {
-        let uid=user(db,&key)?.id;
-        let mut stmt=db.prepare(&format!("{CATALOG} SELECT b.id,b.title,coalesce(r.body<>'',0)
+        let tx=db.transaction()?;
+        let uid=user(&tx,&key)?.id;
+        let scope=f.scope(&tx,uid,false)?;
+        let mut stmt=tx.prepare(&format!("{CATALOG} SELECT b.id,b.title,coalesce(r.body<>'',0)
             FROM catalog b LEFT JOIN book_reviews r ON r.user_id=?1 AND r.book=b.id
-            WHERE {OWN_BOOK} ORDER BY b.title,b.id"))?;
-        let rows=stmt.query_map([uid],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"hasReview":r.get::<_,bool>(2)?})))?;
-        Ok(Json(json!(rows.collect::<rusqlite::Result<Vec<_>>>()?)))
+            WHERE ({OWN_BOOK}) AND {SCOPE} ORDER BY b.title,b.id"))?;
+        let rows=stmt.query_map(params![uid,scope],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"hasReview":r.get::<_,bool>(2)?})))?;
+        let books=rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        if f.space.is_none() {
+            return Ok(Json(json!(books)));
+        }
+        let mut groups=tx.prepare("SELECT g.id,g.category,g.name FROM organizer_groups g
+            WHERE g.owner=?1 AND g.hidden=0 AND EXISTS (
+                SELECT 1 FROM organizer_members m WHERE m.owner=?1 AND m.group_id=g.id
+                AND m.kind='books' AND m.item NOT IN (
+                    SELECT item FROM organizer_omitted WHERE owner=?1 AND kind='books'))
+            ORDER BY g.name,g.id")?;
+        let choices=groups.query_map([uid],|r|Ok(json!({
+            "id":r.get::<_,i64>(0)?, "category":r.get::<_,String>(1)?, "name":r.get::<_,String>(2)?
+        })))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let hidden=tx.query_row("SELECT EXISTS (SELECT 1 FROM organizer_omitted WHERE owner=? AND kind='books')",
+            [uid],|r|r.get::<_,bool>(0))?;
+        let (revision,_)=crate::file_organizer::settings(&tx,uid)?;
+        Ok(Json(json!({"books":books,"groups":choices,"hidden":hidden,"revision":revision})))
     }).await
 }
 
@@ -97,9 +128,28 @@ pub struct Filter {
     kind: String,
     #[serde(default)]
     book: String,
+    space: Option<String>,
+    revision: Option<String>,
     before: Option<String>,
 }
 impl Filter {
+    fn scope(&self, db: &Connection, uid: i64, exporting: bool) -> Result<i64> {
+        if let Some(revision) = &self.revision
+            && *revision != crate::file_organizer::settings(db, uid)?.0
+        {
+            return Err(Error::conflict("文件分组已变更，请重新打开我的笔记。"));
+        }
+        match self.space.as_deref() {
+            None if exporting && !self.book.is_empty() => Ok(-2),
+            None | Some("" | "visible") => Ok(0),
+            Some("hidden") => Ok(-1),
+            Some(s) => s
+                .parse::<i64>()
+                .ok()
+                .filter(|&n| n > 0)
+                .ok_or_else(|| Error::bad("无效的笔记文件分组")),
+        }
+    }
     fn validate(&self) -> Result<()> {
         if self.q.chars().count() > 128
             || self.tag.chars().count() > 32
@@ -127,7 +177,7 @@ impl Filter {
     }
 }
 
-fn entries(db: &Connection, uid: i64, f: &Filter, limit: i64) -> Result<Vec<Value>> {
+fn entries(db: &Connection, uid: i64, f: &Filter, scope: i64, limit: i64) -> Result<Vec<Value>> {
     let (time, source, id) = if limit < 0 {
         (i64::MAX, 1, i64::MAX)
     } else {
@@ -140,13 +190,13 @@ fn entries(db: &Connection, uid: i64, f: &Filter, limit: i64) -> Result<Vec<Valu
              WHEN substr(p.body,n.offset+1,length(n.quote))=n.quote THEN 'matched' ELSE 'changed' END,
         (SELECT j.key FROM epub_layouts e,json_each(e.page_order) j WHERE e.book=n.book AND j.value=n.page)
         FROM notebook_entries n JOIN catalog b ON b.id=n.book LEFT JOIN pages p ON p.book=n.book AND p.number=n.page
-        WHERE n.user_id=?1 AND (?2='' OR n.book=?2) AND (?3='' OR n.kind=?3)
-          AND (?4='' OR EXISTS(SELECT 1 FROM json_each(n.tags) WHERE value=?4))
-          AND (?5='' OR instr(lower(b.title),lower(?5)) OR instr(lower(n.note),lower(?5)) OR instr(lower(n.quote),lower(?5))
-               OR EXISTS(SELECT 1 FROM json_each(n.tags) WHERE instr(lower(value),lower(?5))))
-          AND (n.updated_at,n.source,n.id)<(?6,?7,?8)
-        ORDER BY n.updated_at DESC,n.source DESC,n.id DESC LIMIT ?9"))?;
-    let rows=stmt.query_map(params![uid,f.book,f.kind,f.tag,f.q.trim(),time,source,id,limit],|r|{
+        WHERE n.user_id=?1 AND {SCOPE} AND (?3='' OR n.book=?3) AND (?4='' OR n.kind=?4)
+          AND (?5='' OR EXISTS(SELECT 1 FROM json_each(n.tags) WHERE value=?5))
+          AND (?6='' OR instr(lower(b.title),lower(?6)) OR instr(lower(n.note),lower(?6)) OR instr(lower(n.quote),lower(?6))
+               OR EXISTS(SELECT 1 FROM json_each(n.tags) WHERE instr(lower(value),lower(?6))))
+          AND (n.updated_at,n.source,n.id)<(?7,?8,?9)
+        ORDER BY n.updated_at DESC,n.source DESC,n.id DESC LIMIT ?10"))?;
+    let rows=stmt.query_map(params![uid,scope,f.book,f.kind,f.tag,f.q.trim(),time,source,id,limit],|r|{
         let tags:Vec<String>=crate::metadata::decode(r.get(10)?)?;
         let mut item=json!({"id":r.get::<_,i64>(0)?,"book":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"kind":r.get::<_,String>(3)?,
             "page":r.get::<_,i64>(4)?,"offset":r.get::<_,i64>(5)?,"endOffset":r.get::<_,Option<i64>>(6)?,"quote":r.get::<_,String>(7)?,
@@ -176,8 +226,10 @@ pub async fn list(
     f.validate()?;
     store
         .work(move |db| {
-            let uid = user(db, &key)?.id;
-            let mut rows = entries(db, uid, &f, 41)?;
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            let scope = f.scope(&tx, uid, false)?;
+            let mut rows = entries(&tx, uid, &f, scope, 41)?;
             let next = if rows.len() > 40 {
                 rows.pop();
                 rows.last().map(|r| {
@@ -205,7 +257,8 @@ pub async fn export(
     f.validate()?;
     store.work(move |db|{
         let tx=db.transaction()?;let uid=user(&tx,&key)?.id;
-        let rows=entries(&tx,uid,&f,-1)?;
+        let scope=f.scope(&tx,uid,true)?;
+        let rows=entries(&tx,uid,&f,scope,-1)?;
         let mut books=BTreeMap::new();
         for r in &rows {
             let id=r["book"].as_str().unwrap_or_default().to_owned();
@@ -213,8 +266,8 @@ pub async fn export(
         }
         let review_only=f.q.trim().is_empty() && f.tag.is_empty() && f.kind.is_empty();
         let mut stmt=tx.prepare(&format!("{CATALOG} SELECT r.book,b.title,json_extract(b.fields,'$.author'),r.body,r.updated_at
-            FROM book_reviews r JOIN catalog b ON b.id=r.book WHERE r.user_id=?1 AND r.body<>'' AND (?2='' OR r.book=?2)"))?;
-        let mut reviews=stmt.query(params![uid,f.book])?;
+            FROM book_reviews r JOIN catalog b ON b.id=r.book WHERE r.user_id=?1 AND r.body<>'' AND {SCOPE} AND (?3='' OR r.book=?3)"))?;
+        let mut reviews=stmt.query(params![uid,scope,f.book])?;
         while let Some(r)=reviews.next()?{
             let id:String=r.get(0)?;
             if review_only || books.contains_key(&id) {

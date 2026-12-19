@@ -34,6 +34,14 @@ body[data-panel=noteLibrary] #notebookHead {
 .noteSearch button, #noteFields button { min-height:44px; padding:0 14px; }
 #noteScope { width:44px; padding:0; color:var(--accent); }
 #noteScope[aria-expanded=true] { background:var(--soft); border-color:var(--accent); }
+.noteSpace {
+  display:flex; align-items:center; gap:10px; color:var(--muted); font-size:14px;
+  white-space:nowrap; min-width:0;
+}
+.noteSpace select {
+  flex:1; min-width:0; width:0; height:44px; font-size:16px; text-overflow:ellipsis;
+  color:var(--ink); border:1px solid var(--line); border-radius:12px; background-color:var(--surface);
+}
 #noteFields { display:grid; gap:12px; }
 #noteFields label { flex-direction:column; align-items:stretch; min-width:0; gap:5px; }
 #noteFields input, #noteFields select { width:100%; min-width:0; height:44px; text-overflow:ellipsis; }

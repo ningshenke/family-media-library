@@ -36,9 +36,19 @@ function createLocalNotebook(){
       chapter:inside?chapterAt(book.toc,raw.page,raw.offset,book.imagePublication)?.title:null};
   }
   async function snapshot(account){
-    const [books,notes]=await transaction(["books","notes"],"readonly",s=>Promise.all([
+    const data=await copyGroups.read(account);
+    const scope=copyGroups.view(data,filter.space),full=copyGroups.view(data);
+    const [all,notes]=await transaction(["books","notes"],"readonly",s=>Promise.all([
       read(s.books.getAll(prefix(account))),read(s.notes.getAll(prefix(account)))
     ]));
+    const groups=new Set();
+    let hidden=false;
+    for(const book of all){
+      const entry=full.entry(book);
+      if(entry?.hidden)hidden=true;
+      else for(const id of entry?.groups || [])groups.add(id);
+    }
+    const books=all.filter(scope.visible);
     const byId=new Map(books.map(b=>[b.id,b]));
     const records=[];
     for(const note of notes){
@@ -55,7 +65,7 @@ function createLocalNotebook(){
       a.book.localeCompare(b.book) || a.raw.page-b.raw.page || a.raw.offset-b.raw.offset);
     const available=new Set(records.map(item=>item.book));
     const names=books.filter(b=>available.has(b.id)).map(b=>({id:b.id,title:b.title}));
-    return {records,names};
+    return {records,names,hidden,groups:[...full.labels.values()].filter(g=>groups.has(g.id))};
   }
   function matches(item,term){
     if(filter.book && item.book!==filter.book || filter.kind && item.kind!==filter.kind ||
@@ -91,14 +101,15 @@ function createLocalNotebook(){
       window.scrollBy(0,row.getBoundingClientRect().top-Math.max(0,Math.min(restore.top,innerHeight/2)));
     }else if(restore)tell("记录已更新，请在当前结果中重新选择。");
   }
-  function apply(next){
+  async function apply(next){
+    const changed=filter.space!==next.space;
     filter=next;
     if(next.kind==="bookmark")filter.tag="";
     limit=batch;
     tell();
-    view.scope();
     view.fields(false);
-    draw();
+    if(changed)await reload();
+    else{view.scope();draw();}
     window.scrollTo(0,0);
   }
   async function reload(restore=null){
@@ -107,6 +118,7 @@ function createLocalNotebook(){
     const data=await snapshot(account);
     if(!visible() || owner!==account || version!==ticket)return;
     rows=data.records;
+    view.spaces(data.groups,data.hidden);
     const options=[new Option("全部书籍","")];
     for(const book of data.names){
       const option=new Option(book.title,book.id);
@@ -125,6 +137,7 @@ function createLocalNotebook(){
     anchor=null;
     limit=batch;
     filter=emptyNoteFilter();
+    view.spaces();
     view.fields(false);
     $("noteTag").value=$("noteTerm").value="";
     for(const id of ["personalNotes","noteBook","noteCriteria","noteAccount","noteCount"])$(id).replaceChildren();
@@ -132,7 +145,7 @@ function createLocalNotebook(){
   }
   async function open(restore=null){
     if(!owner || !sameLogin())return;
-    if(!restore)reset();
+    if(!restore){reset();filter.space=localGroups.scope();}
     current=activePage=selection=null;
     resetOfflinePdf();
     panel("localNotebook");

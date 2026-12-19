@@ -79,7 +79,7 @@ SELECT CASE WHEN c.is_music THEN 'music' ELSE 'audiobooks' END,c.id,c.title,c.mi
     c.album,c.book,c.disc,c.track,c.ordinal
 FROM audio_display c JOIN audio_chapters f ON f.id=c.id WHERE c.available";
 
-fn settings(db: &Connection, uid: i64) -> Result<(String, String)> {
+pub(crate) fn settings(db: &Connection, uid: i64) -> Result<(String, String)> {
     Ok(db
         .query_row(
             "SELECT revision,layout FROM organizer_settings WHERE owner=?",
