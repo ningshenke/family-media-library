@@ -77,7 +77,7 @@ internal sealed class LocalServer
     private string PdfRuntime()
     {
         string root = Path.Combine(Profile, "Runtime");
-        string destination = Path.Combine(root, "pdf-0.255.16");
+        string destination = Path.Combine(root, "pdf-0.255.17");
         if (Directory.Exists(destination)) return destination;
         Directory.CreateDirectory(root);
         string staging = Path.Combine(root, Guid.NewGuid().ToString("N"));
@@ -115,6 +115,71 @@ internal sealed class LocalServer
         } catch(WebException) {return false;}
     }
 
+    // Only the host in this installation, login session and library may be
+    // signalled. Never send a stop request to a user-supplied server URL.
+    private static Process DesktopProcess(string id, string bin, bool requestStop)
+    {
+        string path=Path.Combine(bin, "reader-rs-server.exe");
+        int session;
+        using(var self=Process.GetCurrentProcess())session=self.SessionId;
+        var candidates=Process.GetProcessesByName("reader-rs-server");
+        Process selected=null;
+        try {
+            foreach(var process in candidates) {
+                try {
+                    if(process.SessionId!=session ||
+                       !String.Equals(process.MainModule.FileName,path,StringComparison.OrdinalIgnoreCase))continue;
+                    string name=@"Local\FamilyMediaLibrary.Stop."+id+"."+process.Id;
+                    EventWaitHandle signal;
+                    if(!EventWaitHandle.TryOpenExisting(name,out signal))continue;
+                    using(signal) {
+                        // Pin the process handle before signalling. The launcher
+                        // often did not start this process and must still be
+                        // able to inspect its exit code after WaitForExit.
+                        if(process.Handle==IntPtr.Zero || process.HasExited)continue;
+                        if(requestStop) {
+                            if(!signal.Set())throw new IOException("无法通知本机家庭库停止服务。");
+                        } else if(!signal.WaitOne(0))continue;
+                        selected=process;
+                        return selected;
+                    }
+                } catch(InvalidOperationException) { /* Process exited during enumeration. */ }
+                  catch(System.ComponentModel.Win32Exception) { /* Another Windows account. */ }
+            }
+            return null;
+        } finally {
+            foreach(var process in candidates)if(process!=selected)process.Dispose();
+        }
+    }
+
+    // A stop request must never initialize a new library or start a server.
+    // Share the launcher's mutex until the manual-reset event has been set.
+    internal static int Stop(int timeout)
+    {
+        return StopAt(Profile,Bin,timeout);
+    }
+
+    private static int StopAt(string profile, string bin, int timeout)
+    {
+        Process server;
+        using(var gate=new Mutex(false,@"Local\FamilyMediaLibraryHostStartup")) {
+            try {if(!gate.WaitOne(20000))throw new IOException("本机服务正在启动，请稍后重试。");}
+            catch(AbandonedMutexException){}
+            try {
+                var settings=Path.Combine(profile,"host.xml");
+                if(!File.Exists(settings))throw new IOException("此账号还未配置本机家庭库。");
+                string id=Guid.Parse((string)XElement.Load(settings).Element("id")).ToString("D");
+                server=DesktopProcess(id,bin,true);
+                if(server==null)throw new IOException("没有找到可停止的本机服务。服务可能已经停止，或仍在使用旧版。未强制结束任何程序。");
+            } finally {gate.ReleaseMutex();}
+        }
+        using(server) {
+            if(!server.WaitForExit(timeout))return 2;
+            if(server.ExitCode!=0)throw new IOException("本机服务异常退出。请检查数据和内容盘，暂时不要拔盘。");
+            return 0;
+        }
+    }
+
     internal static LocalServer Ensure()
     {
         using(var gate=new Mutex(false,@"Local\FamilyMediaLibraryHostStartup")) {
@@ -122,6 +187,9 @@ internal sealed class LocalServer
             catch(AbandonedMutexException){}
             try {
                 var host=new LocalServer();
+                using(var closing=DesktopProcess(host.Id,Bin,false)) {
+                    if(closing!=null)throw new IOException("本机服务正在等待传输和后台任务结束。请稍后再打开。");
+                }
                 if(host.Running())return host;
                 using(var child=Process.Start(host.Command(""))) {
                     for(int i=0;i<50;i++) {

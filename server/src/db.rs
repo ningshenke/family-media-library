@@ -63,6 +63,7 @@ impl From<std::io::Error> for Error {
 
 #[derive(Clone)]
 pub struct Store {
+    pub background_jobs: tokio_util::task::TaskTracker,
     db: PathBuf,
     pub(crate) backups: Arc<crate::backup::Manager>,
     pub books: PathBuf,
@@ -186,6 +187,7 @@ impl Store {
             })
             .transpose()?;
         let state = Self {
+            background_jobs: tokio_util::task::TaskTracker::new(),
             audiobooks,
             music,
             audio_scan: Arc::new(Semaphore::new(1)),

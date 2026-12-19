@@ -272,7 +272,8 @@ async fn send(
         tx.commit()?;
         Ok((config,input,call,permit))
     }).await?;
-    tokio::spawn(async move {
+    let jobs = s.background_jobs.clone();
+    jobs.spawn(async move {
         let _permit = permit;
         let instructions = "你是家庭媒体分类器。输入路径含有 S 加数字及 E 加数字时，category 一律填写 series，mp4、mkv 都适用。按此规则先判断剧集。独立电影用 movie、音乐 music、有声书 audiobook、其他 other。只输出 JSON 数组，每项为 path 和 category，原样复制路径。";
         let messages = json!([

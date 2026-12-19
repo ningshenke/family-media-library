@@ -451,7 +451,8 @@ pub async fn start(
     admin(&store, &headers).await?;
     let permit = catalog_permit(&store)?;
     let initial = store.video_scan.begin()?;
-    tokio::spawn(async move {
+    let jobs = store.background_jobs.clone();
+    jobs.spawn(async move {
         let root = store.videos.clone();
         let scanner = store.video_scan.clone();
         let result = store

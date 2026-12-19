@@ -343,7 +343,8 @@ async fn run(s: Store, book: String, h: HeaderMap, job: Job) -> Result<Json<Valu
     };
     // Once reserved, finish this single call even if a mobile connection disappears.
     // The client must explicitly request each subsequent part.
-    tokio::spawn(async move {
+    let jobs = s.background_jobs.clone();
+    jobs.spawn(async move {
         let _permit = call._permit;
         let tokens = match &job {
             Job::Selection(_) => 1024,

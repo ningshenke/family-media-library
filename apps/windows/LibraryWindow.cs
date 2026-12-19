@@ -8,8 +8,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("家庭影视音乐小说库")]
 [assembly: AssemblyProduct("家庭影视音乐小说库")]
-[assembly: AssemblyVersion("0.255.16.0")]
-[assembly: AssemblyFileVersion("0.255.16.0")]
+[assembly: AssemblyVersion("0.255.17.0")]
+[assembly: AssemblyFileVersion("0.255.17.0")]
 
 internal sealed class LibraryWindow : Form
 {
@@ -18,12 +18,18 @@ internal sealed class LibraryWindow : Form
     private readonly Button connect = new Button();
     private readonly TableLayoutPanel connectionBar = new TableLayoutPanel();
     private readonly WebView2 browser = new WebView2();
+    private readonly ToolStripMenuItem stop = new ToolStripMenuItem("停止本机服务并退出…") { Visible=false };
     private Uri server;
     private LocalServer host;
 
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--stop") {
+            try { Environment.ExitCode=LocalServer.Stop(120000); }
+            catch(Exception) { Environment.ExitCode=1; }
+            return;
+        }
         if (args.Length == 1 && args[0] == "--background") {
             try { LocalServer.Ensure(); }
             catch (Exception e) { Directory.CreateDirectory(LocalServer.Profile); File.WriteAllText(Path.Combine(LocalServer.Profile,"startup-error.txt"),e.Message); }
@@ -44,6 +50,8 @@ internal sealed class LibraryWindow : Form
         var menu = new MenuStrip { BackColor=Color.White, ForeColor=Color.FromArgb(23, 83, 71), Padding=new Padding(9,4,9,4) };
         var room = menu.Items.Add("本机家庭库");
         var change = menu.Items.Add("切换服务器");
+        menu.Items.Add(stop);
+        stop.Click += StopLocal;
         var bar = connectionBar;
         bar.Dock = DockStyle.Top;
         bar.ColumnCount = 3;
@@ -93,6 +101,32 @@ internal sealed class LibraryWindow : Form
         };
         connect.Enabled = false;
         Shown += InitializeBrowser;
+    }
+
+    private async void StopLocal(object sender, EventArgs e)
+    {
+        const string title="停止本机服务并退出";
+        string message="手机和其他设备将暂时无法连接这台电脑。请先保存阅读进度、暂停播放，等上传和同步结束。"+
+            "\n\n程序会等待正在处理的请求、扫描和备份完成。下次打开本机家庭库或登录 Windows 时会重新启动服务。"+
+            "\n\n要停止本机服务并退出吗？";
+        if(MessageBox.Show(this,message,title,MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        string label=stop.Text;
+        try {
+            MainMenuStrip.Enabled=connectionBar.Enabled=false;
+            stop.Text="正在停止，等待传输和任务完成…";
+            await System.Threading.Tasks.Task.Run(()=>LocalServer.Stop(System.Threading.Timeout.Infinite));
+            if(IsDisposed)return;
+            MessageBox.Show(this,"本机家庭库服务已停止。可以安装更新，或通过 Windows 安全弹出内容盘。",title);
+            Close();
+        } catch(Exception error) {
+            if(!IsDisposed)MessageBox.Show(this,error.Message,title,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        } finally {
+            if(!IsDisposed) {
+                stop.Text=label;
+                MainMenuStrip.Enabled=connectionBar.Enabled=true;
+            }
+        }
     }
 
     private async void InitializeBrowser(object sender, EventArgs e)
@@ -155,6 +189,7 @@ internal sealed class LibraryWindow : Form
             return;
         }
         server = uri;
+        stop.Visible=SameServer(LocalServer.Local);
         try {
             File.WriteAllText(Path.Combine(home, "server.txt"), uri.GetLeftPart(UriPartial.Authority));
             browser.CoreWebView2.Navigate(uri.AbsoluteUri);

@@ -234,7 +234,8 @@ async fn start(
         });
     }
     let manager = s.backups.clone();
-    tokio::spawn(async move {
+    let jobs = s.background_jobs.clone();
+    jobs.spawn(async move {
         let outcome = tokio::spawn(execute(s, task, cfg, job))
             .await
             .map_err(Error::internal)

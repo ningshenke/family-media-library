@@ -43,7 +43,7 @@ def unpacked_pdf(root, host):
 
 
 @contextmanager
-def windows_host(root, host, *, setup=False, port=0, desktop_content=None):
+def windows_host(root, host, *, setup=False, port=0, desktop_content=None, graceful=False):
     # Launch only the packaged server. Never start the desktop application,
     # read its profile or let the child bind the household LAN interface.
     host = host.resolve(strict=True)
@@ -99,6 +99,8 @@ def windows_host(root, host, *, setup=False, port=0, desktop_content=None):
                 [binary, "setup-code"], cwd=root, env=env, text=True
             ).strip() if setup else None
             yield guest, code
+            if graceful:
+                assert proc.wait(timeout=15) == 0
         finally:
             if proc.poll() is None:
                 proc.terminate()

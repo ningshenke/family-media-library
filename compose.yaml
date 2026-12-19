@@ -1,7 +1,7 @@
 name: family-media-library
 services:
   server:
-    image: family-media-library:0.255.16
+    image: family-media-library:0.255.17
     build:
       context: .
     ports:
@@ -42,6 +42,7 @@ services:
       - ${READER_RS_AUDIOBOOKS:-./.runtime/audiobooks}:/audiobooks:ro
       - ${READER_RS_AUDIOBOOKS:-./.runtime/audiobooks}/.family-inbox:/audiobooks/.family-inbox
     restart: unless-stopped
+    stop_grace_period: ${READER_RS_STOP_GRACE_PERIOD:-2m}
     init: true
     security_opt:
       - no-new-privileges:true

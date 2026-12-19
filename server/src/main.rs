@@ -6,6 +6,9 @@ use std::{
     time::Duration,
 };
 
+#[cfg(windows)]
+mod desktop_stop;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
@@ -53,6 +56,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "Reader RS {} listening on http://{address}",
         env!("CARGO_PKG_VERSION")
     );
+    let jobs = store.background_jobs.clone();
+    #[cfg(windows)]
+    let desktop = desktop_stop::register()?;
     let app = reader_rs_server::router(store);
     let stop = tokio_util::sync::CancellationToken::new();
     let extra = if let Ok(ip) = env::var("FAMILY_DESKTOP_LAN") {
@@ -70,7 +76,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         None
     };
     let signal = stop.clone();
+    #[cfg(windows)]
+    let monitor = desktop.clone();
     tokio::spawn(async move {
+        #[cfg(windows)]
+        tokio::select! { _ = shutdown() => {}, _ = desktop_stop::wait(monitor) => {} }
+        #[cfg(not(windows))]
         shutdown().await;
         signal.cancel();
     });
@@ -80,6 +91,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(extra) = extra {
         extra.await??;
     }
+    // Both listeners have drained. No handler can now enqueue a new
+    // backup or scan after we check for outstanding work.
+    jobs.close();
+    jobs.wait().await;
     Ok(())
 }
 
