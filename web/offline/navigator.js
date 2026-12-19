@@ -542,7 +542,8 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     units[2].title=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();menu.mount(toc);
   }
-  return {open,update,close,target,fractionAt,checkpoint,finish,stopGesture,screen,fit:flow.fit,typeset:flow.typeset,endVisible,
+  return {previewSelection:flow.selection,previewPage:flow.previewPage,refreshPreview:flow.refreshPreview,
+    open,update,close,target,fractionAt,checkpoint,finish,stopGesture,screen,fit:flow.fit,typeset:flow.typeset,endVisible,
     startReading:menu.startReading,locateMatch:menu.locateMatch,decorate:menu.decorate};
 }
 

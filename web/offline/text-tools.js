@@ -44,6 +44,7 @@ const textTools=(()=>{
   selections.innerHTML=`<button id="selectionHighlight">${svg("pen")}高亮</button>
     <button id="selectionNote">${svg("notes")}写笔记</button>
     <button id="selectionPoint">${svg("mark")}加书签</button>
+    <span id="selectionBoundary" role="status" hidden>选区跨页，请分段标记</span>
     <button id="clearSelection" aria-label="取消选区">${svg("close")}</button>`;
   document.body.append(dialog);
   const actions=el("actionList");
@@ -316,14 +317,19 @@ const textTools=(()=>{
     trigger.removeAttribute("aria-haspopup");
   }
   let frame, hooks;
-  function bindSelection(capture,highlight,bookmark){hooks={capture,highlight,bookmark};}
+  function bindSelection(actions){hooks=actions;}
+  const notesFor=(page,signal)=>hooks.notes(page,signal);
+  const noteMarker=(item,text)=>hooks.marker(item,text);
   function offerSelection(){
     selections.hidden=true;
     if(!mounted || !hooks || document.querySelector("dialog[open]"))return;
     const selected=getSelection(), article=el("text");
-    if(!selected?.rangeCount || selected.isCollapsed || !article.contains(selected.anchorNode) ||
-       !article.contains(selected.focusNode) || !article.readerProjection)return;
+    if(!selected?.rangeCount || selected.isCollapsed || !article.readerProjection)return;
     const range=selected.getRangeAt(0);
+    const preview=bookNavigator.previewSelection();
+    if(!preview && !article.contains(range.commonAncestorContainer))return;
+    selections.classList.toggle("crossPage",!!preview?.crossPage);
+    el("selectionBoundary").hidden=!preview?.crossPage;
     const anchor=range.getBoundingClientRect();
     const view=window.visualViewport;
     const left=view?.offsetLeft || 0, top=view?.offsetTop || 0;
@@ -332,7 +338,7 @@ const textTools=(()=>{
     const bottom=Math.min(top+(view?.height || innerHeight),
       dock.offsetHeight ? dock.getBoundingClientRect().top : Infinity);
     if(!anchor.height || anchor.bottom<=top || anchor.top>=bottom || bottom-top<60)return;
-    const disabled=el(offline?"write":"newNote").disabled;
+    const disabled=preview ? preview.endOffset-preview.offset>4096 : el(offline?"write":"newNote").disabled;
     el("selectionNote").disabled=el("selectionHighlight").disabled=disabled;
     selections.hidden=false;
     selections.style.maxWidth=Math.max(1,width-12)+"px";
@@ -375,15 +381,12 @@ const textTools=(()=>{
     if(id==="clearSelection")return clearSelection();
     // Re-read this range before using it. A saved selection can belong to
     // a previous paragraph or to the page before a turn.
-    const item=hooks.capture();
-    if(!item)return clearSelection();
-    if(id==="selectionPoint"){
-      if(offline)hooks.bookmark(item);
-      else el("saveBookmark").click();
-    }
+    const item=bookNavigator.previewSelection() || hooks.capture();
+    if(!item || item.crossPage)return clearSelection();
+    if(id==="selectionPoint")hooks.bookmark(item);
     else if(item.endOffset-item.offset<=4096){
       if(id==="selectionHighlight")hooks.highlight(item);
-      if(id==="selectionNote")el(offline?"write":"newNote").click();
+      if(id==="selectionNote")hooks.write(item);
     }
     clearSelection();
   };
@@ -434,5 +437,5 @@ const textTools=(()=>{
   // Back button also restores the speech controls to the reading surface.
   for(const id of ["openEdition","speechStart","speechSelection","speechBackground","downloadSpeak","pin"])
     el(id)?.addEventListener("click",()=>{if(mounted)toggle(false);},true);
-  return {mount,reset,toggle,toggleExtra,closeExtra,search,notify,bindSelection,linkNote,styleEditor,active:()=>mounted,close:()=>toggle(false)};
+  return {mount,reset,toggle,toggleExtra,closeExtra,search,notify,bindSelection,notesFor,noteMarker,linkNote,styleEditor,active:()=>mounted,close:()=>toggle(false)};
 })();

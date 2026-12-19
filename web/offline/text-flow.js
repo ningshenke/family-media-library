@@ -1,8 +1,8 @@
 "use strict";
 
-// Only the active article owns selection, notes, narration and progress.
-// Keep one neighbouring page on either side. The upper slot has a stable
-// height, so the visible text doesn't move when a slow response arrives.
+// The active article owns progress and narration. Following text can be
+// selected without changing that position. Clip the earlier page in a
+// stable slot so a slow response cannot move the visible text.
 function mountTextFlow({run,go,peek,finish,continued,layout}){
   const article=document.getElementById("text");
   const toggle=document.getElementById("scrollReading");
@@ -17,7 +17,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     jump.id=back?"flowReturn":"flowJump";
     jump.type="button";
     preview.id=back?"flowPrevious":"flowText";
-    preview.setAttribute("aria-hidden","true");
+    if(back)preview.setAttribute("aria-hidden","true");
     if(back){
       const crop=document.createElement("div");
       crop.append(preview);
@@ -124,17 +124,77 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     preview.hidden=true;
     preview.replaceChildren();
   }
+  function previewPage(page){
+    return after.item?.parts?.find(p=>p.page===page);
+  }
+  function selection(){
+    const sel=getSelection();
+    if(!sel?.rangeCount || sel.isCollapsed || after.item?.phase!=="ready")return null;
+    const range=sel.getRangeAt(0);
+    const part=after.item.parts.find(p=>p.block.contains(range.commonAncestorContainer));
+    if(part)return originalSelection(part.block,part.raw,part.page);
+    const inText=node=>article.contains(node) || after.preview.contains(node);
+    if(inText(range.startContainer) && inText(range.endContainer) &&
+       (after.preview.contains(range.startContainer) || after.preview.contains(range.endContainer)))
+      return {crossPage:true};
+    return null;
+  }
+
+  // A note fetch may finish after the next turn, a local save, or the start
+  // of a selection. Never replace the nodes under live selection handles.
+  function paint(part){
+    if(!part.pending || previewPage(part.page)!==part)return;
+    const selected=getSelection();
+    if(selected?.rangeCount && !selected.isCollapsed &&
+       selected.getRangeAt(0).intersectsNode(part.block))return;
+    part.pending=false;
+    const {block,raw,projection,notes}=part;
+    if(!notes.length && !block.querySelector("[data-reading-note]"))return;
+    block.textContent=projection.text;
+    paintTextNotes(block,raw,projection,notes,textTools.noteMarker);
+    markBookParagraphs(block,false);
+    layout();
+  }
+  document.addEventListener("selectionchange",()=>{
+    for(const part of after.item?.parts || [])paint(part);
+  });
+  async function refreshPreview(page){
+    const part=previewPage(page);
+    if(!part)return;
+    const request=part.request={};
+    const notes=await textTools.notesFor(page,after.item.request.signal);
+    if(previewPage(page)!==part || part.request!==request)return;
+    part.notes=notes;
+    part.pending=true;
+    paint(part);
+  }
+  function appendPart(item,page,raw,projection){
+    const block=document.createElement("span");
+    block.className="screenPart";
+    block.readerProjection=projection;
+    block.textContent=projection.text;
+    markBookParagraphs(block,false);
+    item.side.preview.append(block);
+    item.parts.push({page,raw,projection,block});
+    // A temporary annotation failure must not hide the text. Before writing,
+    // the note action can fetch missing records again and check for duplicates.
+    refreshPreview(page).catch(()=>{});
+  }
   function show(item,{raw,projection}){
     if(item!==item.side.item)return;
     const {preview,jump,back}=item.side;
-    preview.textContent=projection.text;
+    preview.replaceChildren();
     const heading=projection.text.split("\n",1)[0].trim();
     const lead=!!heading && heading===source.titleAt(item.page,0)?.trim();
     preview.classList.toggle("leadLine",lead);
-    markBookParagraphs(preview,item.page===0 && !lead);
+    item.parts=[];
+    if(back){
+      preview.textContent=projection.text;
+      markBookParagraphs(preview,item.page===0 && !lead);
+      item.parts.push({page:item.page,raw,projection});
+    }else appendPart(item,item.page,raw,projection);
     preview.hidden=false;
     typeset(preview);
-    item.parts=[{page:item.page,raw,projection}];
     item.phase="ready";
     if(!back && !toggle.checked && !source.heading)item.side.box.classList.add("screenFill");
     layout();
@@ -176,12 +236,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     item.extending=true;
     peek(next,item.request.signal).then(({raw,projection})=>{
       if(item!==after.item)return;
-      const block=document.createElement("span");
-      block.className="screenPart";
-      block.textContent=projection.text;
-      markBookParagraphs(block,false);
-      after.preview.append(block);
-      item.parts.push({page:next,raw,projection,block});
+      appendPart(item,next,raw,projection);
       item.extending=false;
       layout();
     }).catch(()=>{
@@ -288,7 +343,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     typeset(before.preview);
     typeset(after.preview);
   }
-  return {reset,update,fit,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
+  return {reset,update,fit,selection,previewPage,refreshPreview,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
     reset();
     const scoped=readingPresets.key(key);
     if(scoped)restoreReadingTheme(scoped,()=>{if(readingPresets.key(key)===scoped)restore();});

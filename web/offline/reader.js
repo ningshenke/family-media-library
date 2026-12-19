@@ -30,8 +30,10 @@ const bookNavigator=mountBookNavigator($("bookNavigator"),run,
 readingGestures.init({run:run,turn:move,checkpoint:bookNavigator.checkpoint});
 
 function tell(text = "", error = false) {
+  const mark=text.startsWith("已记住") || text.includes("笔记") || text.includes("高亮") || text.includes("书签");
+  $("message").hidden = textTools.active() && mark && !error;
   $("message").textContent = text;
-  if(error || text.startsWith("已记住") || text.includes("笔记") || text.includes("高亮") || text.includes("书签"))textTools.notify(text,error);
+  if(error || mark)textTools.notify(text,error);
   $("message").classList.toggle("error", error);
 }
 function node(tag, text, cls) {
@@ -738,10 +740,13 @@ const bookmarkSheet=(()=>{
     const book=current,page=activePage;
     if(!book || !page || !sameLogin())return;
     if(!selected)await bookNavigator.finish();
-    if(current!==book || activePage!==page || (selected && selected.page!==page.number))return;
+    if(current!==book || activePage!==page)return;
+    const number=selected?.page ?? page.number;
+    const raw=number===page.number ? page.text : bookNavigator.previewPage(number)?.raw;
+    if(raw==null)return;
     const offset=selected?.offset ?? offlineOffset;
-    const added=await localBookmarks.add(book,{page:page.number,offset,
-      quote:localBookmarks.quoted(page.text,offset)});
+    const added=await localBookmarks.add(book,{page:number,offset,
+      quote:localBookmarks.quoted(raw,offset)});
     if(current!==book || activePage!==page || !sameLogin())return;
     await refresh();
     tell(added?"书签已保存在本机，联网后同步。":"此处已有书签。");
@@ -807,7 +812,7 @@ async function storeNote() {
     "save",
   );
   $("editor").close();
-  await paintPage();
+  await repaintNote(editing.page);
   if (editionView) await paintEditionNotes(editionView);
   tell("笔记已保存在本机。");
 }
@@ -1059,21 +1064,40 @@ $("pin").onclick = () =>
       tell("已记住 " + labelPos(selection));
     }
   });
+async function repaintNote(page){
+  if(activePage?.number!==page && bookNavigator.previewPage(page))
+    return bookNavigator.refreshPreview(page);
+  await paintPage();
+}
 async function selectedNote(item,highlight=false){
-  if(!item || !current || item.page!==activePage?.number)return;
+  if(!item || !current || !activePage)return;
   const book=current,page=activePage;
+  const part=item.page===page.number ? null : bookNavigator.previewPage(item.page);
+  if(page.number!==item.page && !part)return;
   const match=(await list("notes",owner,book.id)).find(
     n=>!n.localOnly && n.dirty!=="delete" && sameRange(n,item));
   if(current!==book || activePage!==page || !sameLogin())return;
+  if(part && part!==bookNavigator.previewPage(item.page))return;
   if(match)return edit(match);
   const draft={...item,key:"n-"+uid(),serverId:null,revision:0};
   if(!highlight)return edit(draft);
   await saveLocalNote(owner,book.id,{...draft,note:"",tags:[],color:"amber"},"save");
   if(current!==book || activePage!==page || !sameLogin())return;
-  await paintPage();
+  await repaintNote(item.page);
   tell("高亮已保存在本机，点标记可写批注。");
 }
-textTools.bindSelection(capture,item=>run(()=>selectedNote(item,true)),item=>run(()=>bookmarkSheet.save(item)));
+textTools.bindSelection({
+  capture,
+  highlight:item=>run(()=>selectedNote(item,true)),
+  write:item=>run(()=>selectedNote(item)),
+  bookmark:item=>run(()=>bookmarkSheet.save(item)),
+  notes:async page=>(await list("notes",owner,current.id)).filter(n=>n.page===page && n.dirty!=="delete"),
+  marker(item,text){
+    const mark=node("mark",text,item.color);
+    textTools.linkNote(mark,()=>edit(item));
+    return mark;
+  }
+});
 $("write").onclick=()=>run(()=>selectedNote(selection));
 $("noteForm").onsubmit = (e) => {
   e.preventDefault();

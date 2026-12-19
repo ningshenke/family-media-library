@@ -3,12 +3,12 @@
 const noteColors = {amber:"琥珀黄", green:"草绿", blue:"浅蓝", pink:"粉红"};
 let editingNote, exportData, exportUrl, libraryRequest = 0;
 
-async function pageAnnotations(book, page) {
+async function pageAnnotations(book, page, signal) {
   const params = new URLSearchParams({book, page});
   const items = [];
   let batch;
   do {
-    batch = await api("/me/annotations?" + params);
+    batch = await api("/me/annotations?" + params,"GET",undefined,signal);
     items.push(...batch.items);
     if (batch.next) params.set("before", batch.next);
   } while (batch.next);
@@ -30,56 +30,15 @@ async function readAnnotatedPage(state, page, signal) {
   return result;
 }
 
-// Split existing text nodes so search and speech retain their enclosing focus mark.
+function onlineMark(item,text) {
+  const span=element("span",text,"ink ink-"+item.color);
+  textTools.linkNote(span,()=>editNote(item));
+  return span;
+}
+
 function paintNotes(article) {
-  if (!reading.annotations.length) return;
-  const body = Array.from(reading.text);
-  const notes = reading.annotations.filter(item => item.anchor === "matched" &&
-    body.slice(item.offset,item.endOffset).join("") === item.quote);
-  if (!notes.length) return;
-  const changes = new Map();
-  function boundary(at) {
-    if (!changes.has(at)) changes.set(at, {add:[], remove:[]});
-    return changes.get(at);
-  }
-  for (const note of notes) {
-    const start = reading.projection.view(note.offset);
-    const end = reading.projection.view(note.endOffset,true);
-    if (end <= start) continue;
-    boundary(start).add.push(note);
-    boundary(end).remove.push(note);
-  }
-  const positions = Array.from(changes.keys()).sort((a,b) => a-b);
-  const active = new Map();
-  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
-  const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
-  let index = 0, base = 0;
-  for (const node of nodes) {
-    const chars = Array.from(node.data);
-    const end = base + chars.length;
-    const pieces = document.createDocumentFragment();
-    let at = base;
-    while (at < end) {
-      if (positions[index] === at) {
-        const event = changes.get(at);
-        for (const item of event.remove) active.delete(item.id);
-        for (const item of event.add) active.set(item.id, item);
-        index++;
-      }
-      const next = Math.min(end, positions[index] ?? end);
-      const text = chars.slice(at-base, next-base).join("");
-      if (active.size) {
-        const item = active.values().next().value;
-        const span=element("span",text,"ink ink-"+item.color);
-        textTools.linkNote(span,()=>editNote(item));
-        pieces.append(span);
-      } else pieces.append(document.createTextNode(text));
-      at = next;
-    }
-    node.replaceWith(pieces);
-    base = end;
-  }
+  paintTextNotes(article,reading.text,reading.projection,
+    reading.annotations.filter(item=>item.anchor==="matched"),onlineMark);
 }
 
 function noteRow(item) {
@@ -112,10 +71,12 @@ function showPageNotes() {
   if (!list.childElementCount) list.textContent = "还没有笔记。选中一段正文即可添加。";
 }
 
-async function refreshNotes() {
+async function refreshNotes(changedPage) {
   if (editionView) await paintEditionNotes(editionView);
   if (!reading) return refreshNotebook();
   const state = reading, page = state.page;
+  if(changedPage!=null && changedPage!==page && bookNavigator.previewPage(changedPage))
+    return bookNavigator.refreshPreview(changedPage);
   const entries = await pageAnnotations(state.book.id,page);
   if (state !== reading || page !== state.page) return;
   state.annotations = entries;
@@ -171,24 +132,30 @@ function editNote(item) {
   $("noteEditor").showModal();
 }
 
-function matchingSelection(item){
-  return reading.annotations.find(n=>n.anchor==="matched" && n.page===item.page &&
+function matchingSelection(item,notes=reading.annotations){
+  return notes.find(n=>n.anchor==="matched" && n.page===item.page &&
     n.offset===item.offset && n.endOffset===item.endOffset && n.quote===item.quote);
 }
 
-async function quickHighlight(item){
+async function markSelection(item,highlight){
   const state=reading;
-  if(!state || state.page!==item.page)return;
-  const existing=matchingSelection(item);
-  if(existing)return editNote(existing);
+  if(!state)return;
+  const part=state.page===item.page ? null : bookNavigator.previewPage(item.page);
+  if(state.page!==item.page && !part)return;
+  if(part && !part.notes){
+    await bookNavigator.refreshPreview(item.page);
+    if(state!==reading || part!==bookNavigator.previewPage(item.page) || !part.notes)return;
+  }
+  const existing=matchingSelection(item,part?.notes);
+  if(existing || !highlight)return editNote(existing || item);
   try{
     await api("/books/"+state.book.id+"/annotations","POST",{...item,note:"",color:"amber",tags:[]});
   }catch(e){
-    if(e.status===409 && state===reading)await refreshNotes();
+    if(e.status===409 && state===reading)await refreshNotes(item.page);
     throw e;
   }
-  if(state!==reading || state.page!==item.page)return;
-  await refreshNotes();
+  if(state!==reading)return;
+  await refreshNotes(item.page);
   notice("已高亮，点标记可写批注。");
 }
 
@@ -202,11 +169,11 @@ async function saveNote() {
       ...style,page:item.page,offset:item.offset,endOffset:item.endOffset,quote:item.quote});
   } catch (e) {
     $("noteError").textContent = e.message;
-    if (e.status === 409 || e.status === 404) await refreshNotes();
+    if (e.status === 409 || e.status === 404) await refreshNotes(item.page);
     return;
   }
   $("noteEditor").close();
-  await refreshNotes();
+  await refreshNotes(item.page);
   notice("笔记已保存。");
 }
 
@@ -277,7 +244,15 @@ function clearPrivateNotes() {
 
 function initNotes() {
   initNotebook();
-  textTools.bindSelection(rememberSelection,item=>action(()=>quickHighlight(item)));
+  textTools.bindSelection({
+    capture:rememberSelection,
+    highlight:item=>action(()=>markSelection(item,true)),
+    write:item=>action(()=>markSelection(item,false)),
+    bookmark:item=>action(()=>saveTextBookmark(item)),
+    notes:async(page,signal)=>(await pageAnnotations(reading.book.id,page,signal))
+      .filter(note=>note.anchor==="matched"),
+    marker:onlineMark
+  });
   $("newNote").onclick=()=>{
     const item=reading?.noteSelection;
     if(item)editNote(matchingSelection(item) || item);

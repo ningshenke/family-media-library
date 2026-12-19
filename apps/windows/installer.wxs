@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="家庭影视音乐小说库" Language="2052" Codepage="936" Version="0.255.2" Manufacturer="Family Media Library" UpgradeCode="5E693EA8-328C-494F-B217-C1ED33115B30">
+  <Product Id="*" Name="家庭影视音乐小说库" Language="2052" Codepage="936" Version="0.255.4" Manufacturer="Family Media Library" UpgradeCode="5E693EA8-328C-494F-B217-C1ED33115B30">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" SummaryCodepage="936"/>
     <MajorUpgrade DowngradeErrorMessage="此电脑已经安装较新版本。"/>
     <MediaTemplate EmbedCab="yes"/>

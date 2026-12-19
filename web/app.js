@@ -24,6 +24,9 @@ const bookNavigator=mountBookNavigator($("bookNavigator"),action,(...args)=>turn
 readingGestures.init({run:action,turn:turnAdjacent,checkpoint:bookNavigator.checkpoint});
 
 function notice(message = "", error = false) {
+  // The in-reader toast already announces success. A second banner in the
+  // document would push every line down and change the next screen.
+  $("status").hidden = textTools.active() && !error;
   $("status").textContent = message;
   textTools.notify(message,error);
   $("status").classList.toggle("error", error);

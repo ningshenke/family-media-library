@@ -248,6 +248,15 @@ async function loadBookmarks(book, before = null) {
     );
 }
 
+async function saveTextBookmark({page,offset}){
+  const state=reading;
+  if(!state || (state.page!==page && !bookNavigator.previewPage(page)))return;
+  await api("/books/"+state.book.id+"/bookmarks","POST",{page,offset});
+  if(state!==reading)return;
+  await loadBookmarks(state.book.id);
+  notice("已保存书签。");
+}
+
 function initReadingTools() {
   onlineFinder = createTextFinder({
     scan: searchOnline,
@@ -280,13 +289,5 @@ function initReadingTools() {
       $("saveBookmark").disabled=false;
     }
   };
-  $("saveBookmark").onclick = () =>
-    action(async () => {
-      await api("/books/" + reading.book.id + "/bookmarks", "POST", {
-        page: reading.page,
-        offset: reading.bookmarkOffset,
-      });
-      await loadBookmarks(reading.book.id);
-      notice("已保存书签。");
-    });
+  $("saveBookmark").onclick=()=>action(()=>saveTextBookmark({page:reading.page,offset:reading.bookmarkOffset}));
 }

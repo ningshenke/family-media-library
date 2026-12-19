@@ -81,7 +81,7 @@ html[data-reading-theme] #reader:has(#flowBefore:not([hidden])) #text:has(+ #rea
 #reader :is(#flowJump,#flowReturn):disabled { color:var(--muted); opacity:1; }
 :is(#flowJump,#flowReturn)::before,:is(#flowJump,#flowReturn)::after { content:""; height:1px; background:var(--rule); flex:1; }
 html[data-reading-theme] #reader #readingFlow #flowText {
-  margin-block:10px 0; height:100dvh; overflow:clip; user-select:none;
+  margin-block:10px 0; height:100dvh; overflow:clip; user-select:text; -webkit-user-select:text;
   white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); touch-action:pan-y pinch-zoom;
 }
 html[data-reading-theme] #reader:has(#flowText:not([hidden])) { padding-bottom:0; }

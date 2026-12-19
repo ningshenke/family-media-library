@@ -14,16 +14,20 @@ async page=>{
   // Independently find the first Unicode scalar on the next screen.
   // A line can contain both ordinary text and emoji.
   const firstUnread=()=>$("#flowText").evaluate(el=>{
-    const range=document.createRange(),node=el.firstChild;
+    const range=document.createRange(),walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
     const dock=document.getElementById("readingDock");
     const edge=dock.offsetHeight?dock.getBoundingClientRect().top:innerHeight;
-    let start=0,index=0,at=0,mid=0;
-    for(const c of node.data){
-      range.setStart(node,at);at+=c.length;range.setEnd(node,at);
-      const rect=range.getBoundingClientRect();
-      if(rect.top>mid){start=index;mid=(rect.top+rect.bottom)/2;}
-      if(rect.bottom>edge)return start;
-      index++;
+    let start=0,index=0,mid=0;
+    while(walker.nextNode()){
+      const node=walker.currentNode;
+      let at=0;
+      for(const c of node.data){
+        range.setStart(node,at);at+=c.length;range.setEnd(node,at);
+        const rect=range.getBoundingClientRect();
+        if(rect.top>mid){start=index;mid=(rect.top+rect.bottom)/2;}
+        if(rect.bottom>edge)return start;
+        index++;
+      }
     }
     return start;
   });

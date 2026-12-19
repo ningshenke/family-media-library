@@ -69,6 +69,17 @@ async page=>{
     await cycle(false,5);
     if(focus)await page.keyboard.press("Escape");
   }
+  // Change only the available height, as when mobile browser controls
+  // expand or collapse. Check the saved anchor and the new bottom line.
+  await size(390,844);await start();
+  for(const height of [737,810,705,844]){
+    const original=await read(false);
+    await size(390,height);
+    const resized=await read(false);
+    check(resized.first===original.first && resized.last!==original.last,"height change shifted the start");
+    await page.keyboard.press("PageDown");
+    check((await read(false)).first===resized.last+1,"stale visible height");
+  }
   await size(390,844);await start();await click("#moreReading");
   check(await $("#quickPreviousChapter").isDisabled(),"before first chapter");
   await click("#quickNextChapter");

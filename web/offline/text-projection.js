@@ -58,3 +58,53 @@ function originalSelection(article, raw, page) {
   const endOffset = article.readerProjection.source(start+length,true);
   return {page,offset,endOffset,quote:Array.from(raw).slice(offset,endOffset).join("")};
 }
+
+// Split existing text nodes so search and speech retain their enclosing focus mark.
+function paintTextNotes(article, raw, projection, annotations, marker) {
+  if (!annotations.length) return;
+  const body = Array.from(raw);
+  const notes = annotations.filter(item =>
+    body.slice(item.offset,item.endOffset).join("") === item.quote);
+  if (!notes.length) return;
+  const changes = new Map();
+  function boundary(at) {
+    if (!changes.has(at)) changes.set(at, {add:[], remove:[]});
+    return changes.get(at);
+  }
+  for (const note of notes) {
+    const start = projection.view(note.offset);
+    const end = projection.view(note.endOffset,true);
+    if (end <= start) continue;
+    boundary(start).add.push(note);
+    boundary(end).remove.push(note);
+  }
+  const positions = Array.from(changes.keys()).sort((a,b) => a-b);
+  const active = new Set();
+  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  let index = 0, base = 0;
+  for (const node of nodes) {
+    const chars = Array.from(node.data);
+    const end = base + chars.length;
+    const pieces = document.createDocumentFragment();
+    let at = base;
+    while (at < end) {
+      if (positions[index] === at) {
+        const event = changes.get(at);
+        for (const item of event.remove) active.delete(item);
+        for (const item of event.add) active.add(item);
+        index++;
+      }
+      const next = Math.min(end, positions[index] ?? end);
+      const text = chars.slice(at-base, next-base).join("");
+      if (active.size) {
+        const item = active.values().next().value;
+        pieces.append(marker(item,text));
+      } else pieces.append(document.createTextNode(text));
+      at = next;
+    }
+    node.replaceWith(pieces);
+    base = end;
+  }
+}

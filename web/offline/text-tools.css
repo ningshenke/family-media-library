@@ -38,8 +38,10 @@ html[data-reading-theme=night] #selectionActions #selectionHighlight svg { color
 #selectionActions button:disabled { opacity:.52; }
 #selectionActions button:enabled:hover { background:#8883; }
 #selectionActions button:focus-visible { outline:2px solid; outline-offset:-3px; }
-#text [data-reading-note] { cursor:pointer; }
-#text [data-reading-note]:hover { text-decoration:underline; text-underline-offset:.16em; }
+#selectionActions.crossPage button:not(#clearSelection) { display:none; }
+#selectionBoundary { padding-inline:10px; font-size:14px; }
+:is(#text,#flowText) [data-reading-note] { cursor:pointer; }
+:is(#text,#flowText) [data-reading-note]:hover { text-decoration:underline; text-underline-offset:.16em; }
 @media(max-width:400px) {
   #selectionActions button { padding-inline:9px; gap:4px; }
 }
