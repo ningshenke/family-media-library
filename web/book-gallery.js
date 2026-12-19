@@ -151,7 +151,7 @@ const bookGallery=(()=>{
     for (const id of ["bookOverview","bookDetails"]) $(id).replaceChildren();
   }
   function reset() {
-    cancelPage();volume=null;
+    cancelPage();volume=null;disposeNames?.();
     close();
     shelfSelection.reset();
     expanded=false;
@@ -210,12 +210,18 @@ const bookGallery=(()=>{
       if(menu.open || (!personalPage() && !shelfPreview.partial()))return;
       e.preventDefault();
       action(async()=>{
-        if(personalPage()){
-          const account=token;
-          const labels=await api("/books?view=home&facets=1");
-          if(token!==account || !personalPage() || $("collection").hidden)return;
-          personalShelf.labels(labels);
-        }else await shelfPreview.complete();
+        const account=token;
+        let labels;
+        try{
+          labels=await api("/books?view=home&facets=1&facet=menu");
+        }catch(error){
+          // Leave sort, type and reading state usable. Both pickers can retry.
+          if(error.status===401)throw error;
+          labels={authors:[],series:[],tags:[],longAuthors:true,longGroups:true};
+        }
+        if(token!==account || collection!=="shelf" || $("collection").hidden)return;
+        if(Array.isArray(labels.authors))personalShelf.labels(labels);
+        else await shelfPreview.complete();
         menu.open=true;
       });
     });
@@ -1221,50 +1227,58 @@ const bookGallery=(()=>{
     const found=comicSeries.works(candidates,query);
     return kind ? found.filter(w=>w.kind===kind) : found;
   }
-  // Keep native selection for short author lists. Longer lists use a second
-  // dialog, before the filter dialog in DOM order for Android Back handling.
-  function authorControl(draft,remote,update){
-    const field=$("libraryAuthor"),label=field.previousElementSibling;
+  // The two filter menus share one dialog. Android Back closes this dialog
+  // before its parent filter panel. Ignore replies after a new search or login.
+  let disposeNames;
+  function openNames({group=false,current,fetchNames,choose,back}){
+    disposeNames?.();
     const box=$("libraryAuthors"),input=$("authorTerm"),list=$("authorNames");
-    const summary=$("authorSummary"),pages=$("authorPages");
-    const previous=$("authorPrev"),next=$("authorNext");
-    const launch=element("button","","authorLaunch");
-    launch.id="authorLaunch";
-    launch.setAttribute("aria-haspopup","dialog");
-    const account=token;
-    let active=null,timer=null,disposed=false,local=null;
+    const summary=$("authorSummary"),pages=$("authorPages"),kinds=$("facetKinds");
+    const previous=$("authorPrev"),next=$("authorNext"),account=token;
+    const label=group?"分组":"作者";
+    const scopes={group:"全部",series:"系列",tag:"标签"};
+    let scope=group?"group":"author",active=null,timer=null,chosen=false;
+    $("libraryAuthorsTitle").textContent="选择"+label;
+    $("authorClear").textContent="全部"+label;
+    input.placeholder=group?"查找系列或标签":"查找作者";
+    input.setAttribute("aria-label",input.placeholder);
+    list.setAttribute("aria-label","匹配"+label);
+    kinds.hidden=!group;
     function cancel(){
-      active?.abort();active=null;clearTimeout(timer);
+      clearTimeout(timer);active?.abort();active=null;
     }
-    function name(){
-      launch.replaceChildren(element("span",draft.author||"全部作者"),room.icon("right"));
-      launch.setAttribute("aria-label","选择作者，"+(draft.author||"全部作者"));
-    }
-    function choose(value){
-      draft.author=value;
-      name();
-      box.close();
-      update();
-    }
-    function clear(){
+    function dispose(){
       cancel();
+      box.onclose=input.oncompositionend=input.oninput=input.onkeydown=$("authorClear").onclick=$("authorDismiss").onclick=null;
+      if(box.open)box.close();
       list.replaceChildren();
+      kinds.replaceChildren();
+      kinds.hidden=pages.hidden=true;
       input.value=summary.textContent=$("authorPage").textContent="";
       previous.onclick=next.onclick=null;
-      pages.hidden=true;
       list.removeAttribute("aria-busy");
+      if(disposeNames===dispose)disposeNames=null;
+    }
+    disposeNames=dispose;
+    function select(value){
+      if(token!==account || disposeNames!==dispose)return;
+      chosen=true;
+      box.close();
+      choose(value);
     }
     function display(data,focus){
-      const {authors,total,page,pageSize}=data;
+      const {items,total,page,pageSize}=data;
       const count=Math.ceil(total/pageSize);
-      summary.textContent=total ? "共 "+total+" 位作者" : "没有匹配的作者，试试更短的名字。";
+      summary.textContent=total ? "共 "+total+(group?" 个分组":" 位作者") : "没有匹配的"+label+"，试试更短的名字。";
       list.replaceChildren();
-      for(const value of authors){
+      for(const {name,kind} of items){
+        const value=group?kind+":"+name:name;
         const item=element("button","");
-        item.append(element("span",value));
-        item.setAttribute("aria-pressed",String(value===draft.author));
-        if(value===draft.author)item.append(room.icon("check"));
-        item.onclick=()=>choose(value);
+        if(group)item.append(element("small",scopes[kind]));
+        item.append(element("span",name));
+        item.setAttribute("aria-pressed",String(value===current));
+        if(value===current)item.append(room.icon("check"));
+        item.onclick=()=>select(value);
         list.append(item);
       }
       list.scrollTop=0;
@@ -1275,30 +1289,22 @@ const bookGallery=(()=>{
       next.onclick=()=>search(page+1,true);
       if(focus)list.focus({preventScroll:true});
     }
-    async function fetchNames(page,query,signal){
-      if(remote)return api("/books?"+new URLSearchParams({view:"library",authors:page,query}),
-        "GET",undefined,signal);
-      const fold=s=>s.normalize("NFKC").toLowerCase().replace(/\s+/g,"");
-      const term=fold(query);
-      const matches=term?local.filter(n=>fold(n).includes(term)):local;
-      return {authors:matches.slice(page*40,page*40+40),page,pageSize:40,total:matches.length};
-    }
     function search(page,focus=false,delay=0){
       cancel();
       const req=active=new AbortController();
       const query=input.value.trim();
       list.replaceChildren();
       list.setAttribute("aria-busy","true");
-      summary.textContent="正在查找作者…";
+      summary.textContent="正在查找"+label+"…";
       previous.disabled=next.disabled=true;
       timer=setTimeout(async()=>{
         try{
-          const data=await fetchNames(page,query,req.signal);
+          const data=await fetchNames(page,query,req.signal,scope);
           if(active!==req || token!==account || !box.open)return;
           display(data,focus);
         }catch(e){
           if(active!==req || !box.open || token!==account)return;
-          summary.textContent="作者加载失败";
+          summary.textContent=label+"加载失败";
           const retry=element("button","重新加载","quiet");
           retry.onclick=()=>search(page,true);
           list.replaceChildren(retry);
@@ -1307,14 +1313,60 @@ const bookGallery=(()=>{
         }
       },delay);
     }
-    launch.onclick=()=>{
-      clear();box.showModal();search(0);
-    };
-    $("authorClear").onclick=()=>choose("");
+    if(group)for(const [value,text] of Object.entries(scopes)){
+      const tab=element("button",text);
+      tab.value=value;
+      tab.setAttribute("aria-pressed",String(scope===value));
+      tab.onclick=()=>{
+        if(scope===value)return;
+        scope=value;
+        for(const button of kinds.children)button.setAttribute("aria-pressed",String(button===tab));
+        search(0);
+      };
+      kinds.append(tab);
+    }
+    $("authorClear").onclick=()=>select("");
     $("authorDismiss").onclick=()=>box.close();
-    box.onclose=()=>{if(!box.open)clear();};
-    input.oninput=()=>search(0,false,160);
+    box.onclose=()=>{
+      if(box.open || disposeNames!==dispose)return;
+      dispose();
+      if(!chosen && token===account)back?.();
+    };
+    input.oncompositionend=()=>search(0,false,160);
+    input.oninput=e=>{if(!e.isComposing)search(0,false,160);};
     input.onkeydown=e=>{if(e.key==="Enter" && !e.isComposing){e.preventDefault();input.blur();}};
+    box.showModal();
+    search(0);
+    return dispose;
+  }
+  function localNames(values,page,query,scope){
+    const fold=s=>s.normalize("NFKC").toLowerCase().replace(/\s+/g,"");
+    const term=fold(query);
+    const matches=values.filter(item=>(scope==="group" || item.kind===scope) && (!term || fold(item.name).includes(term)));
+    return {items:matches.slice(page*40,page*40+40),page,pageSize:40,total:matches.length};
+  }
+  function authorControl(draft,remote,update){
+    const field=$("libraryAuthor"),label=field.previousElementSibling;
+    const launch=element("button","","authorLaunch");
+    launch.id="authorLaunch";
+    launch.setAttribute("aria-haspopup","dialog");
+    const account=token;
+    let active=null,disposed=false,local=null,closeFinder=null;
+    function name(){
+      launch.replaceChildren(element("span",draft.author||"全部作者"),room.icon("right"));
+      launch.setAttribute("aria-label","选择作者，"+(draft.author||"全部作者"));
+    }
+    async function fetchNames(page,query,signal){
+      if(!remote)return localNames(local,page,query,"author");
+      const data=await api("/books?"+new URLSearchParams({view:"library",authors:page,query}),
+        "GET",undefined,signal);
+      return {...data,items:data.authors.map(name=>({kind:"author",name}))};
+    }
+    launch.onclick=()=>{
+      closeFinder=openNames({current:draft.author,fetchNames,choose(value){
+        draft.author=value;name();update();
+      }});
+    };
     field.onchange=()=>{draft.author=field.value;update();};
     function picker(){
       name();
@@ -1324,7 +1376,7 @@ const bookGallery=(()=>{
     }
     async function prepare(){
       if(!remote){
-        local=[...new Set(library.map(b=>b.metadata?.author).filter(Boolean))].sort(names.compare);
+        local=[...new Set(library.map(b=>b.metadata?.author).filter(Boolean))].sort(names.compare).map(name=>({kind:"author",name}));
         if(local.length>40)picker();
         else authors(field,library,draft.author);
         return;
@@ -1351,12 +1403,11 @@ const bookGallery=(()=>{
       reset(){field.value="";name();},
       dispose(){
         disposed=true;
-        if(box.open)box.close();
-        clear();
+        active?.abort();
+        if(closeFinder && disposeNames===closeFinder)closeFinder();
         launch.remove();
         field.disabled=field.hidden=false;
         label.htmlFor=field.id;
-        box.onclose=input.oninput=input.onkeydown=$("authorClear").onclick=$("authorDismiss").onclick=null;
       }
     };
   }
@@ -1583,7 +1634,7 @@ const bookGallery=(()=>{
     const found=comicSeries.works(eligible,query);
     return selected ? found.filter(w=>w.kind===selected) : found;
   }
-  return {draw,works,noResults,init,reset,close,visibility,request,complete,loadForPick,personalPage,adopt,cancelPage,needsPage,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,authors,allKinds,
+  return {draw,works,noResults,init,reset,close,visibility,request,complete,loadForPick,personalPage,adopt,cancelPage,needsPage,refreshHome,syncFeature,batch,details,rememberShelf,restoreShelf,openNames,localNames,allKinds,
     expanded:()=>expanded,
     fold(){expanded=false;anchor=shelfSpot=null;batchIndex=0;shelfPreview.first();}};
 })();

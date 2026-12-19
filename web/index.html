@@ -497,8 +497,14 @@
           <label>排序 <select id="shelfSort"><option value="added">加入书架时间</option><option value="read">最近阅读</option><option value="title">书名</option><option value="author">作者</option></select></label>
           <label>顺序 <select id="shelfOrder"><option value="default">默认顺序</option><option value="desc">降序</option><option value="asc">升序</option></select></label>
           <label>类型 <select id="shelfKind"><option value="">全部类型</option><option value="text">文字</option><option value="comic">漫画</option><option value="pdf">PDF</option></select></label>
-          <label>作者 <select id="shelfAuthor"><option value="">全部作者</option></select></label>
-          <label>分组 <select id="shelfGroup"><option value="">全部分组</option></select></label>
+          <div class="shelfFacet"><label for="shelfAuthor">作者</label>
+            <select id="shelfAuthor"><option value="">全部作者</option></select>
+            <button id="shelfAuthorLaunch" class="authorLaunch" aria-haspopup="dialog" hidden></button>
+          </div>
+          <div class="shelfFacet"><label for="shelfGroup">分组</label>
+            <select id="shelfGroup"><option value="">全部分组</option></select>
+            <button id="shelfGroupLaunch" class="authorLaunch" aria-haspopup="dialog" hidden></button>
+          </div>
           <label>显示 <select id="shelfDensity"><option value="normal">标准封面</option><option value="large">大封面</option><option value="compact">紧凑列表</option></select></label>
           </div></details>
         </section>
@@ -513,6 +519,7 @@
             <input id="authorTerm" type="search" maxlength="500" placeholder="查找作者" aria-label="查找作者" enterkeyhint="search">
             <button id="authorClear" class="quiet">全部作者</button>
           </div>
+          <div id="facetKinds" role="group" aria-label="分组类别" hidden></div>
           <p id="authorSummary" role="status"></p>
           <div id="authorNames" tabindex="-1" role="group" aria-label="匹配作者"></div>
           <div id="authorPages" hidden>

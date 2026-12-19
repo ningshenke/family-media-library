@@ -150,6 +150,9 @@ pub struct ListOptions {
     direction: Option<String>,
     group: Option<String>,
     facets: Option<u8>,
+    facet: Option<String>,
+    #[serde(rename = "facetPage")]
+    facet_page: Option<u32>,
     author: Option<String>,
     authors: Option<u32>,
     inspect: Option<u8>,
@@ -403,7 +406,7 @@ pub async fn list(
             }
             let personal = options.view.as_deref() == Some("home");
             if personal && options.facets == Some(1) {
-                return volumes::facets(&tx, uid).map(Json);
+                return volumes::facets(&tx, uid, &options).map(Json);
             }
             let mut gallery = None;
             let mut window = None;

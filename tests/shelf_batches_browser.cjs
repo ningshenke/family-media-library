@@ -67,7 +67,7 @@ async page=>{
   await press("#refresh");
   await $("#shelfOptions summary").click();await idle();
   check(await $("#shelfAuthor option").count()>=3,"missing author outside batch");
-  await $("#shelfAuthor").selectOption("École");
+  await $("#shelfAuthor").selectOption("École");await idle();
   check(await cards.count()===1,"author filter incomplete");
   check(!errors.length,errors.join(","));
   return {batchesOK:true};

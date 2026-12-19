@@ -60,29 +60,101 @@ pub(super) fn authors(db: &Connection, uid: i64, page: u32, query: &str) -> Resu
 
 // The filter menu is opened much less often than a page is turned.
 // Return distinct labels, never the books or the other accounts' shelves.
-pub(super) fn facets(db: &Connection, uid: i64) -> Result<Value> {
+pub(super) fn facets(db: &Connection, uid: i64, options: &ListOptions) -> Result<Value> {
+    let facet = options.facet.as_deref().unwrap_or("");
+    let menu = facet == "menu";
+    let query = options.query.as_deref().unwrap_or_default();
+    if !matches!(facet, "" | "menu" | "author" | "group" | "series" | "tag")
+        || query.chars().count() > 512
+    {
+        return Err(Error::bad("请检查书架筛选类别和关键词。"));
+    }
+    let all = facet.is_empty() || menu;
+    let term = if all { String::new() } else { fold(query) };
+    let keep = |name: &String| !name.is_empty() && (term.is_empty() || fold(name).contains(&term));
+    // A search for authors does not need to parse every book's tag list.
+    let column = |name: &str, enabled: bool| {
+        if enabled {
+            format!("json_extract(b.fields,'$.{name}')")
+        } else {
+            "NULL".to_owned()
+        }
+    };
     let mut q = db.prepare(&format!(
         "{CATALOG}
-         SELECT json_extract(b.fields,'$.author'),json_extract(b.fields,'$.series'),
-                json_extract(b.fields,'$.tags')
-         FROM shelf s JOIN catalog b ON s.book=b.id WHERE s.user_id=?1 AND {ACCESS}"
+         SELECT {},{},{} FROM shelf s JOIN catalog b ON s.book=b.id WHERE s.user_id=?1 AND {ACCESS}",
+        column("author",all || facet=="author"),
+        column("series",all || matches!(facet,"series"|"group")),
+        column("tags",all || matches!(facet,"tag"|"group")),
     ))?;
     let mut authors = std::collections::BTreeSet::new();
     let mut series = std::collections::BTreeSet::new();
     let mut tags = std::collections::BTreeSet::new();
     let mut rows = q.query([uid])?;
     while let Some(r) = rows.next()? {
-        if let Some(name) = r.get::<_, Option<String>>(0)?.filter(|v| !v.is_empty()) {
+        // For the initial menu stop after learning which controls need a
+        // picker. Never send a partial list as though it were complete.
+        if (!menu || authors.len() <= AUTHOR_PAGE)
+            && let Some(name) = r.get::<_, Option<String>>(0)?.filter(keep)
+        {
             authors.insert(name);
         }
-        if let Some(name) = r.get::<_, Option<String>>(1)?.filter(|v| !v.is_empty()) {
-            series.insert(name);
-        }
-        if let Some(raw) = r.get::<_, Option<String>>(2)? {
-            tags.extend(crate::metadata::decode::<Vec<String>>(raw)?);
+        if !menu || series.len() + tags.len() <= AUTHOR_PAGE {
+            if let Some(name) = r.get::<_, Option<String>>(1)?.filter(keep) {
+                series.insert(name);
+            }
+            if let Some(raw) = r.get::<_, Option<String>>(2)? {
+                tags.extend(
+                    crate::metadata::decode::<Vec<String>>(raw)?
+                        .into_iter()
+                        .filter(keep),
+                );
+            }
+        } else if authors.len() > AUTHOR_PAGE {
+            break;
         }
     }
-    Ok(json!({"authors":authors,"tags":tags,"series":series}))
+    // Preserve the original unpaginated response for existing clients.
+    if facet.is_empty() {
+        return Ok(json!({"authors":authors,"tags":tags,"series":series}));
+    }
+    if menu {
+        let long_authors = authors.len() > AUTHOR_PAGE;
+        let long_groups = series.len() + tags.len() > AUTHOR_PAGE;
+        if long_authors {
+            authors.clear();
+        }
+        if long_groups {
+            series.clear();
+            tags.clear();
+        }
+        return Ok(json!({"authors":authors,"tags":tags,"series":series,
+            "longAuthors":long_authors,"longGroups":long_groups}));
+    }
+    // The type is part of the exact filter value. A tag and a series may
+    // have the same name, and normalized spelling is only used for searching.
+    let mut values = Vec::new();
+    for (kind, items) in [("author", authors), ("series", series), ("tag", tags)] {
+        values.extend(items.into_iter().map(|s| (kind, s)));
+    }
+    let names = Collator::try_new(locale!("zh-CN-u-kn").into(), CollatorOptions::default())
+        .map_err(Error::internal)?;
+    values.sort_unstable_by(|(ka, a), (kb, b)| {
+        names
+            .compare(a, b)
+            .then_with(|| a.cmp(b))
+            .then_with(|| ka.cmp(kb))
+    });
+    let total = values.len();
+    let page = (options.facet_page.unwrap_or_default() as usize)
+        .min(total.saturating_sub(1) / AUTHOR_PAGE);
+    let items = values
+        .into_iter()
+        .skip(page * AUTHOR_PAGE)
+        .take(AUTHOR_PAGE)
+        .map(|(kind, name)| json!({"kind":kind,"name":name}))
+        .collect::<Vec<_>>();
+    Ok(json!({"items":items,"page":page,"pageSize":AUTHOR_PAGE,"total":total}))
 }
 
 struct Filter<'a> {

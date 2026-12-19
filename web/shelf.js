@@ -5,9 +5,8 @@ const personalShelf = (() => {
   let filter = "";
   let groupedLibrary;
   function selectFilter(next) {
-    if(shelfPreview.partial())return action(async()=>{await shelfPreview.complete();selectFilter(next);});
     setStatus(next);
-    drawBooks();
+    applyFilter();
   }
   function setStatus(next) {
     filter = next;
@@ -52,9 +51,13 @@ const personalShelf = (() => {
       { passive: true },
     );
     for (const field of ["shelfGroup", "shelfKind", "shelfAuthor"])
-      $(field).onchange = () => drawBooks();
+      $(field).onchange = applyFilter;
     $("shelfSort").onchange = $("shelfOrder").onchange = () => {
       bookGallery.fold();
+      if(shelfPreview.partial())return action(async()=>{
+        try{await shelfPreview.complete();}
+        catch(error){$("shelfSort").value="added";$("shelfOrder").value="default";throw error;}
+      });
       drawBooks(library.find(b => b.id === $("lastReading").dataset.book));
     };
     const density = $("shelfDensity"), view = $("shelfView");
@@ -85,6 +88,15 @@ const personalShelf = (() => {
       }
       localStorage.setItem("reader.shelfDensity", density.value);
       viewLabel();
+      if(shelfPreview.partial() && density.value==="compact")return action(async()=>{
+        try{await shelfPreview.complete();}
+        catch(error){
+          density.value=covers;
+          localStorage.setItem("reader.shelfDensity",covers);
+          viewLabel();
+          throw error;
+        }
+      });
       const id = $("lastReading").dataset.book;
       const y = view.getBoundingClientRect().top;
       drawBooks(library.find(b => b.id === id));
@@ -93,15 +105,16 @@ const personalShelf = (() => {
   }
   function clearFilters() {
     filter = "";
-    $("shelfGroup").value = $("shelfKind").value = $("shelfAuthor").value = "";
+    $("shelfKind").value = "";
+    setLabel($("shelfGroup"),"");
+    setLabel($("shelfAuthor"),"");
     for (const btn of $("shelfFilter").querySelectorAll("button"))
       btn.setAttribute("aria-pressed", String(!btn.dataset.status));
   }
   function reset() {
     clearFilters();
     groupedLibrary = null;
-    $("shelfAuthor").replaceChildren(new Option("全部作者", ""));
-    $("shelfGroup").replaceChildren(new Option("全部分组", ""));
+    labels({authors:[],series:[],tags:[]});
     $("shelfSort").value = "added";
     $("shelfOrder").value = "default";
   }
@@ -114,27 +127,100 @@ const personalShelf = (() => {
     $("shelfSort").value=order;
     $("shelfOrder").value=direction;
     $("shelfKind").value=kind;
-    $("shelfAuthor").value=author;
-    $("shelfGroup").value=group;
+    setLabel($("shelfAuthor"),author);
+    setLabel($("shelfGroup"),group);
   }
-  function fill(select,title,values) {
-    const selected=select.value;
-    const choices=document.createDocumentFragment();
-    choices.append(new Option(title,""));
-    for(const [label,value] of values)choices.append(new Option(label,value));
-    // A label may have disappeared since the current query was run.
-    // Keep that condition removable until the reader explicitly clears it.
-    if(selected && !values.some(([,key])=>key===selected))
-      choices.append(new Option(select.selectedOptions[0].text,selected));
-    select.replaceChildren(choices);
-    select.value=selected;
+  const typeName={series:"系列",tag:"标签"};
+  function display(value,group){
+    if(!group)return value;
+    const at=value.indexOf(":");
+    return typeName[value.slice(0,at)]+" · "+value.slice(at+1);
   }
-  function labels({authors,series,tags}) {
-    fill($("shelfAuthor"),"全部作者",authors.sort(collator.compare).map(name=>[name,name]));
-    fill($("shelfGroup"),"全部分组",[
-      ...series.sort(collator.compare).map(name=>["系列 · "+name,"series:"+name]),
-      ...tags.sort(collator.compare).map(name=>["标签 · "+name,"tag:"+name]),
-    ]);
+  function updateLabel(field){
+    if(!field.hidden)return;
+    const launch=$(field.id+"Launch");
+    const title=field.id==="shelfGroup"?"分组":"作者";
+    const text=field.selectedOptions[0]?.text || "全部"+title;
+    launch.replaceChildren(element("span",text),room.icon("right"));
+    launch.setAttribute("aria-label","选择"+title+"，"+text);
+    launch.title=text;
+  }
+  function setLabel(field,value){
+    // The selected name can be outside the current page. Recreate the exact
+    // previous option too when rolling back a failed filter request.
+    if(field.hidden)field.replaceChildren(field.options[0]);
+    if(value && !Array.from(field.options).some(option=>option.value===value))
+      field.add(new Option(display(value,field.id==="shelfGroup"),value));
+    field.value=value;
+    updateLabel(field);
+  }
+  function configure(field,items,remote){
+    const launch=$(field.id+"Launch"),group=field.id==="shelfGroup";
+    const selected=field.value;
+    const long=remote || items.length>40;
+    launch.hidden=!long;
+    field.hidden=long;
+    field.previousElementSibling.htmlFor=long?launch.id:field.id;
+    field.replaceChildren(new Option(group?"全部分组":"全部作者",""));
+    launch.onclick=null;
+    launch.replaceChildren();
+    launch.removeAttribute("aria-label");
+    launch.removeAttribute("title");
+    if(!remote)items.sort((a,b)=>collator.compare(a.name,b.name)||a.kind.localeCompare(b.kind));
+    if(!long){
+      for(const {name,kind} of items){
+        const value=group?kind+":"+name:name;
+        field.add(new Option(display(value,group),value));
+      }
+    }
+    setLabel(field,selected);
+    if(!long)return;
+    launch.onclick=()=>{
+      const menu=$("shelfOptions");
+      menu.open=false;
+      bookGallery.openNames({
+        group,current:field.value,
+        async fetchNames(page,query,signal,scope){
+          if(!remote)return bookGallery.localNames(items,page,query,scope);
+          const params=new URLSearchParams({view:"home",facets:1,facet:scope,facetPage:page,query});
+          return api("/books?"+params,"GET",undefined,signal);
+        },
+        choose(value){
+          setLabel(field,value);
+          menu.querySelector("summary").focus({preventScroll:true});
+          applyFilter();
+        },
+        back(){
+          if(collection!=="shelf" || $("collection").hidden)return;
+          menu.open=true;
+          requestAnimationFrame(()=>{
+            if(!menu.open)return;
+            const target=launch.hidden?field:launch;
+            target.focus({preventScroll:true});
+            target.scrollIntoView({block:"nearest"});
+          });
+        }
+      });
+    };
+  }
+  function labels({authors,series,tags,longAuthors=false,longGroups=false}){
+    const items=(names,kind)=>names.map(name=>({name,kind}));
+    configure($("shelfAuthor"),items(authors,"author"),longAuthors);
+    configure($("shelfGroup"),[...items(series,"series"),...items(tags,"tag")],longGroups);
+  }
+  function applyFilter(){
+    if(!shelfPreview.partial() || !personalShelf.filtered())return drawBooks();
+    // Applying a condition to the preview opens a real shelf page. A partial
+    // preview can never stand in for the whole matching shelf.
+    return action(async()=>{
+      try{
+        await loadCollection("shelf",{switchSpace:true});
+        window.scrollTo(0,0);
+      }catch(error){
+        clearFilters();
+        throw error;
+      }
+    });
   }
   function arrange(books) {
     const shown = collection === "shelf";
@@ -143,29 +229,20 @@ const personalShelf = (() => {
       "compactShelf",
       shown && $("shelfDensity").value === "compact",
     );
-    if (!shown || bookGallery.personalPage()) return books;
+    if(!shown)return books;
+    updateLabel($("shelfAuthor"));
+    updateLabel($("shelfGroup"));
+    if(bookGallery.personalPage())return books;
     const group = $("shelfGroup");
     if (groupedLibrary !== library) {
       groupedLibrary = library;
-      bookGallery.authors($("shelfAuthor"), books, $("shelfAuthor").value);
-      const selected = group.value;
-      const series = new Set(),
-        tags = new Set();
-      for (const book of library) {
-        if (!book.onShelf) continue;
+      const authors=new Set(),series=new Set(),tags=new Set();
+      for (const book of books) {
+        if (book.metadata?.author) authors.add(book.metadata.author);
         if (book.metadata?.series) series.add(book.metadata.series);
         for (const tag of book.metadata?.tags || []) tags.add(tag);
       }
-      group.replaceChildren(new Option("全部分组", ""));
-      for (const [prefix, label, values] of [
-        ["series:", "系列", series],
-        ["tag:", "标签", tags],
-      ]) {
-        for (const value of [...values].sort(collator.compare))
-          group.add(new Option(label + " · " + value, prefix + value));
-      }
-      group.value = selected;
-      if (group.selectedIndex < 0) group.selectedIndex = 0;
+      labels({authors:[...authors],series:[...series],tags:[...tags]});
     }
     const mode = $("shelfSort").value;
     const desc =

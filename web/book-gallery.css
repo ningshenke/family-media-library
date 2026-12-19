@@ -2237,14 +2237,14 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 .filterRow button[aria-pressed=true] { background:var(--soft); color:var(--accent); border-color:currentColor; font-weight:700; }
 #libraryAuthor { width:100%; max-width:100%; height:44px; }
 #libraryAuthor[hidden] { display:none; }
-#authorLaunch, #authorNames button {
+.authorLaunch, #authorNames button {
   width:100%; display:flex; align-items:center; justify-content:space-between;
   gap:12px; min-width:0; min-height:44px; padding:9px 12px; font-size:15px;
   color:var(--ink); background:transparent; text-align:left;
 }
-#authorLaunch { border:1px solid var(--line); border-radius:12px; }
-#authorLaunch span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-#authorLaunch svg, #authorNames svg {
+.authorLaunch { border:1px solid var(--line); border-radius:12px; }
+.authorLaunch span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.authorLaunch svg, #authorNames svg {
   flex:none; width:18px; height:18px; fill:none; color:var(--accent);
   stroke:currentColor; stroke-width:2;
 }
@@ -2265,7 +2265,15 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 #authorNames { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 #authorNames button { border:0; border-bottom:1px solid var(--line); border-radius:0; }
 #authorNames button:is([aria-pressed=true],:focus-visible) { background:var(--soft); color:var(--accent); font-weight:650; border-radius:10px; }
-#authorNames span { overflow-wrap:anywhere; }
+#authorNames span { overflow-wrap:anywhere; min-width:0; flex:1; }
+#authorNames small { flex:none; font-size:12px; background:var(--soft); color:var(--accent); border-radius:6px; padding:4px 7px; }
+.shelfFacet { min-width:0; display:flex; flex-direction:column; gap:6px; }
+#shelfOptions .shelfFacet select { min-width:0; margin:0; }
+#shelfOptions .authorLaunch { min-height:42px; gap:4px; padding:8px 9px; font-size:14px; border-radius:9px; }
+#shelfOptions .shelfFacet [hidden] { display:none; }
+#facetKinds:not([hidden]) { display:flex; flex:none; gap:4px; padding-top:8px; }
+#facetKinds button { flex:1; padding:4px 8px; border:none; color:var(--muted); background:transparent; }
+#facetKinds button[aria-pressed=true] { color:var(--accent); background:var(--soft); font-weight:650; }
 #authorPages { padding-top:8px; border-top:1px solid var(--line); }
 #authorPage { font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums; }
 #filterHint button { min-height:40px; margin-left:6px; }
@@ -2274,6 +2282,8 @@ body:has(#readingMenu[open]) { overflow:hidden; }
   #libraryAuthors .bookPanelHead { padding:0; }
   #libraryAuthors .bookPanelHead h2 { font-size:18px; }
   #authorSummary { margin:4px 0; }
+  #facetKinds:not([hidden]) { padding-top:2px; }
+  #facetKinds button { min-height:36px; }
   #authorPages { padding-top:2px; }
 }
 #bookFilters .filterActions {
