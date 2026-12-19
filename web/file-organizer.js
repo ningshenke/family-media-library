@@ -79,7 +79,7 @@
         editor.close();
         render(top);
         if(restore && restore.group===group && restore.page===page){
-          const i=restore.focus ? visible.findIndex(f=>f.kind==="videos" && f.id===restore.focus) : -1;
+          const i=restore.focus ? visible.findIndex(f=>f.kind===restore.kind && f.id===restore.focus) : -1;
           if(i<0)$("orgScroll").scrollTop=restore.scroll;
           else{
             const button=items.children[i].querySelector(".orgOpen");
@@ -189,7 +189,8 @@
         control("重命名",()=>groupName(space,current)));
       if(space==="tag")area.append(control(current.hidden?"恢复标签":"隐藏标签",()=>toggleTag(current)));
       area.append(control("移除",()=>remove(current)));
-      if(data.playable)area.append(control("按组播放",playback,"primary orgPlay","play"));
+      const title=sequenceTitle(data.readable,data.playable,false);
+      if(title)area.append(control(title,playback,"primary orgPlay","play"));
     }else if(index){
       area.append(element("span",space==="tag"?"给不同类型的文件加上同一标签":"同一文件可以放进多个文件夹"),
         control("新建"+categories[space],()=>groupName(space),"primary","plus"));
@@ -276,8 +277,9 @@
       foot.append(control(label,()=>change(label,{op:"membership",group,files,add:false})));
     }
     const media=picked.filter(f=>f.kind==="music" || f.kind==="videos").length;
-    if(space!=="hidden" && (snapshot?data.playable>media:media))
-      foot.append(control("播放所选",playback,"orgPlay"));
+    const books=picked.filter(f=>f.kind==="books").length;
+    const title=sequenceTitle(snapshot?data.readable>books:books,snapshot?data.playable>media:media,true);
+    if(space!=="hidden" && title)foot.append(control(title,playback,"orgPlay"));
     const individual=picked.filter(f=>f.hidden).length;
     if(space!=="hidden")foot.append(control("隐藏",()=>change("隐藏",{op:"hide",hidden:true,files})));
     else if(snapshot?data.individualHidden>individual:individual)
@@ -385,6 +387,11 @@
     batch();
   }
 
+  function sequenceTitle(books,media,picked){
+    if(books && media)return "连读 / 播放";
+    if(books)return picked?"连读所选":"按组连读";
+    if(media)return picked?"播放所选":"按组播放";
+  }
   function playback(){
     const turn=generation, account=token, picked=countSelected();
     const scope={
@@ -395,27 +402,49 @@
     const label=groups.get(group)?.name || "所选文件";
     const valid=()=>turn===generation && account===token && dialog.open;
     action(async()=>{
-      note("正在核对播放顺序…");
+      note("正在核对文件顺序…");
       let plan;
       try{plan=await preview(scope,0);}
       catch(error){if(valid())note(error.message);return;}
       if(!valid())return;
       if(picked!==countSelected() || scope.items.length!==selected.size ||
          !scope.items.every(f=>selected.has(key(f)))){
-        note("选择已变化，请重新点播放。");return;
+        note("选择已变化，请重新确认。");return;
       }
       note();
-      if(!plan.music && !plan.videos){note("请选择歌曲或影片。");return;}
-      edit(picked?"播放所选":"按组播放","开始播放",fields=>{
+      const title=sequenceTitle(plan.books,plan.music || plan.videos,picked);
+      if(!title){note("请选择书籍、漫画、歌曲或影片。");return;}
+      edit(title,"开始播放",fields=>{
         const order=$("orgOrder").selectedOptions[0].textContent;
         fields.append(element("p",label+" · "+order+" · "+(picked?"已选 "+picked+" 项":"当前全部结果")));
         const type=element("select");
-        type.setAttribute("aria-label","播放内容");
+        type.setAttribute("aria-label",plan.books && !plan.music && !plan.videos?"连读内容":"播放内容");
         if(plan.videos)type.add(new Option("影视 · "+plan.videos+" 部","videos"));
         if(plan.music)type.add(new Option("音乐 · "+plan.music+" 首","music"));
         const first=element("strong"),hint=element("p");
-        fields.append(type,first,hint);
+        if(plan.books)type.add(new Option("书籍与漫画 · "+plan.books+" 项","books"));
+        const start=element("input");
+        start.type="number";start.inputMode="numeric";start.min=1;start.max=plan.books;start.value=1;
+        const line=element("label","从第几项开始","orgStart");
+        line.append(start);
+        fields.append(type,line,first,hint);
+        const explain=()=>{
+          const at=start.valueAsNumber;
+          const book=plan.reading?.find(item=>item.index===at-1);
+          first.textContent=book?"从《"+book.title+"》开始":start.validity.valid?"从第 "+at+" 项开始":"请输入 1 到 "+plan.books+" 的整数";
+          $("orgSave").disabled=!start.validity.valid;
+        };
+        start.oninput=explain;
         type.onchange=()=>{
+          const books=type.value==="books";
+          line.hidden=start.disabled=!books;
+          start.required=books;
+          $("orgSave").textContent=books?"开始连读":"开始播放";
+          if(books){
+            explain();
+            hint.textContent="每项接着上次的位置打开。读到末尾再翻一屏，或点列表切换。";
+            return;
+          }
           const music=type.value==="music",tooMany=music && plan.music>plan.musicLimit;
           first.textContent="从《"+(music?plan.firstSong:plan.nearby[0].title)+"》开始";
           hint.textContent=tooMany?"音乐队列最多 "+plan.musicLimit+" 首，请缩小范围。":
@@ -426,7 +455,10 @@
         type.onchange();
         return ()=>{
           if(busy || !valid())return;
-          if(type.value==="videos"){
+          if(type.value==="books"){
+            editor.close();
+            launch({kind:"books"},{scope,label,start:start.valueAsNumber-1});
+          }else if(type.value==="videos"){
             editor.close();
             launch({...plan.nearby[0],kind:"videos"},{scope,label,auto:true});
           }else action(async()=>{
@@ -472,6 +504,7 @@
   const returning=kind=>origin?.kind===kind && origin.session===token;
   window.fileOrganizer={
     returning,playAt,
+    readingList:()=>returning("books") && origin.program ? origin : null,
     forget(){origin=null;},
     async back(){
       const point=origin;
@@ -509,6 +542,7 @@
       origin=point;
       try{
         if(program){
+          if(f.kind==="books")return await readingList.visit(program.start);
           await playAt(program,0);
           if(origin===point && !watching){origin=null;show(point,"已取消准备影片。");}
           return;

@@ -164,7 +164,13 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
       await checkpoint();
     }else{
       const page=next ? next.page : from.page+dir;
-      if(!readable(page) || (canContinue && !canContinue()))return;
+      if(canContinue && !canContinue())return;
+      if(!readable(page)){
+        // A fitted screen may end several short chapters beyond position.page.
+        // Only an explicit turn may leave this book, never a timed advance.
+        if(!signal && typeof readingList!=="undefined" && readingList.neighbor(dir))await readingList.turn(dir);
+        return;
+      }
       if(next){
         await go(page,next.offset,{resume:true,flowAnchor:raw=>{
           if(next.raw!=null && next.raw!==raw)throw Error("正文已变化，请重新翻屏。");
@@ -1336,7 +1342,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const {top,bottom}=readingViewport();
     const rect=article.getBoundingClientRect();
     el("previousScreen").disabled=el("prev").disabled && rect.top>=top-2;
-    el("nextScreen").disabled=bookNavigator.endVisible(bottom) || (el("next").disabled &&
+    const across=typeof readingList!=="undefined" && readingList.neighbor(1);
+    el("nextScreen").disabled=(!across && bookNavigator.endVisible(bottom)) || (el("next").disabled &&
       (rect.bottom<=bottom || !readingLines(article).some(line=>line.bottom>bottom)));
   }
   const chromeSize=new ResizeObserver(trackLine);

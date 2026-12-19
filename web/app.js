@@ -388,7 +388,7 @@ async function openBook(book, target = null) {
   const state = {
     book,
     ...detail,
-    issue: comicSeries.context(book, target),
+    issue: target?.organized || readingList.current(book) ? null : comicSeries.context(book, target),
     defaultToc: detail.toc,
     toc: readingToc(detail),
     returnToSearch: Boolean(target?.fromSearch),
@@ -400,6 +400,7 @@ async function openBook(book, target = null) {
   const page = target?.page ?? state.page;
   const paged=target?.paged || target?.stayPaged;
   if (!paged && target?.page == null && state.imageY != null && comicStrip.supports(book)) {
+    if(target?.activate && !await target.activate())return;
     return comicStrip.open(book, state.issue, state);
   }
   const offset = target?.offset ?? (page === state.page ? state.offset ?? 0 : 0);
@@ -415,6 +416,7 @@ async function openBook(book, target = null) {
     });
     state.revision = saved.revision;
   }
+  if(target?.activate && !await target.activate())return;
   stopSpeech();
   if(detail.pages!=null) book.pages=detail.pages;
   if (paged && page===detail.page) comicTravel.remember(state,detail);
@@ -483,10 +485,13 @@ async function drawPage(result, offset, target) {
   $("chapter").textContent = current?.title || book.title;
   reading.selectChapter(current?.page ?? result.page, current?.offset);
   $("position").textContent = index < 0 ? "未找到此页" : (index + 1) + " / " + count;
-  $("prev").disabled = index <= 0 && !comicSeries.neighbor(reading, -1);
-  $("next").disabled = index < 0 || (index + 1 >= count && !comicSeries.neighbor(reading, 1));
-  $("prev").textContent=index<=0 && comicSeries.blocked(reading,-1) ? "选话" : "上一页";
-  $("next").textContent=index+1>=count && comicSeries.blocked(reading,1) ? "选话" : "下一页";
+  for(const dir of [-1,1]){
+    const key=$(dir<0?"prev":"next"), edge=dir<0?index<=0:index+1>=count;
+    const across=edge && readingList.current(book) && readingList.neighbor(dir);
+    key.disabled=index<0 || (edge && !across && !comicSeries.neighbor(reading,dir));
+    key.textContent=across ? (dir<0?"上一项":"下一项") :
+      edge && comicSeries.blocked(reading,dir) ? "选话" : dir<0?"上一页":"下一页";
+  }
   // The previous title may have left the article hidden (PDF or comics).
   // Restore the saved text line only after switching to its actual surface.
   const prose=!!document.documentElement.dataset.readingTheme;
@@ -706,7 +711,7 @@ document.addEventListener("keydown", (e) => {
     e.metaKey ||
     document.querySelector('dialog[open]') ||
     e.target.closest("select,input,textarea,[contenteditable]") ||
-    (e.target.closest("button") && !e.target.closest("#readingDock,#exitReadingFocus,#comicSurface"))
+    (e.target.closest("button") && !e.target.closest("#readingDock,#exitReadingFocus,#comicSurface,#comicIssue,#comicDock"))
   )
     return;
   const step = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
@@ -747,8 +752,9 @@ comicReader.init({step:n=>action(()=>turnAdjacent(n))});
 initPdf({
   state: () => reading, open: openOnlinePdf, run: action, turn, notice,
   controls(original) {
-  comicPage.set(original && reading?.issue ? "pdf" : comicFormat(reading?.book.format) ? "image" : "");
-  if (original && reading?.issue) comicSeries.position(reading);
+  const grouped=reading && (reading.issue || readingList.current(reading.book));
+  comicPage.set(original && grouped ? "pdf" : comicFormat(reading?.book.format) ? "image" : "");
+  if (original && grouped) comicSeries.position(reading);
   $("reader").classList.toggle("graphic", original);
   $("textCorrections").hidden = original || !reading?.corrections;
   $("findText").hidden =

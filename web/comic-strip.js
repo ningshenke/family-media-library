@@ -992,7 +992,7 @@ const comicStrip = (() => {
     }
   }
   function stepControls(s,index) {
-    steps.update(s.group && (step=>{
+    steps.update(stripSource.fileSteps?.(s.chapters[index].book) || s.group && (step=>{
       const next=s.chapters[index+step];
       if (!next || (next.number ?? next.book.series?.number)==null ||
           !stripSource.adjacent(s.chapters,index,step)) return;
@@ -1162,11 +1162,13 @@ const comicStrip = (() => {
     comicReader.close();
     document.title = name+" · 家庭书房";
     $("stripTitle").textContent = name;
+    $("stripIssue").removeAttribute("aria-label");
     $("stripIssue").hidden = !group;
     $("stripIssue").onclick = () => stripSource.run(()=>stripSource.issues({
       group,index:s.at?.index ?? Number($("stripIssue").value),page:s.at?.page ?? null,
       select:i=>chooseIssue(s,i)
     }));
+    stripSource.filePicker?.($("stripIssue"),book);
     $("strip").classList.remove("immersive");
     $("strip").showModal();
     restore(s,book,detail,start);
@@ -1215,5 +1217,19 @@ const comicStrip = (() => {
     if(stripSource.recovery)window.addEventListener("online",()=>current?.saveError?.retry?.());
     document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();});
   }
-  return {init,open,reset,back,checkpoint,supports:stripSource.supports};
+  async function finishForSwitch(){
+    const s=current;
+    if(!s)return;
+    if(s.leaving || s.jumping)throw Error("请等当前图页载入后重试。");
+    automatic.stop(s);
+    s.leaving=true;
+    try{
+      locate(s);
+      await flush(s,true);
+      if(!active(s))throw Error("阅读状态已变化。");
+      if(s.saveError)throw Error(s.saveError.message);
+      reset();
+    }finally{s.leaving=false;}
+  }
+  return {init,open,reset,back,checkpoint,finishForSwitch,supports:stripSource.supports};
 })();

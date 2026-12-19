@@ -15,6 +15,8 @@ function issueBreak(chapters,index){
 
 const stripSource = {
   account:()=>token,
+  fileSteps:book=>readingList.adjacent(book),
+  filePicker:(button,book)=>readingList.attach(button,book),
   recovery:stripRecovery,
   deviceOwner:()=>user?.id,
   supports:book=>book.format==="pdf" || comicFormat(book.format),
@@ -275,7 +277,10 @@ const comicSeries = (() => {
   }
   function show(state) {
     const issue = state.issue, picker = $("comicIssue");
-    $("comicIssueBar").hidden = !issue;
+    picker.removeAttribute("aria-label");
+    const grouped=readingList.attach(picker,state.book);
+    $("comicIssueBar").hidden = !issue && !grouped;
+    if(grouped)return;
     picker.replaceChildren();
     if (!issue) return;
     $("readBook").textContent = title(issue.group)+" · "+issue.group.chapters[issue.index].label;
@@ -300,7 +305,7 @@ const comicSeries = (() => {
     comicPage.position({
       book:state.book,page:state.page,first:0,last:state.book.pages-1,
       go:page=>action(()=>turn(page)),
-      adjacent:issue && (step=>{
+      adjacent:readingList.adjacent(state.book) || issue && (step=>{
         const next=neighbor(state,step);
         if(!next || next.number==null || blocked(state,step))return;
         return {label:next.label,select:()=>action(async()=>{

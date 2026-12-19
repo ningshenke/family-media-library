@@ -106,26 +106,30 @@ async page=>{
   await fit(false);
   await click(id("back"));
   await click(page.locator('button[data-view="library"]').first());
-  await click(page.locator("#books .book").filter({hasText:"单行本"}).locator(".volumeTools .primary"));
+  await click(page.locator("#books .book").filter({hasText:"单行本"}).locator("button.volumeName"));
   await id("pdfScroll").locator("canvas").waitFor({timeout:5000});
   check(!await id("comicSeek").count() && await id("pdfZoom").inputValue()==="1" &&
     !await id("pdfZoom").locator('[value="page"]').count(),"Comic mode leaked into a regular PDF");
   await click(id("back"));
-  await click(page.locator("#books .book").filter({hasText:"山海夜航"}).locator(".volumeTools .primary"));
+  await click(page.locator("#books .book").filter({hasText:"山海夜航"}).locator("button.volumeName"));
   await id("text").waitFor();
   check(await id("reader").evaluate(el=>!el.classList.contains("comicPage") &&
     document.querySelector("#readingSheet .turn > #position") && el.querySelector(".pageControl > #pdfJump") &&
     el.querySelector("#pdfControls > #pdfOriginalTools") && !!el.querySelector("#comicReader > .comicTools")),
     "Text sheet or original controls not restored");
+  await idle();
+  check(await page.evaluate(()=>reading.book.title==="山海夜航" && !!document.documentElement.dataset.readingTheme),
+    "Expected text reader after opening the novel");
+  await click(id("moreReading"));
   await click(id("nextScreen"));
   await idle();
   const anchor=await page.evaluate(()=>reading.offset);
   check(anchor>0,"Missing text position before format switch");
   await click(id("back"));
-  await click(page.locator("#books .book").filter({hasText:"单行本"}).locator(".volumeTools .primary"));
+  await click(page.locator("#books .book").filter({hasText:"单行本"}).locator("button.volumeName"));
   await id("pdfScroll").locator("canvas").waitFor({timeout:5000});
   await click(id("back"));
-  await click(page.locator("#books .book").filter({hasText:"山海夜航"}).locator(".volumeTools .primary"));
+  await click(page.locator("#books .book").filter({hasText:"山海夜航"}).locator("button.volumeName"));
   await idle();
   check(await page.evaluate(at=>{
     const rect=document.querySelector("#text .resumePoint")?.getBoundingClientRect();

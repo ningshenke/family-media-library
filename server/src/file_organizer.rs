@@ -163,6 +163,7 @@ struct Window {
     total: usize,
     individually_hidden: usize,
     playable: usize,
+    readable: usize,
     snapshot: String,
 }
 
@@ -234,6 +235,7 @@ fn page_rows(
     let mut total = 0;
     let mut individually_hidden = 0;
     let mut playable = 0;
+    let mut readable = 0;
     // A page-independent snapshot detects changes from scanning or rescanning
     // even when the count and the account's organizer revision did not change.
     let mut digest = Sha256::new();
@@ -275,6 +277,8 @@ fn page_rows(
         }
         if matches!(kind.as_str(), "music" | "videos") {
             playable += 1;
+        } else if kind == "books" {
+            readable += 1;
         }
         if let Some(visit) = &mut selection {
             visit(Item { kind, id }, total - 1, r)?;
@@ -303,6 +307,7 @@ fn page_rows(
         total,
         individually_hidden,
         playable,
+        readable,
         snapshot: hex::encode(digest.finalize()),
     })
 }
@@ -335,6 +340,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
             total: 0,
             individually_hidden: 0,
             playable: 0,
+            readable: 0,
             snapshot: String::new(),
         }
     } else {
@@ -354,6 +360,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
         if !index && !view.order.is_empty() {
             response["snapshot"] = json!(window.snapshot);
             response["playable"] = json!(window.playable);
+            response["readable"] = json!(window.readable);
             response["individualHidden"] = json!(window.individually_hidden);
         }
         response["page"] = json!(page);

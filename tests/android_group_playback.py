@@ -43,7 +43,7 @@ def exercise(root, args):
         sign_in(adb, account)
         wait_for(lambda: bounds("我的书架"), "signed in")
 
-        for label in ("我的", "我的文件", "虚拟文件夹", "星期六", "按组播放"):
+        for label in ("我的", "我的文件", "虚拟文件夹", "星期六", "连读 / 播放"):
             tap(label)
         tap("播放内容")
         tap("音乐 · 2 首")
@@ -60,7 +60,7 @@ def exercise(root, args):
             key("WAKEUP")
             adb("shell", "wm", "dismiss-keyguard")
         key("BACK")
-        wait_for(lambda: bounds("按组播放"), "return to folder")
+        wait_for(lambda: bounds("连读 / 播放"), "return to folder")
         print("PASS Android group queue, screen-off cross-album playback, system Back")
 
 

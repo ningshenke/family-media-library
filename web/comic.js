@@ -440,10 +440,17 @@ const comicTravel = (() => {
     box.append(prev,picker,next);
     function update(adjacent) {
       box.hidden=!adjacent;
+      const files=!!adjacent?.files;
+      box.setAttribute("aria-label",files?"切换读物":"切换分话");
       for (const [control,step] of [[prev,-1],[next,1]]) {
         const entry=adjacent?.(step);
+        const label=(step<0?"上一":"下一")+(files?"项":"话");
+        if(control.firstChild.textContent!==label){
+          control.firstChild.textContent=label;
+          control.setAttribute("aria-label","切到"+label);
+        }
         control.disabled=!entry;
-        control.title=entry?.label || (step<0?"没有可用的上一话":"没有可用的下一话");
+        control.title=entry?.label || "没有可用的"+label;
         control.onclick=entry?.select || null;
       }
     }

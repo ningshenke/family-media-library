@@ -40,6 +40,8 @@ pub(crate) struct Music {
 struct Program {
     tracks: Vec<String>,
     first_song: Option<String>,
+    books: usize,
+    reading: Vec<Value>,
     videos: usize,
     nearby: Vec<Value>,
 }
@@ -90,15 +92,20 @@ impl Scope {
                         }
                         program.tracks.push(item.id);
                     }
-                    "videos" => {
-                        let i = program.videos;
-                        if i.abs_diff(index) <= 6 {
-                            program
-                                .nearby
-                                .push(json!({"id":item.id,"title":r.get::<_,String>(2)?,
-                            "row":row,"index":i}));
+                    "books" | "videos" => {
+                        // Each player has its own index. The row always refers to the
+                        // original mixed view, including files omitted from the list.
+                        let (count, window) = if item.kind == "books" {
+                            (&mut program.books, &mut program.reading)
+                        } else {
+                            (&mut program.videos, &mut program.nearby)
+                        };
+                        if count.abs_diff(index) <= 6 {
+                            let title = r.get::<_, String>(2)?;
+                            window
+                                .push(json!({"id":item.id,"title":title,"row":row,"index":*count}));
                         }
-                        program.videos += 1;
+                        *count += 1;
                     }
                     _ => {}
                 }
@@ -150,6 +157,7 @@ pub async fn preview(
                 "music":program.tracks.len(), "musicLimit":crate::music_lists::LIMIT,
                 "firstSong":program.first_song, "queueRevision":revision,
                 "videos":program.videos, "nearby":program.nearby,
+                "books":program.books, "reading":program.reading,
             })))
         })
         .await

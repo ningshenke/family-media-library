@@ -150,3 +150,27 @@
   #organizer #orgBatch button { font-size:13px; padding-inline:6px }
   #organizer #orgStrip { padding-block:0 }
 }
+
+#readingSheet .readingShortcuts:has(#orgChapterList) { gap:4px; flex-wrap:wrap }
+#readingSheet .readingShortcuts:has(#orgChapterList) button { padding-inline:6px; font-size:13px }
+#readingSheet #orgChapterList { background:var(--tint); color:var(--accent) }
+#orgFields .orgStart { display:flex; align-items:center; justify-content:space-between; gap:12px }
+#orgFields .orgStart input { width:100px }
+.orgReading {
+  box-sizing:border-box; width:min(440px,94vw); max-height:min(80dvh,640px); padding:18px;
+  border:1px solid var(--line); border-radius:18px; background:var(--paper,#fff); color:var(--ink);
+}
+.orgReading[open] { display:flex; flex-direction:column; gap:12px }
+.orgReading header { display:flex; align-items:center; justify-content:space-between; gap:12px; border:0; padding:0 }
+.orgReading header strong { overflow-wrap:anywhere }
+.orgReading header button { flex-shrink:0 }
+.orgReading .orgVideoJump { margin:0 }
+.orgReading :is(button,input) { min-height:42px }
+.orgReading [role=alert] { margin:0; font-size:14px }
+.orgReading [role=alert]:empty { display:none }
+.orgReadingItems { overflow:auto; overscroll-behavior:contain; min-height:50px }
+.orgReadingItems button {
+  display:block; width:100%; padding:10px 12px; text-align:left; white-space:normal;
+  overflow-wrap:anywhere; line-height:1.5; border-radius:9px; color:inherit;
+}
+.orgReadingItems button[aria-current] { background:var(--soft); color:var(--accent); font-weight:650 }
