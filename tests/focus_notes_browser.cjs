@@ -48,6 +48,55 @@ async page=>{
     }
     await press("toggleTools");
   };
+  // Mobile keyboards can pan the page or change just the visual viewport.
+  // Deliberately leave the layout and the CSS dvh value unchanged.
+  async function keyboard(height,offsetTop=0,event="resize"){
+    await page.evaluate(({height,offsetTop,event})=>{
+      for(const [key,value] of Object.entries({height,offsetTop})){
+        if(height)Object.defineProperty(visualViewport,key,{value,configurable:true});
+        else delete visualViewport[key];
+      }
+      visualViewport.dispatchEvent(new Event(event));
+      return new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));
+    },{height,offsetTop,event});
+  }
+  async function reachable(control){
+    const result=await control.evaluate(node=>{
+      const view=visualViewport, r=node.getBoundingClientRect();
+      const at=(x,y)=>node.contains(document.elementFromPoint(x,y));
+      const x=r.left+r.width/2;
+      return {visible:r.top>=view.offsetTop && r.bottom<=view.offsetTop+view.height &&
+        at(x,r.top+4) && at(x,r.bottom-4),id:node.id || node.className,
+        range:[r.top,r.bottom],view:[view.offsetTop,view.offsetTop+view.height]};
+    });
+    check(result.visible,"Obscured control "+JSON.stringify(result));
+  }
+  async function keyboardTools(){
+    await press("openProgress");await click(page.locator('[data-unit="page"]'));
+    const number=page.locator(".journeyNumber");
+    await number.fill("1");await keyboard(285,82);
+    await reachable(number);await reachable(page.locator(".journeyForm button"));
+    await keyboard(0);await press("closeTypeset");
+    await tools();await click(id("findText").locator("summary"));
+    await id("queryText").fill("灯影");await keyboard(242,23);
+    await reachable(id("queryText"));await reachable(page.locator("#textQuery button"));
+    await keyboard(0);await press("closeActions");
+  }
+  async function selectedNearDock(){
+    const y=await page.evaluate(()=>scrollY);
+    await pick("第12行");
+    await page.evaluate(()=>scrollBy(0,getSelection().getRangeAt(0).getBoundingClientRect().bottom-359));
+    await keyboard(455);
+    const placed=()=>page.evaluate(()=>{
+      const menu=document.getElementById("selectionActions").getBoundingClientRect();
+      const quote=getSelection().getRangeAt(0).getBoundingClientRect();
+      const dock=document.getElementById("readingDock").getBoundingClientRect();
+      return menu.height>0 && menu.bottom<=dock.top && (menu.top>=quote.bottom || menu.bottom<=quote.top);
+    });
+    check(await placed(),"Selection overlaps dock after resize");
+    await keyboard(844);check(await placed(),"Selection lost after resize");
+    await keyboard(0);await press("clearSelection");await page.evaluate(y=>scrollTo(0,y),y);
+  }
   const flow=async local=>{
     const quote=local?"晚风拂过水面":"第2行，灯影🌙";
     const note=local?"离线水面":"看见了月亮";
@@ -55,6 +104,8 @@ async page=>{
     const editor=id(local?"editor":"noteEditor");
     const body=id(local?"note":"noteBody");
     const tone=local?"pink":"blue";
+    await keyboardTools();
+    if(!local)await selectedNearDock();
     await tools();await press("toolFocus");
     await id("readingDock").waitFor({state:"hidden",timeout:5800});
     check(await focused(),"Not in focus");
@@ -67,8 +118,16 @@ async page=>{
     check(!await editor.isVisible() && await focused() && await mark.count()===1,"Highlight");
     await click(mark);
     check(await editor.isVisible() && await id(local?"quote":"noteQuote").innerText()===quote,"Editor quote");
-    await body.fill(note);
-    await id(local?"tags":"noteTags").fill("夜航，灯光");
+    const origin=await page.evaluate(()=>scrollY);
+    const save=id("noteForm").locator(".primary");
+    const tags=id(local?"tags":"noteTags");
+    await body.fill(note);await keyboard(455);
+    await reachable(body);await reachable(save);
+    await keyboard(265,132);await reachable(body);await reachable(save);
+    await tags.fill("夜航，灯光");await keyboard(265,63,"scroll");
+    await reachable(tags);await reachable(save);
+    check(await body.inputValue()===note && await page.evaluate(()=>scrollY)===origin,"Keyboard moved the book");
+    await keyboard(0);
     const palette=editor.locator(".notePalette");
     await click(palette.locator('[data-ink="'+tone+'"]'));
     check(await palette.locator('[aria-pressed=true]').getAttribute("data-ink")===tone,"Palette");
@@ -78,7 +137,9 @@ async page=>{
         d.getBoundingClientRect().bottom<=innerHeight+1 &&
         [...d.querySelectorAll(".notePalette button")].every(b=>b.scrollWidth<=b.clientWidth+1)),"Editor overflow at "+width);
     }
-    await click(id("noteForm").locator(".primary"));
+    await body.focus();await keyboard(296);
+    await reachable(body);await reachable(save);
+    await click(save);await keyboard(0);
     check(!await editor.isVisible() && (await mark.getAttribute("class")).includes(tone),"Lost color");
     await pick(quote,index);await press("selectionHighlight");
     check(await body.inputValue()===note && await editor.isVisible(),"Repeated highlight overwrote note");

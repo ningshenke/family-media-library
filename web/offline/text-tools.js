@@ -266,6 +266,7 @@ const textTools=(()=>{
     mounted=true;
     const dock=el("readingDock");
     setShortcuts(dock);
+    selectionDock.observe(dock);
     speechAvailability();
     if(!offline)move(trigger,dock);
     dock.insertBefore(trigger,el("nextScreen"));
@@ -303,11 +304,13 @@ const textTools=(()=>{
     el("toolTitle").textContent="阅读工具";
     while(undo.length)undo.pop()();
     monitor.disconnect();
+    selectionDock.disconnect();
     more.remove();
     el("readingDock").classList.remove("compactReading","moreOpen");
     shortcuts.remove();
     actions.replaceChildren();
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(fieldFrame);
     selections.hidden=true;selections.remove();
     if(offline){
       trigger.remove();
@@ -317,6 +320,7 @@ const textTools=(()=>{
     trigger.removeAttribute("aria-haspopup");
   }
   let frame, hooks;
+  const selectionDock=new ResizeObserver(schedule);
   function bindSelection(actions){hooks=actions;}
   const notesFor=(page,signal)=>hooks.notes(page,signal);
   const noteMarker=(item,text)=>hooks.marker(item,text);
@@ -334,9 +338,9 @@ const textTools=(()=>{
     const view=window.visualViewport;
     const left=view?.offsetLeft || 0, top=view?.offsetTop || 0;
     const width=view?.width || innerWidth;
-    const dock=el("readingDock");
-    const bottom=Math.min(top+(view?.height || innerHeight),
-      dock.offsetHeight ? dock.getBoundingClientRect().top : Infinity);
+    // Selection and the dock can receive the same resize in either order.
+    // Refresh the dock inset before using its top as the last usable row.
+    const bottom=Math.min(top+(view?.height || innerHeight),readingHeight());
     if(!anchor.height || anchor.bottom<=top || anchor.top>=bottom || bottom-top<60)return;
     const disabled=preview ? preview.endOffset-preview.offset>4096 : el(offline?"write":"newNote").disabled;
     el("selectionNote").disabled=el("selectionHighlight").disabled=disabled;
@@ -364,6 +368,33 @@ const textTools=(()=>{
     cancelAnimationFrame(frame);
     frame=requestAnimationFrame(offerSelection);
   }
+  // The keyboard can move the visual viewport without resizing the page.
+  // Scroll only the open sheet, preserving the book's reading position.
+  function revealField(){
+    const input=document.activeElement;
+    if(!input?.matches("input:not([type=range]):not([type=checkbox]),textarea"))return;
+    const panel=input.closest("dialog[open]:is(.textNote,#readingSheet,#readerActions)");
+    if(!panel)return;
+    readingHeight();
+    const box=panel.getBoundingClientRect();
+    const field=input.getBoundingClientRect();
+    const head=panel.querySelector(".readingTabs,.actionHeading");
+    const foot=panel.querySelector("#noteForm :is(.actions,.noteActions)");
+    const top=box.top+(head?.offsetHeight || 0)+5;
+    const bottom=box.bottom-(foot?.offsetHeight || 0)-5;
+    if(field.top<top)panel.scrollTop+=Math.floor(field.top-top);
+    else if(field.bottom>bottom)panel.scrollTop+=Math.ceil(field.bottom-bottom);
+  }
+  let fieldFrame;
+  function followKeyboard(){
+    if(!mounted)return;
+    cancelAnimationFrame(fieldFrame);
+    fieldFrame=requestAnimationFrame(revealField);
+  }
+  document.addEventListener("focusin",followKeyboard);
+  window.visualViewport?.addEventListener("resize",followKeyboard);
+  window.visualViewport?.addEventListener("scroll",followKeyboard);
+  window.addEventListener("resize",followKeyboard);
   document.addEventListener("selectionchange",schedule);
   for(const target of [window,window.visualViewport]){
     target?.addEventListener("resize",schedule);

@@ -640,10 +640,19 @@ function readingHeight(){
   // Some mobile browsers shrink only the visual viewport. Keep the dock
   // and the partial-line mask at the same edge used by the page turn.
   // A panned viewport can expose the bottom again without resizing.
-  const bottom=view && view.scale<=1.02 ? Math.min(innerHeight,view.offsetTop+view.height) : innerHeight;
-  const covered=Math.ceil(innerHeight-bottom)+"px";
-  const style=document.documentElement.style;
-  if(style.getPropertyValue("--reading-covered")!==covered)style.setProperty("--reading-covered",covered);
+  const normal=view && view.scale<=1.02 && view.height>0;
+  const top=normal ? Math.max(0,Math.ceil(view.offsetTop)) : 0;
+  const bottom=normal ? Math.min(innerHeight,Math.floor(view.offsetTop+view.height)) : innerHeight;
+  const root=document.documentElement;
+  const covered=innerHeight-bottom;
+  const set=(name,n)=>{
+    const px=n+"px";
+    if(root.style.getPropertyValue(name)!==px)root.style.setProperty(name,px);
+  };
+  set("--reading-covered",covered);
+  set("--reading-visible-top",top);
+  set("--reading-visible-height",Math.max(1,bottom-top));
+  root.toggleAttribute("data-reading-inset",top>0 || covered>0);
   return Math.max(1,Math.floor(dock.offsetHeight ? Math.min(bottom,dock.getBoundingClientRect().top) : bottom));
 }
 
@@ -1435,7 +1444,9 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     timed.stop();
     presets.close();
     line=match=null;cancelAnimationFrame(frame);
-    root.style.removeProperty("--reading-covered");
+    for(const name of ["--reading-covered","--reading-visible-top","--reading-visible-height"])
+      root.style.removeProperty(name);
+    root.removeAttribute("data-reading-inset");
     el("reader").style.removeProperty("--remaining-height");
     dismiss();
     textTools.reset();

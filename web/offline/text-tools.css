@@ -50,6 +50,20 @@ html[data-reading-theme=night] #selectionActions #selectionHighlight svg { color
   #selectionActions #selectionPoint svg { display:none; }
 }
 
+/* A software keyboard can leave the layout viewport and dvh unchanged.
+   Preserve native dialog modality and keep scrolling inside the panel. */
+html[data-reading-theme][data-reading-inset] dialog[open]:is(.textNote,#readingSheet,#readerActions) {
+  inset-block:var(--reading-visible-top) var(--reading-covered);
+  max-height:min(90dvh,var(--reading-visible-height));
+  margin-block:auto 0;
+}
+html[data-reading-theme][data-reading-inset] dialog.textNote #noteForm :is(.actions,.noteActions) {
+  padding-block:6px;
+}
+html[data-reading-theme] dialog.textNote #noteForm textarea {
+  max-height:max(52px,var(--reading-visible-height,100dvh) - 76px);
+}
+
 /* The note editor is shared by the downloaded and the connected reader. */
 :where(dialog.textNote,.notePalette button)[data-ink=amber] { --pen:#f7e1a2; }
 :where(dialog.textNote,.notePalette button)[data-ink=green] { --pen:#cce4c4; }

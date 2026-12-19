@@ -76,9 +76,25 @@ def exercise(root, args):
         wait_for(lambda: visible("编辑笔记"), "editing highlight by tap")
         # WebView exposes aria-pressed colors as ToggleButton.
         tap_control(adb, "text", "浅蓝")
+        if args.keyboard:
+            # Tap the actual WebView textarea. The input method must remain
+            # visible until we tap Save, without pressing Back or scrolling.
+            edit = next(n for n in controls(adb) if n.get("class") == "android.widget.EditText")
+            left, top, right, bottom = map(int, re.findall(r"\d+", edit.get("bounds")))
+            adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+            def typing():
+                return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+            wait_for(typing, "visible Android input method")
+            adb("shell", "input", "text", "harbor37")
+            wait_for(lambda: visible("harbor37"), "draft in the focused note editor")
+            assert typing()
         tap("保存笔记")
         wait_for(lambda: client.call(endpoint)["items"][0]["color"] == "blue", "edited color")
         assert len(client.call(endpoint)["items"]) == 1 and not visible("工具")
+        if args.keyboard:
+            assert client.call(endpoint)["items"][0]["note"] == "harbor37"
+            wait_for(lambda: not typing(), "input method hidden after saving")
+            print("PASS inline save with Android keyboard open, correct draft and dismissal", flush=True)
         if args.continuation:
             state = client.call(path)
             assert all(state[k] == initial[k] for k in ("page", "offset", "revision"))
@@ -94,5 +110,6 @@ if __name__ == "__main__":
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--continuation", action="store_true")
     parser.add_argument("--spanning", action="store_true")
+    parser.add_argument("--keyboard", action="store_true", help="Requires an emulator with an on-screen keyboard")
     with tempfile.TemporaryDirectory() as temp:
         exercise(Path(temp), parser.parse_args())
