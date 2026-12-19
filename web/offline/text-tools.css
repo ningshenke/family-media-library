@@ -676,7 +676,7 @@ html[data-reading-theme]:not([data-reading-focus]):has(#readingDock.compactReadi
   html[data-reading-theme]:not([data-reading-focus]) #readingDock.compactReading:has(#undoJump:not([hidden])) {
     --side:41px;
   }
-  html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious).leadLine::first-line {
+  html[data-reading-theme] #reader :is(article#text,article#flowText,article#flowPrevious,article.screenMeasure,.screenPart).leadLine::first-line {
     font-size:1.1em;
   }
 }

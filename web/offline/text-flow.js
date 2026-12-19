@@ -7,6 +7,16 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
   const article=document.getElementById("text");
   const toggle=document.getElementById("scrollReading");
   const key="reader.text.scrollThrough";
+  const join=document.getElementById("joinChapters"),joinKey="reader.text.joinChapters";
+  const joined=()=>!toggle.checked && join.checked;
+  const mode=()=>toggle.checked?"scroll":joined()?"joined":"chapters";
+  function settings(){
+    toggle.checked=textChoice(key)==="on";
+    join.checked=textChoice(joinKey)==="on";
+    join.disabled=toggle.checked;
+    document.getElementById("joinHint").textContent=toggle.checked?
+      "滚动连读已能跨章。关闭滚动连读后按此设置翻屏。":"翻屏时，用下一章的正文填满章末的空白。";
+  }
   let source=null;
   function slot(back){
     const box=document.createElement("section");
@@ -82,16 +92,19 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     if(!source)return;
     const {page,start,end,heading}=source;
     if(toggle.checked)prepare(before,page-1,start,known);
-    else if(!heading)return;
+    else if(!heading || (joined() && !end))return;
     // A storage page can contain just the chapter heading. Keep that page
     // active until an actual turn, just like the opt-in scrolling preview.
     after.box.classList.toggle("chapterOpening",heading && !end);
     prepare(after,page+1,end,known);
   }
-  function update(page,raw,start,end,titleAt,heading,continues){
+  function update(page,raw,start,end,titleAt,heading,readable,sameChapter){
     const from=source;
     const item=[before.item,after.item].find(i=>i?.phase==="opening" && (i.active?.page ?? i.page)===page);
-    source={page,raw,start,end,titleAt,heading,continues};
+    // A page may be outside the download even if later chapters exist.
+    // Never join across holes, either forward or on a reconstructed turn.
+    const continues=next=>readable(next) && (joined() || sameChapter(page,next));
+    source={page,raw,start,end,titleAt,heading,continues,sameChapter};
     // Reuse the outgoing page for a seamless reversal. A later turn still
     // reads the real page and checks it against the displayed copy.
     let known;
@@ -100,7 +113,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
       if(item.top!=null)item.top=Math.min(0,(item.active.block || item.side.preview).getBoundingClientRect().top-readingTop());
       known={page:from.page,raw:from.raw,projection:article.readerProjection};
     }
-    toggle.checked=textChoice(key)==="on";
+    settings();
     display(known);
   }
   function typeset(preview){
@@ -175,6 +188,11 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
   function appendPart(item,page,raw,projection){
     const block=document.createElement("span");
     block.className="screenPart";
+    if(joined() && !source.sameChapter(page-1,page)){
+      const first=projection.text.split("\n",1)[0].trim();
+      const lead=first && first===source.titleAt(page,0)?.trim();
+      block.classList.add(lead?"leadLine":"chapterBreak");
+    }
     block.readerProjection=projection;
     block.textContent=projection.text;
     markBookParagraphs(block,false);
@@ -190,7 +208,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     preview.replaceChildren();
     const heading=projection.text.split("\n",1)[0].trim();
     const lead=!!heading && heading===source.titleAt(item.page,0)?.trim();
-    preview.classList.toggle("leadLine",lead);
+    preview.classList.toggle("leadLine",lead && !joined());
     item.parts=[];
     if(back){
       preview.textContent=projection.text;
@@ -200,7 +218,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     preview.hidden=false;
     typeset(preview);
     item.phase="ready";
-    if(!back && !toggle.checked && !source.heading)item.side.box.classList.add("screenFill");
+    if(!back && !toggle.checked && (!source.heading || joined()))item.side.box.classList.add("screenFill");
     layout();
     jump.disabled=false;
     jump.textContent=!back && source.heading ? "进入正文" : (back?"回到第 ":"第 ")+(item.page+1)+" 页";
@@ -219,13 +237,13 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
       retry(item,back?"上一页暂时不可用":"下一页暂时不可用");
     }
   }
-  // In paged reading, fill unused space with the next runs of this chapter.
+  // In paged reading, fill unused space from consecutive allowed pages.
   // The visible end is measured from the laid-out characters, never from
   // the number of characters stored on a server page.
   function fit(edge){
     if(!source || toggle.checked || source.end)return;
     const {page,heading,continues}=source;
-    if(!after.item && !heading && continues(page+1)){
+    if(!after.item && (!heading || joined()) && continues(page+1)){
       const line=firstReadingLine(article,edge);
       if(line || article.getBoundingClientRect().top>=edge)return;
       after.box.classList.add("screenFill");
@@ -321,7 +339,31 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     return best;
   }
 
+  // Keep a new chapter title with its first body line. The bottom mask
+  // and the destination of the next turn must agree on the same break.
+  function deferredHeading(edge){
+    const item=after.item;
+    if(!joined() || item?.phase!=="ready")return null;
+    for(let i=item.parts.length-1;i>=0;i--){
+      const {page,block,raw,projection}=item.parts[i];
+      if(!block.classList.contains("leadLine") || block.getBoundingClientRect().top>=edge)continue;
+      const rows=readingLines(block);
+      if(!rows.length || rows[0].top>=edge)continue;
+      if(rows[0].top<=readingTop() || rows[0].bottom>edge)return null;
+      // A long first paragraph can force the title onto its own storage page.
+      const separate=!projection.text.trim().includes("\n");
+      if(separate && (!source.continues(page+1) || !source.sameChapter(page,page+1)))return null;
+      const following=item.parts[i+1];
+      const body=separate ? following && readingLines(following.block)[0] : rows[1];
+      if(!body || body.bottom>edge)return {page,offset:0,raw,top:rows[0].top};
+      return null;
+    }
+    return null;
+  }
+
   function nextScreen(edge){
+    const deferred=deferredHeading(edge);
+    if(deferred)return deferred;
     const item=after.item,preview=after.preview;
     if(item?.phase!=="ready" || preview.hidden || preview.getBoundingClientRect().top>=edge)return null;
     const lines=readingLines(preview);
@@ -403,26 +445,30 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
   }
   function restore(){
     if(!source)return;
-    const value=textChoice(key)==="on";
-    if(toggle.checked===value)return;
-    toggle.checked=value;
-    redraw();
+    const old=mode();
+    settings();
+    if(mode()!==old)redraw();
   }
   window.addEventListener("storage",event=>{
-    if(event.key===readingPresets.key(key))restore();
+    if([key,joinKey].some(name=>event.key===readingPresets.key(name)))restore();
   });
-  toggle.onchange=()=>{
-    saveTextChoice(key,toggle.checked?"on":"off");
-    redraw();
-  };
+  for(const [input,name] of [[toggle,key],[join,joinKey]]){
+    input.onchange=()=>{
+      saveTextChoice(name,input.checked?"on":"off");
+      settings();
+      redraw();
+    };
+  }
   function syncType(){
     typeset(before.preview);
     typeset(after.preview);
   }
-  return {reset,update,fit,selection,displayed,previewPage,refreshPreview,previousScreen,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
+  return {reset,update,fit,mode,deferredHeading,selection,displayed,previewPage,refreshPreview,previousScreen,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
     reset();
-    const scoped=readingPresets.key(key);
-    if(scoped)restoreReadingTheme(scoped,()=>{if(readingPresets.key(key)===scoped)restore();});
+    for(const name of [key,joinKey]){
+      const scoped=readingPresets.key(name);
+      if(scoped)restoreReadingTheme(scoped,()=>{if(readingPresets.key(name)===scoped)restore();});
+    }
   },advance(forward){
     const item=(forward?after:before).item;
     if(!item)return;

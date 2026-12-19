@@ -105,6 +105,7 @@ html[data-reading-theme] #reader #readingFlow.screenFill #flowText {
   margin-block:0; height:calc(100dvh - 1lh);
 }
 #flowText .screenPart { display:block; }
+#flowText .screenPart.chapterBreak { box-shadow:inset 0 1px var(--rule); }
 #reader article.screenMeasure {
   position:fixed; inset:0 auto auto 0; visibility:hidden; pointer-events:none;
   white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:0;
@@ -235,18 +236,18 @@ html:has(#readingSheet[open]) { overflow:hidden; }
   display:flex; gap:9px; min-height:44px; align-items:center; margin:8px 0 0;
   font-size:15px; color:var(--ink); cursor:pointer;
 }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus) {
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters) {
   appearance:none; padding:2px; box-sizing:border-box; flex:none;
   margin:0 0 0 auto; width:42px; height:25px; min-height:0;
   border:1px solid var(--muted); border-radius:20px; cursor:pointer; background:var(--tint);
 }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus)::before {
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters)::before {
   content:""; display:block; height:19px; width:19px; border-radius:50%; background:var(--muted);
 }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus):checked { background:var(--accent); border-color:var(--accent); }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus):checked::before { background:var(--paper); transform:translateX(17px); }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus):disabled { opacity:.45; cursor:default; }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus):focus:not(:focus-visible) { outline:none; }
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters):checked { background:var(--accent); border-color:var(--accent); }
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters):checked::before { background:var(--paper); transform:translateX(17px); }
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters):disabled { opacity:.45; cursor:default; }
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters):focus:not(:focus-visible) { outline:none; }
 #readingSheet .tapOptions label:has(:disabled) { color:var(--muted); cursor:default; }
 #readingSheet .tapOptions p { color:var(--muted); font-size:14px; line-height:1.6; margin:0 0 12px; }
 #readingSheet #tapFocus { width:100%; background:var(--accent); color:var(--paper); font-weight:600; }
@@ -425,7 +426,7 @@ html[data-reading-theme] #reader #chapter {
   font:600 1.35rem/1.6 var(--book-serif); color:var(--ink);
   margin:24px 0 12px; overflow-wrap:anywhere;
 }
-html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious,.screenMeasure).leadLine::first-line {
+html[data-reading-theme] #reader :is(article#text,article#flowText,article#flowPrevious,article.screenMeasure,.screenPart).leadLine::first-line {
   font-size:1.24em; font-weight:600; line-height:2.2;
 }
 html[data-reading-theme] #reader :is(#title,#readBook) {
@@ -516,7 +517,7 @@ html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px s
   #readingSheet #chapterGroup { font-size:13px; max-width:91px; }
   #chaptersPane .readingShortcuts { align-self:end; }
   #typesetPane > :is(#basicType,#spacingType):not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
-  html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious,.screenMeasure).leadLine::first-line { line-height:1.55; font-size:1.12em; }
+  html[data-reading-theme] #reader :is(article#text,article#flowText,article#flowPrevious,article.screenMeasure,.screenPart).leadLine::first-line { line-height:1.55; font-size:1.12em; }
   html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious,.screenMeasure) { margin-block:8px; }
   #readingSheet .paperRow { margin:4px 3px; gap:7px; }
   #readingSheet [data-paper] { font-size:14px; }

@@ -90,7 +90,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     let view=readingViewport();
     const articleTop=()=>article.getBoundingClientRect().top-readingTop();
     const from={page:position.page,offset:position.offset,top:articleTop()};
-    const typesetting=()=>[innerWidth,article.clientWidth,article.dataset.face,
+    const typesetting=()=>[innerWidth,article.clientWidth,article.dataset.face,flow.mode(),
       document.documentElement.dataset.readingFocus,
       ...["size","leading","tracking","indent","gap"].map(key=>article.style.getPropertyValue("--book-"+key))].join("|");
     const style=typesetting();
@@ -523,8 +523,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     const end=missing ? (heading && !map.partial ? "已到下载范围末尾，联网后可下载后续" : "已到下载范围末尾") :
       !map.partial && next>=map.count ? "已读至全书末尾" : "";
     const start=page>0 && available && !available(page-1)?"已到下载范围开头":"";
-    flow.update(page,raw,start,end,menu.titleAt,heading,
-      next=>readable(next) && menu.sameChapter(page,next));
+    flow.update(page,raw,start,end,menu.titleAt,heading,readable,menu.sameChapter);
   }
   function display(page,offset,length){
     const fraction=fractionAt(page,offset,length);
@@ -594,7 +593,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     };
   }
   return {excerptSource,previewSelection:flow.selection,previewPage:flow.previewPage,refreshPreview:flow.refreshPreview,
-    open,update,close,target,fractionAt,checkpoint,finish,stopGesture,screen,fit:flow.fit,typeset:flow.typeset,endVisible,
+    open,update,close,target,fractionAt,checkpoint,finish,stopGesture,screen,fit:flow.fit,deferredHeading:flow.deferredHeading,typeset:flow.typeset,endVisible,
     startReading:menu.startReading,locateMatch:menu.locateMatch,decorate:menu.decorate};
 }
 
@@ -805,7 +804,13 @@ function shiftReadingSurface(surface,delta) {
   // the preview instead of inserting blank space before its first line.
   const fill=reader.querySelector("#readingFlow.screenFill");
   // Reserve space for the same line after a temporary top inset disappears.
-  const remaining=document.scrollingElement.scrollHeight-target-readingTop();
+  // The shell's minimum height can exceed the viewport. Count only the
+  // space that moves with the article, or a short page can get clamped
+  // with the preceding line or chapter title still at the top.
+  const main=reader.closest("main");
+  const padding=main ? parseFloat(getComputedStyle(main).paddingBottom) : 0;
+  const bottom=Math.min(document.scrollingElement.scrollHeight,reader.getBoundingClientRect().bottom+scrollY+padding);
+  const remaining=bottom-target-readingTop();
   if(fill){
     // The following article already has a dynamic viewport height.
     const current=parseFloat(fill.style.getPropertyValue("--focus-tail")) || 0;
@@ -925,6 +930,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
         </div>
         <label>打开小说时自动专注<input type="checkbox" role="switch" id="startInFocus"></label>
         <label>普通阅读也能点按两侧翻页<input type="checkbox" role="switch" id="tapOutsideFocus"></label>
+        <label>章末接读<input type="checkbox" role="switch" id="joinChapters" aria-describedby="joinHint"></label>
+        <p id="joinHint">翻屏时，用下一章的正文填满章末的空白。</p>
         <label>滚动连读<input type="checkbox" role="switch" id="scrollReading" aria-describedby="flowHint"></label>
         <p id="flowHint">往下读或往上回看都能接页，也可点页码切换。左右滑动翻屏，长按选字。</p>
         <footer class="turnActions">
@@ -1422,7 +1429,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const following=el("flowText");
     const cut=rect.bottom>edge ? firstReadingLine(article,edge) :
       following && !following.hidden && following.getBoundingClientRect().top<edge && firstReadingLine(following,edge);
-    const y=cut && cut.getBoundingClientRect().top;
+    const y=bookNavigator.deferredHeading(edge)?.top ?? (cut && cut.getBoundingClientRect().top);
     const mask=y>readingTop() && y<edge?Math.ceil(edge-y+1)+"px":"0px";
     dock.style.setProperty("--partial-line",mask);
     article.style.setProperty("--partial-line",mask);
