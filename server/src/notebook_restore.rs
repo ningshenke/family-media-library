@@ -21,6 +21,10 @@ pub(crate) fn routes() -> Router<Store> {
             get(|| async { crate::javascript(include_str!("../../web/notebook-restore.js")) }),
         )
         .route("/api/v1/me/notebook/restore/preview", post(preview))
+        .route(
+            "/api/v1/me/notebook/restore/locate-bookmark",
+            post(crate::search::locate_bookmark),
+        )
         .route("/api/v1/me/notebook/restore/apply", post(apply))
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
 }
@@ -80,6 +84,7 @@ struct Anchor {
     page: u32,
     offset: u32,
     quote: String,
+    bookmark_match: Option<crate::search::BookmarkMatch>,
 }
 enum Content {
     Note {
@@ -183,7 +188,14 @@ impl<'a> Record<'a> {
                 )?
                 .is_some());
             }
-            Content::Bookmark(anchor) => (anchor, 40),
+            Content::Bookmark(anchor) => {
+                if let Some(context) = &anchor.bookmark_match
+                    && !context.matches(db, self.book, anchor.page, anchor.offset)?
+                {
+                    return Ok(false);
+                }
+                (anchor, 40)
+            }
             Content::Review(_) => return Ok(true),
         };
         let matched=db.query_row(

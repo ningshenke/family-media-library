@@ -61,9 +61,9 @@ pub(crate) const FOLLOWING: u32 = 12;
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Part {
-    page: u32,
+    pub(crate) page: u32,
     offset: u32,
-    end_offset: u32,
+    pub(crate) end_offset: u32,
     quote: String,
 }
 

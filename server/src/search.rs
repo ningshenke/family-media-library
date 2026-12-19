@@ -30,7 +30,7 @@ pub struct Request {
 
 // Context coordinates count Unicode scalars in the returned text, including
 // whitespace. They are independent of the page and correction coordinates.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Excerpt {
     excerpt: String,
@@ -90,6 +90,7 @@ fn occurrences(
     cursor: Locator,
     needle: &[char],
     incremental: bool,
+    exact: bool,
     cancel: &tokio::sync::oneshot::Sender<()>,
 ) -> Result<Batch> {
     let book = content.book;
@@ -146,10 +147,16 @@ fn occurrences(
                 matched = 0;
                 recent.clear();
             }
-            if (page == cursor.page && offset < cursor.offset) || original.is_whitespace() {
+            if (page == cursor.page && offset < cursor.offset)
+                || (!exact && original.is_whitespace())
+            {
                 continue;
             }
-            let ch = original.to_ascii_lowercase();
+            let ch = if exact {
+                original
+            } else {
+                original.to_ascii_lowercase()
+            };
             if recent.len() == needle.len() {
                 recent.pop_front();
             }
@@ -232,6 +239,108 @@ fn excerpt(
     })
 }
 
+/// A bookmark saves at most 40 characters from its starting page. A phrase
+/// selected during recovery can cross the new page break, so also recheck
+/// the complete match and its surrounding text when committing the import.
+#[derive(Deserialize)]
+pub(crate) struct BookmarkMatch {
+    query: String,
+    #[serde(flatten)]
+    context: Excerpt,
+}
+
+fn valid_phrase(text: &str) -> bool {
+    !text.trim().is_empty() && !text.contains('\0') && text.chars().count() <= 80
+}
+
+fn original(book: &str) -> Content<'_> {
+    Content {
+        book,
+        headings: None,
+        edits: BTreeMap::new(),
+    }
+}
+
+impl BookmarkMatch {
+    pub(crate) fn matches(
+        &self,
+        db: &Connection,
+        book: &str,
+        page: u32,
+        offset: u32,
+    ) -> Result<bool> {
+        if !valid_phrase(&self.query) {
+            return Ok(false);
+        }
+        let Some(parts) = crate::annotations::verified_parts(db, book, page, offset, &self.query)?
+        else {
+            return Ok(false);
+        };
+        let Some(last) = parts.last() else {
+            return Ok(false);
+        };
+        let end = Locator {
+            page: last.page,
+            offset: last.end_offset,
+        };
+        Ok(excerpt(db, &original(book), Locator { page, offset }, end)? == self.context)
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct BookmarkQuery {
+    book: String,
+    query: String,
+    #[serde(default)]
+    cursor: Locator,
+}
+
+pub(crate) async fn locate_bookmark(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Json(input): Json<BookmarkQuery>,
+) -> Result<Json<serde_json::Value>> {
+    use serde_json::json;
+    let key = session(&headers)?;
+    if !valid_phrase(&input.query) {
+        return Err(Error::bad("请输入 1 到 80 个字符的原文，不能全为空白。"));
+    }
+    let gate = store.searches.clone();
+    let (cancel, connection) = tokio::sync::oneshot::channel();
+    let result = store.work(move |db| {
+        let tx = db.transaction()?;
+        let uid = user(&tx, &key)?.id;
+        available(&tx, uid, &input.book)?;
+        let _permit = gate.try_acquire_owned().map_err(|_| Error(
+            StatusCode::TOO_MANY_REQUESTS, "正在处理其他书内查找，请稍后重试".into()
+        ))?;
+        let needle = input.query.chars().collect::<Vec<_>>();
+        let batch = occurrences(&tx, &original(&input.book), input.cursor, &needle, false, true, &cancel)?;
+        let mut stmt = tx.prepare(
+            "SELECT substr(p.body,?3+1,40),
+              (SELECT j.key FROM epub_layouts e,json_each(e.page_order) j WHERE e.book=p.book AND j.value=p.number)
+             FROM pages p WHERE p.book=?1 AND p.number=?2",
+        )?;
+        let mut items = Vec::new();
+        for hit in batch.items {
+            let Locator { page, offset } = hit.start;
+            if hit.end.page - page > crate::annotations::FOLLOWING ||
+                crate::annotations::verified_parts(&tx, &input.book, page, offset, &input.query)?.is_none() {
+                continue;
+            }
+            let (quote, display): (String, Option<u32>) = stmt.query_row(
+                params![input.book, page, offset], |row| Ok((row.get(0)?,row.get(1)?)))?;
+            let mut context = json!(hit.context);
+            context["query"] = json!(input.query);
+            items.push(json!({"book":input.book, "page":page, "offset":offset,
+                "quote":quote, "displayPage":display.unwrap_or(page), "bookmarkMatch":context}));
+        }
+        Ok(Json(json!({"items":items,"next":batch.next})))
+    }).await;
+    drop(connection);
+    result
+}
+
 pub async fn search(
     State(store): State<Store>,
     Path(book): Path<String>,
@@ -281,6 +390,7 @@ pub async fn search(
                 request.cursor,
                 &needle,
                 request.incremental,
+                false,
                 &cancel,
             )?;
             let mut pages = BTreeMap::new();

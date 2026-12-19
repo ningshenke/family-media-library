@@ -1,0 +1,37 @@
+async page=>{
+  const el=id=>page.locator("#"+id);
+  page.setDefaultTimeout(6500);
+  await page.setViewportSize({width:360,height:720});
+  await el("name").fill("馆员");await el("password").fill(FIXTURE_PASSWORD);await el("enter").click();
+  await el("showNotes").click();await el("noteFiles").locator("summary").click();await el("restoreNotes").click();
+  await el("restoreFile").setInputFiles(FIXTURE_DIRECTORY+"/bookmarks.json");
+  const row=el("restoreRows").locator("section");
+  const places=row.locator(".restorePlaces");
+  const click=text=>row.getByText(text,{exact:true}).click();
+  const selected=row.locator('input[type="checkbox"]');
+  await click("在原书中重找书签");
+  await click("查找原文");
+  await places.getByText(/没有匹配/).waitFor();
+  await places.locator("textarea").fill("青山𠮷渡");
+  await click("查找原文");
+  await places.locator("mark").nth(29).waitFor();
+  await places.locator("button").filter({hasText:"岸01"}).first().click();
+  await selected.waitFor();
+  if(await selected.isChecked() || !await el("restoreApply").isDisabled())throw Error("selection auto-applied");
+  await click("撤销位置选择");
+  await click("在原书中重找书签");
+  await places.locator("textarea").fill("青山𠮷渡");await click("查找原文");
+  await click("下一组匹配");
+  await places.getByText(/第 2 组/).waitFor();
+  if(await places.locator("mark").count()!==1)throw Error("wrong cursor");
+  if(await el("restoreDialog").evaluate(n=>n.scrollWidth>n.clientWidth+1))throw Error("overflow");
+  await click("上一组匹配");await click("下一组匹配");
+  await places.locator("mark").first().click();
+  await selected.waitFor();
+  if(await selected.isChecked() || await row.locator("blockquote").count()!==1)throw Error("review first");
+  await selected.check();await el("restoreApply").click();
+  await el("restoreMessage").getByText(/已恢复 1 条/).waitFor();
+  await row.getByText(/已有相同记录/).first().waitFor();
+  await el("restoreClose").click();
+  return "relocationOK";
+}

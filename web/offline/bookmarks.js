@@ -13,7 +13,8 @@ const localBookmarks=(()=>{
     const edits=pending(book);
     const clean=remote.filter(item=>!edits.some(edit=>edit.id===item.id ||
       (edit.change==="add" && same(item,edit))));
-    return state([...edits,...clean.map(({id,page,offset,quote})=>({id,page,offset,quote}))]);
+    const copies=rows(book).filter(mark=>mark.localOnly && !clean.some(m=>same(mark,m)));
+    return state([...edits,...copies,...clean.map(({id,page,offset,quote})=>({id,page,offset,quote}))]);
   }
   async function update(book,fn){
     return transaction(["books"],"readwrite",async ({books})=>{
@@ -44,7 +45,7 @@ const localBookmarks=(()=>{
       const live=items[index];
       if(!live || live.change==="remove")throw Error("书签刚刚更新，请重新打开书签列表。");
       if(live.sending)throw Error("服务器还未确认这条书签，请先同步再移除。");
-      if(live.change==="add")items.splice(index,1);
+      if(live.change==="add" || live.localOnly)items.splice(index,1);
       else items[index]={...live,change:"remove",token:uid()};
       return true;
     });

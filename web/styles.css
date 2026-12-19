@@ -557,6 +557,11 @@ article.large {
   overflow-wrap: anywhere;
 }
 
+#restoreRows .restorePlaces { margin-top: .65rem; }
+#restoreRows .restorePlaces textarea { display: block; box-sizing: border-box; width: 100%; margin: .6rem 0; font: inherit; }
+#restoreRows .restorePlaces small { display: block; margin: .45rem 0; }
+#restoreRows .restorePlaces div button { display: block; width: 100%; box-sizing: border-box; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .5rem; }
+#restoreRows .restorePlaces button small { margin-top: 0; }
 #restoreRows section { border-top: 1px solid var(--line); padding: .65rem 0; overflow-wrap: anywhere; }
 #restoreRows p, #restoreRows blockquote { white-space: pre-wrap; margin: .4rem 0; }
 #restoreRows blockquote { border-inline-start: 3px solid #998350; padding-inline-start: .65rem; }

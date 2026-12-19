@@ -288,22 +288,96 @@ class AddressRecoveryActivity : Activity() {
         }
     }
 
+    private fun bookmarkQuery(marks: MovedBookmarks, at: MovedBookmark, title: String,
+                              query: String, done: () -> Unit) {
+        val input = android.widget.EditText(this).apply {
+            hint = "输入一段原文"
+            setText(query)
+            maxLines = 4
+            setSelectAllOnFocus(true)
+        }
+        val gap = (20 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply { setPadding(gap, 0, gap, 0); addView(input) }
+        AlertDialog.Builder(this).setTitle("在原书中重找书签")
+            .setMessage("原文位置已变化，旧书签仍保存在手机。可修改查找文字，书签将落在所选文字开头。")
+            .setView(box).setNegativeButton("稍后", null)
+            .setPositiveButton("查找原文") { _, _ ->
+                findBookmark(marks, at, title, input.text.toString(), null, emptyList(), done)
+            }.show()
+    }
+
+    private fun findBookmark(marks: MovedBookmarks, at: MovedBookmark, title: String, query: String,
+                             cursor: JSONObject?, previous: List<JSONObject?>, done: () -> Unit) {
+        work("正在原书中查找…", { marks.locate(at, query, cursor) }) { batch ->
+            val items = batch.getJSONArray("items")
+            val next = batch.optJSONObject("next")
+            val dialog = AlertDialog.Builder(this).setTitle("选择书签的新位置")
+                .setNegativeButton("修改查找文字") { _, _ -> bookmarkQuery(marks, at, title, query, done) }
+            if (previous.isNotEmpty()) dialog.setNeutralButton("上一组") { _, _ ->
+                findBookmark(marks, at, title, query, previous.last(), previous.dropLast(1), done)
+            }
+            if (next != null) dialog.setPositiveButton("下一组") { _, _ ->
+                findBookmark(marks, at, title, query, next, previous + listOf(cursor), done)
+            }
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (items.length() == 0) dialog.setMessage("本组没有匹配，旧书签仍保存在手机。请核对空格、标点及大小写。")
+            else dialog.setView(ScrollView(this).apply { addView(list) })
+            val window = dialog.create()
+            for (i in 0 until items.length()) {
+                val hit = items.getJSONObject(i)
+                val context = hit.getJSONObject("bookmarkMatch")
+                val excerpt = context.getString("excerpt")
+                val index = context.optInt("excerptStart").coerceIn(0, excerpt.codePointCount(0, excerpt.length))
+                val start = excerpt.offsetByCodePoints(0, index)
+                val heading = "第 " + (hit.getLong("displayPage") + 1) + " 页 · 字符 " + hit.getLong("offset") + "\n"
+                val label = android.text.SpannableString(heading + excerpt)
+                if (excerpt.startsWith(query, start)) label.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    heading.length + start, heading.length + start + query.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                list.addView(Button(this).apply {
+                    isAllCaps = false
+                    gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                    text = label
+                    setOnClickListener {
+                        window.dismiss()
+                        work("正在核对所选原文…", { marks.preview(at.book, at.token, hit, at.stamp) }) { selected ->
+                            status.text = "已核对新位置，请确认。"
+                            reviewBookmark(marks, selected, title, done)
+                        }
+                    }
+                })
+            }
+            status.text = "请按上下文选择位置。"
+            window.show()
+        }
+    }
+
     private fun reviewBookmark(marks: MovedBookmarks, at: MovedBookmark, title: String, done: () -> Unit) {
+        if (at.changed) {
+            bookmarkQuery(marks, at, title, at.original.getString("quote"), done)
+            return
+        }
         val (message, action) = when {
             at.canRemove -> "手机已移除这条书签。要从新书房一并移除吗？" to "移除书签"
             at.deleting && at.current != null -> "新书房已在此处重新添加书签。旧的移除操作不会删除新书签。" to "保留新书签"
             at.deleting -> "新书房已没有这条书签。" to "确认已移除"
+            at.target != null && at.current != null -> "新位置已有书签。旧位置会保留本机副本。" to "确认已有书签"
+            at.target != null -> "要在新书房添加书签吗？旧位置会保留本机副本。" to "添加到新位置"
             at.current != null -> "新书房已有同一条书签。" to "确认已同步"
             else -> "要将手机上的书签加入新书房吗？" to "添加书签"
         }
         val place = "第 " + at.displayPage + " 页 · 字符位置 " + at.record.getLong("offset")
+        val detail = if (at.target == null) at.record.getString("quote") else
+            "原摘录　" + at.original.getString("quote") + "\n\n选定原文　" + at.target.getJSONObject("bookmarkMatch").getString("excerpt")
         val dialog = AlertDialog.Builder(this).setTitle(title)
-            .setMessage(place + "\n" + at.record.getString("quote") + "\n\n" + message)
+            .setMessage(place + "\n" + detail + "\n\n" + message)
             .setNegativeButton("稍后", null)
         fun save(remove: Boolean) {
             work("正在确认书签…", { marks.finish(at, remove) }) { done() }
         }
         if (at.canRemove) dialog.setNeutralButton("保留书签") { _, _ -> save(false) }
+        if (at.target != null) dialog.setNeutralButton("重选位置") { _, _ ->
+            bookmarkQuery(marks, at, title, at.target.getJSONObject("bookmarkMatch").getString("query"), done)
+        }
         dialog.setPositiveButton(action) { _, _ -> save(at.canRemove) }.show()
     }
 

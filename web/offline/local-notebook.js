@@ -23,7 +23,7 @@ function createLocalNotebook(){
     const inside=includesPage(book.plan,raw.page);
     const reason=!inside?"此页未下载":raw.anchor==="changed"?"原文已变化":
       comicFormat(book.format) || book.imagePublication?"请在原版中查看":"";
-    const status=raw.conflict?"同步冲突":raw.localOnly?"本机草稿":raw.sending?"等待确认":
+    const status=raw.conflict?"同步冲突":raw.localOnly?(bookmark?"旧下载副本":"本机草稿"):raw.sending?"等待确认":
       raw.dirty || raw.change?"待同步":"";
     const kind=bookmark?"bookmark":raw.note?"note":"highlight";
     // Server IDs and local draft keys can change during acknowledgement.

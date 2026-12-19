@@ -51,7 +51,13 @@ async function movedBookmarks(op,owner,input) {
       // before the user can cancel a possibly committed addition.
       live.sending=true;
     }else if(op==="bookmarkFinish"){
-      if(input.current){
+      if(input.relocated){
+        if(live.change!=="add" || !Number.isSafeInteger(input.current?.id) || input.current.id<=0)
+          throw Error("无法确认新位置的书签。");
+        // A different edition can put a different passage here. Keep the
+        // original anchor usable offline without linking its delete to the new ID.
+        rows[index]={page:live.page,offset:live.offset,quote:live.quote,token:live.token,localOnly:true};
+      }else if(input.current){
         const {id,quote}=input.current;
         if(!Number.isSafeInteger(id) || id<=0 || quote!==live.quote)
           throw Error("新书房的书签已变化，请重新核对。");

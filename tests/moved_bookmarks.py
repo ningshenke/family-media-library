@@ -9,6 +9,7 @@ import tempfile
 from urllib.parse import urlencode
 
 from address_recovery import launcher, origin, screen
+from android_comic_release import controls, wait_for
 from android_session import enter_room, install_emulator_apk, run_webview, tap_control
 from moved_annotations import tap_prefix
 from notebook import Client
@@ -20,7 +21,7 @@ def exercise(root, args):
     admin_login = dict(name="馆员", password=secrets.token_hex(16))
     login = dict(name="成员", password=secrets.token_hex(16))
     body = "渡𠮷晨光。" + "".join(q + "。" + "小舟泊在桥下。" * 7
-                              for q in ["移除","重建","保留","已删","新书签","重试","校验"])
+                              for q in ["移除","重建","保留","已删","新书签","重试","校验","改页"])
 
     def auth(base, account, action, enter=True):
         run_webview(args, adb, base, account, "android_address_recovery.cjs", enter, (action,))
@@ -53,7 +54,9 @@ def exercise(root, args):
     run_webview(args,adb,old,login,"android_moved_bookmarks.cjs",False,("edit",))
     print("PASS pending additions and removals while old host is down",flush=True)
     with closing(sqlite3.connect(root/"data"/"reader.sqlite3")) as db, db:
-        db.execute("UPDATE pages SET body=replace(body,'校验','变更') WHERE book=? AND number=0",(book,))
+        repeated = text[text.index("改页"):]
+        revised = text[:text.index("改页")].replace("校验","变更") + "山前𠮷。" + repeated + "山后🌙。" + repeated
+        db.execute("UPDATE pages SET body=? WHERE book=? AND number=0",(revised,book))
     with windows_host(root, args.host) as (guest,_):
         new = guest.base
         assert old != new
@@ -101,8 +104,26 @@ def exercise(root, args):
             confirm(label)
         review("校验")
         screen(adb,"旧书签仍保存在手机")
+        tap_control(adb,"text","查找原文")
+        screen(adb,"没有匹配")
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        review("改页")
+        tap_control(adb,"text","查找原文")
+        # UIAutomator escapes supplementary characters as numeric XML entities.
+        def both_contexts():
+            choices = [node.get("text","") for node in controls(adb)
+                       if node.get("text","").startswith("第 1 页 · 字符 ")]
+            return len(choices)==2 and "山前𠮷。" in choices[0] and "山后🌙。" in choices[1]
+        wait_for(both_contexts, "two distinct bookmark matches")
+        offset = revised.rindex("改页")
+        tap_prefix(adb,"第 1 页 · 字符 " + str(offset))
+        screen(adb,"选定原文")
+        confirm("添加到新位置")
+        placed = next(m for m in user.call("/me/bookmarks")["items"] if m["quote"].startswith("改页"))
+        assert placed["offset"] == offset and placed["quote"] == repeated[:40]
+        print("PASS selected second exact match by context after a page change",flush=True)
         ids = saved(user)
-        assert ids == {"保留": originals["保留"], "新书签":ids["新书签"], "重试":confirmed, "重建":replacement}
+        assert ids == {"保留": originals["保留"], "新书签":ids["新书签"], "重试":confirmed, "重建":replacement, "改页":placed["id"]}
         assert not saved(admin)
         print("PASS add, remove, keep, retry, changed quote retained and account isolation",flush=True)
     if args.release:

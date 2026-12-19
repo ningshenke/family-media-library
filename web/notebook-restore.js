@@ -41,6 +41,77 @@ const notebookRestore = (() => {
     details.append(make("summary",prefix+Array.from(text).slice(0,64).join("")+"…（展开全文）"),make(tag,text));
     line.append(details);
   }
+  function relocation(line,entry,index){
+    const {raw,original}=entry, old=original || raw;
+    const action=(text,fn)=>{
+      const button=make("button",text);
+      button.type="button"; button.onclick=fn;
+      return button;
+    };
+    const choose=target=>{
+      if(busy || groups[page]?.[index]!==entry)return;
+      // Keep the imported row intact until an explicit recovery. Only the
+      // selected location travels to preview/apply, including its context.
+      groups[page][index]=target ? {section:"bookmarks",original:old,raw:{
+        ...target,createdAt:old.createdAt,title:old.title
+      }} : {section:"bookmarks",raw:old};
+      selected.get(page)?.delete(index);
+      const group=groups[page];
+      preview(page,target?"已选位置。请核对后勾选要恢复的书签。":"已恢复文件中的位置。").then(()=>{
+        if(groups[page]===group){
+          const row=$("restoreRows").querySelectorAll("section")[index];
+          row?.scrollIntoView({block:"nearest"});
+          row?.querySelector("input,button")?.focus({preventScroll:true});
+        }
+      });
+    };
+    if(original){
+      detailText(line,"p","原书签摘录　",original.quote || "（空白页）");
+      const match=make("blockquote",raw.bookmarkMatch.excerpt);
+      line.append(match,action("撤销位置选择",()=>choose(null)));
+    }
+    if(rows[index].status!=="changed" && !original)return;
+    const form=make("details");form.className="restorePlaces";
+    form.append(make("summary",original?"重新选择位置":"在原书中重找书签"));
+    const phrase=make("textarea");
+    phrase.rows=2;phrase.maxLength=160;phrase.value=old.quote || "";
+    phrase.setAttribute("aria-label","要定位的原文");
+    const results=make("div"), message=make("small");
+    message.setAttribute("role","status");
+    const submit=action("查找原文",()=>find(null,[]));
+    let seq=0;
+    phrase.oninput=()=>{seq++;results.replaceChildren();message.textContent="";submit.disabled=false;};
+    async function find(cursor,previous){
+      if(busy || !form.isConnected)return;
+      const query=phrase.value;
+      if(!query.trim() || Array.from(query).length>80){
+        message.textContent="请输入 1 到 80 个字符的原文。";return;
+      }
+      const account=token, epoch=generation, serial=++seq;
+      const current=()=>account===token && epoch===generation && serial===seq && form.isConnected;
+      results.replaceChildren();message.textContent="正在查找…";submit.disabled=true;
+      try{
+        const data=await api(base+"locate-bookmark","POST",{book:old.book,query,...(cursor?{cursor}:{})});
+        if(!current())return;
+        message.textContent=data.items.length || data.next ?
+          "第 "+(previous.length+1)+" 组，选择书签要落在的原文开头。" : "没有匹配。可改用一段较短的原文。";
+        for(const hit of data.items){
+          const pick=action("",()=>choose(hit)), ctx=hit.bookmarkMatch, chars=Array.from(ctx.excerpt);
+          pick.append(make("small","第 "+(hit.displayPage+1)+" 页 · 字符位置 "+hit.offset),
+            document.createTextNode(chars.slice(0,ctx.excerptStart).join("")),
+            make("mark",chars.slice(ctx.excerptStart,ctx.excerptEnd).join("")),
+            document.createTextNode(chars.slice(ctx.excerptEnd).join("")));
+          results.append(pick);
+        }
+        if(previous.length)results.append(action("上一组匹配",()=>find(previous.at(-1),previous.slice(0,-1))));
+        if(data.next)results.append(action("下一组匹配",()=>find(data.next,[...previous,cursor])));
+        message.scrollIntoView({block:"nearest"});
+      }catch(e){if(current())message.textContent=e.message;}
+      finally{if(current())submit.disabled=false;}
+    }
+    form.append(make("small","可修改查找文字。空格、标点和大小写须与书中相同。"),phrase,submit,message,results);
+    line.append(form);
+  }
   function remember() {
     const checked=Array.from($("restoreRows").querySelectorAll("input:checked"),el=>[Number(el.dataset.index),rows[Number(el.dataset.index)].expected]);
     selected.set(page,new Map(checked)); controls();
@@ -70,12 +141,13 @@ const notebookRestore = (() => {
       if(result.title && sourceTitle && title!==sourceTitle)line.append(make("small","导出时书名："+sourceTitle));
       if (section==="items" && typeof item.quote==="string") detailText(line,"blockquote","",item.quote);
       const incoming=result.status==="invalid"?"无法读取":describe(section,section==="books"?item.review:item);
-      detailText(line,"p","文件中：",incoming);
+      detailText(line,"p",group[index].original?"选定位置　":"文件中：",incoming);
       if(result.status==="conflict") {
         detailText(line,"p","当前账号：",describe(section,result.current));
         line.append(make("small","勾选此项表示用文件中的内容替换当前记录。"));
       }
       if(result.reason) line.append(make("small",result.reason));
+      if(section==="bookmarks")relocation(line,group[index],index);
       box.append(line);
     });
     controls();

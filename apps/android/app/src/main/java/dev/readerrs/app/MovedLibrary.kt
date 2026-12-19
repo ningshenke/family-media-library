@@ -74,8 +74,11 @@ internal class MovedLibrary(private val address: String, private val old: Instal
             if (status !in 200..299) throw IOException(when (status) {
                 401 -> "新地址登录已失效，请重新登录。"
                 403 -> "此账号无法使用这项内容。"
-                404 -> if (path.startsWith("/me/notebook/restore/")) "批注换址恢复需要 0.98.0 或更新的服务端。"
-                    else "此账号无法使用这项内容。"
+                404 -> when {
+                    path.endsWith("/restore/locate-bookmark") -> "请确认能访问原书，重找书签需要 0.255.19 或更新的服务端。"
+                    path.startsWith("/me/notebook/restore/") -> "恢复书签或批注需要更新家庭库服务端。"
+                    else -> "此账号无法使用这项内容。"
+                }
                 409 -> "记录已变化，请重新核对。"
                 else -> "新书房返回 HTTP $status。"
             })

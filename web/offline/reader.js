@@ -702,12 +702,13 @@ const bookmarkSheet=(()=>{
     open.append(node("span",title,"meta"),node("span",item.quote || "空白页"));
     if(!inside)open.append(node("small","此页未下载，请调整下载范围"));
     if(item.change)open.append(node("small",item.sending?"等待服务器确认":"待同步"));
-    const remove=button(item.change?"撤销":"移除",async()=>{
+    if(item.localOnly)open.append(node("small","旧下载的本机副本"));
+    const remove=button(item.change?"撤销":item.localOnly?"移除副本":"移除",async()=>{
       if(current!==book || !sameLogin())return;
-      if(!item.change && !confirm("移除这条书签？同步后其他设备也会移除。"))return;
+      if(!item.change && !confirm(item.localOnly?"仅移除旧下载中的副本？新书房的书签会保留。":"移除这条书签？同步后其他设备也会移除。"))return;
       await localBookmarks.remove(book,item);
       await refresh();
-      tell(item.change?"已撤销本机书签。":"已移除书签，等待同步。");
+      tell(item.change?"已撤销本机书签。":item.localOnly?"已移除本机副本。":"已移除书签，等待同步。");
       reconnect.request();
     });
     remove.disabled=!!item.sending;
