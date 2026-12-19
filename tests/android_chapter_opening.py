@@ -34,7 +34,7 @@ def exercise(root, args):
         wait_for(lambda: visible("退出专注"), "center tap on the body preview")
         assert client.call(path)["revision"] == 1
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_for(lambda: not visible("退出专注"), "closed focus tray")
+        wait_for(lambda: visible("排版") and not visible("退出专注"), "normal reading after Back")
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
 
         def advanced():
@@ -53,7 +53,22 @@ def exercise(root, args):
             return (saved["page"], saved["offset"]) == (first["page"], first["offset"])
 
         wait_for(returned, "reverse volume turn restored the first visible character")
-        print("PASS Android heading preview, focus tray, volume turns and exact return")
+        print("PASS Android heading preview, focus tray, volume turns and exact return", flush=True)
+        wait_for(lambda: visible("排版"), "returned article drawn before the next key")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN")
+        wait_for(lambda: client.call(path)["page"] > first["page"], "turn again before restart")
+        last = client.call(path)
+        # Restart the isolated app process. No in-memory screen history remains.
+        enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
+        tap_control(adb, "text", "继续阅读")
+        # Back exited focus before the original turn. Keep the same viewport
+        # for the exact comparison, including the height of the normal dock.
+        wait_for(lambda: visible("排版"), "normal reading after restart")
+        assert client.call(path)["revision"] == last["revision"]
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+        wait_for(returned, "volume turn after app restart")
+        assert client.call(path)["revision"] == last["revision"] + 1
+        print("PASS reverse after process restart with one saved position")
 
 
 if __name__ == "__main__":

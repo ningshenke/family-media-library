@@ -38,3 +38,20 @@ if __name__ == "__main__":
                 result = run(Path(__file__).with_name("screen_pages_browser.cjs"))
                 assert "pagesOK" in result.split("### Ran Playwright code")[0]
         print("PASS screen coverage, reverse, long phone, landscape, focus, chapter jump and offline restart")
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        with windows_host(root, args.host, setup=True) as (guest, code):
+            client, path = sample(guest, code, login)
+            for phase in ("firstDevice", "secondDevice"):
+                with tempfile.TemporaryDirectory(dir=root) as profile:
+                    with browser_session(guest.base, Path(profile), login["password"]) as run:
+                        result = run(Path(__file__).with_name("resume_screens_browser.cjs"))
+                        assert phase in result.split("### Ran Playwright code")[0]
+                state = client.call(path)
+                if phase == "firstDevice":
+                    first = state
+                else:
+                    assert state["revision"] == first["revision"] + 1
+                    assert (state["page"], state["offset"]) < (first["page"], first["offset"])
+        print("PASS new browser, changed width, late response and one reverse progress write")

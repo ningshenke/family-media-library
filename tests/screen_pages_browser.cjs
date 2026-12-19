@@ -49,13 +49,21 @@ async page=>{
     check(data.first===data.position && data.space>=0 && data.space<48,"bad fit "+JSON.stringify(data));
     return data;
   };
-  async function cycle(offline,count){
+  async function cycle(offline,count,reopen){
     const screens=[await read(offline)];
     for(let i=0;i<count;i++){
       await page.keyboard.press("PageDown");
       const now=await read(offline);
       check(now.first===screens.at(-1).last+1,"gap or overlap "+JSON.stringify([screens.at(-1),now]));
       screens.push(now);
+    }
+    if(reopen){
+      // The new document has no remembered screen starts. Backward turns
+      // must use its own layout and only commit the final landing page.
+      await reopen();
+      const resumed=await read(offline);
+      check(resumed.first===screens.at(-1).first && resumed.last===screens.at(-1).last,
+        "resume "+JSON.stringify([screens.at(-1),resumed]));
     }
     for(const target of screens.slice(0,-1).reverse()){
       await page.keyboard.press("PageUp");
@@ -68,6 +76,12 @@ async page=>{
     if(focus){await click("#openTypeset");await click("#switchFocus");}
     await cycle(false,5);
     if(focus)await page.keyboard.press("Escape");
+  }
+  for(const [w,h] of [[390,844],[390,784],[740,360],[920,840]]){
+    await size(w,h);await start();
+    await cycle(false,3,async()=>{
+      await page.reload();await click("#lastReading .primary");await $("#text").waitFor();
+    });
   }
   // Change only the available height, as when mobile browser controls
   // expand or collapse. Check the saved anchor and the new bottom line.
@@ -95,7 +109,9 @@ async page=>{
   await page.context().setOffline(true);
   try{
     await page.reload();await local.click();await idle();await $("#flowText").waitFor();
-    await cycle(true,4);
+    await cycle(true,4,async()=>{
+      await page.reload();await local.click();await idle();await $("#text").waitFor();
+    });
     await page.keyboard.press("]");await idle();
     check((await $("#text").textContent()).includes("船来了"),"offline keyboard chapter");
     await click("#undoJump");await $("#flowText").waitFor();await read(true);

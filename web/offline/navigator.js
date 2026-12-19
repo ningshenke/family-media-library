@@ -89,8 +89,10 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     if(!position || position!==expected || signal?.aborted)return;
     const edge=readingHeight();
     const from={page:position.page,offset:position.offset,top:article.getBoundingClientRect().top};
-    const layout=[article.clientWidth,innerHeight,article.dataset.face,
+    const layoutKey=()=>[article.clientWidth,innerHeight,readingHeight(),article.dataset.face,
+      document.documentElement.dataset.readingFocus,
       ...["size","leading","tracking","indent","gap"].map(key=>article.style.getPropertyValue("--book-"+key))].join("|");
+    const layout=layoutKey();
     const prior=screens.at(-1);
     if(prior && (prior.to!==position || prior.offset!==from.offset || prior.layout!==layout))screens.length=0;
     const restore=dir<0 && screens.at(-1)?.from;
@@ -104,6 +106,23 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
         if(screens.length)screens.at(-1).to=position;
       }
       return;
+    }
+    if(dir<0){
+      // A rotation or scroll can supersede this turn while earlier text
+      // is still loading. Discard its measurements before writing progress.
+      const measured=layoutKey();
+      const valid=()=>position===expected && !signal?.aborted && from.offset===expected.offset &&
+        Math.abs(article.getBoundingClientRect().top-from.top)<1 && measured===layoutKey();
+      const previous=await flow.previousScreen(readingHeight(),signal);
+      if(!valid())return;
+      if(previous){
+        await go(previous.page,previous.offset,{resume:true,flowAnchor:raw=>{
+          if(!valid())return null;
+          if(raw!==previous.raw)throw Error("正文已变化，请重新翻屏。");
+          return previous.offset;
+        }},null,signal);
+        return;
+      }
     }
     if(stepReadingScreen(article,dir,false,edge)){
       await checkpoint();
@@ -613,7 +632,22 @@ function readingHeight(){
 function positionReadingStart(){
   const article=document.getElementById("text");
   const y=article.getBoundingClientRect().top+scrollY;
+  if(document.documentElement.dataset.readingTheme && article.classList.contains("continuation")){
+    // A very short run may have no scroll range until the loading slot
+    // has been created. Reserve it before positioning its first line.
+    bookNavigator.fit(readingHeight());
+    shiftReadingSurface(article,article.getBoundingClientRect().top);
+    return;
+  }
   window.scrollTo(0,document.documentElement.dataset.readingTheme && y>readingHeight()*.45 ? y : 0);
+}
+
+// Use the same half-leading for a swipe, a resumed line, and measurement
+// in reverse. Even a few extra pixels can push a complete line below the dock.
+function readingLineTop(lines,i,origin,shift=0){
+  if(!i)return Math.round(origin+shift);
+  const gap=lines[i].top-lines[i-1].bottom;
+  return Math.round(lines[i].top+shift-Math.min(10,Math.max(1,gap/2)));
 }
 
 // Align to the first unread complete line, including when the viewport
@@ -622,14 +656,10 @@ function stepReadingScreen(article,dir,entering=false,height=readingHeight()){
   const bounds=article.getBoundingClientRect();
   const lines=readingLines(article);
   if(!lines.length)return false;
-  function top(i){
-    if(!i)return bounds.top;
-    const gap=lines[i].top-lines[i-1].bottom;
-    return lines[i].top-Math.min(10,Math.max(1,gap/2));
-  }
+  const top=i=>readingLineTop(lines,i,bounds.top);
   function endingAt(i){
     let start=i;
-    while(start>0 && lines[i].bottom-top(start-1)<=height-2)start--;
+    while(start>0 && lines[i].bottom-top(start-1)<=height)start--;
     return start;
   }
   let target;
@@ -643,8 +673,7 @@ function stepReadingScreen(article,dir,entering=false,height=readingHeight()){
     if(bounds.top>=-2)return false;
     const first=lines.findIndex(line=>line.top>=0);
     const i=first<0?lines.length-1:first;
-    target=endingAt(i);
-    if(target===i && i>0)target=endingAt(i-1);
+    target=endingAt(Math.max(0,i-1));
   }
   const delta=top(target);
   if(!entering && dir*delta<=1){
@@ -735,7 +764,11 @@ function positionReadingMatch(active,resume){
   }
   // On a larger device the saved line may be closer than one screen to
   // the page end. Leave room below it so it is still easy to spot.
-  shiftReadingSurface(document.getElementById("text"),active.getBoundingClientRect().top-12);
+  const article=document.getElementById("text"), lines=readingLines(article);
+  const mark=active.getClientRects()[0] || active.getBoundingClientRect();
+  const i=lines.findIndex(line=>line.bottom>mark.top+mark.height/2);
+  const top=i<0 ? mark.top-12 : readingLineTop(lines,i,article.getBoundingClientRect().top);
+  shiftReadingSurface(article,top);
 }
 
 function readingMenu(host,run,go,theme,applyTheme,canContinue){
@@ -903,7 +936,13 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     [el("fontSizeRange"),el("fontValue"),el("fontLess"),el("fontMore")],
     [el("quickSize"),el("quickValue"),el("quickLess"),el("quickMore")]
   ];
-  const defaults=()=>({size:matchMedia("(max-width:600px)").matches?19:21,face:"serif",leading:1.85,inset:0,gap:0.4,indent:0,tracking:0.05});
+  // A phone opened in landscape should use the same default type as it
+  // did in portrait. Saved sizes and presets still take precedence.
+  const compactType=matchMedia("(max-width:600px), (max-width:1100px) and (max-height:600px)");
+  compactType.addEventListener("change",()=>{
+    if(root.dataset.readingTheme && article.style.getPropertyValue("--book-size")!==layout().size+"px")renderType();
+  });
+  const defaults=()=>({size:compactType.matches?19:21,face:"serif",leading:1.85,inset:0,gap:0.4,indent:0,tracking:0.05});
   function layout(){
     let saved;
     try{saved=JSON.parse(textChoice(key));}catch{}
@@ -1345,6 +1384,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const same=first && first===(title?.textContent || toc[current]?.title || "").trim();
     title?.classList.toggle("duplicateTitle",!!same);
     article.classList.toggle("leadLine",!!same);
+    article.classList.toggle("continuation",page>0 && sameChapter(page-1,page) && !same);
     markBookParagraphs(article,page===0 && !same);
     line=match=null;
     trackLine();
@@ -1382,7 +1422,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     el("chapterCount").textContent="";
     el("chapterPreview").textContent=el("chapterPreview").title="";
     el("chapter")?.classList.remove("duplicateTitle");
-    article.classList.remove("leadLine");
+    article.classList.remove("leadLine","continuation");
   }
   const titleAt=(page,offset)=>chapterAt(toc,page,offset)?.title;
   function soleHeading(page,raw){

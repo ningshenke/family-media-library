@@ -246,6 +246,76 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     });
   }
 
+  // The in-memory turn history is unavailable after reopening, rotating
+  // or continuing on a different phone. Lay out only the preceding runs
+  // needed for one screen. Never visit or write their intermediate pages.
+  function measure(page,projection,width){
+    const probe=document.createElement("article");
+    probe.className="screenMeasure";
+    probe.inert=true;
+    probe.setAttribute("aria-hidden","true");
+    typeset(probe);
+    probe.style.width=width+"px";
+    probe.textContent=projection.text;
+    const title=projection.text.split("\n",1)[0].trim();
+    const lead=!!title && title===source.titleAt(page,0)?.trim();
+    probe.classList.toggle("leadLine",lead);
+    markBookParagraphs(probe,page===0 && !lead);
+    document.getElementById("reader").append(probe);
+    return probe;
+  }
+
+  async function previousScreen(edge,signal){
+    if(!source || toggle.checked)return null;
+    const current=source;
+    const bounds=article.getBoundingClientRect();
+    const lines=readingLines(article);
+    const last=lines.findLast(line=>line.bottom<=2);
+    let carry=last ? last.bottom-bounds.top : 0;
+    // With a full screen of earlier lines in this article, the ordinary
+    // intra-page turn can use its actual DOM without fetching more text.
+    if(last && last.bottom-Math.round(bounds.top)>edge)return null;
+    let best=last?{page:current.page,offset:0,raw:current.raw}:null;
+    for(let back=1;back<=12;back++){
+      const page=current.page-back;
+      if(page<0 || !current.continues(page))break;
+      let previous;
+      try{
+        previous=await peek(page,signal);
+      }catch(error){
+        if(!best || signal?.aborted)throw error;
+        break;
+      }
+      if(current!==source || signal?.aborted)return null;
+      const {raw,projection}=previous;
+      const probe=measure(page,projection,bounds.width);
+      try{
+        const rows=readingLines(probe);
+        if(!rows.length)break;
+        const rect=probe.getBoundingClientRect();
+        const bottom=carry ? rect.bottom+carry : rows.at(-1).bottom;
+        // Measure on the same pixel grid as the displayed page. Rounding
+        // only after testing a fit can leave the bottom glyph clipped.
+        const shift=bounds.top-rect.top;
+        const i=rows.findIndex((_,i)=>bottom+shift-readingLineTop(rows,i,rect.top,shift)<=edge);
+        if(i<0)break;
+        let offset=0;
+        if(i){
+          const line=firstReadingLine(probe,(rows[i-1].bottom+rows[i].top)/2);
+          if(!line)break;
+          const prefix=document.createRange();
+          prefix.selectNodeContents(probe);
+          prefix.setEnd(line.startContainer,line.startOffset);
+          offset=projection.source(Array.from(prefix.toString()).length);
+        }
+        best={page,offset,raw};
+        if(i)break;
+        carry=bottom-rect.top;
+      }finally{probe.remove();}
+    }
+    return best;
+  }
+
   function nextScreen(edge){
     const item=after.item,preview=after.preview;
     if(item?.phase!=="ready" || preview.hidden || preview.getBoundingClientRect().top>=edge)return null;
@@ -343,7 +413,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     typeset(before.preview);
     typeset(after.preview);
   }
-  return {reset,update,fit,selection,previewPage,refreshPreview,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
+  return {reset,update,fit,selection,previewPage,refreshPreview,previousScreen,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
     reset();
     const scoped=readingPresets.key(key);
     if(scoped)restoreReadingTheme(scoped,()=>{if(readingPresets.key(key)===scoped)restore();});
