@@ -80,6 +80,10 @@ class ListeningService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason:Int) {
                 if(ready){
+                    // Consume a saved offset only on the first visit to that chapter.
+                    mediaItem?.mediaId?.let { (active as? ListeningGrant)?.takeResume(it) }?.let {
+                        player.seekTo(it)
+                    }
                     measureTrack()
                     active?.let { artwork.select(player,it) }
                 }
@@ -104,7 +108,7 @@ class ListeningService : MediaSessionService() {
                 pausedAtEndId = null
                 val grant = active
                 val previous = oldPosition.mediaItem?.mediaId
-                if (ready && writeEnabled && ((grant is ListeningGrant && grant.nas) || (grant is DownloadedAudio && grant.nas)) && previous != null &&
+                if (ready && writeEnabled && ((grant is ListeningGrant && (grant.nas || grant.spoken)) || (grant is DownloadedAudio && grant.nas)) && previous != null &&
                     previous != newPosition.mediaItem?.mediaId && oldPosition.mediaItemIndex in 0 until player.currentTimeline.windowCount) {
                     val duration = player.currentTimeline.getWindow(oldPosition.mediaItemIndex, Timeline.Window()).durationMs
                     if (duration > 0) {
@@ -227,7 +231,7 @@ class ListeningService : MediaSessionService() {
         val grant=active ?: return
         if(!grant.supportsActivity)return
         val track=player.currentMediaItem?.mediaId ?: return
-        if(meter!=null && ((grant is ListeningGrant && !grant.queue) || measuredTrack==track))return
+        if(meter!=null && ((grant is ListeningGrant && !grant.queue && !grant.spoken) || measuredTrack==track))return
         meter?.sample(false)
         measuredTrack=track
         meter=ListeningMeter({spans->grant.reportActivity(spans,track)},if(grant is DownloadedAudio)network else statisticsNetwork)

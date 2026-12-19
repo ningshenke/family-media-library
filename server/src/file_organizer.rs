@@ -275,7 +275,7 @@ fn page_rows(
             digest.update((key.len() as u64).to_le_bytes());
             digest.update(key.as_bytes());
         }
-        if matches!(kind.as_str(), "music" | "videos") {
+        if matches!(kind.as_str(), "music" | "videos" | "audiobooks") {
             playable += 1;
         } else if kind == "books" {
             readable += 1;

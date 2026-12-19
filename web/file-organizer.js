@@ -276,7 +276,7 @@
       const label=space==="tag"?"移除标签":"移出文件夹";
       foot.append(control(label,()=>change(label,{op:"membership",group,files,add:false})));
     }
-    const media=picked.filter(f=>f.kind==="music" || f.kind==="videos").length;
+    const media=picked.filter(f=>f.kind==="music" || f.kind==="videos" || f.kind==="audiobooks").length;
     const books=picked.filter(f=>f.kind==="books").length;
     const title=sequenceTitle(snapshot?data.readable>books:books,snapshot?data.playable>media:media,true);
     if(space!=="hidden" && title)foot.append(control(title,playback,"orgPlay"));
@@ -412,37 +412,44 @@
         note("选择已变化，请重新确认。");return;
       }
       note();
-      const title=sequenceTitle(plan.books,plan.music || plan.videos,picked);
-      if(!title){note("请选择书籍、漫画、歌曲或影片。");return;}
+      const title=sequenceTitle(plan.books,plan.music || plan.spoken || plan.videos,picked);
+      if(!title){note("请选择书籍、漫画、有声书、歌曲或影片。");return;}
       edit(title,"开始播放",fields=>{
         const order=$("orgOrder").selectedOptions[0].textContent;
         fields.append(element("p",label+" · "+order+" · "+(picked?"已选 "+picked+" 项":"当前全部结果")));
         const type=element("select");
-        type.setAttribute("aria-label",plan.books && !plan.music && !plan.videos?"连读内容":"播放内容");
+        type.setAttribute("aria-label",plan.books && !plan.music && !plan.spoken && !plan.videos?"连读内容":"播放内容");
         if(plan.videos)type.add(new Option("影视 · "+plan.videos+" 部","videos"));
         if(plan.music)type.add(new Option("音乐 · "+plan.music+" 首","music"));
+        if(plan.spoken)type.add(new Option("有声书 · "+plan.spoken+" 章","spoken"));
         const first=element("strong"),hint=element("p");
         if(plan.books)type.add(new Option("书籍与漫画 · "+plan.books+" 项","books"));
         const start=element("input");
-        start.type="number";start.inputMode="numeric";start.min=1;start.max=plan.books;start.value=1;
+        start.type="number";start.inputMode="numeric";start.min=1;
         const line=element("label","从第几项开始","orgStart");
         line.append(start);
         fields.append(type,line,first,hint);
         const explain=()=>{
           const at=start.valueAsNumber;
-          const book=plan.reading?.find(item=>item.index===at-1);
-          first.textContent=book?"从《"+book.title+"》开始":start.validity.valid?"从第 "+at+" 项开始":"请输入 1 到 "+plan.books+" 的整数";
-          $("orgSave").disabled=!start.validity.valid;
+          const spoken=type.value==="spoken";
+          const item=(spoken?plan.listenWindow:plan.reading)?.find(row=>row.index===at-1);
+          const title=item && (spoken?item.album+" · "+item.title:item.title);
+          first.textContent=title?"从《"+title+"》开始":start.validity.valid?"从第 "+at+" 项开始":"请输入 1 到 "+start.max+" 的整数";
+          $("orgSave").disabled=!start.validity.valid || (spoken && plan.spoken>plan.spokenLimit);
         };
         start.oninput=explain;
         type.onchange=()=>{
-          const books=type.value==="books";
-          line.hidden=start.disabled=!books;
-          start.required=books;
-          $("orgSave").textContent=books?"开始连读":"开始播放";
-          if(books){
+          const books=type.value==="books",spoken=type.value==="spoken";
+          line.hidden=start.disabled=!(books || spoken);
+          start.required=books || spoken;
+          $("orgSave").textContent=spoken?"开始连听":books?"开始连读":"开始播放";
+          if(books || spoken){
+            start.max=spoken?plan.spoken:plan.books;
+            start.value=1;
             explain();
-            hint.textContent="每项接着上次的位置打开。读到末尾再翻一屏，或点列表切换。";
+            hint.textContent=books?"每项接着上次的位置打开。读到末尾再翻一屏，或点列表切换。":
+              plan.spoken>plan.spokenLimit?"一次最多连听 "+plan.spokenLimit+" 章，请缩小范围。":
+                "按当前顺序跨作品连听，分别保存每本书的进度。音乐队列保持不变。";
             return;
           }
           const music=type.value==="music",tooMany=music && plan.music>plan.musicLimit;
@@ -465,7 +472,8 @@
             $("orgSave").disabled=true;
             try{
               listening.minimize();
-              await listening.openQueue({organizer:{scope,queueRevision:plan.queueRevision}},"files");
+              if(type.value==="spoken")await listening.openSpoken({scope,index:start.valueAsNumber-1},"files");
+              else await listening.openQueue({organizer:{scope,queueRevision:plan.queueRevision}},"files");
               if(valid())editor.close();
             }catch(error){
               if(valid())$("orgError").textContent=error.message;

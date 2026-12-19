@@ -200,6 +200,7 @@ pub async fn save(
         let pos=write(&tx,uid,&v.chapter,v.position_ms,v.duration_ms)?;
         tx.execute("INSERT INTO audio_progress VALUES(?,?,?,?,?,1,unixepoch()) ON CONFLICT(user_id,book) DO UPDATE SET chapter=excluded.chapter,position_ms=excluded.position_ms,duration_ms=excluded.duration_ms,revision=revision+1,updated_at=excluded.updated_at",params![uid,book,v.chapter,v.position_ms,v.duration_ms])?;
         tx.execute("UPDATE queue_grants SET last_revision=?,recover_until=unixepoch()+604800 WHERE control=?",params![pos["revision"].as_i64(),key])?;
+        crate::audiobooks::group::invalidate(&tx,uid,None)?;
         tx.execute("UPDATE audio_recovery SET revision=NULL WHERE session_digest IN(SELECT digest FROM sessions WHERE user_id=?)",[uid])?;
         tx.commit()?;Ok(Json(pos))
     }).await

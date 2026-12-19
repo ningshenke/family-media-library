@@ -20,7 +20,7 @@ const listening = (() => {
   }
   function launch(message,book) {
     nowPlaying.render(null);
-    nativeKey = message.queue ? "queue" : book?.id;
+    nativeKey = message.queue ? "queue" : message.spoken ? "spoken" : book?.id;
     nativePlayer = miniSupported();
     port.postMessage(JSON.stringify(message));
   }
@@ -228,7 +228,7 @@ const listening = (() => {
       if (active===s) detach();
     }
   }
-  async function chapter(s, index, positionMs = 0) {
+  async function chapter(s, index, positionMs) {
     if (s !== active || index < 0 || index >= s.chapters.length) return;
     const sleepStops = s.controls.stops;
     if (s.audio) {
@@ -241,6 +241,8 @@ const listening = (() => {
     }
     const item = s.chapters[index],
       audio = document.createElement("audio");
+    positionMs ??= item.resumeMs || 0;
+    if (s.spoken) item.resumeMs = 0;
     s.index = index;
     s.audio = audio;
     audio.dataset.chapter=item.id;
@@ -287,7 +289,7 @@ const listening = (() => {
       s.held=false;
       mediaKeys(s);
       s.controls.onPlay();
-      if (s.queue) save();
+      if (s.queue || s.spoken) save();
     };
     audio.ontimeupdate = () => {
       if (!current()) return;
@@ -417,6 +419,9 @@ const listening = (() => {
     if (item.queue) return openQueue({},origin);
     return begin({id:item.id},null,null,origin,item.music);
   }
+  function openSpoken(selection,origin="files") {
+    return begin(null,null,selection,origin,false);
+  }
   function openQueue(selection,origin="library") {
     return begin(null,null,selection,origin,true);
   }
@@ -424,11 +429,11 @@ const listening = (() => {
     const turn = ++generation;
     await leave();
     if (turn!==generation || !user) return;
-    const grant = selection ? await api("/music/queue/play","POST",selection) : await api((music ? "/music/albums/" : "/audiobooks/") + book.id + "/play", "POST",track ? {track} : undefined);
+    const grant = selection ? await api(music ? "/music/queue/play" : "/me/organizer/listen","POST",selection) : await api((music ? "/music/albums/" : "/audiobooks/") + book.id + "/play", "POST",track ? {track} : undefined);
     if (turn!==generation || !user) return;
     if(grant.queue)await musicLists.refresh();
     if (turn!==generation || !user) return;
-    if (port && (!grant.queue || navigator.userAgent.includes("FamilyMusicQueue/1"))) {
+    if (port && (!grant.spoken || navigator.userAgent.includes("FamilySpokenList/1")) && (!grant.queue || navigator.userAgent.includes("FamilyMusicQueue/1"))) {
       launch({ type:"open", ...grant },book);
       return;
     }
@@ -529,5 +534,5 @@ const listening = (() => {
     ++generation;
     launch({type:"open",...grant});
   }
-  return { init, reset, leave, show, open, minimize:nowPlaying.minimize, pauseForMedia, signedIn, supportsNas, openNas, openQueue, openSearch, openHome, refreshQueue, queueEdit };
+  return { init, reset, leave, show, open, minimize:nowPlaying.minimize, pauseForMedia, signedIn, supportsNas, openNas, openQueue, openSpoken, openSearch, openHome, refreshQueue, queueEdit };
 })();

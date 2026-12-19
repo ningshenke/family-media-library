@@ -268,6 +268,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/audio-tracks/{id}/cover",get(media_art::track))
         .route("/api/v1/audiobooks/scan",post(audiobook_scan::scan))
         .route("/api/v1/audiobooks/{id}/play",post(audiobooks::play))
+        .route("/api/v1/me/organizer/listen",post(audiobooks::group::open).layer(axum::extract::DefaultBodyLimit::max(65536)))
         .route("/api/v1/listen/rate",put(audiobooks::set_rate))
         .route("/api/v1/listen/recover",post(audiobooks::recover))
         .route("/api/v1/listen",get(audiobooks::plan).put(audiobooks::save))

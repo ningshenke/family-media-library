@@ -40,6 +40,8 @@ pub(crate) struct Music {
 struct Program {
     tracks: Vec<String>,
     first_song: Option<String>,
+    spoken: Vec<String>,
+    listen_window: Vec<Value>,
     books: usize,
     reading: Vec<Value>,
     videos: usize,
@@ -92,6 +94,17 @@ impl Scope {
                         }
                         program.tracks.push(item.id);
                     }
+                    "audiobooks" => {
+                        let i = program.spoken.len();
+                        if i.abs_diff(index) <= 6 {
+                            let title = r.get::<_, String>(2)?;
+                            let album = r.get::<_, String>(4)?;
+                            program
+                                .listen_window
+                                .push(json!({"index":i,"title":title,"album":album}));
+                        }
+                        program.spoken.push(item.id);
+                    }
                     "books" | "videos" => {
                         // Each player has its own index. The row always refers to the
                         // original mixed view, including files omitted from the list.
@@ -118,6 +131,19 @@ impl Scope {
             ));
         }
         Ok(program)
+    }
+}
+
+const SPOKEN_LIMIT: usize = 2000;
+
+impl Request {
+    pub(crate) fn spoken(self, db: &Connection, uid: i64) -> Result<(Vec<String>, usize)> {
+        let at = self.index as usize;
+        let ids = self.scope.program(db, uid, at)?.spoken;
+        if at >= ids.len() || ids.len() > SPOKEN_LIMIT {
+            return Err(Error::bad("请选择有效起点，连听最多支持 2000 章。"));
+        }
+        Ok((ids, at))
     }
 }
 
@@ -158,6 +184,7 @@ pub async fn preview(
                 "firstSong":program.first_song, "queueRevision":revision,
                 "videos":program.videos, "nearby":program.nearby,
                 "books":program.books, "reading":program.reading,
+                "spoken":program.spoken.len(), "listenWindow":program.listen_window, "spokenLimit":SPOKEN_LIMIT,
             })))
         })
         .await

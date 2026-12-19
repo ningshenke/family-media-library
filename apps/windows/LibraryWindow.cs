@@ -8,8 +8,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("家庭影视音乐小说库")]
 [assembly: AssemblyProduct("家庭影视音乐小说库")]
-[assembly: AssemblyVersion("0.255.30.0")]
-[assembly: AssemblyFileVersion("0.255.30.0")]
+[assembly: AssemblyVersion("0.255.31.0")]
+[assembly: AssemblyFileVersion("0.255.31.0")]
 
 internal sealed class LibraryWindow : Form
 {

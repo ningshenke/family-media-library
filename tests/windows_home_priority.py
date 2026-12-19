@@ -94,7 +94,7 @@ def exercise(root, args):
         assert check_time(newest["videoWorks"][0]) > times[-1]
     for path in (db, copy):
         with closing(sqlite3.connect(path)) as con:
-            assert con.execute("PRAGMA user_version").fetchone() == (68,)
+            assert con.execute("PRAGMA user_version").fetchone() == (69,)
             assert con.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             assert not con.execute("PRAGMA foreign_key_check").fetchone()
     print("PASS 0.165 rollback boot, new save, re-upgrade, intact originals and timestamp order")

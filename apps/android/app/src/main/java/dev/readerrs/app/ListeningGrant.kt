@@ -24,6 +24,11 @@ internal class ListeningGrant private constructor(override val server: String, v
         private set
     override var supportsActivity = false
         private set
+    var spoken = false
+        private set
+    private val resumes = mutableMapOf<String, Long>()
+    fun takeResume(id: String): Long? = resumes.remove(id)
+
     var supportsRate = false
         private set
 
@@ -68,7 +73,22 @@ internal class ListeningGrant private constructor(override val server: String, v
     }
 
     override fun load(): JSONObject = request().also { plan ->
-        supportsActivity = plan.optInt(if (nas) "nasActivityVersion" else "activityVersion") >= 1
+        spoken = plan.optBoolean("spoken")
+        supportsActivity = plan.optInt(when {
+            spoken -> "spokenActivityVersion"
+            nas -> "nasActivityVersion"
+            else -> "activityVersion"
+        }) >= 1
+        if (spoken) {
+            val first = plan.getJSONObject("playFrom").getString("chapter")
+            val chapters = plan.getJSONArray("chapters")
+            for (i in 0 until chapters.length()) {
+                val item = chapters.getJSONObject(i)
+                val id = item.getString("id")
+                val offset = item.optLong("resumeMs")
+                if (id != first && offset > 0) resumes[id] = offset
+            }
+        }
         autoNext = plan.optBoolean("autoNext", true)
         supportsRate = plan.has("ratePercent")
         ratePercent = plan.optInt("ratePercent",100).takeIf { it in rates } ?: 100
@@ -99,6 +119,7 @@ internal class ListeningGrant private constructor(override val server: String, v
     override fun reportActivity(spans: org.json.JSONArray, chapter:String?) {
         val body=JSONObject().put("spans",spans)
         if(queue)body.put("chapter",chapter)
+        if(spoken)body.put("part",chapter)
         request(body,"$endpoint/activity")
     }
 

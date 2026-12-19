@@ -266,7 +266,7 @@ class ReadingActivity : Activity() {
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
-            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1 FamilyStripScreen/1"
+            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilySpokenList/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1 FamilyStripScreen/1"
             val generation = intent.getLongExtra("loginGeneration", 0L)
             if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
             javaScriptEnabled = true

@@ -145,6 +145,7 @@ fn now_ms(db: &Connection) -> Result<i64> {
 #[derive(Deserialize)]
 pub struct AudioBatch {
     spans: Vec<Span>,
+    part: Option<String>,
 }
 pub(crate) fn music_time(db: &Connection, uid: i64, book: &str, input: AudioBatch) -> Result<()> {
     audio_time(db, uid, book, input, Kind::Music)
@@ -189,7 +190,16 @@ pub async fn listen(
     store
         .work(move |db| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let (uid, book) = crate::audiobooks::listener(&tx, &key)?;
+            let (uid, book) = if let Some(work) =
+                crate::audiobooks::group::work(&tx, &key, input.part.as_deref())?
+            {
+                if input.part.is_none() {
+                    return Err(Error::bad("缺少连听章节"));
+                }
+                work
+            } else {
+                crate::audiobooks::listener(&tx, &key)?
+            };
             let music: bool = tx
                 .prepare_cached("SELECT 1 FROM music_albums WHERE book=?")?
                 .exists([&book])?;

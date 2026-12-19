@@ -12,8 +12,8 @@ def rollback(source, destination):
     copy = destination / "reader.sqlite3"
     if version == 61:
         return copy
-    if version not in (62, 63, 64, 65, 66, 67, 68):
-        raise ValueError("Expected database schema 61 through 68")
+    if version not in (62, 63, 64, 65, 66, 67, 68, 69):
+        raise ValueError("Expected database schema 61 through 69")
     # Older readers use page and offset. A newer revision automatically
     # supersedes an old image anchor even while running on 0.112.
     with closing(sqlite3.connect(copy)) as db:
