@@ -87,7 +87,11 @@
 #orgItems.org-details { gap:10px }
 #orgItems.org-details .orgCard { --side:76px; border:1px solid var(--line); background:var(--surface); padding-block:14px }
 #orgItems.org-details .orgText > * { white-space:normal }
-#orgPages { justify-content:center; margin-top:20px }
+#orgPages { justify-content:center; padding:0; margin-top:20px; flex-wrap:wrap }
+#orgPages form { display:flex; align-items:center; gap:4px; margin:0 }
+#orgPages input { width:72px; padding-inline:6px; text-align:center }
+#organizer #orgPages button { white-space:nowrap; padding-inline:9px }
+#organizer[aria-busy=true] #orgItems { opacity:.65 }
 #organizer footer { border-top:1px solid var(--line); padding-block:10px; flex-wrap:wrap; box-shadow:0 -6px 20px #0c242408 }
 #orgBatch button:first-child { margin-right:auto }
 #orgMessage:not(:empty) { padding:8px var(--pad); color:var(--accent); font-size:14px }

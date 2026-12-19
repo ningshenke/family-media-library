@@ -14,9 +14,9 @@
   const clearArt=()=>Object.values(covers).forEach(source=>source.clear());
   const key=f=>f.kind+"/"+f.id;
   const ref=({kind,id})=>({kind,id});
-  const selected=new Set(), limit=48;
+  const selected=new Map();
   let data, groups, visible=[], page=0, space="all", group=null, dirty=false, readingFile=false;
-  let pending=false, generation=0;
+  let pending=false, saving=false, generation=0, timer, read;
   const note=(txt="")=>$("orgMessage").textContent=txt;
   function control(label,run,cls="quiet",image){
     const btn=element("button",label,cls);
@@ -34,37 +34,63 @@
       f.reasons=f.labels.filter(g=>g.hidden);
       f.omitted=f.hidden || f.reasons.length>0;
     }
-    if(!groups.has(group))group=null;
+    if(groups.get(group)?.category!==space)group=null;
+    page=next.page;
   }
-  async function update(change,after){
-    if(pending)return;
-    const now=generation;
+  // A newer query supersedes a pending read. A write must finish first so its
+  // revision cannot be lost when the user changes pages or filter text.
+  function update(change,after,{top=false,delay=0,preserve=false}={}){
+    if(saving || !dialog.open)return;
+    clearTimeout(timer);
+    read?.abort();
+    const now=++generation;
     pending=true;
+    saving=!!change;
     dialog.setAttribute("aria-busy","true");
     $("orgError").textContent="";
+    $("orgQuery").disabled=$("orgKind").disabled=saving;
+    $("orgScroll").inert=$("orgBatch").inert=true;
     note(change?"正在保存…":"正在载入…");
-    try{
-      const next=change ? await api("/me/organizer","PUT",{owner:data.owner,revision:data.revision,change})
-        : await api("/me/organizer");
-      if(now!==generation || !dialog.open)return;
-      accept(next);
-      if(change && change.op!=="layout")dirty=true;
-      if(change?.op!=="layout")selected.clear();
-      after?.();
-      editor.close();
-      render();
-      note();
-      return true;
-    }catch(e){
-      if(now!==generation)return;
-      note(e.message);
-      if(editor.open)$("orgError").textContent=e.message;
-    }finally{
-      if(now===generation){
-        pending=false;
-        dialog.removeAttribute("aria-busy");
+    if(!change)read=new AbortController();
+    const signal=change?undefined:read.signal;
+    const request=async()=>{
+      const params=new URLSearchParams({space,page,kind:$("orgKind").value,q:$("orgQuery").value.trim()});
+      if(group)params.set("group",group);
+      try{
+        const next=await api("/me/organizer?"+params,change?"PUT":"GET",
+          change?{owner:data.owner,revision:data.revision,change}:undefined,signal);
+        if(now!==generation || !dialog.open)return;
+        if(!Number.isInteger(next.page))throw Error("请更新家庭库服务后重新打开我的文件。");
+        const conflict=!change && data && (data.owner!==next.owner || data.revision!==next.revision);
+        const cleared=conflict && preserve && selected.size;
+        accept(next);
+        if(conflict || change && change.op!=="layout")dirty=true;
+        if(conflict || !preserve && change?.op!=="layout")selected.clear();
+        after?.();
+        editor.close();
+        render(top);
+        note(cleared?"其他设备已更改分组，已载入最新内容并取消跨页选择。":"");
+      }catch(e){
+        if(now!==generation)return;
+        if(!change){
+          clearArt();
+          selected.clear();visible=[];
+          items.replaceChildren();$("orgPages").replaceChildren();
+          $("orgCount").textContent="";
+          batch();
+        }
+        note(e.message);
+        if(editor.open)$("orgError").textContent=e.message;
+      }finally{
+        if(now===generation){
+          pending=saving=false;
+          $("orgQuery").disabled=$("orgKind").disabled=false;
+          $("orgScroll").inert=$("orgBatch").inert=false;
+          dialog.removeAttribute("aria-busy");
+        }
       }
-    }
+    };
+    if(delay)timer=setTimeout(request,delay);else request();
   }
 
   // Group creation and assigning the selection use the same editor on mobile.
@@ -131,7 +157,7 @@
     if(pending || !data)return;
     space=next;group=id;page=0;
     selected.clear();$("orgQuery").value=$("orgKind").value="";
-    note();render(true);
+    update(null,null,{top:true});
   }
   function renderGroups(current,index){
     const area=$("orgGroup");
@@ -153,10 +179,8 @@
   }
   function groupCards(){
     const list=data.groups.filter(g=>g.category===space);
-    const counts=new Map();
-    for(const f of data.files)if(!f.omitted)for(const id of f.groups)counts.set(id,(counts.get(id)||0)+1);
     for(const g of list){
-      const count=counts.get(g.id)||0;
+      const count=g.count;
       const tile=control("",()=>changeSpace(space,g.id),"orgFolder",space==="folder"?"folder":"bookmark");
       tile.append(element("strong",g.name),element("small",g.hidden?"已隐藏":count+" 项"));
       items.append(tile);
@@ -170,7 +194,7 @@
   }
   function choose(f,value){
     if(value && selected.size>=200){note("一次最多选择 200 项。");render();return;}
-    if(value)selected.add(key(f));else selected.delete(key(f));
+    if(value)selected.set(key(f),f);else selected.delete(key(f));
     batch();
   }
   function batch(){
@@ -181,14 +205,14 @@
     $("orgSelect").textContent=all?"取消本页":"选中本页";
     $("orgSelect").disabled=!visible.length;
     if(!selected.size)return;
-    const files=data.files.filter(f=>selected.has(key(f))).map(ref);
+    const picked=[...selected.values()],files=picked.map(ref);
     foot.append(control("取消 ("+files.length+")",()=>{selected.clear();render();}),
       control("加标签",()=>assign("tag",files),"primary"),
       control("加入文件夹",()=>assign("folder",files)));
     if(group)foot.append(control(space==="tag"?"移除标签":"移出文件夹",
       ()=>update({op:"membership",group,files,add:false})));
     if(space!=="hidden")foot.append(control("隐藏",()=>update({op:"hide",hidden:true,files})));
-    else if(data.files.some(f=>f.hidden && selected.has(key(f))))foot.append(control("取消单独隐藏",()=>update({op:"hide",hidden:false,files})));
+    else if(picked.some(f=>f.hidden))foot.append(control("取消单独隐藏",()=>update({op:"hide",hidden:false,files})));
   }
   function card(f){
     const card=element("div","","orgCard");
@@ -256,14 +280,10 @@
       groupCards();batch();return;
     }
     const query=$("orgQuery").value.trim().toLowerCase(),kind=$("orgKind").value;
-    const matches=data.files.filter(f=>
-      f.omitted===(space==="hidden") && (!kind || f.type===kind) && (!group || f.groups.includes(group)) &&
-      (!query || [f.title,f.comic,f.subtitle,...f.labels.map(g=>g.name)].join(" ").toLowerCase().includes(query)));
-    const count=Math.ceil(matches.length/limit);
-    page=Math.max(0,Math.min(page,count-1));
-    visible=matches.slice(page*limit,(page+1)*limit);
+    const count=Math.ceil(data.total/data.pageSize);
+    visible=data.files;
     items.className="org-"+data.layout;
-    $("orgCount").textContent=matches.length+" 项"+(count>1?" · 第 "+(page+1)+" / "+count+" 页":"");
+    $("orgCount").textContent=data.total+" 项"+(count>1?" · 第 "+(page+1)+" / "+count+" 页":"");
     for(const f of visible)card(f);
     if(!visible.length){
       if(current?.hidden)empty("这个标签已隐藏","到隐藏区查看，或点击上方的恢复标签。");
@@ -272,11 +292,25 @@
       else empty("这里还没有文件",current?"在全部文件勾选后加入这个分组。":"已隐藏的文件可以在隐藏区找到。");
     }
     if(count>1){
-      for(const step of [-1,1]){
-        const b=control(step<0?"上一页":"下一页",()=>{page+=step;render(true);},"");
-        b.disabled=page+step<0 || page+step>=count;
-        $("orgPages").append(b);
-      }
+      const go=to=>{
+        if(!pending && Number.isInteger(to) && to>=0 && to<count && to!==page){
+          page=to;
+          update(null,null,{top:true,preserve:true});
+        }
+      };
+      const before=control("上一页",()=>go(page-1),"");
+      const next=control("下一页",()=>go(page+1),"");
+      before.disabled=page===0;
+      next.disabled=page+1===count;
+      const jump=element("form","");
+      const target=element("input","");
+      target.type="number";target.inputMode="numeric";target.min=1;target.max=count;
+      target.required=true;target.value=page+1;
+      target.setAttribute("aria-label","跳到指定页");
+      const submit=element("button","跳转");
+      jump.append(target,submit);
+      jump.onsubmit=e=>{e.preventDefault();go(target.valueAsNumber-1);};
+      $("orgPages").append(before,jump,next);
     }
     batch();
   }
@@ -310,19 +344,22 @@
   $("openOrganizer").onclick=()=>{
     if(!user || dialog.open || busy)return;
     generation++;
-    pending=readingFile=dirty=false;
+    pending=saving=readingFile=dirty=false;
     space="all";group=null;page=0;
     $("orgKind").value=$("orgQuery").value="";
     $("orgTools").hidden=$("orgStrip").hidden=true;
     dialog.showModal();
     update();
   };
-  dialog.oncancel=editor.oncancel=e=>{if(pending)e.preventDefault();};
+  dialog.oncancel=editor.oncancel=e=>{if(saving)e.preventDefault();};
   $("orgCancel").onclick=()=>{if(!pending)editor.close();};
-  $("orgClose").onclick=()=>{if(!pending)dialog.close();};
+  $("orgClose").onclick=()=>{if(!saving)dialog.close();};
   $("orgRefresh").onclick=()=>update(null,()=>{dirty=true;});
   dialog.onclose=()=>{
-    generation++;pending=false;
+    generation++;pending=saving=false;
+    clearTimeout(timer);read?.abort();
+    $("orgQuery").disabled=$("orgKind").disabled=false;
+    $("orgScroll").inert=$("orgBatch").inert=false;
     dialog.removeAttribute("aria-busy");
     clearArt();selected.clear();visible=[];groups=data=null;
     for(const id of ["orgGroup","orgItems","orgPages","orgBatch","orgFields"])$(id).replaceChildren();
@@ -332,15 +369,23 @@
   };
   for(const b of $("orgTabs").children)b.onclick=()=>changeSpace(b.dataset.space);
   for(const b of $("orgViews").children)b.onclick=()=>{
-    if(data && b.dataset.layout!==data.layout)update({op:"layout",layout:b.dataset.layout});
+    if(!pending && data && b.dataset.layout!==data.layout)update({op:"layout",layout:b.dataset.layout});
   };
-  $("orgKind").onchange=$("orgQuery").oninput=()=>{page=0;selected.clear();render(true);};
+  function filter(delay){
+    if(saving)return;
+    page=0;selected.clear();
+    update(null,null,{top:true,delay});
+  }
+  $("orgKind").onchange=()=>filter(0);
+  $("orgQuery").oninput=e=>{if(!e.isComposing)filter(170);};
+  $("orgQuery").oncompositionend=()=>filter(170);
   $("orgSelect").onclick=()=>{
+    if(pending)return;
     const clear=visible.every(f=>selected.has(key(f)));
     if(!clear && selected.size+visible.filter(f=>!selected.has(key(f))).length>200){
       note("一次最多选择 200 项，请先整理已选文件。");return;
     }
-    for(const f of visible)if(clear)selected.delete(key(f));else selected.add(key(f));
+    for(const f of visible)if(clear)selected.delete(key(f));else selected.set(key(f),f);
     render();
   };
 })();

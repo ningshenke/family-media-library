@@ -40,7 +40,7 @@ async page=>{
   await entry();
   await fit();
   for(const type of ["comics","books","videos","music","audiobooks"]){
-    await $("#orgKind").selectOption(type);
+    await $("#orgKind").selectOption(type);await idle();
     check(await $(".orgCard").count()>0 && !await $('.orgCard:not([data-kind="'+type+'"])').count(),type+" filter");
     if(type==="videos")await $(".orgArt img").first().waitFor();
   }
@@ -79,10 +79,10 @@ async page=>{
   check(await $(".orgCard").count()===2,"unrelated folder changed");
   await mode("grid");await fit();
   await select("青鸟");await choose("隐藏");
-  await tab("all");await $("#orgQuery").fill("青鸟");
+  await tab("all");await $("#orgQuery").fill("青鸟");await idle();
   check(!await $(".orgCard").count(),"hidden from search");
   await tab("hidden");await choose("取消单独隐藏");
-  await tab("all");await $("#orgQuery").fill("一起看");
+  await tab("all");await $("#orgQuery").fill("一起看");await idle();
   check(await $(".orgCard").count()===2,"lookup by tag");
   await choose("打开 青鸟");
   await page.waitForFunction(()=>reading?.book?.title==="青鸟");
