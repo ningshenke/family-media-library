@@ -165,7 +165,8 @@ function createLocalNotebook(){
       throw Error("本机下载已变化，请重新选择。");
     const raw=item.raw;
     const live=item.kind==="bookmark"
-      ? localBookmarks.rows(book).find(m=>m.id===raw.id && m.token===raw.token)
+      ? localBookmarks.rows(book).find(m=>m.id===raw.id && m.token===raw.token &&
+          m.page===raw.page && m.offset===raw.offset)
       : await read(notes.get([book.owner,book.id,raw.key]));
     if(!live || live.change==="remove" || live.dirty==="delete" || live.page!==raw.page ||
         live.offset!==raw.offset || live.endOffset!==raw.endOffset || live.quote!==raw.quote ||

@@ -26,6 +26,20 @@ async page=>{
     stage="initial offline snapshot";
     await click(read);await open();await rows.first().waitFor({timeout:3500});
     check(await rows.count()===2,"download did not cache remote marks");
+    // Forks restored from the same backup can allocate one ID at different
+    // positions. The second mark must still open, and a stale one must fail.
+    check(await page.evaluate(async()=>{
+      const book=await one("books",owner,current.id);
+      const [first,other]=localBookmarks.rows(book);
+      const raw={...other,id:first.id};
+      const selected={kind:"bookmark",book:book.id,gen:book.gen,raw};
+      const fork={...book,bookmarkState:{rows:[first,raw]}};
+      await localNotebook.verify(selected,fork);
+      try{
+        await localNotebook.verify(selected,{...fork,bookmarkState:{rows:[first]}});
+        return false;
+      }catch(error){return error.message.includes("已变化");}
+    }),"reused ID at a different anchor");
     await click(rows.filter({hasText:"第12行"}).locator(".resultButton"));
     check(await page.evaluate(()=>offlineOffset===Array.from(activePage.text.split("第12行")[0]).length &&
       document.querySelector("#text mark.focus")?.textContent==="第"),"wrong first jump");

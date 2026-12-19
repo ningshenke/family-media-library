@@ -88,10 +88,10 @@ class AddressRecoveryActivity : Activity() {
         storage = RecoveryStorage(this,source,current)
         positions = storage!!.room
         actions()
-        status.text = "旧地址　$source"
     }
 
     private fun actions() {
+        status.text = "旧地址　$source"
         rows.removeAllViews()
         button("打开旧地址的离线书房") {
             val sync = positions ?: return@button
@@ -103,6 +103,7 @@ class AddressRecoveryActivity : Activity() {
             }
         }
         button("核对待同步的阅读位置") { refresh() }
+        button("核对待同步的书签") { showBookmarks() }
         button("核对待同步的批注") { showNotes() }
         button("核对待同步的影音进度") { showMedia() }
         button("接续未完成的影音下载") { showDownloads() }
@@ -252,6 +253,58 @@ class AddressRecoveryActivity : Activity() {
             if (previous.isNotEmpty()) button("上一组影音") { showMedia(previous.last(), previous.dropLast(1)) }
             if (!page.isNull("after")) button("下一组影音") { showMedia(page.getString("after"), previous + listOf(after)) }
         }
+    }
+
+    private fun showBookmarks(after: JSONArray? = null, previous: List<JSONArray?> = emptyList(), notice: String = "") {
+        val room = positions ?: return
+        val marks = MovedBookmarks(room)
+        rows.removeAllViews()
+        button("返回换址选项") { actions() }
+        button("重新核对书签") { showBookmarks() }
+        status.post { status.requestRectangleOnScreen(android.graphics.Rect(0, 0, status.width, status.height)) }
+        work("正在核对书房和账号…", { room.identify() to marks.list(after) }) { (name, page) ->
+            val items = page.getJSONArray("items")
+            val summary = when {
+                items.length() > 0 -> "「$name」待同步书签 · 第 " + (previous.size + 1) + " 组"
+                after == null -> "「$name」没有待同步的书签。"
+                else -> "本组书签已处理。"
+            }
+            status.text = if (notice.isEmpty()) summary else "$notice\n$summary"
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val title = item.getString("title")
+                val verb = if (item.getBoolean("deleting")) "移除" else "新增"
+                button(verb + " · " + title + " · " + item.getString("excerpt").ifBlank {
+                    "第 " + (item.getLong("page") + 1) + " 页"
+                }) {
+                    work("正在核对书签原文…", { marks.preview(item.getString("id"), item.getString("token")) }) { at ->
+                        status.text = "已核对书签原文。"
+                        reviewBookmark(marks, at, title) { showBookmarks(after, previous, "已处理。") }
+                    }
+                }
+            }
+            if (previous.isNotEmpty()) button("上一组书签") { showBookmarks(previous.last(), previous.dropLast(1)) }
+            page.optJSONArray("after")?.let { next -> button("下一组书签") { showBookmarks(next, previous + listOf(after)) } }
+        }
+    }
+
+    private fun reviewBookmark(marks: MovedBookmarks, at: MovedBookmark, title: String, done: () -> Unit) {
+        val (message, action) = when {
+            at.canRemove -> "手机已移除这条书签。要从新书房一并移除吗？" to "移除书签"
+            at.deleting && at.current != null -> "新书房已在此处重新添加书签。旧的移除操作不会删除新书签。" to "保留新书签"
+            at.deleting -> "新书房已没有这条书签。" to "确认已移除"
+            at.current != null -> "新书房已有同一条书签。" to "确认已同步"
+            else -> "要将手机上的书签加入新书房吗？" to "添加书签"
+        }
+        val place = "第 " + at.displayPage + " 页 · 字符位置 " + at.record.getLong("offset")
+        val dialog = AlertDialog.Builder(this).setTitle(title)
+            .setMessage(place + "\n" + at.record.getString("quote") + "\n\n" + message)
+            .setNegativeButton("稍后", null)
+        fun save(remove: Boolean) {
+            work("正在确认书签…", { marks.finish(at, remove) }) { done() }
+        }
+        if (at.canRemove) dialog.setNeutralButton("保留书签") { _, _ -> save(false) }
+        dialog.setPositiveButton(action) { _, _ -> save(at.canRemove) }.show()
     }
 
     private fun showNotes(after: JSONArray? = null, previous: List<JSONArray?> = emptyList(), notice: String = "") {

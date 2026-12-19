@@ -23,6 +23,8 @@ addEventListener("message", event => {
     if (["partialList","partialJob","partialRead","partialAccess"].includes(op)) return readTransfer(op, profile.owner, input);
     if (["mediaList", "mediaPoint", "mediaFinish", "mediaAccess"].includes(op)) return movedMedia(op, profile.owner, input);
     if (["noteList", "noteDraft", "noteFinish"].includes(op)) return movedNotes(op, profile.owner, input);
+    if (["bookmarkList", "bookmarkDraft", "bookmarkReserve", "bookmarkFinish"].includes(op))
+      return movedBookmarks(op, profile.owner, input);
     if (op === "list") {
       return transaction(["books", "positions"], "readonly", async s => {
         const positions = await read(s.positions.getAll(prefix(profile.owner)));
