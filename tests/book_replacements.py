@@ -1,6 +1,6 @@
 """Cross-edition anchors and personal data through real, disposable book libraries."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -48,6 +48,21 @@ def comic(path, shades):
     return dict(id=hashlib.sha256(path.read_bytes()).hexdigest(),path=path.name)
 
 
+@contextmanager
+def server(args, root, *, initial=False):
+    if args.host:
+        from windows_comic_upgrade import windows_host
+        with windows_host(root, args.host, setup=initial) as pair:
+            yield pair
+        return
+    image = (args.old_image or args.image) if initial else args.image
+    with instance(root, image) as (guest, cid):
+        code = subprocess.check_output(
+            ["docker", "exec", cid, "reader-rs-server", "setup-code"], text=True
+        ).strip() if initial else None
+        yield guest, code
+
+
 def run(args, base):
     root = base/"initial"
     books = root/"books"
@@ -66,8 +81,7 @@ def run(args, base):
     panels = dict(old=comic(books/"原画册.cbz",[10,40]),new=comic(books/"修订画册.cbz",[40,10,10]))
     login = dict(name="馆员",password=secrets.token_urlsafe(24))
     member = dict(name="读者",password=secrets.token_urlsafe(24))
-    with instance(root,args.old_image) as (guest,cid):
-        code=subprocess.check_output(["docker","exec",cid,"reader-rs-server","setup-code"],text=True).strip()
+    with server(args, root, initial=True) as (guest,code):
         admin=Client(guest.base,guest.call("/auth/setup","POST",dict(login,code=code))["token"])
         admin.call("/users","POST",member)
         reader=Client(guest.base,guest.call("/auth/login","POST",member)["token"])
@@ -93,7 +107,7 @@ def run(args, base):
         admin.call(N+"/review","PUT",dict(body="已有书评",revision=0))
         admin.call(O+"/review","PUT",dict(body="旧版书评",revision=0))
     api="/book-replacements/"
-    with instance(root,args.image) as (guest,_):
+    with server(args, root) as (guest,_):
         admin.base=reader.base=guest.base
         layouts=admin.call(api+"preview","POST",panels)
         assert layouts["counts"]["bookmark"]["copy"]==layouts["counts"]["bookmark"]["ambiguous"]==1
@@ -145,7 +159,7 @@ def run(args, base):
         admin.call(api+"archive","POST",confirm,409)
         assert hashlib.sha256(src.read_bytes()).hexdigest()==old["id"]
         assert reader.call(N)["offset"]==new_pos+1 and reader.call(O)["offset"]==old_pos+2
-        print("PASS cold upgrade, TXT to reordered EPUB, Unicode anchors, ambiguous and removed passages, personal conflicts, stale confirmation, retry, bin and restore",flush=True)
+        print("PASS TXT to reordered EPUB, Unicode anchors, ambiguous and removed passages, personal conflicts, stale confirmation, retry, bin and restore",flush=True)
         if args.browser:
             (root/"旧版.txt").write_text("第一章 新印本\n这里有另一份校订。"+unique,encoding="utf8")
             with browser_session(guest.base,root,login["password"]) as check:
@@ -172,7 +186,7 @@ def run(args, base):
             reader.base=guest.base
             assert reader.call(N)["offset"]==new_pos+1
         root=previous
-    with instance(root,args.image) as (guest,_):
+    with server(args, root) as (guest,_):
         admin.base=reader.base=guest.base
         assert admin.call(api+"apply","POST",confirm)["applied"]
         assert reader.call(N+"/progress","PUT",dict(page=1,offset=new_pos+2,revision=2))["revision"]==3
@@ -186,12 +200,19 @@ def run(args, base):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--image",required=True)
-    parser.add_argument("--old-image",required=True)
+    parser.add_argument("--host",type=Path,help="Use an isolated packaged Windows Host for both restarts")
+    parser.add_argument("--image")
+    parser.add_argument("--old-image")
     parser.add_argument("--rollback",action="store_true")
     parser.add_argument("--browser",action="store_true")
     parser.add_argument("--serial")
     parser.add_argument("--adb",default="adb")
     parser.add_argument("--apk",type=Path)
+    args = parser.parse_args()
+    if args.host:
+        if args.rollback or args.image or args.old_image:
+            parser.error("--host is a standalone restart test. Image upgrades and rollback use Docker.")
+    elif not args.image or not args.old_image:
+        parser.error("Provide --host or both --image and --old-image")
     with tempfile.TemporaryDirectory(prefix="family-editions-") as tmp:
-        run(parser.parse_args(),Path(tmp))
+        run(args, Path(tmp))

@@ -56,7 +56,7 @@ impl Style {
 // exclusive, counted from the start of the first storage page. Page breaks
 // add no characters. Reconstruct the fragments from the current original,
 // never from a client's cached or corrected rendering.
-const FOLLOWING: u32 = 12;
+pub(crate) const FOLLOWING: u32 = 12;
 
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]

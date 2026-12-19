@@ -1,7 +1,13 @@
-use crate::db::{Error, Result};
+use crate::{
+    annotations::FOLLOWING,
+    db::{Error, Result},
+};
 use aho_corasick::AhoCorasick;
 use rusqlite::Connection;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct Span {
@@ -15,38 +21,149 @@ pub enum Match {
     Ambiguous,
     Missing,
 }
-#[derive(Default)]
+
 struct Page {
-    body: String,
+    number: i64,
+    bytes: Range<usize>,
     image: Option<String>,
 }
-fn pages(db: &Connection, id: &str) -> Result<HashMap<i64, Page>> {
-    let mut stmt=db.prepare("SELECT p.number,p.body,c.sha256 FROM pages p LEFT JOIN comic_pages c ON c.book=p.book AND c.page=p.number WHERE p.book=?")?;
-    let data = stmt.query_map([id], |r| {
-        Ok((
-            r.get(0)?,
-            Page {
-                body: r.get(1)?,
-                image: r.get(2)?,
-            },
-        ))
-    })?;
-    Ok(data.collect::<rusqlite::Result<_>>()?)
+
+/// Keep one copy of the text. Storage boundaries add no characters, just
+/// like annotation fragments. A gap, empty page or picture ends a run.
+#[derive(Default)]
+struct Edition {
+    text: String,
+    pages: Vec<Page>,
+    runs: Vec<Range<usize>>,
+}
+
+impl Edition {
+    fn load(db: &Connection, id: &str) -> Result<Self> {
+        let mut stmt = db.prepare(
+            "SELECT p.number,p.body,c.sha256 FROM pages p
+             LEFT JOIN comic_pages c ON c.book=p.book AND c.page=p.number
+             WHERE p.book=? ORDER BY p.number",
+        )?;
+        let mut rows = stmt.query([id])?;
+        let mut book = Self::default();
+        while let Some(row) = rows.next()? {
+            book.push(row.get(0)?, &row.get::<_, String>(1)?, row.get(2)?);
+        }
+        Ok(book)
+    }
+
+    fn push(&mut self, number: i64, body: &str, image: Option<String>) {
+        let start = self.text.len();
+        if image.is_none() && !body.is_empty() {
+            self.text.push_str(body);
+            let adjacent = self
+                .pages
+                .last()
+                .is_some_and(|p| !p.bytes.is_empty() && p.number.checked_add(1) == Some(number));
+            if adjacent && let Some(run) = self.runs.last_mut() {
+                run.end = self.text.len();
+            } else {
+                self.runs.push(start..self.text.len());
+            }
+        }
+        self.pages.push(Page {
+            number,
+            bytes: start..self.text.len(),
+            image,
+        });
+    }
+
+    fn body(&self, page: &Page) -> &str {
+        &self.text[page.bytes.clone()]
+    }
+
+    fn page_at(&self, byte: usize) -> Option<&Page> {
+        self.pages
+            .get(self.pages.partition_point(|p| p.bytes.end <= byte))
+    }
+
+    // Both ends must be on consecutive text pages within the same span
+    // supported by the annotation API. A cursor has an empty quote.
+    fn checked_run(&self, start: usize, quote: &str) -> Option<&Range<usize>> {
+        let run = self
+            .runs
+            .get(self.runs.partition_point(|r| r.end <= start))?;
+        if !self.text.get(start..run.end)?.starts_with(quote) {
+            return None;
+        }
+        let end = start + quote.len().saturating_sub(1);
+        let first = self.page_at(start)?;
+        let last = self.page_at(end)?;
+        (last.number - first.number <= i64::from(FOLLOWING)).then_some(run)
+    }
+
+    fn span(&self, start: usize, quote: &str) -> Option<Span> {
+        self.checked_run(start, quote)?;
+        let page = self.page_at(start)?;
+        let offset = self.text[page.bytes.start..start].chars().count() as i64;
+        Some(Span {
+            page: page.number,
+            offset,
+            end: offset + quote.chars().count() as i64,
+        })
+    }
+
+    fn contexts(&self, run: &Range<usize>, start: usize, quote: &str) -> Vec<Anchor<'_>> {
+        let end = start + quote.len();
+        let left = self.text[run.start..start]
+            .char_indices()
+            .rev()
+            .nth(23)
+            .map_or(run.start, |(i, _)| run.start + i);
+        let right = self.text[end..run.end]
+            .char_indices()
+            .nth(24)
+            .map_or(run.end, |(i, _)| end + i);
+        let cursor = quote.is_empty();
+        let through = if cursor {
+            self.text[start..right]
+                .char_indices()
+                .nth(1)
+                .map_or(right, |(i, _)| start + i)
+        } else {
+            end
+        };
+        let mut contexts = Vec::<Anchor>::new();
+        for (a, b, min) in [
+            (left, right, 4),
+            (
+                start,
+                if cursor { right } else { end },
+                if cursor { 8 } else { 4 },
+            ),
+            (left, through, 8),
+        ] {
+            let needle = &self.text[a..b];
+            if needle.chars().filter(|ch| !ch.is_whitespace()).count() < min {
+                continue;
+            }
+            let before = start - a;
+            if !contexts
+                .iter()
+                .any(|c| c.before == before && c.needle == needle)
+            {
+                contexts.push(Anchor { needle, before });
+            }
+        }
+        contexts
+    }
 }
 
 #[derive(Clone, Copy)]
 enum Occurrence {
-    One(i64, usize),
+    One(usize),
     Many,
 }
-/// Offsets in records are Unicode scalars. Search byte positions stay internal.
-struct Anchor {
-    needle: String,
+struct Anchor<'a> {
+    needle: &'a str,
+    // Byte distance from the beginning of the match to the first selected
+    // character. The matched prefix can itself cross storage boundaries.
     before: usize,
-}
-struct Search {
-    at: Span,
-    contexts: Vec<Anchor>,
 }
 
 pub fn locate(
@@ -55,25 +172,30 @@ pub fn locate(
     new: &str,
     requested: &HashSet<(Span, String)>,
 ) -> Result<HashMap<(Span, String), Match>> {
-    let mut result = HashMap::new();
     if requested.is_empty() {
-        return Ok(result);
+        return Ok(HashMap::new());
     }
-    let old_pages = pages(db, old)?;
-    let new_pages = pages(db, new)?;
-    let mut texts = HashMap::new();
+    let source = Edition::load(db, old)?;
+    let target = Edition::load(db, new)?;
+    locate_in(&source, &target, requested)
+}
+
+fn locate_in(
+    source: &Edition,
+    target: &Edition,
+    requested: &HashSet<(Span, String)>,
+) -> Result<HashMap<(Span, String), Match>> {
+    let mut result = HashMap::new();
+    let mut texts = HashSet::new();
     let mut images = HashMap::new();
-    for (&number, page) in &new_pages {
+    for page in &target.pages {
         if let Some(hash) = &page.image {
             images
                 .entry(hash.as_str())
                 .and_modify(|x| *x = None)
-                .or_insert(Some(number));
-        } else if !page.body.trim().is_empty() {
-            texts
-                .entry(page.body.as_str())
-                .and_modify(|x| *x = None)
-                .or_insert(Some(number));
+                .or_insert(Some(page.number));
+        } else if !page.bytes.is_empty() {
+            texts.insert(target.body(page));
         }
     }
     let mut searches = Vec::new();
@@ -81,17 +203,19 @@ pub fn locate(
     for (at, quote) in requested {
         let key = (*at, quote.clone());
         result.insert(key.clone(), Match::Missing);
-        let Some(old) = old_pages.get(&at.page) else {
+        let Ok(index) = source
+            .pages
+            .binary_search_by_key(&at.page, |page| page.number)
+        else {
             continue;
         };
-        if at.offset < 0 || at.end < at.offset {
+        let old = &source.pages[index];
+        if at.offset < 0 || at.end.checked_sub(at.offset) != Some(quote.chars().count() as i64) {
             continue;
         }
-        let start = at.offset as usize;
-        let len = (at.end - at.offset) as usize;
         if let Some(image) = &old.image {
-            if start == 0
-                && len == 0
+            if at.offset == 0
+                && quote.is_empty()
                 && let Some(found) = images.get(image.as_str())
             {
                 result.insert(
@@ -101,65 +225,31 @@ pub fn locate(
             }
             continue;
         }
-        if old.body.trim().is_empty() {
+        let body = source.body(old);
+        if body.trim().is_empty() {
             continue;
         }
-        let chars: Vec<_> = old.body.chars().collect();
-        if start >= chars.len() || len > chars.len() - start {
+        let Some((local, _)) = body.char_indices().nth(at.offset as usize) else {
             continue;
-        }
-        if len > 0 && !chars[start..start + len].iter().copied().eq(quote.chars()) {
+        };
+        let start = old.bytes.start + local;
+        let Some(run) = source.checked_run(start, quote) else {
             continue;
-        }
-        match texts.get(old.body.as_str()) {
-            Some(Some(page)) => {
-                result.insert(key, Match::One(Span { page: *page, ..*at }));
-                continue;
-            }
-            Some(None) => {
-                result.insert(key, Match::Ambiguous);
-                continue;
-            }
-            None => (),
-        }
-        let point = start + len;
-        let left = start.saturating_sub(24);
-        let right = (point + 24).min(chars.len());
-        let mut contexts = Vec::new();
-        for (a, b, min) in [
-            (left, right, 4),
-            (
-                start,
-                if len == 0 { right } else { point },
-                if len == 0 { 8 } else { 4 },
-            ),
-            (
-                left,
-                if len == 0 {
-                    (start + 1).min(right)
-                } else {
-                    point
+        };
+        let mut contexts = source.contexts(run, start, quote);
+        // An identical page is strong evidence only if its entire text
+        // is unique, including occurrences split across other pages.
+        if start + quote.len() <= old.bytes.end && texts.contains(body) {
+            contexts.insert(
+                0,
+                Anchor {
+                    needle: body,
+                    before: local,
                 },
-                8,
-            ),
-        ] {
-            let needle: String = chars[a..b].iter().collect();
-            if needle.chars().filter(|ch| !ch.is_whitespace()).count() < min {
-                continue;
-            }
-            if contexts
-                .iter()
-                .any(|c: &Anchor| c.needle == needle && c.before == start - a)
-            {
-                continue;
-            }
-            patterns.insert(needle.clone());
-            contexts.push(Anchor {
-                needle,
-                before: start - a,
-            });
+            );
         }
-        searches.push((key, Search { at: *at, contexts }));
+        patterns.extend(contexts.iter().map(|c| c.needle));
+        searches.push((key, contexts));
     }
     if patterns.is_empty() {
         return Ok(result);
@@ -167,27 +257,21 @@ pub fn locate(
     let patterns: Vec<_> = patterns.into_iter().collect();
     let searcher = AhoCorasick::new(&patterns).map_err(Error::internal)?;
     let mut hits = HashMap::new();
-    for (&number, page) in &new_pages {
-        if page.image.is_some() {
-            continue;
-        }
-        for hit in searcher.find_overlapping_iter(&page.body) {
-            hits.entry(patterns[hit.pattern().as_usize()].as_str())
+    for run in &target.runs {
+        for hit in searcher.find_overlapping_iter(&target.text[run.clone()]) {
+            hits.entry(patterns[hit.pattern().as_usize()])
                 .and_modify(|h| *h = Occurrence::Many)
-                .or_insert(Occurrence::One(number, hit.start()));
+                .or_insert(Occurrence::One(run.start + hit.start()));
         }
     }
-    for (key, s) in searches {
+    for (key, contexts) in searches {
         let mut found = None;
         let mut ambiguous = false;
-        for (i, c) in s.contexts.iter().enumerate() {
-            match hits.get(c.needle.as_str()) {
-                Some(Occurrence::One(page, byte)) => {
-                    let pos = (new_pages[page].body[..*byte].chars().count() + c.before) as i64;
-                    let span = Span {
-                        page: *page,
-                        offset: pos,
-                        end: pos + s.at.end - s.at.offset,
+        for (i, c) in contexts.iter().enumerate() {
+            match hits.get(c.needle) {
+                Some(Occurrence::One(byte)) => {
+                    let Some(span) = target.span(byte + c.before, &key.1) else {
+                        continue;
                     };
                     if found.is_some_and(|prior| prior != span) {
                         found = None;
@@ -217,4 +301,124 @@ pub fn locate(
         );
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn book(chunks: &[&str]) -> Edition {
+        let mut book = Edition::default();
+        for (i, text) in chunks.iter().enumerate() {
+            book.push(i as i64, text, None);
+        }
+        book
+    }
+
+    fn at(page: i64, offset: i64, quote: &str) -> Span {
+        Span {
+            page,
+            offset,
+            end: offset + quote.chars().count() as i64,
+        }
+    }
+
+    fn locate_one(old: &Edition, new: &Edition, from: Span, quote: &str) -> Match {
+        let key = (from, quote.to_owned());
+        locate_in(old, new, &HashSet::from([key.clone()])).unwrap_or_else(|err| panic!("{}", err.1))
+            [&key]
+    }
+
+    #[test]
+    fn all_new_splits_preserve_scalar_positions_and_end_exclusivity() {
+        let prefix = "序言𠮷雨夜";
+        let quote = "船灯🌙划过长河";
+        let old = book(&["序言𠮷雨夜船灯", "🌙", "划过长河，晚风吹过"]);
+        let text = format!("{prefix}{quote}，晚风吹过");
+        let from = at(0, 5, quote);
+        for split in 1..text.chars().count() {
+            let (left, right) = text.split_at(text.char_indices().nth(split).unwrap().0);
+            let target = book(&[left, right]);
+            let (page, offset) = if split <= 5 {
+                (1, 5 - split as i64)
+            } else {
+                (0, 5)
+            };
+            let to = at(page, offset, quote);
+            assert_eq!(
+                locate_one(&old, &target, from, quote),
+                Match::One(to),
+                "split {split}"
+            );
+            assert_eq!(
+                locate_one(&target, &old, to, quote),
+                Match::One(from),
+                "return {split}"
+            );
+        }
+        assert_eq!(
+            locate_one(&old, &book(&[&text]), from, quote),
+            Match::One(from)
+        );
+        assert_eq!(
+            locate_one(
+                &old,
+                &book(&["序言𠮷", "雨夜", "船灯🌙划过长河，晚风吹过"]),
+                at(1, 0, ""),
+                ""
+            ),
+            Match::One(at(2, 2, ""))
+        );
+    }
+
+    #[test]
+    fn missing_and_repeated_tails_never_use_the_start_page_alone() {
+        let quote = "青山隔着江水";
+        let old = book(&["青山", "隔着", "江水"]);
+        let from = at(0, 0, quote);
+        for pages in [
+            vec!["青山", "隔着", "湖水"],
+            vec!["青山", "隔着"],
+            vec!["青山", "", "隔着江水"],
+        ] {
+            assert_eq!(locate_one(&old, &book(&pages), from, quote), Match::Missing);
+        }
+        let repeated = book(&[quote, "青山隔着", "江水"]);
+        for source in [&old, &book(&[quote])] {
+            assert_eq!(locate_one(source, &repeated, from, quote), Match::Ambiguous);
+        }
+        let mut gap = book(&["青山"]);
+        gap.push(2, "隔着江水", None);
+        assert_eq!(locate_one(&old, &gap, from, quote), Match::Missing);
+        let mut picture = book(&["青山"]);
+        picture.push(1, "图", Some("cover".into()));
+        picture.push(2, "隔着江水", None);
+        assert_eq!(locate_one(&old, &picture, from, quote), Match::Missing);
+        assert_eq!(locate_one(&picture, &old, from, quote), Match::Missing);
+    }
+
+    #[test]
+    fn use_context_for_repeated_quote_and_refuse_unrenderable_ranges() {
+        let quote = "潮声阵阵";
+        let old = book(&["北岸潮声", "阵阵，雨停"]);
+        let new = book(&["别处潮声阵阵南岸，北岸", "潮声阵阵，雨停"]);
+        assert_eq!(
+            locate_one(&old, &new, at(0, 2, quote), quote),
+            Match::One(at(1, 0, quote))
+        );
+        for count in [FOLLOWING as usize + 1, FOLLOWING as usize + 2] {
+            let words = vec!["水"; count];
+            let quote = words.join("");
+            let source = book(&[&quote]);
+            let target = book(&words);
+            let span = at(0, 0, &quote);
+            let expect = if count == FOLLOWING as usize + 1 {
+                Match::One(span)
+            } else {
+                Match::Missing
+            };
+            assert_eq!(locate_one(&source, &target, span, &quote), expect);
+            assert_eq!(locate_one(&target, &source, span, &quote), expect);
+        }
+    }
 }
