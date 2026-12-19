@@ -575,7 +575,24 @@ function mountBookNavigator(host, run, go, saveScroll, peek) {
     units[2].title=map.partial?"下载范围百分比":"全书百分比";
     host.hidden=false;configure();applyTheme();menu.mount(toc);
   }
-  return {previewSelection:flow.selection,previewPage:flow.previewPage,refreshPreview:flow.refreshPreview,
+  function excerptSource(first){
+    const origin=position;
+    if(!origin || !readable(first))return null;
+    const valid=()=>origin===position;
+    function boundary(page){
+      if(readable(page))return "";
+      return map.partial || page<map.count ? "下一页未下载，已到本机可选范围末尾" : "已到全书末尾";
+    }
+    return {valid,boundary,displayed:flow.displayed,
+      async read(page,signal){
+        if(!valid() || !readable(page))throw Error("原文已改变");
+        const raw=flow.displayed(page) ?? (await peek(page,signal)).raw;
+        if(!valid() || signal.aborted)throw Error("已退出续选");
+        return raw;
+      }
+    };
+  }
+  return {excerptSource,previewSelection:flow.selection,previewPage:flow.previewPage,refreshPreview:flow.refreshPreview,
     open,update,close,target,fractionAt,checkpoint,finish,stopGesture,screen,fit:flow.fit,typeset:flow.typeset,endVisible,
     startReading:menu.startReading,locateMatch:menu.locateMatch,decorate:menu.decorate};
 }

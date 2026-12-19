@@ -45,9 +45,78 @@ html[data-reading-theme=night] #selectionActions #selectionHighlight svg { color
 @media(max-width:400px) {
   #selectionActions button { padding-inline:9px; gap:4px; }
 }
-@media(max-width:340px) {
+@media(max-width:372px) {
   #selectionActions button { padding-inline:6px; }
-  #selectionActions #selectionPoint svg { display:none; }
+  #selectionActions :is(#selectionPoint,#selectionExtend) svg { display:none; }
+}
+
+/* Long excerpts have their own scroll area and never move the book. */
+html:has(#excerptPicker[open]) { overflow:hidden; }
+#excerptPicker {
+  position:fixed; inset:var(--reading-visible-top,0) 0 var(--reading-covered,0);
+  margin:auto; box-sizing:border-box; padding:0; border:1px solid var(--rule);
+  width:min(100vw,38rem); max-width:100vw; height:min(92dvh,var(--reading-visible-height,100dvh),48rem);
+  max-height:none; border-radius:20px; background:var(--paper); color:var(--ink);
+  font:15px/1.5 var(--book-sans); overflow:hidden;
+}
+#excerptPicker[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; }
+#excerptPicker::backdrop { background:#10211780; }
+#excerptPicker button {
+  background:transparent; color:var(--accent); border:0; border-radius:12px;
+  min-height:44px; min-width:44px; font:550 15px/1.4 var(--book-sans); padding:6px;
+}
+#excerptPicker button:disabled { opacity:.45; }
+#excerptPicker button:focus-visible,#excerptScroll:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+#excerptPicker .excerptHeading {
+  display:grid; grid-template-columns:1fr auto; align-items:center;
+  padding:8px 16px 12px; border-bottom:1px solid var(--rule);
+}
+#excerptTitle { font:650 21px/1.4 var(--book-serif); margin:0; }
+#excerptPicker small { grid-column:1/-1; font-size:14px; color:var(--muted); }
+#excerptScroll {
+  overflow:auto; overscroll-behavior:contain; min-width:0; padding:14px 18px;
+  scrollbar-gutter:stable; overflow-anchor:none; touch-action:pan-y pinch-zoom;
+}
+#excerptWords {
+  cursor:text; white-space:pre-wrap; overflow-wrap:anywhere; letter-spacing:.03em;
+  -webkit-user-select:none; user-select:none;
+}
+#excerptWords mark {
+  font:inherit; padding:0; border:0; color:inherit;
+  background:color-mix(in srgb,var(--accent) 21%,var(--paper)); border-inline-end:0;
+  box-shadow:inset -2px 0 var(--accent);
+}
+#excerptMore:not([hidden]) { display:block; margin:12px auto 0; }
+#excerptStatus:not(:empty) { margin-block:12px; color:var(--muted); text-align:center; }
+#excerptPicker .excerptAdjust {
+  display:flex; align-items:center; justify-content:center; gap:clamp(1px,1.6vw,10px);
+  border-top:1px solid var(--rule); padding:3px 4px;
+}
+#excerptPicker .excerptAdjust :is(#excerptLess,#excerptPlus) { font-size:21px; }
+#excerptPicker #excerptThrough { background:var(--tint); padding-inline:10px; font-size:14px; }
+@media(max-width:360px){
+  #excerptPicker .excerptAdjust { gap:1px; }
+  #excerptPicker #excerptEnd { font-size:14px; }
+}
+#excerptEnd output { font-variant-numeric:tabular-nums; }
+#excerptPicker .excerptCommit {
+  display:grid; grid-template-columns:1fr 1.6fr; gap:12px;
+  padding:0 16px max(12px,env(safe-area-inset-bottom));
+}
+#excerptPicker #excerptHighlight { background:var(--tint); }
+#excerptPicker #excerptNote { background:var(--accent); color:var(--paper); }
+@media(max-width:640px),(max-height:540px){
+  #excerptPicker { height:var(--reading-visible-height,100dvh); border-radius:0; }
+  #excerptPicker .excerptHeading { padding-top:max(6px,env(safe-area-inset-top)); }
+}
+@media(max-height:480px) and (min-width:550px){
+  #excerptPicker[open] { grid-template-columns:auto minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; }
+  #excerptPicker .excerptHeading,#excerptScroll { grid-column:1/-1; }
+  #excerptPicker .excerptAdjust { gap:0; }
+  #excerptPicker .excerptHeading { display:flex; gap:12px; padding-block:2px; }
+  #excerptPicker small { margin-right:auto; font-size:13px; }
+  #excerptCancel { order:1; }
+  #excerptPicker .excerptCommit { border-top:1px solid var(--rule); padding:4px 10px; }
 }
 
 /* A software keyboard can leave the layout viewport and dvh unchanged.

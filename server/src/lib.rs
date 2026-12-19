@@ -161,6 +161,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/home.js", get(|| async { javascript(include_str!("../../web/home.js")) }))
         .route("/home-layout.js",get(|| async {javascript(include_str!("../../web/home-layout.js"))}))
         .route("/home-layout.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/home-layout.css")) }))
+        .route("/excerpt.js",get(|| async {javascript(include_str!("../../web/offline/excerpt.js"))}))
         .route("/text-tools.js",get(|| async {javascript(include_str!("../../web/offline/text-tools.js"))}))
         .route("/text-tools.css",get(|| async { ([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../../web/offline/text-tools.css")) }))
         .route("/device-session.js",get(|| async {javascript(include_str!("../../web/offline/device-session.js"))}))

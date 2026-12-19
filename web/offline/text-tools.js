@@ -8,6 +8,7 @@ const textTools=(()=>{
   const trigger=el("toggleTools") || document.createElement("button");
   const dialog=document.createElement("dialog");
   const selections=document.createElement("div");
+  const excerpts=mountExcerptPicker();
   const marker=document.createComment("speech transport");
   const paths={
     search:"M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
@@ -20,6 +21,7 @@ const textTools=(()=>{
     edit:"M3 6h9M3 12h6M3 18h4m10-10 3 3m-1-5 3 3-10 10-4 1 1-4Z",
     tools:"M3 6h6m4 0h8M3 18h10m4 0h4M9 4h4v4H9Zm4 12h4v4h-4Z",
     up:"M5 15l7-7 7 7",
+    down:"M5 9l7 7 7-7",
     close:"M6 6l12 12M6 18 18 6"
   };
   const svg=key=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
@@ -43,6 +45,7 @@ const textTools=(()=>{
   selections.hidden=true;
   selections.innerHTML=`<button id="selectionHighlight">${svg("pen")}高亮</button>
     <button id="selectionNote">${svg("notes")}写笔记</button>
+    <button id="selectionExtend" title="固定起点，跨屏续选原文">续选${svg("down")}</button>
     <button id="selectionPoint">${svg("mark")}加书签</button>
     <span id="selectionBoundary" role="status" hidden>选区跨页，请分段标记</span>
     <button id="clearSelection" aria-label="取消选区">${svg("close")}</button>`;
@@ -311,6 +314,7 @@ const textTools=(()=>{
     actions.replaceChildren();
     cancelAnimationFrame(frame);
     cancelAnimationFrame(fieldFrame);
+    excerpts.close();
     selections.hidden=true;selections.remove();
     if(offline){
       trigger.remove();
@@ -343,7 +347,7 @@ const textTools=(()=>{
     const bottom=Math.min(top+(view?.height || innerHeight),readingHeight());
     if(!anchor.height || anchor.bottom<=top || anchor.top>=bottom || bottom-top<60)return;
     const disabled=preview ? preview.endOffset-preview.offset>4096 : el(offline?"write":"newNote").disabled;
-    el("selectionNote").disabled=el("selectionHighlight").disabled=disabled;
+    el("selectionExtend").disabled=el("selectionNote").disabled=el("selectionHighlight").disabled=disabled;
     selections.hidden=false;
     selections.style.maxWidth=Math.max(1,width-12)+"px";
     const h=selections.offsetHeight,w=selections.offsetWidth;
@@ -424,6 +428,7 @@ const textTools=(()=>{
     if(!item || item.crossPage)return clearSelection();
     if(id==="selectionPoint")hooks.bookmark(item);
     else if(item.endOffset-item.offset<=4096){
+      if(id==="selectionExtend" && !excerpts.open(item,hooks))notify("原文位置已变化，请重新选字。",true);
       if(id==="selectionHighlight")hooks.highlight(item);
       if(id==="selectionNote")hooks.write(item);
     }

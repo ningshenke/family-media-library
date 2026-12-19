@@ -127,6 +127,10 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
   function previewPage(page){
     return after.item?.parts?.find(p=>p.page===page);
   }
+  function displayed(page){
+    if(source?.page===page)return source.raw;
+    if(after.item?.phase==="ready")return previewPage(page)?.raw;
+  }
   function selection(){
     const sel=getSelection();
     if(!sel?.rangeCount || sel.isCollapsed || after.item?.phase!=="ready")return null;
@@ -414,7 +418,7 @@ function mountTextFlow({run,go,peek,finish,continued,layout}){
     typeset(before.preview);
     typeset(after.preview);
   }
-  return {reset,update,fit,selection,previewPage,refreshPreview,previousScreen,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
+  return {reset,update,fit,selection,displayed,previewPage,refreshPreview,previousScreen,typeset:syncType,nextScreen,lastPreviewPage:()=>after.item?.parts?.at(-1)?.page,open(){
     reset();
     const scoped=readingPresets.key(key);
     if(scoped)restoreReadingTheme(scoped,()=>{if(readingPresets.key(key)===scoped)restore();});

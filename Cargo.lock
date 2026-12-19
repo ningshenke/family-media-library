@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "reader-rs-server"
-version = "0.255.10"
+version = "0.255.11"
 dependencies = [
  "aho-corasick",
  "argon2",

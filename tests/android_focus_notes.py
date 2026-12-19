@@ -14,6 +14,8 @@ from windows_chapter_opening import sample
 
 
 def exercise(root, args):
+    if args.extend:
+        args.spanning = True
     if args.spanning:
         args.continuation = True
     adb = install_emulator_apk(args)
@@ -55,6 +57,17 @@ def exercise(root, args):
                         return top > 850
                 return False
             wait_for(clear_toolbar, "reader controls below system copy/share menu")
+        if args.extend:
+            tap("续选")
+            wait_for(lambda: visible("选到屏末"), "excerpt picker")
+            # The excerpt is the only scrollable surface. Keep the original
+            # chapter and its saved reading position beneath the modal.
+            for _ in range(4):
+                adb("shell", "input", "swipe", "526", "1670", "526", "610", "560")
+            tap("选到屏末")
+            for label in ("少选一个字", "多选一个字"):
+                attribute = "text" if visible(label) else "content-desc"
+                tap_control(adb, attribute, label)
         tap("高亮")
         endpoint = "/me/annotations?book=" + path.split("/")[-1]
         note, = wait_for(lambda: client.call(endpoint)["items"], "saved Android highlight")
@@ -62,11 +75,19 @@ def exercise(root, args):
         raw = client.call(path + "/pages/" + str(expected))["text"]
         if args.spanning:
             heading = client.call(path + "/pages/0")["text"]
-            first, second = note["parts"]
+            first, second = note["parts"][:2]
             assert first["page"] == 0 and first["offset"] == 4 and first["quote"] == heading[4:]
             assert second["page"] == 1 and second["offset"] == 0 and second["quote"] == raw[:second["endOffset"]]
-            assert note["quote"] == first["quote"] + second["quote"] and note["quote"].endswith("第002")
-            print("PASS drag across storage pages with native copy menu and no divider in original quote")
+            if args.extend:
+                assert len(note["parts"]) >= 3 and len(note["quote"]) > 500
+                assert "".join(part["quote"] for part in note["parts"]) == note["quote"]
+                for part in note["parts"]:
+                    text = client.call(path + "/pages/" + str(part["page"]))["text"]
+                    assert text[part["offset"]:part["endOffset"]] == part["quote"]
+                print("PASS extended selection", len(note["quote"]), "scalars in", len(note["parts"]), "parts")
+            else:
+                assert note["quote"] == first["quote"] + second["quote"] and note["quote"].endswith("第002")
+                print("PASS drag across storage pages with native copy menu and no divider in original quote")
         else:
             assert note["page"] == expected and note["quote"] == raw[note["offset"]:note["endOffset"]]
         assert note["color"] == "amber" and note["quote"].strip() and not note["note"]
@@ -110,6 +131,7 @@ if __name__ == "__main__":
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--continuation", action="store_true")
     parser.add_argument("--spanning", action="store_true")
+    parser.add_argument("--extend", action="store_true", help="Extend the selected heading across multiple screens")
     parser.add_argument("--keyboard", action="store_true", help="Requires an emulator with an on-screen keyboard")
     with tempfile.TemporaryDirectory() as temp:
         exercise(Path(temp), parser.parse_args())
