@@ -79,6 +79,45 @@ function createLocalNotebook(){
         filter.tag && !item.tags.includes(filter.tag))return false;
     return !term || [item.title,item.quote,item.note,...item.tags].some(text=>foldNoteText(text || "").includes(term));
   }
+  async function exportLocal(){
+    const account=owner,scope=filter,ticket=version;
+    const live=()=>visible() && account===owner && filter===scope && version===ticket;
+    function checkCriteria(){
+      if($("noteTerm").value.trim()!==scope.q || $("noteTag").value.trim()!==scope.tag ||
+          $("noteBook").value!==scope.book || $("noteSpace").value!==scope.space)
+        throw Error("请先点「查找」确认筛选范围。");
+    }
+    if(!live())return;
+    checkCriteria();
+    const data=await snapshot(account);
+    if(!live())return;
+    checkCriteria();
+    const term=foldNoteText(scope.q),books=new Map(),items=[],bookmarks=[];
+    const reviews=new Map(data.names.map(b=>[b.id,b.reviewState?.body]));
+    let pending=0;
+    // Project only portable fields. Local keys, owner, sync tokens and the
+    // other side of a conflict must never become part of the archive.
+    for(const row of data.records){
+      if(!matches(row,term))continue;
+      const {book,kind,raw,title,chapter}=row;
+      if(kind==="review" && !reviews.get(book))continue;
+      if(!books.has(book))books.set(book,{id:book,title,review:null});
+      if(row.status)pending++;
+      if(kind==="review"){
+        books.get(book).review={body:reviews.get(book)};
+        continue;
+      }
+      const anchor={book,kind,page:raw.page,offset:raw.offset,quote:raw.quote,chapter};
+      if(kind==="bookmark")bookmarks.push(anchor);
+      else items.push({...anchor,endOffset:raw.endOffset,color:row.color,note:row.note,tags:row.tags});
+    }
+    if(!books.size)throw Error("当前筛选下没有可导出的笔记。");
+    const archive={format:"reader-rs.annotations",version:1,offsetUnit:"unicode-scalar",endExclusive:true,
+      items,bookmarks,books:[...books.values()]};
+    const where=scope.space==="hidden"?"隐藏区内":"";
+    notebookExport.open(archive,live,where+"全部匹配记录的本机版本，跳过已清空和待删除的记录。"+
+      (pending?"含 "+pending+" 条本地草稿或同步未完成的记录。":"")+"文件未加密，请妥善保存。");
+  }
   async function edit(id){
     if(!visible() || !copies.has(id))throw Error("请选择本机已下载的书。");
     await copyReviews.open(copies.get(id),()=>reload());
@@ -162,6 +201,7 @@ function createLocalNotebook(){
     draw({restore});
   }
   function reset(){
+    notebookExport.clear();
     version++;
     rows=[];
     copies.clear();
@@ -236,6 +276,7 @@ function createLocalNotebook(){
     await shelf();
     $("localNotes").focus();
   });
+  $("exportLocalNotes").onclick=()=>run(exportLocal);
   $("refreshNotebook").onclick=()=>run(async()=>{tell();await reload();});
   $("nextNotes").onclick=()=>run(()=>{limit+=batch;draw({more:true});});
   document.addEventListener("keydown",e=>{
@@ -243,7 +284,7 @@ function createLocalNotebook(){
        !e.target.matches("input,select") && !back())$("notesBack").click();
   });
   async function synchronized(){
-    if(!visible() || $("copyReview").open || $("noteFilter").contains(document.activeElement))return;
+    if(!visible() || $("noteExport").open || $("copyReview").open || $("noteFilter").contains(document.activeElement))return;
     if($("noteTerm").value.trim()!==filter.q || $("noteTag").value.trim()!==filter.tag)return;
     const selected=$("reviewBook").value;
     await reload();

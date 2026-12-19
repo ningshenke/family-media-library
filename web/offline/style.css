@@ -451,6 +451,19 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
 }
 
 /* Downloaded book reviews share the notebook's type and palette. */
+#localNotebook #exportLocalNotes { flex:none; padding:0 12px; min-height:44px; color:var(--accent); }
+.localNoteHeading #noteAccount { min-width:0; }
+#noteExport { box-sizing:border-box; max-height:90dvh; overflow:auto; }
+#noteExport::backdrop { background:#12221988; }
+#noteExport h2 { margin:0; font-size:1.25rem; }
+#noteExport label { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin:12px 0; }
+#noteExport :is(select,textarea) { width:100%; min-width:0; box-sizing:border-box; font:inherit; }
+#noteExport textarea { font-size:14px; line-height:1.5; max-height:26dvh; overflow-wrap:anywhere; }
+#noteExport p { color:var(--muted); margin:10px 0; line-height:1.6; font-size:14px; }
+#noteExport .noteActions { display:flex; gap:8px; flex-wrap:wrap; }
+#noteExport .noteActions > * { min-height:44px; display:grid; place-items:center; flex:auto; padding:0 8px; font-size:15px; }
+#noteExport #downloadNotes { border-radius:8px; background:var(--action,#196151); color:white; text-decoration:none; }
+#downloadNotes[aria-disabled=true] { opacity:.65; }
 #localNotebook #noteKind button { padding-inline:4px; white-space:nowrap; }
 #reviewTools { display:flex; gap:10px; align-items:center; margin:15px 0 5px; }
 #localNotebook #reviewTools select { flex:1; min-width:0; width:0; height:44px; text-overflow:ellipsis; }

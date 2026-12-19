@@ -1,7 +1,7 @@
 "use strict";
 
 const noteColors = {amber:"琥珀黄", green:"草绿", blue:"浅蓝", pink:"粉红"};
-let editingNote, exportData, exportUrl, libraryRequest = 0;
+let editingNote, libraryRequest = 0;
 
 async function pageAnnotations(book, page, signal) {
   const params = new URLSearchParams({book, page});
@@ -179,57 +179,6 @@ async function saveNote() {
   notice("笔记已保存。");
 }
 
-function freeExport() {
-  if (exportUrl) URL.revokeObjectURL(exportUrl);
-  exportUrl = null;
-  exportData = null;
-  $("downloadNotes").removeAttribute("href");
-  $("exportText").value = "";
-  $("exportStatus").textContent = "";
-}
-
-function renderExport() {
-  const kind = $("exportKind").value;
-  const plain = s => s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")
-    .replace(/[\\`*_\[\]#!|]/g, char => "\\" + char);
-  const quote = s => plain(s).split(/\r?\n/).map(line => "> " + line).join("\n");
-  const books=new Map(exportData.books.map(b=>[b.id,{...b,notes:[],latest:b.review?.updatedAt||0}]));
-  for(const i of exportData.items){
-    const book=books.get(i.book);
-    book.notes.push(i);
-    book.latest=Math.max(book.latest,i.updatedAt);
-  }
-  const lines=["# 阅读笔记"];
-  const date=t=>new Date(t*1000).toLocaleDateString("sv-SE");
-  for(const book of [...books.values()].sort((a,b)=>b.latest-a.latest || a.title.localeCompare(b.title))){
-    if(!book.review && !book.notes.length)continue;
-    lines.push("## "+plain(book.title));
-    if(book.author)lines.push(plain(book.author));
-    if(book.review)lines.push("### 书评",plain(book.review.body));
-    const chapters=new Map();
-    for(const i of book.notes.sort((a,b)=>a.createdAt-b.createdAt || a.id-b.id)){
-      const chapter=i.chapter||"";
-      if(!chapters.has(chapter))chapters.set(chapter,[]);
-      chapters.get(chapter).push(i);
-    }
-    for(const [chapter,entries] of chapters){
-      if(chapter)lines.push("### "+plain(chapter));
-      for(const i of entries){
-        lines.push(date(i.createdAt)+" · "+positionLabel(i.page,i.offset,i.displayPage ?? i.page)+" · "+noteColors[i.color],quote(i.quote));
-        if(i.note)lines.push(plain(i.note));
-        if(i.tags.length)lines.push(i.tags.map(t=>"#"+plain(t)).join("　"));
-      }
-    }
-  }
-  const data=kind==="json"?JSON.stringify(exportData,null,2):lines.join("\n\n");
-  if (exportUrl) URL.revokeObjectURL(exportUrl);
-  exportUrl = URL.createObjectURL(new Blob([data], {type:kind === "json" ? "application/json" : "text/markdown;charset=utf-8"}));
-  $("exportText").value = data;
-  $("downloadNotes").href = exportUrl;
-  $("downloadNotes").download = "Reader-RS-笔记." + kind;
-  $("exportStatus").textContent = exportData.items.length+" 条笔记 · "+exportData.books.filter(b=>b.review).length+" 篇书评 · "+(kind==="json"?exportData.bookmarks.length+" 条书签":"书签位置可选择 JSON 导出");
-}
-
 function clearPrivateNotes() {
   libraryRequest++;
   resetNotebook();
@@ -238,7 +187,7 @@ function clearPrivateNotes() {
   $("reviewBody").value=$("noteTag").value=$("reviewHeading").textContent=$("reviewError").textContent="";
   editingNote = null;
   for (const id of ["noteEditor","noteExport","reviewDialog"]) if ($(id).open) $(id).close();
-  freeExport();
+  notebookExport.clear();
   $("personalNotes").replaceChildren();
   $("pageNoteList").replaceChildren();
   $("noteQuote").textContent = $("noteBody").value = $("noteTags").value = $("noteTerm").value = "";
@@ -282,19 +231,7 @@ function initNotes() {
       throw error;
     }
     if(user!==account || ticket!==libraryRequest || $("noteLibrary").hidden)return;
-    exportData=data;
-    renderExport(); $("noteExport").showModal();
+    const session=token;
+    notebookExport.open(data,()=>user===account && token===session && !$("noteLibrary").hidden);
   });
-  $("exportKind").onchange = renderExport;
-  $("closeExport").onclick = () => $("noteExport").close();
-  $("noteExport").onclose = freeExport;
-  $("copyNotes").onclick = async () => {
-    const field = $("exportText");
-    field.focus(); field.select();
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(field.value);
-      else if (!document.execCommand("copy")) throw Error();
-      $("exportStatus").textContent = "已复制导出内容。";
-    } catch { $("exportStatus").textContent = "已选中内容，可使用系统复制。"; }
-  };
 }

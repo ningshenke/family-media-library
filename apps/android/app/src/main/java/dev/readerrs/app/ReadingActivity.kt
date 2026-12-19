@@ -247,6 +247,7 @@ class ReadingActivity : Activity() {
     private var selection: ValueCallback<Array<Uri>>? = null
     private val pickBooks = 27
     private val readAloud = 28
+    private val notebookSaver = NotebookSaver(this)
     internal fun openNarration(grant:NarrationSource) {
         val intent=Intent(this,NarrationActivity::class.java).putExtra("book",grant.book)
         intent.putExtra("request",NarrationService.stage(grant))
@@ -266,7 +267,7 @@ class ReadingActivity : Activity() {
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
-            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilySpokenList/1 FamilyCopyGroups/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1 FamilyStripScreen/1"
+            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilySpokenList/1 FamilyNoteExport/1 FamilyCopyGroups/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1 FamilyStripScreen/1"
             val generation = intent.getLongExtra("loginGeneration", 0L)
             if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
             javaScriptEnabled = true
@@ -292,7 +293,7 @@ class ReadingActivity : Activity() {
                     "/offline/text-tools.css", "/offline/film-picker.css", "/offline/book-picker.css", "/offline/notebook.css", "/offline/downloads.css", "/offline/bookplate.css", "/offline/cinema.css", "/offline/listening.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/excerpt.js", "/offline/text-tools.js", "/offline/reading-presets.js", "/offline/book-picker.js", "/offline/group-cache.js", "/offline/downloads.js", "/offline/comic-strip.js", "/offline/cinema.js", "/offline/media-time.js",
                     "/offline/film-picker.js", "/offline/media-sets.js" -> url.lastPathSegment!! to "text/javascript"
-                    "/offline/bookplate.js", "/offline/series-jackets.js", "/offline/series-queue.js", "/offline/series-previews.js", "/offline/series.js", "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/book-transfer.js", "/offline/narration.js", "/offline/text-flow.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/note-list.js", "/offline/local-notebook.js", "/offline/reviews.js", "/offline/bookmarks.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
+                    "/offline/bookplate.js", "/offline/series-jackets.js", "/offline/series-queue.js", "/offline/series-previews.js", "/offline/series.js", "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/book-transfer.js", "/offline/narration.js", "/offline/text-flow.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/note-list.js", "/offline/note-export.js", "/offline/local-notebook.js", "/offline/reviews.js", "/offline/bookmarks.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {
                         if (!pdfRuntimePath.matches(path)) return null
@@ -312,6 +313,7 @@ class ReadingActivity : Activity() {
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 closeFullscreen()
+                notebookSaver.detach()
                 stripScreen(false)
                 paperPort?.close()
                 paperPort = null
@@ -325,7 +327,10 @@ class ReadingActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 val current = Uri.parse(url ?: return)
                 if (url == view.url && current.scheme == origin.scheme && current.encodedAuthority == origin.encodedAuthority) {
-                    if (current.encodedPath == "/" || current.encodedPath == "/offline/") attachPaper(view, origin)
+                    if (current.encodedPath == "/" || current.encodedPath == "/offline/") {
+                        attachPaper(view, origin)
+                        notebookSaver.attach(view, origin)
+                    }
                     speech.attach(view, origin)
                     if(current.encodedPath=="/offline/")attachDownloadedAudio(view,origin)
                     if (bookSource != null && bookTransfer == null && url == "$origin/offline/?recoverBook=1") {
@@ -450,6 +455,7 @@ class ReadingActivity : Activity() {
             if(resultCode==RESULT_OK)data?.getStringExtra("book")?.let { speech.returned(it) }
             return
         }
+        if (notebookSaver.result(requestCode, resultCode, data)) return
         if (requestCode != pickBooks) return
         val uris = mutableListOf<Uri>()
         if (resultCode == RESULT_OK && data != null) {
@@ -578,6 +584,7 @@ class ReadingActivity : Activity() {
     }
 
     override fun onDestroy() {
+        notebookSaver.destroy()
         closeFullscreen()
         paperPort?.close()
         paperPort = null
