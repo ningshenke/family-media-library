@@ -91,6 +91,7 @@ function lockShelf() {
   ++shelfRequest;
   downloadShelf.reset();
   localNotebook.reset();
+  copyReviews.reset();
   $("localNotes").disabled=true;
   comicStrip.reset();
   seriesQueue.reset();
@@ -244,8 +245,8 @@ async function renderShelf() {
       el.prepend(img);
     }
     const conflicts =
-      (pos?.conflict ? 1 : 0) + ns.filter((n) => n.conflict).length + (book.shelfDraft?.conflict ? 1 : 0);
-    const pending = (pos?.dirty ? 1 : 0) + ns.filter((n) => n.dirty).length + (book.shelfDraft ? 1 : 0) + localBookmarks.pending(book).length;
+      (pos?.conflict ? 1 : 0) + ns.filter((n) => n.conflict).length + (book.shelfDraft?.conflict ? 1 : 0) + Number(!!book.reviewState?.conflict);
+    const pending = (pos?.dirty ? 1 : 0) + ns.filter((n) => n.dirty).length + (book.shelfDraft ? 1 : 0) + localBookmarks.pending(book).length + Number(!!book.reviewState?.dirty);
     el.dataset.sync=conflicts?"conflict":pending || book.pendingOpen?"pending":"";
     el.append(
       node(
@@ -272,6 +273,8 @@ async function renderShelf() {
         finally { await renderShelf(); }
       })));
     }
+    controls.push(button(book.reviewState?.conflict?"核对书评":book.reviewState?.body?"查看书评":"写书评",
+      ()=>copyReviews.open(book,renderShelf)));
     if (conflicts)
       controls.push(
         button("处理冲突（" + conflicts + "）", () => showConflicts(book)),
@@ -835,6 +838,12 @@ async function showConflicts(book) {
     try { await syncAll(); }
     finally { await showConflicts(book); }
   }
+  if (book.reviewState?.conflict) {
+    const row=card("书评");
+    row.append(node("p","这本书的书评在其他设备也有改动。"),
+      button("核对两份书评",()=>copyReviews.open(book,()=>showConflicts(book))));
+    box.append(row);
+  }
   if (book.shelfDraft?.conflict) {
     const draft=book.shelfDraft, remote=draft.conflict;
     const label = m => readingMarkLabels[m] || "按进度判断";
@@ -890,6 +899,7 @@ async function synchronize(report="always") {
   }
   if (!sameLogin() || owner!==account) return;
   if($("bookMarks").open)await bookmarkSheet.refresh();
+  await localNotebook.synchronized();
   await offlineMedia.sync();
   if (!sameLogin() || owner!==account) return;
   await renderShelf();
@@ -904,9 +914,9 @@ async function synchronize(report="always") {
   const points=Array.from(media.points.values());
   if(account!==owner || !sameLogin() || (report==="shelf" && viewName!=="shelf"))return;
   const count = positions.concat(notes,points).filter((n) => n.conflict).length +
-    books.filter(b=>b.shelfDraft?.conflict).length;
+    books.filter(b=>b.shelfDraft?.conflict).length+books.filter(b=>b.reviewState?.conflict).length;
   const pending = media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
-    books.some(b=>b.shelfDraft || b.pendingOpen || localBookmarks.pending(b).length);
+    books.some(b=>b.shelfDraft || b.reviewState?.dirty || b.pendingOpen || localBookmarks.pending(b).length);
   tell(count ? "有 " + count + " 项在另一端也发生了变化，请处理冲突。" :
     pending ? "本机仍有变更等待同步。" : "已与服务器同步。");
 }

@@ -4,6 +4,7 @@
 // The viewer reads the actual page lazily and verifies it before any write.
 function createLocalNotebook(){
   const batch=40;
+  let copies=new Map();
   let filter=emptyNoteFilter(),rows=[],limit=batch,version=0,anchor=null;
   const visible=()=>viewName==="localNotebook" && !!owner && sameLogin();
   const icon=downloadShelf.icon;
@@ -56,6 +57,13 @@ function createLocalNotebook(){
       if(book && note.dirty!=="delete")records.push(describe(book,note,false));
     }
     for(const book of books){
+      const review=book.reviewState;
+      if(review?.body || review?.dirty){
+        const status=review.conflict?"同步冲突":review.dirty?"待同步":"";
+        records.push({kind:"review",key:"review/"+book.id,title:book.title,book:book.id,gen:book.gen,
+          status,anchor:"matched",tags:[],quote:review.body || "已清空书评",note:"",
+          position:review.conflict?"核对书评":"编辑书评",raw:{page:-1,offset:0}});
+      }
       for(const mark of localBookmarks.rows(book)){
         if(mark.change!=="remove")records.push(describe(book,mark,true));
       }
@@ -63,8 +71,7 @@ function createLocalNotebook(){
     const recent=id=>byId.get(id).openedAt || byId.get(id).downloaded || 0;
     records.sort((a,b)=>Number(!!b.status)-Number(!!a.status) || recent(b.book)-recent(a.book) ||
       a.book.localeCompare(b.book) || a.raw.page-b.raw.page || a.raw.offset-b.raw.offset);
-    const available=new Set(records.map(item=>item.book));
-    const names=books.filter(b=>available.has(b.id)).map(b=>({id:b.id,title:b.title}));
+    const names=books.map(({id,title,owner,gen,reviewState})=>({id,title,owner,gen,reviewState}));
     return {records,names,hidden,groups:[...full.labels.values()].filter(g=>groups.has(g.id))};
   }
   function matches(item,term){
@@ -72,7 +79,25 @@ function createLocalNotebook(){
         filter.tag && !item.tags.includes(filter.tag))return false;
     return !term || [item.title,item.quote,item.note,...item.tags].some(text=>foldNoteText(text || "").includes(term));
   }
+  async function edit(id){
+    if(!visible() || !copies.has(id))throw Error("请选择本机已下载的书。");
+    await copyReviews.open(copies.get(id),()=>reload());
+  }
+  function reviewTools(){
+    const selected=copies.get(filter.book);
+    const choose=$("reviewBook");
+    $("reviewTools").hidden=filter.kind!=="review" || !copies.size || !!filter.book && !selected;
+    choose.hidden=!!selected;
+    choose.replaceChildren();
+    if(!selected && !$("reviewTools").hidden){
+      choose.replaceChildren(new Option("请选择书籍",""));
+      for(const book of copies.values())choose.add(new Option(book.title,book.id));
+    }
+    $("writeReview").textContent=selected?.reviewState?.body?"编辑书评":"写书评";
+    $("writeReview").disabled=!selected && !choose.value;
+  }
   function draw({more=false,restore=null}={}){
+    if(!more)reviewTools();
     const term=foldNoteText(filter.q),items=rows.filter(item=>matches(item,term));
     const list=$("personalNotes");
     if(!more)list.replaceChildren();
@@ -86,7 +111,11 @@ function createLocalNotebook(){
     }
     $("nextNotes").hidden=items.length<=limit;
     $("noteCount").textContent=items.length?(items.length>limit?"已显示 "+limit+" / ":"共 ")+items.length+" 条":"";
-    if(!items.length){
+    if(!items.length && filter.kind==="review" && !filter.q && copies.size){
+      const box=node("div","","emptyNotes");
+      box.append(icon("note"),node("strong","还没有书评"),node("p",filter.book?"写下读完这本书的感想。":"选一本下载到本机的书，断网也能写书评。"));
+      list.append(box);
+    }else if(!items.length){
       const box=node("div","","emptyNotes");
       const scoped=Object.values(filter).some(Boolean);
       box.append(icon("bookmark"),node("strong",scoped?"没有符合条件的记录":"本机还没有阅读笔记"));
@@ -104,7 +133,7 @@ function createLocalNotebook(){
   async function apply(next){
     const changed=filter.space!==next.space;
     filter=next;
-    if(next.kind==="bookmark")filter.tag="";
+    if(next.kind==="bookmark" || next.kind==="review")filter.tag="";
     limit=batch;
     tell();
     view.fields(false);
@@ -118,6 +147,7 @@ function createLocalNotebook(){
     const data=await snapshot(account);
     if(!visible() || owner!==account || version!==ticket)return;
     rows=data.records;
+    copies=new Map(data.names.map(b=>[b.id,b]));
     view.spaces(data.groups,data.hidden);
     const options=[new Option("全部书籍","")];
     for(const book of data.names){
@@ -134,6 +164,9 @@ function createLocalNotebook(){
   function reset(){
     version++;
     rows=[];
+    copies.clear();
+    $("reviewTools").hidden=true;
+    $("reviewBook").replaceChildren();
     anchor=null;
     limit=batch;
     filter=emptyNoteFilter();
@@ -157,6 +190,7 @@ function createLocalNotebook(){
   }
   async function visit(item,row){
     if(!visible() || !rows.includes(item))return;
+    if(item.kind==="review")return edit(item.book);
     const account=owner;
     anchor={key:item.key,top:row.getBoundingClientRect().top};
     try{
@@ -193,6 +227,8 @@ function createLocalNotebook(){
     return true;
   }
   for(const el of document.querySelectorAll("#localNotebook [data-symbol]"))el.prepend(icon(el.dataset.symbol));
+  $("reviewBook").onchange=()=>{$("writeReview").disabled=!$("reviewBook").value;};
+  $("writeReview").onclick=()=>run(()=>edit(filter.book || $("reviewBook").value));
   $("localNotes").onclick=()=>run(()=>open());
   $("notesBack").onclick=()=>run(async()=>{
     reset();
@@ -206,5 +242,15 @@ function createLocalNotebook(){
     if(e.key==="Escape" && visible() && !busy && !document.querySelector("dialog[open]") &&
        !e.target.matches("input,select") && !back())$("notesBack").click();
   });
-  return {reset,verify,back,resume,returning:()=>!!anchor};
+  async function synchronized(){
+    if(!visible() || $("copyReview").open || $("noteFilter").contains(document.activeElement))return;
+    if($("noteTerm").value.trim()!==filter.q || $("noteTag").value.trim()!==filter.tag)return;
+    const selected=$("reviewBook").value;
+    await reload();
+    if(selected && copies.has(selected) && !filter.book){
+      $("reviewBook").value=selected;
+      $("writeReview").disabled=false;
+    }
+  }
+  return {reset,verify,back,resume,synchronized,returning:()=>!!anchor};
 }

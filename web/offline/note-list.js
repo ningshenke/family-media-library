@@ -6,7 +6,7 @@ const emptyNoteFilter=()=>({q:"",tag:"",kind:"",book:"",space:""});
 const foldNoteText=s=>s.replace(/[A-Z]/g,c=>c.toLowerCase());
 function createNotebookView({element,icon,button,run,getScope,applyNoteScope,keyOf,locationOf,visit,decorate}){
   const noteSidebar=matchMedia("(min-width:1101px) and (min-height:540px)");
-  const noteLabels={bookmark:"书签",highlight:"高亮",note:"批注"};
+  const noteLabels={bookmark:"书签",highlight:"高亮",note:"批注",review:"书评"};
   function showNoteFields(open){
     $("noteFields").hidden=!open && !noteSidebar.matches;
     $("noteScope").setAttribute("aria-expanded",String(open));
@@ -40,8 +40,8 @@ function createNotebookView({element,icon,button,run,getScope,applyNoteScope,key
     $("noteBook").value=book;
     $("noteTag").value=tag;
     $("noteTerm").value=q;
-    $("noteTag").parentElement.hidden=kind==="bookmark";
-    $("noteTerm").placeholder=kind==="bookmark"?"搜书名或摘录":"搜书名、摘录、批注";
+    $("noteTag").parentElement.hidden=kind==="bookmark" || kind==="review";
+    $("noteTerm").placeholder=kind==="bookmark"?"搜书名或摘录":kind==="review"?"搜书名或书评":"搜书名、摘录、批注";
     for(const btn of $("noteKind").children)btn.setAttribute("aria-pressed",String(btn.dataset.kind===kind));
     const criteria=$("noteCriteria");
     criteria.replaceChildren();
@@ -86,7 +86,12 @@ function createNotebookView({element,icon,button,run,getScope,applyNoteScope,key
     const open=button("",()=>visit(item,row),"resultButton");
     const quote=element("span","","entryQuote");
     quote.dataset.color=item.color || "";
-    markQuery(quote,item.quote || "空白页");
+    if(item.kind==="review"){
+      const term=foldNoteText(getScope().q);
+      const at=Math.max(0,foldNoteText(item.quote).indexOf(term)-48);
+      const end=at+260;
+      markQuery(quote,(at?"…":"")+item.quote.slice(at,end)+(end<item.quote.length?"…":""));
+    }else markQuery(quote,item.quote || "空白页");
     open.append(quote);
     if(item.note){
       const thought=element("span","","entryThought");

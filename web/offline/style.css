@@ -449,3 +449,36 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
     .localIssueArt { height:min(120px,calc((100cqh - 159px)/4)); }
   }
 }
+
+/* Downloaded book reviews share the notebook's type and palette. */
+#localNotebook #noteKind button { padding-inline:4px; white-space:nowrap; }
+#reviewTools { display:flex; gap:10px; align-items:center; margin:15px 0 5px; }
+#localNotebook #reviewTools select { flex:1; min-width:0; width:0; height:44px; text-overflow:ellipsis; }
+#localNotebook #writeReview { flex:none; padding-inline:14px; min-height:44px; }
+#copyReview {
+  width:min(94vw,38rem); max-height:92dvh; padding:clamp(14px,4vw,24px);
+  color:var(--ink,inherit); background:var(--surface,Canvas); border:1px solid var(--line,#a4b7aa);
+  border-radius:16px; overflow-wrap:anywhere; overscroll-behavior:contain;
+}
+#copyReview::backdrop { background:rgb(8 26 24 / .48); }
+#copyReviewForm { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+#copyReview h2,#copyReview p { margin:0; }
+#copyReview h2 { line-height:1.45; font-size:20px; }
+#copyReviewHelp,#copyReviewCount { font-size:14px; color:var(--hint,inherit); }
+#copyOtherText {
+  margin-top:6px; max-height:19dvh; overflow:auto; white-space:pre-wrap;
+  background:var(--row,transparent); border-inline-start:3px solid var(--action,#196151); padding:8px 12px;
+  user-select:text;
+}
+#copyReview label,#copyOther strong { font-weight:650; }
+#copyReviewBody {
+  width:100%; max-height:40dvh; min-height:6rem; resize:vertical; padding:12px;
+  font:400 17px/1.65 system-ui,sans-serif; border:1px solid var(--line,#a4b7aa); border-radius:10px;
+}
+#copyReviewFeedback,.reviewButtons { display:flex; align-items:center; gap:8px; }
+#copyReviewCount { flex:none; margin-left:auto; }
+#copyReviewError { color:var(--danger,#b34427); }
+.reviewButtons { flex-wrap:wrap; justify-content:end; }
+.reviewButtons button { min-height:44px; font-size:15px; }
+#copyReviewCancel { margin-right:auto; }
+#copyReviewSave { background:var(--action,#196151); color:white; border:0; }

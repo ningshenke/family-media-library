@@ -62,6 +62,7 @@
     <script src="/offline/book-picker.js" defer></script>
     <link rel="stylesheet" href="/offline/notebook.css" />
     <script src="/offline/note-list.js" defer></script>
+    <script src="/offline/reviews.js" defer></script>
     <script src="/offline/local-notebook.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
@@ -250,6 +251,11 @@
               <button data-kind="bookmark" aria-pressed="false">书签</button>
               <button data-kind="highlight" aria-pressed="false">高亮</button>
               <button data-kind="note" aria-pressed="false">批注</button>
+              <button data-kind="review" aria-pressed="false">书评</button>
+            </div>
+            <div id="reviewTools" hidden>
+              <select id="reviewBook" aria-label="选择已下载的书写书评"></select>
+              <button id="writeReview">写书评</button>
             </div>
             <div id="personalNotes"></div>
             <p id="noteCount" role="status"></p>
@@ -257,6 +263,24 @@
           </div>
         </div>
       </section>
+      <dialog id="copyReview" aria-labelledby="copyReviewTitle">
+        <form id="copyReviewForm">
+          <h2 id="copyReviewTitle"></h2>
+          <p id="copyReviewHelp"></p>
+          <section id="copyOther" hidden>
+            <strong>服务器上的书评</strong>
+            <div id="copyOtherText" tabindex="0"></div>
+          </section>
+          <label for="copyReviewBody">本机书评</label>
+          <textarea id="copyReviewBody" rows="7" placeholder="记下读完这本书的感想" aria-describedby="copyReviewHelp"></textarea>
+          <div id="copyReviewFeedback"><span id="copyReviewError" role="alert"></span><span id="copyReviewCount"></span></div>
+          <div class="reviewButtons">
+            <button type="button" id="copyReviewCancel">取消</button>
+            <button type="button" id="copyAdopt" hidden>采用服务器版本</button>
+            <button class="primary" id="copyReviewSave">保存到本机</button>
+          </div>
+        </form>
+      </dialog>
       <section id="choose" hidden>
         <div class="pickHeading">
           <button id="chooseBack"><span aria-hidden="true">‹</span> 我的下载</button>

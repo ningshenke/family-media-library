@@ -84,7 +84,7 @@ async page=>{
     await filter("夜渡");check(!await rows.count(),"offline hidden note leaked");
     await filter("");
     await select("隐藏区");
-    check(await rows.count()===2 && (await all.innerText()).includes("夜渡批注"),"hidden record lost during sync");
+    check(await rows.count()===3 && (await all.innerText()).includes("夜渡批注") && (await all.innerText()).includes("夜渡书评"),"hidden record lost during sync");
     await select("文件夹 · 山水");
     check(await rows.count()===40 && !(await all.innerText()).includes("夜渡"),"offline grouping");
     await press("notesBack");
@@ -92,7 +92,7 @@ async page=>{
     await press("localNotes");
     check(await selected()==="文件夹 · 旅途","initial shelf scope");
     await select("标签 · 山水");
-    check(await rows.count()===2 && (await all.innerText()).includes("冬雪批注"),"offline tag");
+    check(await rows.count()===3 && (await all.innerText()).includes("冬雪批注") && (await all.innerText()).includes("冬雪书评"),"offline tag");
     for(const [width,height] of [[320,568],[844,390],[1280,820]]){
       await page.setViewportSize({width,height});
       check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"overflow "+width);

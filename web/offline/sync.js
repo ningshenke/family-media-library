@@ -112,7 +112,7 @@ async function identify(offlineAllowed = false) {
 
 const route = (id) => "/books/" + encodeURIComponent(id);
 async function noteExport(id,signal){
-  const query=new URLSearchParams({book:id});
+  const query=new URLSearchParams({book:id,syncReview:1});
   try{
     return await call("/me/notebook/export?"+query,"GET",undefined,signal);
   }catch(error){
@@ -322,7 +322,8 @@ async function syncBook(book) {
   );
   let snapshot = await one("books", book.owner, book.id);
   if(snapshot?.gen!==book.gen)return;
-  let { items, bookmarks } = await noteExport(book.id);
+  let { items, bookmarks, reviewState } = await noteExport(book.id);
+  await copyReviews.sync(snapshot,reviewState);
   for (const draft of drafts) {
     try {
       await pushNote(draft, items);
@@ -347,6 +348,7 @@ async function syncBook(book) {
       await mergeNotes(s.notes, book.owner, book.id, items);
       latest.notesEpoch=uid();
     }
+    latest.reviewState=copyReviews.refresh(latest.reviewState,reviewState);
     latest.bookmarkState=localBookmarks.refreshed(latest,bookmarks,snapshot.bookmarkState?.stamp);
     await read(s.books.put(latest));
   });

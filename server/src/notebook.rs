@@ -131,6 +131,8 @@ pub struct Filter {
     space: Option<String>,
     revision: Option<String>,
     before: Option<String>,
+    #[serde(rename = "syncReview")]
+    sync_review: Option<u8>,
 }
 impl Filter {
     fn scope(&self, db: &Connection, uid: i64, exporting: bool) -> Result<i64> {
@@ -276,7 +278,16 @@ pub async fn export(
             }
         }
         let (marks,notes):(Vec<_>,Vec<_>)=rows.into_iter().partition(|r|r["kind"]=="bookmark");
-        Ok(Json(json!({"format":"reader-rs.annotations","version":1,"offsetUnit":"unicode-scalar","endExclusive":true,
-            "items":notes,"bookmarks":marks,"books":books.into_values().collect::<Vec<_>>()})))
+        let mut output=json!({"format":"reader-rs.annotations","version":1,"offsetUnit":"unicode-scalar","endExclusive":true,
+            "items":notes,"bookmarks":marks,"books":books.into_values().collect::<Vec<_>>()});
+        // A cleared review still has a revision. Only the single-book sync
+        // request needs this state. Leave ordinary archive files unchanged.
+        if f.sync_review==Some(1) {
+            if scope != -2 || !review_only {
+                return Err(Error::bad("请指定要同步的单本书"));
+            }
+            output["reviewState"]=review(&tx,uid,&f.book)?;
+        }
+        Ok(Json(output))
     }).await
 }
