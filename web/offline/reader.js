@@ -55,7 +55,7 @@ async function run(fn) {
   try {
     await fn();
   } catch (e) {
-    tell(e.message || String(e), true);
+    tell(e.name==="QuotaExceededError" ? "本机空间不足，请在离线书房打开空间管理，腾出空间后重试。" : e.message || String(e), true);
   } finally {
     busy = false;
     $("books").inert = false;
@@ -169,12 +169,8 @@ async function renderShelf() {
   const request = ++shelfRequest;
   const account=owner;
   const prior=await localGroups.snapshot(account);
-  const [books, jobs, positions, notes, estimate, batch, media, jackets] = await Promise.all([
-    ...["books", "jobs", "positions", "notes"].map((n) => list(n, owner)),
-    navigator.storage?.estimate?.().catch(() => null),
-    seriesQueue.current(owner),
-    downloadShelf.mediaSnapshot(account),offlineJackets.snapshot(account),
-  ]);
+  const data=await downloadShelf.load(account);
+  const {books,jobs,media,batch,positions,notes,info,queued}=data;
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   await localGroups.prepare(account,prior,books,media,jobs);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
@@ -182,15 +178,7 @@ async function renderShelf() {
   $("downloads").replaceChildren();
   $("books").replaceChildren();
   seriesQueue.render(batch);
-  const noteMap=new Map();
-  for(const n of notes){
-    if(!noteMap.has(n.id))noteMap.set(n.id,[]);
-    noteMap.get(n.id).push(n);
-  }
-  const at=new Map(positions.map(p=>[p.id,p]));
-  const work=new Map(jobs.map(j=>[j.id,j]));
   const cards=new Map();
-  const queued=new Set(batch?.items.slice(batch.index).map(item=>item.id));
   for (const job of jobs) {
     if (queued.has(job.id) || !localGroups.visible(job)) continue;
     const hidden=localGroups.hidden(job);
@@ -235,10 +223,8 @@ async function renderShelf() {
   }
   const seriesContainers = offlineSeries.shelf(books.filter(localGroups.visible),positions,notes);
   for (const book of books) {
-    const el = card(book.title),
-      pos = at.get(book.id),
-      ns = noteMap.get(book.id) || [];
-    const protection=bookProtection(book,pos,ns,work.get(book.id));
+    const el=card(book.title);
+    const {pos,ns,protection}=info.get(book.id);
     if (book.cover?.blob) {
       const url=URL.createObjectURL(book.cover.blob);
       shelfCoverUrls.add(url);
@@ -312,9 +298,9 @@ async function renderShelf() {
     actions(el, ...controls);
     const container=seriesContainers.get(book.id);
     if(localGroups.visible(book))(container ?? $("books")).append(el);
-    cards.set(book.id,{el:container?.parentElement || el,part:el,pos,protection,sync:el.dataset.sync});
+    cards.set(book.id,{el:container?.parentElement || el,part:el,pos,sync:el.dataset.sync});
   }
-  downloadShelf.render({books,jobs,cards,media,estimate,batch,account,jackets,positions,notes});
+  downloadShelf.render(data,cards);
 }
 
 class HiddenDownload extends Error {
@@ -338,7 +324,8 @@ function launchDownload(job) {
       }).catch(()=>{});
       if(owner!==job.owner || !sameLogin())return;
       tell(
-        ctrl.signal.aborted ? "下载已暂停。" : e instanceof HiddenDownload ? e.message : "下载未完成：" + e.message,
+        ctrl.signal.aborted ? "下载已暂停。" : e instanceof HiddenDownload ? e.message :
+          e.name==="QuotaExceededError" ? "本机空间不足，请打开空间管理，腾出空间后继续下载。" : "下载未完成：" + e.message,
         !ctrl.signal.aborted && !(e instanceof HiddenDownload),
       );
     })

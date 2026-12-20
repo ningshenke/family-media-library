@@ -55,16 +55,20 @@ const mediaStore=(()=>{
   function initial(owner,m){
     return {owner,key:work(m),kind:m.kind,work:m.work,library:m.library,title:m.title,...m.progress,dirty:false};
   }
+  // IndexedDB enumerates by content key. Persist the batch order before
+  // starting a transfer, while there is still room to save the queue.
+  const resumeOrder=(a,b)=>(a.queuedAt||0)-(b.queuedAt||0) || (a.queueIndex||0)-(b.queueIndex||0);
   async function schedule(owner,selection,compatible){
+    const queuedAt=Date.now();
     return tx(["items","points"],true,async(items,points)=>{
       const jobs=[];
-      for(const m of selection){
+      for(const [queueIndex,m] of selection.entries()){
         const k=key(m);
         let row=await read(items.get([owner,k]));
         if(m.generation && row?.generation!==m.generation)throw Error("这份下载已变化，请刷新后重试。");
         if(!row){
           if(!m.progress)throw Error("下载任务已被移除，请重新选择。");
-          row={owner,key:k,id:m.id,kind:m.kind,work:m.work,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal,series:m.series,
+          row={owner,queuedAt,queueIndex,key:k,id:m.id,kind:m.kind,work:m.work,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal,series:m.series,
             library:m.library,collectionId:m.collectionId,subtitle:m.subtitle || null,pictureLabel:m.pictureLabel,compatible:!m.library && m.kind==="video" && compatible,bytes:0,size:null,generation:uid()};
           await read(items.add(row));
         }else if(m.library && m.progress && (row.subtitle || null)!==(m.subtitle || null)){
@@ -72,6 +76,7 @@ const mediaStore=(()=>{
         }else if(m.progress && row.work===m.work){
           Object.assign(row,{collectionId:m.collectionId,kind:m.kind,unavailable:false,title:m.title,collection:m.collection,detail:m.detail,ordinal:m.ordinal});
           if("series" in m)row.series=m.series;
+          if(!m.generation && row.bytes!==row.size)Object.assign(row,{queuedAt,queueIndex});
           await read(items.put(row));
         }
         if(m.progress){
@@ -279,5 +284,5 @@ const mediaStore=(()=>{
     if(!part || start<0 || start>=part.blob.size)throw Error("设备上的影音分片不完整");
     return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
   }
-  return {guide,artwork,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState,albumId,byTrack,finished};
+  return {guide,artwork,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,resumeOrder,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState,albumId,byTrack,finished};
 })();

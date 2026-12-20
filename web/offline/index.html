@@ -178,7 +178,10 @@
         <div id="mediaNow"></div>
         <p id="mediaStatus" role="status"></p>
         <div id="mediaConflicts"></div>
-        <div id="mediaUsage"><span id="mediaSpace"></span><button id="mediaSync">同步影音进度</button></div>
+        <div id="mediaUsage">
+          <span id="mediaSpace"></span>
+          <div><button id="mediaManageSpace" aria-haspopup="dialog" aria-controls="spaceDialog">空间管理</button><button id="mediaSync">同步影音进度</button></div>
+        </div>
         <button id="mediaPause" hidden>暂停下载</button>
         <button id="mediaResumeAll" hidden>继续全部未完成下载</button>
         <section id="mediaPicker" hidden>

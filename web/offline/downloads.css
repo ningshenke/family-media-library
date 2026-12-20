@@ -695,8 +695,10 @@ body:has(#media:not([hidden])) #message { margin:0; font-size:14px; color:var(--
   background:var(--action); color:var(--base);
 }
 #media #mediaHeader #mediaAdd { min-width:84px; }
-#mediaUsage { justify-content:space-between; margin:2px 0 8px; }
-#mediaUsage #mediaSpace,#media #mediaUsage #mediaSync { font-size:13px; }
+#mediaUsage { justify-content:space-between; flex-wrap:wrap; gap:0 12px; margin:2px 0 8px; }
+#mediaUsage > div { display:flex; align-items:center; gap:16px; margin-inline-start:auto; }
+#mediaUsage #mediaSpace,#media #mediaUsage button { font-size:13px; padding-inline:0; }
+#mediaUsage #mediaSpace { overflow-wrap:anywhere; }
 #mediaUsage button { flex:none; }
 #mediaStatus { font-size:14px; margin:10px 0; }
 #mediaStatus:not(:empty) { background:var(--wash); border-radius:9px; padding:10px 12px; }

@@ -137,7 +137,7 @@ const downloadShelf=(()=>{
     path.setAttribute("d",paths[key]);svg.append(path);
     return svg;
   }
-  let records=[], summaries=[], category="all", flag="", totals=null, snapshot=[], cleaning=false;
+  let summaries=[], category="all", flag="", totals=null, snapshot=[], cleaning=false;
   const activeJobs=new Map();
   const localCovers=new WeakMap();
   const visibleArt=new IntersectionObserver(entries=>{
@@ -189,7 +189,7 @@ const downloadShelf=(()=>{
     visibleArt.disconnect();
     mediaSets.close();
     $("shelf").classList.remove("oneComic");
-    records=[];summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";flag="";
+    summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";flag="";
     $("localFlags").hidden=true;
     for(const child of $("localFlags").children)child.textContent="";
     $("localQuery").value="";$("localOrder").value="recent";
@@ -396,7 +396,7 @@ const downloadShelf=(()=>{
     const queue=media.items.filter(m=>!ready(m) && localGroups.visible(m));
     const host=$("mediaJobs");
     activeJobs.clear();host.replaceChildren();
-    const waiting=queue.filter(m=>!m.unavailable && !localGroups.hidden(m));
+    const waiting=queue.filter(m=>!m.unavailable && !localGroups.hidden(m)).sort(mediaStore.resumeOrder);
     if(offlineMedia.busy()){
       const pause=node("button","暂停影音队列");
       pause.onclick=offlineMedia.pause;
@@ -466,15 +466,66 @@ const downloadShelf=(()=>{
     flag="";category="all";$("localQuery").value="";
     run(renderShelf);
   }
-  function render({books,jobs:bookJobs,cards,media,estimate,batch,account,jackets,positions,notes}){
-    const groups=new Map(), copies=[];
-    const pendingBooks=new Set(bookJobs.map(job=>job.id));
-    const queued=new Set(batch?.items.slice(batch.index).map(item=>item.id));
+  // The shelf and the space dialog use the same protection checks. Read
+  // local records directly so managing space never navigates away from a
+  // picker, stops playback or depends on the currently selected group.
+  async function load(account){
+    const [books, jobs, positions, notes, estimate, batch, media, jackets] = await Promise.all([
+      ...["books", "jobs", "positions", "notes"].map((n) => list(n, account)),
+      navigator.storage?.estimate?.().catch(() => null),
+      seriesQueue.current(account),
+      mediaSnapshot(account),offlineJackets.snapshot(account),
+    ]);
+    const noteMap=new Map();
+    for(const n of notes){
+      if(!noteMap.has(n.id))noteMap.set(n.id,[]);
+      noteMap.get(n.id).push(n);
+    }
+    const at=new Map(positions.map(p=>[p.id,p]));
+    const work=new Map(jobs.map(j=>[j.id,j]));
+    const info=new Map();
     for(const b of books){
-      const {el,pos,protection,sync}=cards.get(b.id);
+      const pos=at.get(b.id),ns=noteMap.get(b.id) || [];
+      info.set(b.id,{pos,ns,protection:bookProtection(b,pos,ns,work.get(b.id))});
+    }
+    const queued=new Set(batch?.items.slice(batch.index).map(item=>item.id));
+    return {account,books,jobs,media,estimate,batch,jackets,positions,notes,info,queued};
+  }
+  function measure({account,books,jobs:bookJobs,media,estimate,jackets,info,queued},inventory){
+    const copies=[];
+    for(const b of books){
+      const {protection}=info.get(b.id);
       const title=b.series?.title || b.title,kind=bookKind(b);
       copies.push({book:b,jacket:b.series && jackets.get(b.series.key),title:b.series?title+" · "+b.series.label:title,kind,bytes:bytes(b),
         reason:protection || (queued.has(b.id)?"有下载任务":"")});
+    }
+    for(const row of inventory.copies)copies.push(row);
+    const artKeys=new Set(books.filter(b=>b.series).map(b=>b.series.key));
+    const artBytes=[...artKeys].reduce((n,k)=>n+(jackets.get(k)?.blob?.size || 0),0);
+    const partial=bookJobs.map(job=>({
+      job,partial:true,kind:bookKind(job),title:job.title,bytes:job.bytes||0,
+      reason:transfers.has(job.id)?"正在下载":queued.has(job.id)?"请先结束漫画队列":"",
+      detail:job.series?.title || (job.previous?"更改下载范围":"")
+    }));
+    for(const item of media.items.filter(m=>!ready(m))){
+      const point=media.points.get(mediaStore.work(item));
+      partial.push({item,partial:true,kind:item.kind,bytes:item.bytes||0,title:item.title,
+        reason:offlineMedia.busy()?"请先暂停影音队列":point?.conflict?"有冲突":point?.dirty?"待同步":""});
+    }
+    const records=[...copies,...partial];
+    const used=sum(records)+artBytes;
+    const available=estimate?.quota?" · 站点可用约 "+size(Math.max(0,estimate.quota-estimate.usage)):"";
+    const totals={account,used,partial:sum(partial),available,byKind:new Map(artBytes ? [["comic",artBytes]] : []),error:media.error};
+    for(const r of records)totals.byKind.set(r.kind,(totals.byKind.get(r.kind)||0)+r.bytes);
+    return {records,totals,partial,used};
+  }
+  function render(data,cards){
+    const {books,jobs:bookJobs,media,jackets,queued,positions,notes}=data;
+    const groups=new Map();
+    const pendingBooks=new Set(bookJobs.map(job=>job.id));
+    for(const b of books){
+      const {el,pos,sync}=cards.get(b.id);
+      const title=b.series?.title || b.title,kind=bookKind(b);
       if(!localGroups.visible(b))continue;
       const row=groups.get(el) || {el,title,kind,used:0,bytes:0,downloaded:0,words:fold(title)};
       row.used=Math.max(row.used,latest(b,pos));
@@ -488,8 +539,6 @@ const downloadShelf=(()=>{
       groups.set(el,row);
     }
     summaries=[...groups.values()];
-    const artKeys=new Set(books.filter(b=>b.series).map(b=>b.series.key));
-    const artBytes=[...artKeys].reduce((n,k)=>n+(jackets.get(k)?.blob?.size || 0),0);
     for(const row of summaries){
       if(row.issues){
         const jacket=jackets.get(row.issues[0].series.key);
@@ -502,7 +551,6 @@ const downloadShelf=(()=>{
     const inventory=mediaSets.collect(media);
     const local=localGroups.enabled()?mediaSets.collect({...media,items:media.items.filter(localGroups.visible)}):inventory;
     visibleArt.disconnect();
-    for(const row of inventory.copies)copies.push(row);
     for(const set of local.sets){
       if(set.rows.length>1)set.el=mediaSets.cardFor(set,art,icon);
       else {
@@ -530,21 +578,7 @@ const downloadShelf=(()=>{
       summaries.push(set);
     }
     mediaSets.refresh(local.sets);
-    const partial=bookJobs.map(job=>({
-      job,partial:true,kind:bookKind(job),title:job.title,bytes:job.bytes||0,
-      reason:transfers.has(job.id)?"正在下载":queued.has(job.id)?"请先结束漫画队列":"",
-      detail:job.series?.title || (job.previous?"更改下载范围":"")
-    }));
-    for(const item of media.items.filter(m=>!ready(m))){
-      const point=media.points.get(mediaStore.work(item));
-      partial.push({item,partial:true,kind:item.kind,bytes:item.bytes||0,title:item.title,
-        reason:offlineMedia.busy()?"请先暂停影音队列":point?.conflict?"有冲突":point?.dirty?"待同步":""});
-    }
-    records=[...copies,...partial];
-    const used=sum(records)+artBytes;
-    const available=estimate?.quota?" · 站点可用约 "+size(Math.max(0,estimate.quota-estimate.usage)):"";
-    totals={account,used,partial:sum(partial),available,byKind:new Map(artBytes ? [["comic",artBytes]] : []),error:media.error};
-    for(const r of [...copies,...partial])totals.byKind.set(r.kind,(totals.byKind.get(r.kind)||0)+r.bytes);
+    const {used,totals,partial}=measure(data,inventory);
     $("disk").textContent=summaries.length+(localGroups.enabled()?" 项可见 · 本机共 ":" 项已下载 · ")+size(used)+
       (media.error?" · 影音存储读取失败":partial.length?" · 含未完成 "+size(totals.partial):"");
     $("manageSpace").disabled=false;
@@ -629,10 +663,15 @@ const downloadShelf=(()=>{
     selection();
   }
   async function showSpace(){
-    const account=owner;
-    if(!totals || totals.account!==account || !sameLogin())return;
+    const account=owner,origin=viewName;
+    const valid=()=>account && account===owner && sameLogin() && viewName===origin;
+    if(!valid() || !["media","shelf"].includes(origin))return;
+    const data=await load(account);
+    if(!valid())return;
+    const {records,totals:summary}=measure(data,mediaSets.collect(data.media));
     const listening=await offlineMedia.protectedAudio(account,records.map(r=>r.item));
-    if(account!==owner || !sameLogin() || viewName!=="shelf")return;
+    if(!valid())return;
+    totals=summary;
     const dialog=$("spaceDialog"),box=$("spaceSummary");
     state="all";$("spaceQuery").value="";
     box.replaceChildren(node("strong",size(totals.used)+" 下载内容"),
@@ -694,7 +733,8 @@ const downloadShelf=(()=>{
       const freed=releaseSize(removed);
       dialog.close();
       if(account===owner && sameLogin()){
-        await renderShelf();
+        if(viewName==="media")await offlineMedia.render();else await renderShelf();
+        if(account!==owner || !sameLogin())return;
         const skipped=rows.length-removed.length;
         tell("已移除 "+removed.length+" 项本机下载，合计 "+size(freed)+"。"+
           (skipped?"另有 "+skipped+" 项状态变化或正在使用，已保留。":""));
@@ -720,7 +760,7 @@ const downloadShelf=(()=>{
       $("taskRows").hidden=!$("taskRows").hidden;
       $("taskSwitch").setAttribute("aria-expanded",String(!$("taskRows").hidden));
     };
-    $("manageSpace").onclick=()=>run(async()=>{await renderShelf();await showSpace();});
+    $("mediaManageSpace").onclick=$("manageSpace").onclick=()=>run(showSpace);
     $("closeSpace").onclick=()=>$("spaceDialog").close();
     $("spaceDialog").onclose=()=>{
       if(!$("spaceDialog").open){snapshot=[];$("spaceQuery").value="";$("spaceList").replaceChildren();}
@@ -739,5 +779,5 @@ const downloadShelf=(()=>{
     };
     $("spaceRemove").onclick=()=>run(removeSelected);
   }
-  return {init,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
+  return {init,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
 })();

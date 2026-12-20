@@ -8,6 +8,11 @@ const offlineMedia=(()=>{
   async function protectedAudio(account,items){
     const tracks=items.filter(m=>m?.owner===account && m.kind!=="video");
     const protectedKeys=new Map();
+    const current=playing?.m;
+    if(current?.owner===account)for(const m of items){
+      if(m?.owner===account && (m.key===current.key || mediaStore.sameAlbum(current,m)))
+        protectedKeys.set(m.key,"正在播放，请先关闭播放器");
+    }
     if(!supportsUsage || !tracks.length || !live(account))return protectedKeys;
     const request=++nextProbe;
     const anchors=await new Promise(resolve=>{
@@ -384,6 +389,13 @@ const offlineMedia=(()=>{
     }
     if(!row.subtitle && !(row.kind==="video" && pictureLabel)){
       try{await refreshGuide(row,signal,url);}catch(e){
+        if(e.name==="QuotaExceededError"){
+          // The media itself is already playable. Stop before the next file
+          // without turning a failed companion write into a failed movie.
+          task.guides.push(row.title);
+          task.guideFull=true;
+          throw e;
+        }
         if((row.library||row.kind==="video") && e.name!=="AbortError")task.guides.push(row.title);
       }
     }
@@ -426,9 +438,12 @@ const offlineMedia=(()=>{
       // lyrics. Some platforms also lack a decoder for the audio guide.
       const artwork=call(base+"/art","GET",undefined,signal).then(payload=>{
         if(live(row.owner))return mediaStore.artwork(row,payload);
-      }).catch(()=>{});
+      }).catch(e=>e);
       try{result=await call(base+"/guide","GET",undefined,signal);}
-      finally{await artwork;}
+      finally{
+        const issue=await artwork;
+        if(issue?.name==="QuotaExceededError")throw issue;
+      }
     }
     if(live(row.owner))await mediaStore.guide(row,result);
   }
@@ -441,7 +456,7 @@ const offlineMedia=(()=>{
     if(transfer || !live(who))return;
     const task={who:owner,controller:new AbortController(),guides:[]};transfer=task;pending=[];
     $("mediaPause").hidden=false;status("准备下载…");updateSelection();
-    let failed=0,held=0,reason="";
+    let failed=0,held=0,reason="",space="",scheduled=false;
     try{
       if(items.some(m=>!m.library)){
         const identity=await identify();
@@ -450,6 +465,7 @@ const offlineMedia=(()=>{
         if(task.organizer)localGroups.recheck();
       }
       pending=await mediaStore.schedule(task.who,items,compatible);
+      scheduled=true;
       if(!live(who))return;
       if(submitted){
         for(const m of items)if(chosen.get(mediaStore.key(m))===m)chosen.delete(mediaStore.key(m));
@@ -470,27 +486,43 @@ const offlineMedia=(()=>{
           downloadShelf.mediaProgress(m);
           await download(m,task);
         }catch(e){
+          if(task.guideFull)throw e;
           if(e===heldByOwner){
             held++;
             status(held+" 项已隐藏，已暂缓下载。");
           }else if(!task.controller.signal.aborted){
-            failed++;reason=downloadShelf.failure(e);
-            await mediaStore.transferState(m,downloadShelf.failure(e));
+            const detail=downloadShelf.failure(e);
+            // The failure marker is best effort: the same storage shortage
+            // can prevent it from being committed. Count this item once.
+            try{await mediaStore.transferState(m,detail);}
+            catch(marker){
+              if(marker.name==="QuotaExceededError")throw marker;
+              if(e.name!=="QuotaExceededError")throw e;
+            }
+            if(e.name==="QuotaExceededError")throw e;
+            reason=detail;failed++;
           }
         }finally{task.current=null;}
         if(live(task.who))await render();
       }
-    }catch(e){failed++;reason=e.message;}finally{
+    }catch(e){
+      if(e.name==="QuotaExceededError"){
+        space=scheduled?"本机空间不足。"+(task.guideFull?"当前文件已可播放。":"影音下载已暂停，已保存的分片可继续使用。")+
+          (pending.length?"后续 "+pending.length+" 项暂缓下载。":"")+"请打开空间管理，腾出空间后重试。":
+          "本机空间不足，无法保存本次队列。请先腾出空间，再重试。";
+      }else {failed++;reason=downloadShelf.failure(e);}
+    }finally{
       if(transfer===task){transfer=null;pending=[];$("mediaPause").hidden=true;updateSelection();
         if(live(task.who)){
           const notes=[];
           if(task.controller.signal.aborted)notes.push("已暂停。本机已保存收到的完整分片。");
           if(held)notes.push(held+" 项已隐藏，已暂缓下载。请在「我的文件」恢复显示，同步后继续。");
+          if(space)notes.push(space);
           if(failed)notes.push(failed+" 项未完成："+reason);
           if(task.guides.length)notes.push("影音已下载，以下播放资料需要重试："+task.guides.join("、"));
           const message=notes.join(" ") || "所选影音已下载，可断网播放。";
           status(message);
-          if(viewName==="shelf")tell(message,!!failed);
+          if(viewName==="shelf")tell(message,!!failed || !!space);
           await render();
         }
       }
@@ -775,7 +807,7 @@ const offlineMedia=(()=>{
     const resumeListening=$("mediaResumeListening");resumeListening.hidden=!recent;
     if(recent){resumeListening.textContent="继续上次后台收听 · "+recent.title;resumeListening.onclick=()=>background(recent).catch(e=>status(e.message));}
     showCollection(rows,points,who,recent);
-    const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>!m.unavailable && !localGroups.hidden(m) && m.size!==m.bytes);
+    const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>!m.unavailable && !localGroups.hidden(m) && m.size!==m.bytes).sort(mediaStore.resumeOrder);
     resume.hidden=!unfinished.length;resume.disabled=Boolean(transfer);resume.onclick=()=>queue(unfinished,false).catch(e=>status(e.message));
     const dirty=points.filter(p=>p.dirty && (!localGroups.enabled() || rows.some(m=>m.id===p.chapter && m.kind===p.kind)));
     $("mediaSpace").textContent=(localGroups.scope()?$("copyScope").selectedOptions[0].textContent+" · ":"")+rows.length+" 项下载 · "+mb(bytes)+(dirty.length?" · "+dirty.length+" 项进度待同步":"");
