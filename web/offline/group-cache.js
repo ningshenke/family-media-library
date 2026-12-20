@@ -21,7 +21,7 @@ const copyGroups=(()=>{
       if(r?.hidden)return false;
       return !choice || !!r?.groups.includes(Number(choice));
     };
-    return {visible,choice,labels,entry};
+    return {visible,choice,labels,entry,revision:data?.revision,stamp:data?.stamp};
   }
   async function save(account,send,refs,prior){
     const groups=new Map(),items=[];
@@ -51,9 +51,9 @@ const copyGroups=(()=>{
   async function refresh(account,send,books,media,force=false){
     const prior=await read(account);
     const refs=[...books.map(b=>({kind:"books",id:b.id})),...media.filter(m=>
-      !m.library && m.size>0 && m.size===m.bytes && mediaKind[m.kind]).map(ref)];
+      !m.library && mediaKind[m.kind]).map(ref)];
     if(!refs.length && !prior?.items.length)return prior;
-    if(!force && prior?.items.length===refs.length && refs.every((r,n)=>id(r)===id(prior.items[n])))return prior;
+    if(!force && !prior?.partial && prior?.items.length===refs.length && refs.every((r,n)=>id(r)===id(prior.items[n])))return prior;
     return save(account,send,refs,prior);
   }
   async function afterEdit(account,revision,send){
@@ -62,5 +62,31 @@ const copyGroups=(()=>{
     const result=await save(account,send,prior.items.map(({kind,id})=>({kind,id})),prior);
     if(result?.revision!==revision)throw Error("请在离线书房同步分组。");
   }
-  return {read,refresh,afterEdit,view};
+  // A queue can outlive the picker, and a large video can take hours. Check
+  // one immutable ID without treating this reply as a full inventory refresh.
+  async function checkMedia(account,send,item,signal,stamp){
+    const file=ref(item);
+    if(!file.kind || file.kind==="books")throw Error("无法确认影音类型。");
+    const state=await send("/me/organizer/copies","POST",{owner:account,items:[file]},signal);
+    const row=state?.items?.[0];
+    if(state?.owner!==account || typeof state.revision!=="string" ||
+       !Array.isArray(state.items) || state.items.length!==1 || row?.kind!==file.kind ||
+       row.id!==file.id || typeof row.hidden!=="boolean")throw Error("无法核对影音隐藏状态，请重试。");
+    if(row.hidden){
+      // If the connection drops before the full refresh, remember this
+      // restriction without promoting the rest of a stale snapshot.
+      await readerDeviceSession.updatePreference(key(account),live=>{
+        if(signal.aborted || live?.stamp!==stamp || (live && live.owner!==account))return live;
+        const items=live?.items || [];
+        const at=items.findIndex(r=>id(r)===id(file));
+        if(at>=0 && items[at].hidden)return live;
+        const mask={...file,hidden:true,groups:[]};
+        if(at<0)items.push(mask);else items[at]=mask;
+        return {owner:account,items,groups:live?.groups || [],partial:true,
+          stamp:crypto.getRandomValues(new Uint32Array(4)).join("-")};
+      });
+    }
+    return {hidden:row.hidden,revision:state.revision};
+  }
+  return {read,refresh,afterEdit,view,checkMedia};
 })();

@@ -48,6 +48,11 @@ pub async fn catalog(
         if filter.kind=="nas" {
             return crate::openlist::offline::catalog(&tx,uid,actor.admin,filter.q.trim(),filter.id.as_deref(),filter.offset);
         }
+        // Apply the same personal filters as the main library before LIMIT.
+        // Existing copies use an exact ID to sync progress or move between servers.
+        if filter.id.is_none() || !filter.q.trim().is_empty() {
+            crate::file_organizer::browse(&tx, uid)?;
+        }
         let query=match filter.kind.as_str(){
             "video"=>format!("SELECT v.id,v.title,coalesce(v.group_title,v.series,''),v.id,v.mime,
                 coalesce(v.label,''),p.revision,p.position_ms,p.duration_ms,v.id,0,p.updated_at,{EPISODE}

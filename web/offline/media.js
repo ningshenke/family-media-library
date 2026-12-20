@@ -334,9 +334,21 @@ const offlineMedia=(()=>{
     if(!/^\/api\/v1\/play\/video\/[a-f0-9]{64}$/.test(grant.src))throw Error("服务端返回的影片地址无效。");
     return {url:grant.src,pictureLabel:grant.pictureLabel};
   }
+  const heldByOwner=Symbol("hidden media");
   async function download(m,task){
     const {who,controller}=task,signal=controller.signal;
     const check=()=>{if(signal.aborted || !live(who))throw new DOMException("下载已暂停","AbortError");};
+    // Do not request a stream just because a picker or a saved job still
+    // references this file. A tag may have been hidden on another device.
+    const review=async()=>{
+      check();
+      if(m.library || !task.organizer)return;
+      const state=await copyGroups.checkMedia(who,call,m,signal,localGroups.stamp());
+      check();
+      if(state.revision!==localGroups.revision() || state.hidden!==localGroups.hidden(m))localGroups.recheck();
+      if(state.hidden)throw heldByOwner;
+    };
+    await review();
     status("正在准备「"+m.title+"」…");
     const {url,pictureLabel}=await stream(m,m.compatible,signal);
     const headers=m.kind==="video" && !m.library?{}:{Authorization:"Bearer "+sessionToken};
@@ -351,6 +363,7 @@ const offlineMedia=(()=>{
     if(!etag || !Number.isSafeInteger(size) || size<=0 || !/^(audio|video)\//.test(type))throw Error("媒体大小或格式无效。");
     let row=await mediaStore.begin(m,{etag,size,type,pictureLabel});
     downloadShelf.mediaProgress(row);
+    let nextReview=performance.now()+5000;
     while(row.bytes<size){
       const end=Math.min(row.bytes+2*1024*1024,size)-1;
       const r=await fetchFile("GET",{Range:"bytes="+row.bytes+"-"+end,...(m.library?{"If-Match":etag}:{"If-Range":etag})});
@@ -359,6 +372,12 @@ const offlineMedia=(()=>{
       }
       const data=await r.blob();check();
       if(data.size!==end-row.bytes+1)throw Error("分片未接收完整，可以续传。");
+      // append commits the final range as a playable copy. Keep the verified
+      // prefix if the item was hidden while waiting for the response.
+      if(end+1===size || performance.now()>=nextReview){
+        await review();
+        nextReview=performance.now()+5000;
+      }
       row=await mediaStore.append(row,data);
       downloadShelf.mediaProgress(row);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
@@ -422,8 +441,14 @@ const offlineMedia=(()=>{
     if(transfer || !live(who))return;
     const task={who:owner,controller:new AbortController(),guides:[]};transfer=task;pending=[];
     $("mediaPause").hidden=false;status("准备下载…");updateSelection();
-    let failed=0,reason="";
+    let failed=0,held=0,reason="";
     try{
+      if(items.some(m=>!m.library)){
+        const identity=await identify();
+        if(!live(who) || identity.owner!==who || task.controller.signal.aborted)return;
+        task.organizer=identity.organizerVersion>=1;
+        if(task.organizer)localGroups.recheck();
+      }
       pending=await mediaStore.schedule(task.who,items,compatible);
       if(!live(who))return;
       if(submitted){
@@ -445,8 +470,11 @@ const offlineMedia=(()=>{
           downloadShelf.mediaProgress(m);
           await download(m,task);
         }catch(e){
-          if(!task.controller.signal.aborted && e.name!=="AbortError"){
-            failed++;reason=m.title+" · "+e.message;
+          if(e===heldByOwner){
+            held++;
+            status(held+" 项已隐藏，已暂缓下载。");
+          }else if(!task.controller.signal.aborted){
+            failed++;reason=downloadShelf.failure(e);
             await mediaStore.transferState(m,downloadShelf.failure(e));
           }
         }finally{task.current=null;}
@@ -455,7 +483,12 @@ const offlineMedia=(()=>{
     }catch(e){failed++;reason=e.message;}finally{
       if(transfer===task){transfer=null;pending=[];$("mediaPause").hidden=true;updateSelection();
         if(live(task.who)){
-          const message=task.controller.signal.aborted?"已暂停。本机已保存收到的完整分片。":failed?failed+" 项未完成："+reason:task.guides.length?"影音已下载，以下播放资料需要重试："+task.guides.join("、"):"所选影音已下载，可断网播放。";
+          const notes=[];
+          if(task.controller.signal.aborted)notes.push("已暂停。本机已保存收到的完整分片。");
+          if(held)notes.push(held+" 项已隐藏，已暂缓下载。请在「我的文件」恢复显示，同步后继续。");
+          if(failed)notes.push(failed+" 项未完成："+reason);
+          if(task.guides.length)notes.push("影音已下载，以下播放资料需要重试："+task.guides.join("、"));
+          const message=notes.join(" ") || "所选影音已下载，可断网播放。";
           status(message);
           if(viewName==="shelf")tell(message,!!failed);
           await render();
@@ -626,7 +659,8 @@ const offlineMedia=(()=>{
     if(!details.some(Boolean))details.push(m.detail||mb(m.bytes));
     info.append(node("strong",m.title),node("span",details.filter(Boolean).join(" · ")));
     li.append(info);
-    if(m.unavailable)info.append(node("span","此帐号目前无法访问原件。下载保留在本机，恢复授权后可用。"));
+    if(!done && localGroups.hidden(m))info.append(node("span","已隐藏，请先在「我的文件」恢复显示。"));
+    else if(m.unavailable)info.append(node("span","此帐号目前无法访问原件。下载保留在本机，恢复授权后可用。"));
     else{
       const playButton=done?control(nativeFor(m)?"后台收听":"离线播放",()=>play(m)):control("继续下载",()=>queue([m],m.compatible));
       playButton.className="filePlay";playButton.disabled=!done && !!transfer;
@@ -732,15 +766,15 @@ const offlineMedia=(()=>{
     const [all,points,last]=await Promise.all([mediaStore.rows("items",who),mediaStore.rows("points",who),
       nativeAudio?readerDeviceSession.readPreference("lastAudio:"+who):null]);
     if(!live(who) || viewName!=="media" || ticket!==requestId)return;
-    if(!transfer)await localGroups.prepare(who,null,{items:all});
+    await localGroups.prepare(who,null,{items:all});
     if(!live(who) || viewName!=="media" || ticket!==requestId)return;
-    const rows=all.filter(m=>m.size!==m.bytes || localGroups.visible(m));
+    const rows=all.filter(localGroups.visible);
     const bytes=rows.reduce((total,m)=>total+m.bytes+(m.artBytes||0),0);
     const recent=last && rows.find(m=>!m.unavailable && nativeFor(m) && m.key===last.key && m.generation===last.generation);
     const resumeListening=$("mediaResumeListening");resumeListening.hidden=!recent;
     if(recent){resumeListening.textContent="继续上次后台收听 · "+recent.title;resumeListening.onclick=()=>background(recent).catch(e=>status(e.message));}
     showCollection(rows,points,who,recent);
-    const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>!m.unavailable && m.size!==m.bytes);
+    const resume=$("mediaResumeAll"),unfinished=rows.filter(m=>!m.unavailable && !localGroups.hidden(m) && m.size!==m.bytes);
     resume.hidden=!unfinished.length;resume.disabled=Boolean(transfer);resume.onclick=()=>queue(unfinished,false).catch(e=>status(e.message));
     const dirty=points.filter(p=>p.dirty && (!localGroups.enabled() || rows.some(m=>m.id===p.chapter && m.kind===p.kind)));
     $("mediaSpace").textContent=(localGroups.scope()?$("copyScope").selectedOptions[0].textContent+" · ":"")+rows.length+" 项下载 · "+mb(bytes)+(dirty.length?" · "+dirty.length+" 项进度待同步":"");
@@ -822,8 +856,13 @@ const offlineMedia=(()=>{
       try{
         if(!navigator.onLine){status("当前离线，播放位置保留在本机，联网后再同步。");return;}
         activityMeter.sample(true);
+        const identity=await identify();
+        if(identity.organizerVersion>=1)localGroups.recheck();
+        if(!transfer)status("");
         await Promise.all([sync(),activityMeter.flush(true)]);
         if(activityMeter.message())status(activityMeter.message());
+        else if(!transfer && live(identity.owner) && !$("mediaStatus").textContent)
+          status($("copyWarning").hidden?"影音进度已同步。":"分组未能更新，请联网后重新同步。");
       }catch(e){status(e.message);}
     };
     document.addEventListener("visibilitychange",()=>{if(document.hidden)storePosition();});

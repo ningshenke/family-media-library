@@ -43,7 +43,7 @@ const localGroups=(()=>{
     active=copyGroups.view(data,select.value);
     $("copyFilter").hidden=select.options.length<=1;
     $("copyScopeTip").textContent=select.value==="hidden"?"仅查看隐藏的下载。联网后可在「我的文件」恢复。":
-      select.value?"只显示这个分组内已下载的文件。":"数量按本机文件计算，分话和曲目分别计数。";
+      select.value?"显示组内的本机文件和未完成影音任务。":"数量按文件计算，含未完成的本地影音任务。";
     select.onchange=()=>{
       if(!live(account) || busy){select.value=active.choice;return;}
       active=copyGroups.view(data,select.value);
@@ -54,7 +54,9 @@ const localGroups=(()=>{
     if(!live(who))return;
     const turn=++request;
     if(bookRows)books=bookRows.map(b=>({id:b.id}));
-    const complete=media.items.filter(m=>m.size>0 && m.bytes===m.size);
+    // Pending tasks use the same IDs as complete copies. Keep their groups
+    // on the device so that hidden titles stay out of search after a restart.
+    const files=media.items.filter(m=>!m.library || (m.size>0 && m.bytes===m.size));
     let data,warning=false;
     const send=(...args)=>{
       if(!live(who) || turn!==request)throw Error("已切换书房。");
@@ -62,7 +64,7 @@ const localGroups=(()=>{
     };
     try{
       data=connected && !media.error?
-        await copyGroups.refresh(who,send,books,complete,force):await copyGroups.read(who);
+        await copyGroups.refresh(who,send,books,files,force):await copyGroups.read(who);
       if(turn===request && !media.error)force=false;
     }catch(e){
       if(turn!==request || !live(who))return;
@@ -83,14 +85,15 @@ const localGroups=(()=>{
       if(turn!==request || !live(who))return;
     }
     if(warning || connected)$("copyWarning").hidden=!warning;
-    apply(data,[...books,...complete]);
+    apply(data,[...books,...files]);
   }
   function names(item){
     const row=active.entry(item);
     return row && !row.hidden?row.groups.map(id=>active.labels.get(id)?.name).join(" "):"";
   }
   return {reset,connect,recheck,prepare,names,scope:()=>active.choice,
-    enabled:()=>!$("copyFilter").hidden,visible:item=>active.visible(item)};
+    enabled:()=>!$("copyFilter").hidden,visible:item=>active.visible(item),
+    hidden:item=>!!active.entry(item)?.hidden,revision:()=>active.revision,stamp:()=>active.stamp};
 })();
 
 const downloadShelf=(()=>{
@@ -375,10 +378,10 @@ const downloadShelf=(()=>{
     if(m.size){task.meter.max=m.size;task.meter.value=m.bytes;}
   }
   function jobs(media,bookJobs){
-    const queue=media.items.filter(m=>!ready(m));
+    const queue=media.items.filter(m=>!ready(m) && localGroups.visible(m));
     const host=$("mediaJobs");
     activeJobs.clear();host.replaceChildren();
-    const waiting=queue.filter(m=>!m.unavailable);
+    const waiting=queue.filter(m=>!m.unavailable && !localGroups.hidden(m));
     if(offlineMedia.busy()){
       const pause=node("button","暂停影音队列");
       pause.onclick=offlineMedia.pause;
@@ -390,10 +393,11 @@ const downloadShelf=(()=>{
       meter.setAttribute("aria-label",m.title+" 下载进度");
       activeJobs.set(m.key,{generation:m.generation,label,meter});
       mediaProgress(m);row.append(label,meter);
-      if(m.unavailable)label.textContent="原件暂不可用 · 已保存 "+size(m.bytes);
+      if(localGroups.hidden(m))label.textContent="已隐藏 · 已保存 "+size(m.bytes)+"，恢复显示后可续传。";
+      else if(m.unavailable)label.textContent="原件暂不可用 · 已保存 "+size(m.bytes);
       if(!offlineMedia.busy()){
         const items=[];
-        if(!m.unavailable)items.push(button(m.failed?"重试下载":"继续下载",()=>offlineMedia.resume([m])));
+        if(!m.unavailable && !localGroups.hidden(m))items.push(button(m.failed?"重试下载":"继续下载",()=>offlineMedia.resume([m])));
         items.push(button("管理影音",()=>offlineMedia.open()));
         actions(row,...items);
       }
@@ -407,7 +411,7 @@ const downloadShelf=(()=>{
       $("taskSwitch").setAttribute("aria-expanded",String(!collapsed));
     }
     area.hidden=!count && !offlineMedia.busy();
-    const failed=queue.filter(m=>m.failed && !m.unavailable && m.key!==offlineMedia.current()?.key).length+
+    const failed=queue.filter(m=>m.failed && !localGroups.hidden(m) && !m.unavailable && m.key!==offlineMedia.current()?.key).length+
       bookJobs.filter(j=>j.failed && !transfers.has(j.id)).length;
     const active=offlineMedia.busy() || transfers.size>0;
     $("taskSwitch").textContent="下载任务 · "+count+(failed?" · "+failed+" 项失败":count?active?" · 下载中":" · 等待继续":" · 正在整理");
@@ -499,11 +503,14 @@ const downloadShelf=(()=>{
         observeArt(target,picture.item);
       }
       set.sync=set.rows.some(r=>r.point?.conflict)?"conflict":set.rows.some(r=>r.point?.dirty)?"pending":"";
-      const labels=fold(set.rows.map(row=>localGroups.names(row.item)).join(" "));
-      if(labels){
-        const find=set.filter;
-        if(find)set.filter=q=>labels.includes(q) || find(q);
-        else set.words+=" "+labels;
+      // Match labels on each file, through the same filter that sets the
+      // play target and the episode dialog. A set-level short circuit would
+      // leave the button without a target (or pointing at a previous search).
+      for(const row of set.rows){
+        const labels=fold(localGroups.names(row.item)).trim();
+        if(!labels)continue;
+        row.words+=" "+labels.replace(/\s+/g,"");
+        if(!set.filter)set.words+=" "+labels;
       }
       summaries.push(set);
     }
