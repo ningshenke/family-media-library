@@ -88,6 +88,90 @@ async page=>{
   check((await hint.innerText()).includes("第 46–48 话已下载") && await badges()===3,"frontier after skip");
   check(await batch.innerText()==="下载 49 话","did not stop at existing complete copy");
   check(await saved.innerText()==="已存 4 话","missed a noncontiguous download");
+  // Count storage reads for this user's 136-issue work. Pending jobs and
+  // other members' books must not be fetched or counted.
+  const scan=await page.evaluate(async()=>{
+    const saved=document.getElementById("lastReading").dataset.book;
+    const group=comicSeries.context(library.find(b=>b.id===saved)).group;
+    const chapters=group.chapters.filter(c=>c.number!==null);
+    const store=IDBObjectStore.prototype,read=store.get;
+    const records=[];
+    store.get=function(key){
+      if(this.name==="books")records.push(key);
+      return read.call(this,key);
+    };
+    try{
+      const {owner,copies}=await localIssues(chapters,new AbortController().signal);
+      return [records.length,copies.size,records.every(([account,id])=>account===owner && copies.has(id))];
+    }finally{store.get=read;}
+  });
+  check(scan.join()==="4,4,true","unexpected book reads "+scan);
+
+  // Exercise a transient storage failure, a blocked open, and the visible
+  // recovery path. No download may be treated as missing or silently erased.
+  const retry=home.locator(".retryCopy");
+  await page.evaluate(()=>{
+    const base=IDBFactory.prototype.open;
+    const flags=window.copyTest={mode:"transient",attempts:0};
+    IDBFactory.prototype.open=function(name,...args){
+      if(name==="reader-rs-downloads"){
+        flags.attempts++;
+        if(flags.mode==="transient" && flags.attempts===1)
+          throw new DOMException("storage restarting","UnknownError");
+        if(flags.mode==="denied")throw new DOMException("storage disabled","SecurityError");
+        if(flags.mode==="blocked"){
+          const request={result:{close(){flags.closed++;}}};
+          flags.opens.push(request);
+          return request;
+        }
+      }
+      return base.call(this,name,...args);
+    };
+    flags.opens=[];flags.closed=0;
+    flags.refresh=mode=>{
+      flags.mode=mode;flags.attempts=0;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    flags.reset=()=>{IDBFactory.prototype.open=base;delete window.copyTest;};
+    flags.refresh("transient");
+  });
+  await page.waitForFunction(()=>copyTest.attempts===2 && !document.querySelector(".retryCopy").disabled);
+  check(await retry.isHidden() && await badges()===3,"retry lost a saved issue");
+  await page.evaluate(()=>copyTest.refresh("denied"));
+  await retry.waitFor();
+  check(await page.evaluate(()=>copyTest.attempts===1) && !await badges() && await saved.isHidden(),
+    "denial retried or kept count");
+  await page.evaluate(()=>{copyTest.mode="normal";});
+  await retry.click();await saved.waitFor();
+  check(await badges()===3 && await retry.isHidden(),"manual retry did not recover");
+  // Simulate an open whose transaction cannot start before the deadline.
+  await page.evaluate(()=>{
+    const original=window.setTimeout;
+    window.setTimeout=(fn,ms,...args)=>original(fn,ms===8000?80:ms,...args);
+    copyTest.clock=()=>{window.setTimeout=original;};
+    copyTest.refresh("blocked");
+  });
+  await retry.waitFor();
+  check(await page.evaluate(()=>copyTest.attempts===2),"retry limit");
+  await page.evaluate(()=>{
+    copyTest.clock();
+    for(const request of copyTest.opens)request.onsuccess();
+  });
+  check(await page.evaluate(()=>copyTest.closed===2),"late database handles leaked");
+  await retry.click();
+  await page.waitForFunction(()=>copyTest.opens.length===3);
+  check(await page.evaluate(()=>!document.body.hasAttribute("aria-busy")),"blocked the page during manual retry");
+  // A fresh visibility check cancels the previous lookup. Its late open
+  // must close without erasing the result or triggering another retry.
+  await page.evaluate(()=>copyTest.refresh("normal"));
+  await saved.waitFor();
+  await page.evaluate(()=>copyTest.opens[2].onsuccess());
+  check(await page.evaluate(()=>copyTest.closed===3 && copyTest.attempts===1),"stale open retried");
+  await page.evaluate(()=>copyTest.refresh("denied"));
+  await retry.waitFor();
+  await page.evaluate(()=>copyTest.reset());
+  await retry.click();await saved.waitFor();
+  check(await badges()===3 && await batch.innerText()==="下载 49 话","wrong range after retry");
   await saved.click();await localList([46,47,48,50]);
   check(await directory.locator(".issueTiles [aria-current]").getAttribute("data-number")==="46","lost current issue");
   await dismiss();

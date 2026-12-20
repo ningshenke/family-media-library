@@ -697,7 +697,18 @@ const room = (() => {
     },"readCopy");
     read.prepend(icon("library"));
     read.hidden=true;
-    host.append(select,read);
+    // A delayed storage open must not block signing out or changing views.
+    const retry=element("button","重新核对下载","retryCopy");
+    retry.type="button";
+    retry.onclick=async()=>{
+      const focused=document.activeElement===retry;
+      await refresh();
+      if(focused && retry.hidden && host.isConnected && document.activeElement===document.body)
+        (host.querySelector(".readCopy:not([hidden])") ??
+          host.querySelector(".homeBatch:not([hidden]),.homeDownload"))?.focus({preventScroll:true});
+    };
+    retry.hidden=true;
+    host.append(select,read,retry);
     function plan(chapters,copies){
       return comicLocalWindow(chapters.map(c=>({
         id:c.book.id,number:c.number,slot:c.slot,complete:copies.has(c.book.id),
@@ -710,9 +721,9 @@ const room = (() => {
       if(document.hidden || life.signal.aborted || token!==session)return;
       loading?.abort();
       const ctrl=loading=new AbortController();
-      let copies,owner;
-      const timer=setTimeout(()=>ctrl.abort(),8000);
-      let suggestion;
+      let copies,owner,suggestion,failed=false;
+      retry.disabled=true;
+      if(!retry.hidden)hint.textContent="正在核对本机下载…";
       const stale=()=>life.signal.aborted || token!==session || ctrl!==loading || !host.isConnected;
       function showCopy(){
         const {id,format,pages}=current.book,gen=copies?.get(id);
@@ -738,9 +749,12 @@ const room = (() => {
           suggestion=plan(directory.chapters,copies);
         }
       }catch{
+        failed=true;
         suggestion={ahead:[],hint:target && copies?"本话已下载 · 目录暂不可用":"暂时无法读取下载记录"};
-      }finally{clearTimeout(timer);}
+      }
       if(stale())return;
+      retry.hidden=!failed;
+      retry.disabled=false;
       const {ahead,hint:message}=suggestion;
       hint.textContent=copies?.size===0 && ahead.length && !group.summary ?
         (compact?"本机暂无下载":"下载后可在离线书房阅读") : message;

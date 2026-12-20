@@ -2060,13 +2060,13 @@ body:has(#readingMenu[open]) { overflow:hidden; }
 #home .issuePages .homeJump input { width:0; }
 #home .issueGrid .issueMapToggle { white-space:nowrap; }
 #home .homeCopies :is(button,a):focus-visible { outline-offset:2px; }
-#home .homeCopies .readCopy:not([hidden]) {
+#home .homeCopies :is(.readCopy,.retryCopy):not([hidden]) {
   grid-column:1/-1; display:flex; gap:7px; align-items:center; justify-content:center;
   margin-top:7px; width:100%; min-height:44px; padding:6px; border-radius:11px;
   background:var(--soft); color:var(--accent); font-size:14px; font-weight:600;
 }
-#home .mixedIssues .homeCopies .readCopy:not([hidden]) { background:var(--surface); margin-top:2px; }
-#home .homeCopies .readCopy:hover { text-decoration:underline; }
+#home .mixedIssues .homeCopies :is(.readCopy,.retryCopy):not([hidden]) { background:var(--surface); margin-top:2px; }
+#home .homeCopies :is(.readCopy,.retryCopy):hover { text-decoration:underline; }
 @container libraryHome (min-width:590px) {
   #home .issueGrid .issueOverview { grid-template-columns:minmax(0,380px) auto; justify-content:space-between; }
   #home .issueGrid>.homeJump { max-width:380px; }

@@ -4,6 +4,28 @@
 // migrate a vault from the online page, or count jobs still in progress.
 async function localIssues(chapters,signal) {
   const session=token;
+  // A cold WebView can miss the first deadline while painting the page.
+  // Retry only transient failures, once, while this exact view is still live.
+  for(let attempt=0;;attempt++){
+    if(signal.aborted || !session || token!==session)throw new DOMException("已取消","AbortError");
+    const ctrl=new AbortController();
+    const stop=()=>ctrl.abort();
+    signal.addEventListener("abort",stop,{once:true});
+    const timer=setTimeout(stop,8000);
+    try{
+      return await checkIssueCopies(session,chapters,ctrl.signal);
+    }catch(error){
+      const temporary=ctrl.signal.aborted || ["AbortError","UnknownError","InvalidStateError"].includes(error?.name) ||
+        [502,503,504].includes(error?.status);
+      if(attempt || !temporary || signal.aborted || token!==session)throw error;
+    }finally{
+      clearTimeout(timer);
+      signal.removeEventListener("abort",stop);
+    }
+  }
+}
+
+async function checkIssueCopies(session,chapters,signal){
   const identity=await api("/offline/identity","GET",undefined,signal);
   const owner=identity.instance+"/"+identity.account;
   if(!session || token!==session || signal.aborted)throw Error("登录已变化");
@@ -11,8 +33,20 @@ async function localIssues(chapters,signal) {
     const open=indexedDB.open("reader-rs-downloads");
     let missing=false;
     open.onupgradeneeded=()=>{missing=true;open.transaction.abort();};
-    open.onerror=()=>missing?resolve(null):reject(open.error);
-    open.onsuccess=()=>resolve(open.result);
+    // An IndexedDB open cannot be cancelled. Settle the caller immediately
+    // and release a late handle even if another tab held up the request.
+    const cancel=()=>reject(new DOMException("读取本机下载超时","AbortError"));
+    signal.addEventListener("abort",cancel,{once:true});
+    open.onerror=()=>{
+      signal.removeEventListener("abort",cancel);
+      if(missing)resolve(null);
+      else reject(open.error);
+    };
+    open.onsuccess=()=>{
+      signal.removeEventListener("abort",cancel);
+      if(signal.aborted)open.result.close();
+      else resolve(open.result);
+    };
   });
   const copies=new Map();
   if(!db)return {owner,copies};
@@ -26,10 +60,23 @@ async function localIssues(chapters,signal) {
       tx.oncomplete=()=>{signal.removeEventListener("abort",stop);resolve();};
       tx.onabort=()=>{signal.removeEventListener("abort",stop);reject(tx.error);};
       const books=tx.objectStore("books");
-      for(const [id,item] of items){
+      function inspect(id,item){
         const req=books.get([owner,id]);
         req.onsuccess=()=>{if(comicCopyComplete(req.result,item))copies.set(id,req.result.gen);};
       }
+      const inspectAll=()=>{for(const [id,item] of items)inspect(id,item);};
+      // A long directory may have only a few saved issues. Check keys for
+      // this member only, in the same snapshot as the publication records.
+      // Stop at the cost of the direct scan for densely downloaded libraries.
+      if(items.size<=48)return inspectAll();
+      const keys=books.getAllKeys(IDBKeyRange.bound([owner],[owner,[]]),items.size);
+      keys.onsuccess=()=>{
+        if(keys.result.length===items.size)return inspectAll();
+        for(const [,id] of keys.result){
+          const item=items.get(id);
+          if(item)inspect(id,item);
+        }
+      };
     });
     return {owner,copies};
   }finally{db.close();}
@@ -499,9 +546,8 @@ const issueBrowser = (() => {
       const ctrl=new AbortController();
       loading=ctrl;
       const session=token;
-      const timer=setTimeout(()=>ctrl.abort(),8000);
       let next=null;
-      try{next=(await localIssues(chapters,ctrl.signal)).copies;}catch{}finally{clearTimeout(timer);}
+      try{next=(await localIssues(chapters,ctrl.signal)).copies;}catch{}
       if(loading!==ctrl || !dialog.open || token!==session)return;
       const firstLookup=copies===undefined;
       copies=next;

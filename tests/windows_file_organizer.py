@@ -133,7 +133,7 @@ def exercise(root, args):
         assert admin.call(ROUTE) == change_data
         with closing(sqlite3.connect(copy / "data/reader.sqlite3")) as db:
             assert db.execute("PRAGMA user_version").fetchone() == (69,)
-    print("PASS 67 -> 68 -> private copy on 67 -> 68")
+    print("PASS organizer data after opening the rollback copy on 0.255.20 and upgrading to schema 69")
 
 
 if __name__ == "__main__":
