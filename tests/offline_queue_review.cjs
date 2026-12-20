@@ -93,11 +93,16 @@ async page=>{
   await page.evaluate(()=>{window.confirm=text=>text.startsWith("结束剩余下载") && text.includes("保留");});
   await click(button("结束队列"));
   const individual=button("继续下载","#downloads");
-  await click(individual);
-  await page.waitForFunction(()=>document.querySelector("#message").innerText.includes("隐藏"));
+  check(!await individual.count() && !(await $("#downloads").textContent()).includes("散篇5"),"hidden partial on shelf");
+  await $("#copyScope").selectOption("hidden");await idle();
+  check(await individual.isDisabled(),"hidden partial was enabled");
+  // A stale tab can still hold the old action. Invoking it must not publish the staged files.
+  await page.evaluate(async()=>launchDownload((await list("jobs",owner))[0]));
+  await page.waitForFunction(()=>!transfers.size && document.querySelector("#message").innerText.includes("隐藏"));
   check((await state()).jobs[0][1]===mid.jobs[0][1],"ended queue discarded held bytes");
   await hide(4,false);
   await change({op:"comicFolder",enabled:false});
+  await click($("#sync"));
   await click(individual);
   await page.waitForFunction(()=>document.querySelector("#message").innerText.includes("已下载《散篇5》"));
   const final=await state();

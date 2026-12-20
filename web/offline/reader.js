@@ -174,7 +174,7 @@ async function renderShelf() {
     downloadShelf.mediaSnapshot(account),offlineJackets.snapshot(account),
   ]);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
-  await localGroups.prepare(account,books,media);
+  await localGroups.prepare(account,books,media,jobs);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   clearShelfCovers();
   $("downloads").replaceChildren();
@@ -190,13 +190,14 @@ async function renderShelf() {
   const cards=new Map();
   const queued=new Set(batch?.items.slice(batch.index).map(item=>item.id));
   for (const job of jobs) {
-    if (queued.has(job.id)) continue;
+    if (queued.has(job.id) || !localGroups.visible(job)) continue;
+    const hidden=localGroups.hidden(job);
     const el = card(job.title),
       running = transfers.has(job.id);
     el.append(
       node(
         "p",
-        (running ? "下载中" : job.failed ? "下载失败" : "等待继续") +
+        (running ? "下载中" : hidden ? "已隐藏，恢复显示后可继续" : job.failed ? "下载失败" : "等待继续") +
           " · " +
           job.cursor +
           " / " +
@@ -208,7 +209,7 @@ async function renderShelf() {
             : ""),
       ),
     );
-    if(!running && job.failed && job.failure)el.append(node("p",job.failure));
+    if(!hidden && !running && job.failed && job.failure)el.append(node("p",job.failure));
     const meter=node("progress");
     meter.max=job.plan.count+(job.assetCount || 0);
     meter.value=job.cursor+(job.assetCursor || 0);
@@ -217,6 +218,7 @@ async function renderShelf() {
     const control = button(running ? "暂停" : "继续下载", () =>
       running ? transfers.get(job.id)?.abort() : launchDownload(job),
     );
+    control.disabled=hidden && !running;
     actions(
       el,
       control,
@@ -313,6 +315,10 @@ async function renderShelf() {
   downloadShelf.render({books,jobs,cards,media,estimate,batch,account,jackets,positions,notes});
 }
 
+class HiddenDownload extends Error {
+  constructor(){super("此文件已隐藏。请在「我的文件」恢复显示，同步后继续。");}
+}
+
 function launchDownload(job) {
   if (transfers.has(job.id)) return;
   const ctrl = new AbortController();
@@ -323,12 +329,15 @@ function launchDownload(job) {
     .catch(async(e) =>{
       if(!ctrl.signal.aborted)await transaction(["jobs"],"readwrite",async({jobs})=>{
         const live=await read(jobs.get([job.owner,job.id]));
-        if(live?.gen===job.gen)await read(jobs.put({...live,failed:true,failure:downloadShelf.failure(e)}));
+        if(live?.gen===job.gen){
+          const failed=!(e instanceof HiddenDownload);
+          await read(jobs.put({...live,failed,failure:failed?downloadShelf.failure(e):""}));
+        }
       }).catch(()=>{});
       if(owner!==job.owner || !sameLogin())return;
       tell(
-        ctrl.signal.aborted ? "下载已暂停。" : "下载未完成：" + e.message,
-        !ctrl.signal.aborted,
+        ctrl.signal.aborted ? "下载已暂停。" : e instanceof HiddenDownload ? e.message : "下载未完成：" + e.message,
+        !ctrl.signal.aborted && !(e instanceof HiddenDownload),
       );
     })
     .finally(() => {
@@ -366,6 +375,24 @@ async function downloadBook(initial, signal, review) {
   const who = await identify();
   if (who.owner !== initial.owner) throw Error("当前账号与下载任务不符。");
   if(!review && initial.series)review=await seriesQueue.reviewSingle(initial,who,signal);
+  // A series manages its own bindings and held issues. For an individual
+  // excerpt, retain all verified bytes when the owner hides the file.
+  let checkpoint;
+  if(!review && who.organizerVersion>=1){
+    let next=0;
+    const check=async()=>{
+      const state=await copyGroups.checkFile(who.owner,call,{id:initial.id},signal,localGroups.stamp());
+      if(signal.aborted || owner!==who.owner || !sameLogin())throw Error("下载已暂停。");
+      if(state.revision!==localGroups.revision() || state.hidden!==localGroups.hidden(initial))localGroups.recheck();
+      if(state.hidden)throw new HiddenDownload();
+      next=performance.now()+5000;
+    };
+    await check();
+    checkpoint=async force=>{
+      if(force || performance.now()>=next)await check();
+    };
+    review=check;
+  }
   if (initial.movedDownload && initial.cursor) await bookTransfer.verifyDestination(initial,signal);
   if (initial.pdfSource) await preparePdfRuntime(signal);
   for (;;) {
@@ -376,6 +403,7 @@ async function downloadBook(initial, signal, review) {
     if (job.cursor === job.plan.count) {
       if (job.assetCursor < job.assetCount) {
         if(comicFormat(job.format)){
+          await checkpoint?.();
           const n=numberAt(job.plan,job.assetCursor);
           const path=route(job.id)+"/comic/"+n;
           const {bytes,checksum,type}=await bookTransfer.asset(job,job.assetCursor,path,null,signal)
@@ -383,8 +411,8 @@ async function downloadBook(initial, signal, review) {
           if(signal.aborted || owner!==job.owner || !sameLogin())throw Error("下载已暂停。");
           if(!await stageAsset(job,job.assetCursor,bytes,checksum,type))return;
           await seriesQueue.progress(job,job.assetCursor+1);
-        }else if (job.pdfSource) await downloadPdfChunks(job, signal);
-        else await downloadEdition(job, signal);
+        }else if (job.pdfSource) await downloadPdfChunks(job, signal, checkpoint);
+        else await downloadEdition(job, signal, checkpoint);
         continue;
       }
       if (job.pdfSource) await verifyPdfDownload(job, signal);
@@ -424,7 +452,8 @@ async function downloadBook(initial, signal, review) {
     }
     const pages=await verifiedPages(job,numbers,cached,signal);
     if (signal.aborted) throw Error("下载已暂停。");
-    await stagePages(job, pages);
+    if(!await stagePages(job,pages))throw Error("下载任务已变化，请重新打开。");
+    if(job.cursor+count<job.plan.count || job.assetCount)await checkpoint?.(true);
     await seriesQueue.progress(job,job.assetCursor);
   }
 }

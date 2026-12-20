@@ -43,17 +43,19 @@ const localGroups=(()=>{
     active=copyGroups.view(data,select.value);
     $("copyFilter").hidden=select.options.length<=1;
     $("copyScopeTip").textContent=select.value==="hidden"?"仅查看隐藏的下载。联网后可在「我的文件」恢复。":
-      select.value?"显示组内的本机文件和未完成影音任务。":"数量按文件计算，含未完成的本地影音任务。";
+      select.value?"显示组内的本机文件和未完成任务。":"数量按文件计算，含未完成的本地任务。";
     select.onchange=()=>{
       if(!live(account) || busy){select.value=active.choice;return;}
       active=copyGroups.view(data,select.value);
       downloadShelf.changeScope();
     };
   }
-  async function prepare(who,bookRows,media){
+  async function prepare(who,bookRows,media,jobs=[]){
     if(!live(who))return;
     const turn=++request;
-    if(bookRows)books=bookRows.map(b=>({id:b.id}));
+    // Replacing an excerpt gives us both a complete copy and a pending
+    // task for the same book. Only request and count that file once.
+    if(bookRows)books=[...new Set([...bookRows,...jobs].map(b=>b.id))].map(id=>({id}));
     // Pending tasks use the same IDs as complete copies. Keep their groups
     // on the device so that hidden titles stay out of search after a restart.
     const files=media.items.filter(m=>!m.library || (m.size>0 && m.bytes===m.size));
@@ -412,7 +414,7 @@ const downloadShelf=(()=>{
     }
     area.hidden=!count && !offlineMedia.busy();
     const failed=queue.filter(m=>m.failed && !localGroups.hidden(m) && !m.unavailable && m.key!==offlineMedia.current()?.key).length+
-      bookJobs.filter(j=>j.failed && !transfers.has(j.id)).length;
+      bookJobs.filter(j=>j.failed && localGroups.visible(j) && !localGroups.hidden(j) && !transfers.has(j.id)).length;
     const active=offlineMedia.busy() || transfers.size>0;
     $("taskSwitch").textContent="下载任务 · "+count+(failed?" · "+failed+" 项失败":count?active?" · 下载中":" · 等待继续":" · 正在整理");
     $("taskSwitch").classList.toggle("hasFailure",failed>0);

@@ -80,7 +80,7 @@ async function refreshCachedEdition(book) {
   });
 }
 
-async function downloadEdition(job, signal) {
+async function downloadEdition(job, signal, checkpoint) {
   const key = [job.owner, job.id, job.gen];
   const saved = await one("assets", ...key, -1);
   const { manifest, root } = await editionManifest(job.id, signal, saved?.publication?.version || 1,
@@ -88,6 +88,7 @@ async function downloadEdition(job, signal) {
   if (JSON.stringify(manifest) !== JSON.stringify(saved?.publication))
     throw Error("出版资源清单已改变，请放弃此次任务后重新下载。");
   for (let i = job.assetCursor; i < job.assetCount; i++) {
+    await checkpoint?.();
     const file = manifest.files[i];
     const { bytes, checksum, type } = await bookTransfer.asset(job,i,publicationPath(root,manifest,file),file.type,signal)
       ?? await publicationFile(root, manifest, file, signal);

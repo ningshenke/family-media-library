@@ -9,6 +9,7 @@ from android_comic_release import controls, sign_in, wait_for
 from android_session import enter_room, install_emulator_apk, tap_control
 from windows_comic_upgrade import windows_host
 from windows_novel_navigation import prepare
+from windows_organizer_all import ROUTE, change
 
 
 def exercise(root, args):
@@ -50,8 +51,20 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap("下载后续")
         tap("整本")
+        data = client.call(ROUTE)
+        book = next(f for f in data["files"] if f["title"] == "青山渡")
+        files = [dict(kind="books", id=book["id"])]
+        data = change(client, ROUTE, data, op="hide", files=files, hidden=True)
         tap("开始下载")
+        wait_for(lambda: visible("本机分组") and not visible("青山渡"), "hidden excerpt and task")
+        enter_room(adb, origin, offline=True)
+        wait_for(lambda: visible("本机分组") and not visible("青山渡"), "restart while hidden")
+        change(client, ROUTE, data, op="hide", files=files, hidden=False)
+        enter_room(adb, origin, offline=True)
+        wait_for(lambda: visible("已下载第 163–172 页"), "restore previous excerpt")
+        tap("继续下载")
         wait_for(lambda: visible("完整 245 章"), "whole directory")
+        print("PASS stale selection held, old excerpt preserved, restart and resume", flush=True)
         assert client.call(path)["page"] == 162
     enter_room(adb, origin, offline=True)
     tap("打开《青山渡》")

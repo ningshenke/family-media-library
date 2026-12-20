@@ -62,16 +62,16 @@ const copyGroups=(()=>{
     const result=await save(account,send,prior.items.map(({kind,id})=>({kind,id})),prior);
     if(result?.revision!==revision)throw Error("请在离线书房同步分组。");
   }
-  // A queue can outlive the picker, and a large video can take hours. Check
+  // A queue can outlive the picker, and a large file can take hours. Check
   // one immutable ID without treating this reply as a full inventory refresh.
-  async function checkMedia(account,send,item,signal,stamp){
+  async function checkFile(account,send,item,signal,stamp){
     const file=ref(item);
-    if(!file.kind || file.kind==="books")throw Error("无法确认影音类型。");
+    if(!file.kind || (item.kind && !mediaKind[item.kind]))throw Error("无法确认文件类型。");
     const state=await send("/me/organizer/copies","POST",{owner:account,items:[file]},signal);
     const row=state?.items?.[0];
     if(state?.owner!==account || typeof state.revision!=="string" ||
        !Array.isArray(state.items) || state.items.length!==1 || row?.kind!==file.kind ||
-       row.id!==file.id || typeof row.hidden!=="boolean")throw Error("无法核对影音隐藏状态，请重试。");
+       row.id!==file.id || typeof row.hidden!=="boolean")throw Error("无法核对文件隐藏状态，请重试。");
     if(row.hidden){
       // If the connection drops before the full refresh, remember this
       // restriction without promoting the rest of a stale snapshot.
@@ -88,5 +88,5 @@ const copyGroups=(()=>{
     }
     return {hidden:row.hidden,revision:state.revision};
   }
-  return {read,refresh,afterEdit,view,checkMedia};
+  return {read,refresh,afterEdit,view,checkFile};
 })();

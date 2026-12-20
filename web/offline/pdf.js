@@ -115,9 +115,10 @@ async function pdfDownloadInfo(id,signal) {
     return { length, chunk: 256 * 1024 };
   });
 }
-async function downloadPdfChunks(job, signal) {
+async function downloadPdfChunks(job, signal, checkpoint) {
   const { length, chunk } = job.pdfSource;
   for (let i = job.assetCursor; i < job.assetCount; i++) {
+    await checkpoint?.();
     const begin = i * chunk,
       end = Math.min(begin + chunk, length);
     const existing=await bookTransfer.asset(job,i,null,"application/pdf",signal,end-begin);

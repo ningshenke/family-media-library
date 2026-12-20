@@ -343,7 +343,7 @@ const offlineMedia=(()=>{
     const review=async()=>{
       check();
       if(m.library || !task.organizer)return;
-      const state=await copyGroups.checkMedia(who,call,m,signal,localGroups.stamp());
+      const state=await copyGroups.checkFile(who,call,m,signal,localGroups.stamp());
       check();
       if(state.revision!==localGroups.revision() || state.hidden!==localGroups.hidden(m))localGroups.recheck();
       if(state.hidden)throw heldByOwner;
