@@ -57,7 +57,48 @@ async page=>{
       const items=(await copyGroups.read(owner)).items;
       return items.length===8 && !items.some(row=>row.hidden);
     }),"8 ready files");
+    stage="device layouts";
+    const choice=layout=>id("localViews").locator('[data-layout="'+layout+'"]');
+    const view=async layout=>{
+      await click(choice(layout));
+      check(await choice(layout).getAttribute("aria-pressed")==="true" &&
+        await shelf.getAttribute("data-layout")===layout,"layout "+layout);
+    };
+    const fits=async()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
+    check(await choice("details").getAttribute("aria-pressed")==="true","default details");
+    await view("grid");
+    for(const width of [320,390,1120]){
+      await page.setViewportSize({width,height:800});
+      const columns=await shown.evaluateAll(nodes=>new Set(nodes.map(n=>n.getBoundingClientRect().left)).size);
+      check(columns>=(width===320?2:width===390?3:5) && await fits(),"grid columns "+width);
+    }
+    await page.setViewportSize({width:390,height:844});
+    const novel=local("林间手记"),toggle=novel.locator(".compactMore");
+    await toggle.focus();await page.keyboard.press("Enter");
+    check(await toggle.getAttribute("aria-expanded")==="true" && await novel.locator(".primary").first().isVisible(),
+      "inline details");
+    check(await novel.evaluate(card=>card.querySelector(".compactMore").getBoundingClientRect().bottom<=
+      card.querySelector(".downloadArt").getBoundingClientRect().top),"close button overlaps cover");
+    await page.keyboard.press("Escape");
+    check(await toggle.evaluate(b=>b===document.activeElement && b.getAttribute("aria-expanded")==="false"),"focus recovery");
+    await view("list");
+    check(await shown.evaluateAll(rows=>rows.every(r=>r.offsetHeight<=100) &&
+      new Set(rows.map(r=>r.getBoundingClientRect().left)).size===1),"list not compact");
+    await id("localQuery").fill("第二章");
+    const target=shelf.locator(".mediaSet:visible .compactOpen");
+    check((await target.getAttribute("aria-label")).includes("第二章"),"wrong search playback target");
+    await view("grid");
+    check(await id("localQuery").inputValue()==="第二章" && (await target.getAttribute("aria-label")).includes("第二章"),
+      "selection lost on layout change");
+    await click(target);
+    await page.waitForFunction(()=>document.querySelector("#mediaNow audio")?.currentTime>.1);
+    check((await id("mediaNow").locator("h2").innerText())==="第二章","played the wrong chapter");
+    await press("mediaBack");await idle();
+    await id("localQuery").fill("");
+    await id("localOrder").selectOption("name");
     await select("随身");
+    await view("list");
+    check(await id("localOrder").inputValue()==="name" && await fits(),"lost order or overflow");
     check(await shown.count()===3 && !await local("山河纪行").count(),"scope at copy level");
     check((await scope.innerText()).includes("随身 · 4"),"per chapter count");
     stage="hide tag on this device";
@@ -76,6 +117,16 @@ async page=>{
     check((await scope.innerText()).includes("隐藏区 · 3"),"tag edit not persisted before offline");
     check(!await local("山间小路").count() && !(await shelf.textContent()).includes("第002话"),"hidden book or comic leaked");
     check(await shown.count()===5,"unexpected default cards");
+    check(await choice("list").getAttribute("aria-pressed")==="true","lost layout on offline start");
+    stage="offline refresh keeps expanded details";
+    const more=local("潮声").locator(".compactMore");
+    await click(more);await idle();
+    await press("sync");await idle();
+    check(await more.getAttribute("aria-expanded")==="true","reconnect collapsed current download");
+    check((await id("message").innerText()).includes("重连后自动同步"),"offline sync feedback");
+    await select("出游");
+    check(!await shelf.locator(".openCopy").count(),"carried details across groups");
+    await select("全部可见");
     for(const width of [320,390,1200]){
       await page.setViewportSize({width,height:720});
       check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"overflow "+width);
@@ -95,7 +146,7 @@ async page=>{
       return plan.tracks.length===1 && plan.tracks[0].title==="第一章";
     }),"native queue escaped scope");
     stage="play one chapter without hidden neighbor";
-    await click(button(local("第一章"),"离线播放"));
+    await click(shelf.locator('[data-kind="audiobook"] .compactOpen').filter({hasText:"第一章"}));
     await page.waitForFunction(()=>document.querySelector("#mediaNow audio")?.currentTime>.1);
     check(!(await id("mediaSaved").textContent()).includes("第二章"),"hidden chapter in local playback");
     await id("mediaNow").locator("audio").evaluate(a=>a.currentTime=a.duration-.25);
@@ -104,12 +155,21 @@ async page=>{
     await select("夜航");
     check(await shown.count()===2 && await local("林间手记").count()===1,"overlap");
     stage="read and return";
-    await click(local("林间手记").locator(".primary").first());
+    await view("grid");
+    const cover=novel.locator(":scope > .downloadArt");
+    await cover.scrollIntoViewIfNeeded();
+    const box=await cover.boundingBox();
+    await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
     await id("reader").waitFor();await idle();
     await page.keyboard.press("PageDown");await idle();
     await page.waitForFunction(()=>offlineOffset>0 || activePage.number>0);
     await press("openChapters");await press("leaveBook");await idle();
     check(await shown.count()===2 && (await scope.evaluate(e=>e.selectedOptions[0].text)).startsWith("夜航"),"lost selection");
+    check((await novel.locator(".compactInfo").innerText())==="待同步","missing pending position");
+    await view("details");
+    check(!await shelf.locator(".compactOpen:visible").count() && await novel.locator(".primary").first().isVisible(),
+      "details controls not restored");
+    await view("grid");
     await press("manageSpace");await id("spaceDialog").waitFor();
     check(await id("spaceList").locator("label").count()===8,"space omitted hidden copies");
     await page.keyboard.press("Escape");
@@ -121,6 +181,7 @@ async page=>{
     check(!await scope.locator("option").count() && !await shown.count(),"sign out");
     await page.goto(base+"/");await login("second");
     check(!await shown.count() && !await scope.isVisible() && !(await scope.textContent()).includes("随身"),"other account");
+    check(await choice("details").getAttribute("aria-pressed")==="true","other account inherited layout");
     check(!errors.length,errors.join(","));
     return {copyGroupsOK:true};
   }catch(e){

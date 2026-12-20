@@ -125,6 +125,10 @@ const downloadShelf=(()=>{
     video:"M3 4h18v16H3zM10 9l5 3-5 3z",
     music:"M9 17V5l11-2v12M9 9l11-2M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0m11-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0",
     audiobook:"M3 15v-3a9 9 0 0 1 18 0v3M3 13h5v8H5a2 2 0 0 1-2-2zm18 0h-5v8h3a2 2 0 0 0 2-2z",
+    grid:"M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 0h6v6h-6Z",
+    list:"M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11",
+    details:"M3 4h18v16H3ZM7 8h4v5H7Zm8 0h2m-2 4h2M7 16h10",
+    more:"M5 12h.1M12 12h.1M19 12h.1",
     play:"M7 4l12 8-12 8Z",
     drive:"M3 13l3-9h12l3 9v7H3zM3 13h18M16 16.5h1",
     sync:"M3 10A9 9 0 0 1 19 6l2 3m0-6v6h-6M21 14a9 9 0 0 1-16 4l-2-3m0 6v-6h6",
@@ -138,6 +142,123 @@ const downloadShelf=(()=>{
     return svg;
   }
   let summaries=[], category="all", flag="", totals=null, snapshot=[], cleaning=false;
+  // One shelf inventory and one set of action handlers serve all layouts.
+  // Compact covers delegate to the live control, including a filtered episode.
+  const views=(()=>{
+    let layout="details",expanded=null,expandedScope="",restoreFocus=false;
+    const key=account=>"offline.layout."+account;
+    const toolbar=()=>$("localViews");
+    function select(next){
+      layout=["grid","list","details"].includes(next)?next:"details";
+      $("books").dataset.layout=layout;
+      for(const b of toolbar().children)b.setAttribute("aria-pressed",String(b.dataset.layout===layout));
+    }
+    async function connect(account){
+      const saved=await readerDeviceSession.readPreference(key(account)).catch(()=>null);
+      if(owner===account && sameLogin())select(saved);
+    }
+    function init(){
+      for(const b of toolbar().children)b.onclick=()=>{
+        if(!owner || !sameLogin() || layout===b.dataset.layout)return;
+        const account=owner;
+        select(b.dataset.layout);
+        expanded=null;
+        refresh();
+        readerDeviceSession.writePreference(key(account),layout).catch(()=>{
+          if(account===owner && sameLogin())tell("视图已切换，本机未能记住选择。",true);
+        });
+      };
+    }
+    function summary(row){
+      if(row.issues)return row.issues.length+" 话";
+      if(row.book){
+        const meter=row.el.querySelector(".deviceMeter span");
+        if(meter)return meter.textContent;
+        const {plan,navigation}=row.book;
+        const partial=plan.first>0 || navigation?.count>plan.count;
+        return (partial?"节选 ":"")+plan.count+" 页";
+      }
+      const position=row.el.querySelector(":scope > .localPosition")?.textContent;
+      if(row.query || row.ambiguous || row.rows.length===1 && position)return position;
+      if(row.rows.length>1)return row.rows.length+({music:" 首",video:" 集",audiobook:" 章"}[row.kind] || " 项");
+      return size(row.bytes);
+    }
+    function toggle(row){
+      if(busy || !sameLogin() || !row.el.isConnected)return;
+      const previous=expanded;
+      expanded=previous===row?null:row;
+      expandedScope=localGroups.scope();
+      if(previous && previous!==row)display(previous);
+      display(row);
+      row.compact.more.focus({preventScroll:true});
+      const target=expanded===row && row.el.offsetHeight<innerHeight-150?row.el:row.compact.more;
+      target.scrollIntoView({block:"nearest"});
+    }
+    function controls(row){
+      const {el}=row;
+      const art=el.querySelector(":scope > .downloadArt");
+      const action=row.rows?el.querySelector(":scope > .primary"):art;
+      const open=node("button",null,"compactOpen"),more=node("button",null,"compactMore");
+      const info=node("span",null,"compactInfo");
+      open.append(node("strong",row.title),info);
+      more.append(icon("more"),node("span","收起详情"));
+      open.onclick=()=>{if(!busy && sameLogin() && action.isConnected)action.click();};
+      more.onclick=()=>toggle(row);
+      el.addEventListener("keydown",event=>{
+        if(event.key==="Escape" && !event.defaultPrevented && expanded===row){
+          event.preventDefault();toggle(row);
+        }
+      });
+      el.prepend(open,more);
+      return {open,info,more,art,action};
+    }
+    function display(row){
+      if(!row.compact && (layout==="details" || row.el.hidden))return;
+      const {open,info,more,art,action}=row.compact??=controls(row);
+      const showing=expanded===row;
+      const compact=layout!=="details" && !showing;
+      row.el.classList.toggle("compactCopy",compact);
+      row.el.classList.toggle("openCopy",showing);
+      art.inert=compact;
+      open.hidden=!compact;
+      more.hidden=layout==="details";
+      more.setAttribute("aria-expanded",String(showing));
+      more.title=(showing?"收起详情":"展开详情")+" · "+row.title;
+      more.setAttribute("aria-label",more.title);
+      if(!compact || row.el.hidden)return;
+      const state=row.sync==="conflict"?"有冲突":row.sync==="pending"?"待同步":"";
+      row.el.dataset.sync=row.sync || "";
+      const detail=[names[row.kind],summary(row)].filter(Boolean).join(" · ");
+      info.textContent=state || detail;
+      open.disabled=action.disabled;
+      const label=action.getAttribute("aria-label") || "打开";
+      open.title=[row.rows?row.title:"",label,detail,state].filter(Boolean).join(" · ");
+      open.setAttribute("aria-label",open.title);
+      if(action.hasAttribute("aria-haspopup"))open.setAttribute("aria-haspopup",action.getAttribute("aria-haspopup"));
+    }
+    // Sync and download events rebuild the shelf. Follow the same work
+    // across the rebuild, never the old DOM node, title or list index.
+    function identity(row){
+      if(row.book)return "book/"+row.book.id;
+      if(row.issues)return "series/"+row.issues[0].series.key;
+      return row.kind+"/"+row.id;
+    }
+    function beforeRefresh(){
+      restoreFocus=!!expanded && document.activeElement===expanded.compact.more;
+    }
+    function refresh(){
+      if(expanded && !expanded.el.isConnected){
+        const key=identity(expanded);
+        expanded=expandedScope===localGroups.scope()?summaries.find(row=>identity(row)===key):null;
+      }
+      if(expanded?.el.hidden)expanded=null;
+      for(const row of summaries)display(row);
+      if(restoreFocus && expanded)expanded.compact.more.focus({preventScroll:true});
+      restoreFocus=false;
+    }
+    function reset(){expanded=null;restoreFocus=false;expandedScope="";select("details");}
+    return {init,connect,beforeRefresh,refresh,reset};
+  })();
   const activeJobs=new Map();
   const localCovers=new WeakMap();
   const visibleArt=new IntersectionObserver(entries=>{
@@ -185,6 +306,7 @@ const downloadShelf=(()=>{
     }
   }
   function reset(){
+    views.reset();
     localGroups.reset();
     visibleArt.disconnect();
     mediaSets.close();
@@ -450,6 +572,7 @@ const downloadShelf=(()=>{
     const selected=new Set(visible);
     for(const r of summaries)r.el.hidden=!selected.has(r);
     for(const r of visible)$("books").append(r.el);
+    views.refresh();
     const empty=$("localEmpty");
     empty.hidden=!!visible.length;
     if(!visible.length){
@@ -744,6 +867,7 @@ const downloadShelf=(()=>{
     }
   }
   function init(){
+    views.init();
     mediaSets.init();
     for(const b of document.querySelectorAll("#shelf [data-symbol]"))b.prepend(icon(b.dataset.symbol));
     $("localQuery").parentElement.prepend(icon("search"));
@@ -781,5 +905,5 @@ const downloadShelf=(()=>{
     };
     $("spaceRemove").onclick=()=>run(removeSelected);
   }
-  return {init,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
+  return {init,connect:views.connect,beforeRefresh:views.beforeRefresh,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
 })();

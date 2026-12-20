@@ -44,6 +44,15 @@ async page=>{
     await page.reload();
     stage="restore server anchor and prefetch";
     await el("books").locator(".seriesExtent").filter({hasText:"可连读至第003话"}).waitFor({timeout:5000});
+    check(await el("localViews").isVisible(),"single series view switch hidden");
+    await click(el("localViews").locator('[data-layout="grid"]'));
+    await click(el("books").locator(".compactOpen"));
+    await el("seriesDialog").waitFor();
+    await page.keyboard.press("Escape");
+    await click(el("localViews").locator('[data-layout="list"]'));
+    await click(el("books").locator(".compactMore"));
+    check(await button("阅读 · 第001话").isVisible(),"single comic details");
+    await click(el("localViews").locator('[data-layout="details"]'));
     await click(button("阅读 · 第001话"));
     await anchor(1,3,.675);
     await surface(2,1).waitFor({timeout:6500});

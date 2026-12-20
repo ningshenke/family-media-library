@@ -63,11 +63,21 @@ def exercise(root, args):
         wait_for(lambda: bounds(adb, "所选影音已下载"), "complete downloads")
         tap("← 离线书房")
         wait_for(lambda: bounds(adb, "本机分组"), "online group")
+        tap("列表")
+        wait_for(lambda: bounds(adb, "展开详情"), "compact row")
     # The fixture service is now stopped. Re-enter with the installed offline assets.
     enter_room(adb, origin, offline=True)
     wait_for(lambda: bounds(adb, "本机分组"), "cold offline group")
+    wait_for(lambda: bounds(adb, "展开详情"), "saved layout with service stopped")
     tap("按标签或虚拟文件夹浏览下载")
     tap("出门")
+    tap("封面网格")
+    tap("展开详情")
+    wait_for(lambda: bounds(adb, "收起详情"), "expanded album")
+    tap("收起详情")
+    wait_for(lambda: bounds(adb, "展开详情"), "collapsed album")
+    tap("展开详情")
+    wait_for(lambda: bounds(adb, "曲目"), "album actions")
     tap("曲目")
     tap("1 01清风")
     wait_for(lambda: playing("清风"), "first track in folder")
@@ -79,7 +89,7 @@ def exercise(root, args):
     finally:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard")
-    print("PASS offline folder after cold start and screen-off native queue skips unselected track")
+    print("PASS persisted compact view, grid album details, offline folder and screen-off native queue skips unselected track")
 
 
 if __name__ == "__main__":

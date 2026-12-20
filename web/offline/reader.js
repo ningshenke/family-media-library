@@ -177,6 +177,7 @@ async function renderShelf() {
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   await localGroups.prepare(account,prior,books,media,jobs);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
+  downloadShelf.beforeRefresh();
   clearShelfCovers();
   $("downloads").replaceChildren();
   $("books").replaceChildren();
@@ -1009,6 +1010,8 @@ async function start() {
   const id = await identify(true);
   owner = id.owner;
   localGroups.connect(id);
+  await downloadShelf.connect(owner);
+  if(owner!==id.owner || !sameLogin())return;
   // Older servers can only verify an excerpt across thirteen storage pages.
   textNotePages=Number.isInteger(id.notePages) && id.notePages>=13 ? Math.min(id.notePages,textScreenPages) : 13;
   readingPresets.connect(owner,sessionToken,call);
@@ -1119,7 +1122,15 @@ $("signOut").onclick = () =>
       }).catch(() => {});
     tell("已退出本机。同一账号重新登录后可继续使用已有下载和待同步记录。");
   });
-$("sync").onclick = () => run(synchronize);
+$("sync").onclick = () => run(async()=>{
+  const account=owner;
+  try{await synchronize();}
+  catch(e){
+    if(account!==owner || !sameLogin())return;
+    if(e.name==="TypeError" && (!navigator.onLine || /fetch|network/i.test(e.message)))tell(offlineNotice);
+    else throw e;
+  }
+});
 $("catalog").onclick = () => run(() => bookPicker.choose());
 for (const id of ["chooseBack", "back", "resolveBack"])
   $(id).onclick = () => run(async()=>{
