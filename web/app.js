@@ -203,10 +203,11 @@ async function showAccount() {
 // Keep runs compressed until a row is actually requested. A numeric slot
 // identifies a missing book's position, never an ID or a progress record.
 const shelfPreview=(()=>{
-  let gaps=[],focus=0,historyPartial=false,ordered=null;
+  let gaps=[],focus=0,historyPartial=false,ordered=null,summarized=false;
   function reset(data={}){
     const batch=data.shelfWindow;
-    ordered=batch && batch.total>batch.rows.length ? batch : null;
+    summarized=!!data.summarized;
+    ordered=batch && (summarized || batch.total>batch.rows.length) ? batch : null;
     gaps=ordered?.gaps || data.shelfGaps || [];
     historyPartial=!!data.historyPartial;
     focus=ordered?.mode==="list" ? ordered.page : data.focus || 0;
@@ -257,7 +258,7 @@ const shelfPreview=(()=>{
     }
     return {length,slice,findIndex,find:test=>real.find(test),indexOf:work=>findIndex(w=>w===work)};
   }
-  const partial=()=>!!ordered || !!gaps.length;
+  const partial=()=>summarized || !!ordered || !!gaps.length;
   async function complete(){
     if(partial())await loadCollection("shelf",{full:true});
   }
@@ -274,6 +275,7 @@ const shelfPreview=(()=>{
         return loadCollection("shelf",{focus:at,seek:first?0:undefined});
       if(first)bookGallery.fold();
       bookGallery.adopt(data);
+      homeLayout.bindGroups();
       drawBooks(library.find(book=>book.id===selected));
     }finally{section.inert=false;}
   }
@@ -318,6 +320,7 @@ async function collectionData(view,{full=false,focus=shelfPreview.focus(),standa
       const {order,direction}=personalShelf.options();
       params.set("preview",focus);
       params.set("compact",1);
+      if(!recovery)params.set("summaries",1);
       if($("shelfDensity").value==="compact")mode="list";
       else if(order!=="added" || direction==="asc")mode="covers";
       if(mode){
@@ -420,6 +423,8 @@ function drawBooks(selected,seek) {
   }
 }
 async function openBook(book, target = null) {
+  const issue=target?.organized || readingList.current(book) ? null : comicSeries.context(book,target);
+  const resolved=issue?.group.summary ? await comicSeries.resolve(issue) : issue;
   const path = "/books/" + book.id;
   const detail = await api(path);
   if (target?.paged && detail.revision !== target.expectedRevision) {
@@ -429,7 +434,7 @@ async function openBook(book, target = null) {
   const state = {
     book,
     ...detail,
-    issue: target?.organized || readingList.current(book) ? null : comicSeries.context(book, target),
+    issue: resolved,
     defaultToc: detail.toc,
     toc: readingToc(detail),
     returnToSearch: Boolean(target?.fromSearch),

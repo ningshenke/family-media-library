@@ -82,6 +82,7 @@ const BOOKS: &str = concat!("SELECT b.id,b.title,b.format,b.pages,p.page,s.book 
     LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page");
 
 pub(crate) mod picks;
+mod summaries;
 mod volumes;
 
 fn effective_mark(
@@ -141,6 +142,7 @@ pub struct ListOptions {
     #[serde(rename = "shelfMode")]
     shelf_mode: Option<String>,
     compact: Option<u8>,
+    summaries: Option<u8>,
     volume: Option<u32>,
     picking: Option<u8>,
     order: Option<String>,
@@ -428,8 +430,13 @@ pub async fn list(
             if options.view.as_deref() == Some("library") && let Some(page)=options.authors {
                 return volumes::authors(&tx, uid, page, options.query.as_deref().unwrap_or_default()).map(Json);
             }
+            let mut options = options;
             let personal = options.view.as_deref() == Some("home");
-            let ordered = options.shelf_mode.is_some();
+            let directory = options.view.as_deref() == Some("directory");
+            let summarize = personal && options.summaries == Some(1) && options.compact == Some(1)
+                && options.preview.is_some() && options.volume.is_none() && options.only.is_none()
+                && options.recovery != Some(1);
+            let mut ordered = options.shelf_mode.is_some();
             if ordered && (!personal || !matches!(options.shelf_mode.as_deref(), Some("list" | "covers"))
                 || options.preview.is_none() || options.compact != Some(1)
                 || options.volume.is_some() || options.picking.is_some() || options.inspect.is_some()
@@ -447,7 +454,12 @@ pub async fn list(
             let mut partial = false;
             let mut gaps = Vec::new();
             let mut args = vec![rusqlite::types::Value::Integer(uid)];
-            let scope = if let Some(id) = options.only {
+            let scope = if directory {
+                let id = options.only.as_deref().ok_or_else(||Error::bad("请选择漫画"))?;
+                let group = summaries::directory(&tx, uid, id)?;
+                gallery = Some((vec![group], None));
+                "b.id IN (SELECT id FROM home_books) AND"
+            } else if let Some(id) = options.only {
                 args.push(rusqlite::types::Value::Text(id));
                 "b.id=?2 AND"
             } else if personal || options.view.as_deref() == Some("library") {
@@ -465,6 +477,12 @@ pub async fn list(
                     let compact = options.compact == Some(1) && options.preview.is_some();
                     let (mut groups, revision) = home(&tx, uid, options.recovery == Some(1), compact, series)?;
                     if let Some(focus) = options.preview {
+                        // Once chapters can be omitted, file offsets no longer describe
+                        // positions on the shelf. Use the grouped cover window instead.
+                        if summarize && !ordered && groups.iter().any(|g|g.chapters.len()>summaries::LIMIT) {
+                            ordered=true;
+                            options.shelf_mode=Some("covers".into());
+                        }
                         if ordered {
                             // Keep Recent, arrivals and the complete comic directory even
                             // when no work on the chosen page refers to them.
@@ -511,8 +529,8 @@ pub async fn list(
             })?;
             let mut books = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             drop(q);
-            tx.commit()?;
             let Some((series,revision)) = gallery else {
+                tx.commit()?;
                 return Ok(Json(Value::Array(books)));
             };
             let mut result = json!({ "series": series });
@@ -529,7 +547,13 @@ pub async fn list(
             } else if let Some(window) = window {
                 result["volume"] = window;
             }
-            if result.get("volume").is_some() || options.view.as_deref() == Some("library") || result.get("layoutRevision").is_some() {
+            if summarize {
+                summaries::project(&tx,uid,&mut result,&mut books)?;
+            } else if directory {
+                summaries::check(&result["series"][0],&books,options.revision.as_deref())?;
+            }
+            tx.commit()?;
+            if directory || result.get("volume").is_some() || options.view.as_deref() == Some("library") || result.get("layoutRevision").is_some() {
                 pack_gallery(&mut result, &mut books);
             }
             result["books"] = Value::Array(books);

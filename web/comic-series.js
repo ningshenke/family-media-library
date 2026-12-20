@@ -95,17 +95,55 @@ const comicSeries = (() => {
     $("comicIssue").onclick = null;
     $("comicIssueBar").hidden = true;
   }
+  function directory(row,catalog) {
+    const chapters=row.chapters.filter(c=>catalog.has(c.book)).map((c,index)=>({...c,index,book:catalog.get(c.book)}));
+    if(!chapters.length)return null;
+    const custom=chapters.find(c=>c.book.id===row.jacket?.book);
+    const explicit=chapters.find(c=>c.number===null);
+    return {folder:row.folder,chapters,preview:catalog.get(row.preview),summary:row.summary,
+      jacket:row.jacket,art:custom ?? explicit ?? chapters[0],previewPdf:!!(custom || explicit)};
+  }
+  // A full directory is a separate snapshot. Never mutate the group's
+  // indices under the visible shortcuts or carry it across a home reload.
+  const pending=new WeakMap();
+  async function expand(group){
+    if(!group.summary)return group;
+    if(pending.has(group))return pending.get(group);
+    const session=token;
+    const params=new URLSearchParams({view:"directory",only:group.chapters[0].book.id,revision:group.summary.revision});
+    const request=api("/books?"+params).then(data=>{
+      if(session!==token || !groups.includes(group))throw Error("首页已更新，请重新选择");
+      unpackGallery(data);
+      const row=data.series?.[0];
+      const full=row && directory(row,new Map(data.books.map(b=>[b.id,b])));
+      if(!full || full.summary || full.folder!==group.folder || full.chapters.length!==row.chapters.length ||
+        group.chapters.some(c=>full.chapters[c.slot]?.book.id!==c.book.id))
+        throw Error("漫画目录已变化，请刷新首页后重试");
+      return full;
+    }).finally(()=>pending.delete(group));
+    pending.set(group,request);
+    return request;
+  }
+  async function resolve(issue){
+    if(!issue?.group.summary)return issue;
+    const {group,index}=issue;
+    return {group:await expand(group),index:group.chapters[index].slot};
+  }
+  function selection(group,subset,full){
+    return subset.length===group.chapters.length ? full.chapters : full.chapters.filter(c=>c.book.onShelf);
+  }
+  async function expandWork(w){
+    const full=await expand(w.group);
+    const subset=selection(w.group,w.subset,full);
+    return {...w,...groupWork(full,subset,w.position)};
+  }
   function load(rows, books) {
     reset();
     const catalog = new Map(books.map(book => [book.id, book]));
     for (const row of rows) {
-      const chapters = row.chapters.filter(c => catalog.has(c.book)).map((c,index) => ({...c, index, book:catalog.get(c.book)}));
-      if (!chapters.length) continue;
-      // Artwork is independent of both the current issue and the shelf subset.
-      const custom=chapters.find(c=>c.book.id===row.jacket?.book);
-      const explicit=chapters.find(c=>c.number===null);
-      const group = {folder:row.folder, chapters,preview:catalog.get(row.preview),
-        jacket:row.jacket, art:custom ?? explicit ?? chapters[0], previewPdf:!!(custom || explicit)};
+      const group=directory(row,catalog);
+      if(!group)continue;
+      const {chapters}=group;
       groups.push(group);
       for (const [index, chapter] of chapters.entries()) {
         const id = chapter.book.id;
@@ -137,7 +175,7 @@ const comicSeries = (() => {
     return [...new Set(group.chapters.filter(c => !c.book.onShelf).map(c => c.book.id))];
   }
   async function addToShelf(group) {
-    await bookGallery.batch(outside(group),"add");
+    await bookGallery.batch(outside(await expand(group)),"add");
   }
   // Normal open follows the latest server position. The alternate action
   // offers just the other mode, never two buttons opening the same reader.
@@ -145,9 +183,9 @@ const comicSeries = (() => {
     if (!comicStrip.supports(book)) return null;
     const paged=book.imageY!=null;
     if (paged && !Number.isInteger(book.progressRevision)) return null;
-    const control=button(paged?"切到单页":"切到连读",()=>{
+    const control=button(paged?"切到单页":"切到连读",async()=>{
       beforeOpen();
-      if (!paged) return comicStrip.open(book,issue);
+      if (!paged) return comicStrip.open(book,await resolve(issue));
       return openBook(book,{issue,paged:true,expectedRevision:book.progressRevision});
     },"readingAlternate");
     control.prepend(room.icon("swap"));
@@ -155,6 +193,9 @@ const comicSeries = (() => {
     return control;
   }
   function choose(group,index,{focusNumber=false,subset=group.chapters,direct=true,number,focusIndex,initialFilter}={}){
+    if(group.summary)return expand(group).then(full=>choose(full,group.chapters[index].slot,{
+      focusNumber,subset:selection(group,subset,full),direct,number,focusIndex,initialFilter
+    }));
     return issueBrowser.show({
       group,index,subset,direct,focusNumber,number,focusIndex,initialFilter,
       select:(i,mode)=>{
@@ -168,7 +209,7 @@ const comicSeries = (() => {
     });
   }
   function picker(group,index,subset=group.chapters,beforeOpen=()=>{}) {
-    const count = subset.filter(c=>c.number!==null).length;
+    const count = group.summary?.count ?? subset.filter(c=>c.number!==null).length;
     const label = subset.length === group.chapters.length ? "全部 "+count+" 话" : "选话";
     const trigger = button(label,() => {
       beforeOpen();
@@ -245,6 +286,7 @@ const comicSeries = (() => {
   // A different copy can hold the only saved position for an issue.
   // Keep the furthest known number when the reader goes back to fill gaps.
   function readingSummary(group,currentIndex) {
+    if(group.summary)return group.summary;
     const finished=new Set(),started=new Set(),numbers=new Set();
     let furthest=null;
     for(const {index,number,book} of group.chapters){
@@ -288,6 +330,7 @@ const comicSeries = (() => {
       count++;
     }
     const {number,book}=group.chapters[index];
+    if(group.summary){count=group.summary.count;total=group.summary.pages;before=group.chapters[index].before;}
     const at=number===null || book.page==null ? null : before+book.page;
     const fraction=at==null || !total ? 0 : (at+(book.imageY || 0)/10000)/total;
     return {count,total,at,fraction};
@@ -353,5 +396,5 @@ const comicSeries = (() => {
     }
     if(next)return open(state.issue.group,state.issue.index+step,step>0 ? 0 : next.book.pages-1,state.returnToSearch);
   }
-  return {reset,load,context,groupFor,locate,works,volumeWorks,latest,readingSummary,missedWithin,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
+  return {reset,load,expand,expandWork,resolve,context,groupFor,locate,works,volumeWorks,latest,readingSummary,missedWithin,location,show,position,neighbor,blocked,cross,outside,addToShelf,choose,picker,alternate};
 })();

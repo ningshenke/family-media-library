@@ -14,9 +14,12 @@ async page=>{
   await click($("#enter"));await $(".recentListLink").waitFor();
   const old="合成藏书 000061";
   const compact=()=>page.evaluate(()=>shelfPreview.historyPartial() &&
-    library.filter(b=>b.format==="txt").length<=38);
+    library.filter(b=>b.format==="txt").length<=(shelfPreview.batch()?110:38));
   check(await compact() && requests.every(q=>q.includes("compact=1")),"full history on landing");
-  const count=await page.evaluate(()=>comicSeries.groupFor(library.find(b=>b.format==="cbz")).chapters.length);
+  const count=await page.evaluate(()=>{
+    const group=comicSeries.groupFor(library.find(b=>b.format==="cbz"));
+    return group.summary?.count ?? group.chapters.length;
+  });
   check(await $("#home .homePick").first().getAttribute("aria-label")==="选话，共 "+count+" 话","lost issues");
   await click($("#home .homePick").first());
   await $("#issueBrowser").waitFor();

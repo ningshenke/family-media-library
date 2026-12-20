@@ -112,7 +112,7 @@ const homeShelf = (() => {
       releases.push(bookCovers.mount(card,item.cover,title,open,item.group?.previewPdf));
       card.append(open);
       const b=item.book;
-      note=item.group ? item.group.chapters.filter(c=>c.number!==null).length+" 话" :
+      note=item.group ? (item.group.summary?.count ?? item.group.chapters.filter(c=>c.number!==null).length)+" 话" :
         b.metadata?.author || (item.kind==="comic"?"漫画":b.format.toUpperCase())+" · "+b.pages+" 页";
       if(item.duplicate)note=item.group.folder;
     } else {

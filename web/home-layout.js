@@ -22,7 +22,13 @@ const homeLayout=(()=>{
     loaded=null;
     modal.oncancel=null;
     get("restoreHome")?.remove();
-    reading=[];playback=[];groups.clear();
+    reading=[];playback=[];
+    bindGroups();
+  }
+  // Sorting, changing density and paging replace the group objects even
+  // when the saved layout revision itself has not changed.
+  function bindGroups(){
+    groups.clear();
     // A saved issue identifies the entire series even after a directory
     // rename or a change in which chapter has the most recent progress.
     for(const key of [...layout.hidden,...layout.pinned])if(key.startsWith("books/")){
@@ -266,7 +272,7 @@ const homeLayout=(()=>{
     restore.prepend(room.icon("order"));
     get("homeResume").after(restore);
   }
-  return {reset,request,open,selectBooks,rememberBooks,arrange,compare,lead,hasPin,recovery,
+  return {reset,bindGroups,request,open,selectBooks,rememberBooks,arrange,compare,lead,hasPin,recovery,
     enabled:()=>!!state,revision:()=>state?.revision,loading:promise=>{loaded=promise;}};
 
 })();

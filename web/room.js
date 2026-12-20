@@ -465,6 +465,7 @@ const room = (() => {
   }
 
   function saveSeries(group,current,first=false){
+    if(group.summary)return comicSeries.expand(group).then(full=>saveSeries(full,full.chapters[current.slot],first));
     const left=group.chapters.filter(c=>!c.book.onShelf && c.number!=null).length;
     const caption=group.folder.split("/").at(-1)+" · "+current.label+" · "+(left?"还有 "+left+" 话未入架":"仅封面未入架");
     const menu=readingMenu("加入我的书架",caption);
@@ -629,14 +630,18 @@ const room = (() => {
         input.reportValidity();
         return;
       }
-      const found=numbered.filter(c=>c.number===number);
-      if(found.length!==1){
-        input.focus();
-        return comicSeries.choose(group,index,{number});
-      }
-      input.blur();
-      const chapter=found[0];
-      action(()=>openBook(chapter.book,{issue:{group,index:chapter.index}}));
+      action(async()=>{
+        const issue=await comicSeries.resolve({group,index});
+        if(!form.isConnected)return;
+        const found=issue.group.chapters.filter(c=>c.number===number);
+        if(found.length!==1){
+          input.focus();
+          return comicSeries.choose(issue.group,issue.index,{number});
+        }
+        input.blur();
+        const chapter=found[0];
+        return openBook(chapter.book,{issue:{group:issue.group,index:chapter.index}});
+      });
     };
     return form;
   }
@@ -691,9 +696,17 @@ const room = (() => {
       const ctrl=loading=new AbortController();
       let copies,owner;
       const timer=setTimeout(()=>ctrl.abort(),8000);
-      try{({owner,copies}=await localIssues(numbered,ctrl.signal));}catch{}finally{clearTimeout(timer);}
+      let directory=group;
+      try{
+        ({owner,copies}=await localIssues(numbered,ctrl.signal));
+        // A saved run may continue beyond both ends of the shortcut window.
+        if(group.summary && copies.has(current.book.id) && !life.signal.aborted && ctrl===loading){
+          directory=await comicSeries.expand(group);
+          ({owner,copies}=await localIssues(directory.chapters,ctrl.signal));
+        }
+      }catch{copies=null;}finally{clearTimeout(timer);}
       if(life.signal.aborted || token!==session || ctrl!==loading || !host.isConnected)return;
-      const rows=group.chapters.map(c=>({
+      const rows=directory.chapters.map(c=>({
         id:c.book.id,number:c.number,complete:copies?.has(c.book.id),
         available:c.book.pages>0 && (comicFormat(c.book.format) || c.book.format==="pdf")
       }));
@@ -1146,7 +1159,7 @@ const room = (() => {
     const emptyShelf=group && !books.some(book=>book.onShelf);
     const add = button(group ? "入架" : "加入书架", async () => {
       if (shared)return chooseLocation(group,last,choice=>saveSeries(group,group.chapters[choice.index]));
-      if (group) saveSeries(group,group.chapters[issue.index]);
+      if (group) return saveSeries(group,group.chapters[issue.index]);
       else {
         await api("/books/" + last.id + "/shelf", "PUT", {on:true});
         await loadCollection();
@@ -1158,7 +1171,7 @@ const room = (() => {
     if (alternate) actions.append(alternate);
     let pick;
     if(group){
-      const count=group.chapters.filter(c=>c.number!==null).length;
+      const count=group.summary?.count ?? group.chapters.filter(c=>c.number!==null).length;
       const browse=choice=>comicSeries.choose(group,choice.index);
       pick=button(solo?"全部 "+count+" 话":shared?"目录":"选话",()=>shared?chooseLocation(group,last,browse):browse(issue),"homePick");
       pick.setAttribute("aria-haspopup","dialog");
@@ -1385,12 +1398,35 @@ const room = (() => {
   }
   // One history row per content ID. Different files with the same number
   // still need separate targets, even if only one of them was read.
-  function issueLog(group,current,dialog=null){
+  function issueLog(group,current,dialog=null,expanded=false){
+    if(group.summary){
+      if(group.summary.history<2)return null;
+      const panel=element("details","","issueLog"),label=element("summary","");
+      label.append(element("strong","分话记录"),element("span",(group.summary.history-1)+" 条","logCount"),icon("collapse"));
+      panel.append(label);
+      panel.ontoggle=async()=>{
+        if(!panel.open || panel.hasAttribute("aria-busy"))return;
+        panel.setAttribute("aria-busy","true");
+        try{
+          const full=await comicSeries.expand(group);
+          if(!panel.isConnected || !panel.open)return;
+          const log=issueLog(full,current,dialog,true);
+          if(!log)return panel.remove();
+          panel.replaceWith(log.panel);
+          log.panel.open=true;
+          log.panel.querySelector("summary").focus({preventScroll:true});
+        }catch(e){
+          panel.open=false;
+          label.querySelector(".logCount").textContent=e.message+" · 点击重试";
+        }finally{panel.removeAttribute("aria-busy");}
+      };
+      return {panel};
+    }
     const counts=new Map(),seen=new Set(),prior=[];
     for(const c of group.chapters){
       const rank=(counts.get(c.number)||0)+1;
       counts.set(c.number,rank);
-      if(c.book.page==null || c.book.id===current.id || comicSeries.groupFor(c.book)!==group)continue;
+      if(c.book.page==null || c.book.id===current.id || (!expanded && comicSeries.groupFor(c.book)!==group))continue;
       if(seen.has(c.book.id))continue;
       if(c.number===null && !dialog)continue;
       seen.add(c.book.id);
@@ -1423,7 +1459,7 @@ const room = (() => {
     function entry({chapter:c,rank},shortcut=false,illustrated=false){
       const book=c.book;
       const extra=book.title && book.title!==c.label?" · "+book.title:"";
-      const issue=comicSeries.context(book);
+      const issue=expanded ? {group,index:c.index} : comicSeries.context(book);
       const label=!issue ? "共用进度 · "+c.label+" 等" : counts.get(c.number)>1 ? c.label+" · "+rank+extra : c.label;
       const detail="第 "+((book.displayPage??book.page)+1)+" / "+book.pages+" 页";
       const row=button("",()=>{

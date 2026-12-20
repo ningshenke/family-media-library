@@ -391,7 +391,7 @@ const bookGallery=(()=>{
     if (w.group) {
       const {count}=series;
       const limited=w.group.chapters.length!==w.subset.length;
-      const subset=limited ? new Set(w.subset.filter(c=>c.number!=null).map(c=>c.number)).size : count;
+      const subset=limited ? (w.group.summary?.onShelf ?? new Set(w.subset.filter(c=>c.number!=null).map(c=>c.number)).size) : count;
       const label=collection==="shelf" && !$("search").value && !personalShelf.filtered() ? "在架 " :
         collection==="library" && filters.status==="reading" && !$("search").value ? "在读 " : "匹配 ";
       return limited ? (subset ? label+subset+" / "+count+" 话" : "封面") : "漫画合集 · "+count+" 话";
@@ -498,7 +498,8 @@ const bookGallery=(()=>{
   }
 
   function gapButton(w,summary){
-    const {count,first}=comicSeries.missedWithin(summary,w.subset);
+    const {count,first}=w.group.summary ? (w.subset.length===w.group.chapters.length ? summary.gaps : summary.shelfGaps) :
+      comicSeries.missedWithin(summary,w.subset);
     if(!count)return null;
     const label="漏读 "+count+" 话";
     const gaps=button(label,()=>comicSeries.choose(w.group,w.recent.index,{
@@ -1169,6 +1170,7 @@ const bookGallery=(()=>{
   }
 
   function details(w) {
+    if(w.group?.summary)return comicSeries.expandWork(w).then(details);
     close();
     const {group,recent,title,cover,book}=w;
     const panel=$("bookPanel"), top=$("bookOverview"), host=$("bookDetails");
