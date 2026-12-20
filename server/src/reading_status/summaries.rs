@@ -259,8 +259,9 @@ pub(super) fn project(db: &Connection, uid: i64, result: &mut Value) -> Result<V
         // recent reads are far apart and belong to this one series.
         keep.extend(recent.iter().take(2).copied());
         if let Some(&at) = recent.first() {
-            // Four shortcuts and five proposed downloads plus one lookahead.
-            keep.extend(at.saturating_sub(5)..(at + 7).min(rows.len()));
+            // Keep the last five issues for the local run, plus a saved
+            // batch starting here and the following five download choices.
+            keep.extend(at.saturating_sub(5)..(at + 10).min(rows.len()));
         }
         let gaps = |shelf: bool| {
             let mut misses = unread

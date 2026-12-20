@@ -8,6 +8,12 @@ function comicCopyComplete(book,item){
     book.plan.count===item.pages && (item.format==="pdf" ? !!book.pdfSource : book.assetCount===item.pages);
 }
 
+// Keep the handoff inside this tab. Bind it to one completed download and
+// login, without putting the session, book or account in the address.
+function comicCopyKey(session,owner,id,gen,format,pages){
+  return sha256(JSON.stringify([session,owner,id,gen,format,pages]));
+}
+
 // Follow physical entries in catalog order. Do not cross a gap, a choice
 // between copies or a shared content ID when suggesting a download.
 // Both documents compute this from their own current account and directory.
@@ -23,14 +29,24 @@ function comicLocalWindow(entries,anchor) {
     rows[i-1]?.number!==rows[i].number && rows[i+1]?.number!==rows[i].number;
   if(at<0 || !unique(at))return {hint:"请在目录中查看分话",ahead:[]};
   const here=rows[at],next=rows[at+1];
-  const contiguous=i=>unique(i) && rows[i].number===here.number+i-at;
+  // A summary always keeps both ends and contains only unique issues.
+  // A skipped catalog slot is unknown, unlike a genuine missing number.
+  let partial=false;
+  const contiguous=i=>{
+    if(!unique(i))return false;
+    if(here.slot!=null && rows[i].slot!==here.slot+i-at){
+      partial=true;
+      return false;
+    }
+    return rows[i].number===here.number+i-at;
+  };
   let first=at,end=at;
   if(here.complete){
     while(contiguous(first-1) && rows[first-1].complete)first--;
     while(contiguous(end) && rows[end].complete)end++;
   }
   const ahead=[];
-  for(let i=end;contiguous(i) && ahead.length<5;i++){
+  for(let i=end;ahead.length<5 && contiguous(i);i++){
     if(rows[i].complete || !rows[i].available)break;
     ahead.push(rows[i]);
   }
@@ -43,7 +59,7 @@ function comicLocalWindow(entries,anchor) {
     if(!here.complete && !next.complete)hint="第 "+here.number+"、"+next.number+" 话未下载";
     else hint+=next.complete ? " · 下一话已下载" : " · 下一话未下载";
   }
-  return {hint,ahead};
+  return partial ? {partial:true,ahead:[]} : {hint,ahead};
 }
 
 // This is a stale selection check, not a download permission. Only the

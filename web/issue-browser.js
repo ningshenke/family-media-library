@@ -14,7 +14,7 @@ async function localIssues(chapters,signal) {
     open.onerror=()=>missing?resolve(null):reject(open.error);
     open.onsuccess=()=>resolve(open.result);
   });
-  const copies=new Set();
+  const copies=new Map();
   if(!db)return {owner,copies};
   try{
     if(signal.aborted || token!==session)throw Error("登录已变化");
@@ -28,7 +28,7 @@ async function localIssues(chapters,signal) {
       const books=tx.objectStore("books");
       for(const [id,item] of items){
         const req=books.get([owner,id]);
-        req.onsuccess=()=>{if(comicCopyComplete(req.result,item))copies.add(id);};
+        req.onsuccess=()=>{if(comicCopyComplete(req.result,item))copies.set(id,req.result.gen);};
       }
     });
     return {owner,copies};

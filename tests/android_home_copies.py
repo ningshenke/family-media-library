@@ -79,7 +79,7 @@ def exercise(directory, args):
         enter_room(adb, origin)
         if args.ffmpeg:
             wait_tap("第 46 话 · 第 2 / 3 页，全套进度")
-        wait_for(lambda: visible("下载 52–56 话，确认后下载"), "next batch")
+        wait_for(lambda: visible("下载 52–56 话，确认后下载"), "next batch", 45)
         if not args.ffmpeg:
             wait_tap("已存 6 话")
             wait_for(lambda: any("第051话" in n.get("text", "") and "本机已下载" in n.get("text", "")
@@ -89,6 +89,18 @@ def exercise(directory, args):
         assert client.call(path[46])["revision"] == 1
         assert all(client.call(path[n])["revision"] == 0 for n in range(47, 56))
         print("PASS APK preview across groups, download and next range after restart", flush=True)
+        # The WebView accessibility tree also reports controls behind the
+        # fixed bottom navigation. Scroll before using their screen bounds.
+        if not args.ffmpeg:
+            adb("shell", "input", "swipe", "600", "1760", "600", "1060", "480")
+        wait_tap("离线读第 46 话")
+        wait_for(lambda: visible("2 / 3 页"), "open completed copy directly from home")
+        assert any("第046话" in n.get("text", "") for n in controls(adb))
+        print("PASS read downloaded issue 46 at page 2 from home", flush=True)
+        enter_room(adb, origin)
+        if args.ffmpeg:
+            wait_tap("第 46 话 · 第 2 / 3 页，全套进度")
+        wait_for(lambda: visible("下载 52–56 话，确认后下载"), "home after local read")
 
         def number_field():
             fields = [n for n in controls(adb) if n.get("class") == "android.widget.EditText"]

@@ -686,8 +686,24 @@ const room = (() => {
       host.append(heading,hint,manual);
       select.append(label);
     }
-    host.append(select);
     const session=token,life=new AbortController();
+    let target;
+    const read=button("离线读"+(current.number==null?"封面":"第 "+current.number+" 话"),()=>{
+      if(!target || token!==session || life.signal.aborted || !host.isConnected)return;
+      try{
+        sessionStorage.setItem("reader.localIssue",JSON.stringify({...target,time:Date.now()}));
+      }catch{throw Error("本页无法暂存选择，请从离线书房打开下载。");}
+      location.assign("/offline/#read-copy");
+    },"readCopy");
+    read.prepend(icon("library"));
+    read.hidden=true;
+    host.append(select,read);
+    function plan(chapters,copies){
+      return comicLocalWindow(chapters.map(c=>({
+        id:c.book.id,number:c.number,slot:c.slot,complete:copies.has(c.book.id),
+        available:c.book.pages>0 && (comicFormat(c.book.format) || c.book.format==="pdf")
+      })),current.book.id);
+    }
     let loading;
     stopCopies=()=>{life.abort();loading?.abort();};
     async function refresh(){
@@ -696,23 +712,37 @@ const room = (() => {
       const ctrl=loading=new AbortController();
       let copies,owner;
       const timer=setTimeout(()=>ctrl.abort(),8000);
-      let directory=group;
+      let suggestion;
+      const stale=()=>life.signal.aborted || token!==session || ctrl!==loading || !host.isConnected;
+      function showCopy(){
+        const {id,format,pages}=current.book,gen=copies?.get(id);
+        target=gen && typeof sha256==="function" ?
+          {id,key:comicCopyKey(session,owner,id,gen,format,pages)} : null;
+        read.hidden=!target;
+      }
       try{
         ({owner,copies}=await localIssues(numbered,ctrl.signal));
-        // A saved run may continue beyond both ends of the shortcut window.
-        if(group.summary && copies.has(current.book.id) && !life.signal.aborted && ctrl===loading){
-          directory=await comicSeries.expand(group);
-          ({owner,copies}=await localIssues(directory.chapters,ctrl.signal));
+        if(stale())return;
+        showCopy();
+        suggestion=plan(group.chapters,copies);
+        // Retain the verified local action even if a longer run needs a
+        // directory that is no longer reachable. Never suggest a partial run.
+        if(group.summary && suggestion.partial){
+          const directory=await comicSeries.expand(group);
+          if(stale())return;
+          const full=await localIssues(directory.chapters,ctrl.signal);
+          if(stale())return;
+          if(full.owner!==owner){copies=null;showCopy();throw Error("账号已变化");}
+          copies=full.copies;
+          showCopy();
+          suggestion=plan(directory.chapters,copies);
         }
-      }catch{copies=null;}finally{clearTimeout(timer);}
-      if(life.signal.aborted || token!==session || ctrl!==loading || !host.isConnected)return;
-      const rows=directory.chapters.map(c=>({
-        id:c.book.id,number:c.number,complete:copies?.has(c.book.id),
-        available:c.book.pages>0 && (comicFormat(c.book.format) || c.book.format==="pdf")
-      }));
-      const {ahead,hint:message}=copies ? comicLocalWindow(rows,current.book.id) :
-        {ahead:[],hint:"暂时无法读取下载记录"};
-      hint.textContent=copies?.size===0 && ahead.length ?
+      }catch{
+        suggestion={ahead:[],hint:target && copies?"本话已下载 · 目录暂不可用":"暂时无法读取下载记录"};
+      }finally{clearTimeout(timer);}
+      if(stale())return;
+      const {ahead,hint:message}=suggestion;
+      hint.textContent=copies?.size===0 && ahead.length && !group.summary ?
         (compact?"本机暂无下载":"下载后可在离线书房阅读") : message;
       if(saved){
         // Count the same entries as the directory, including shared files.

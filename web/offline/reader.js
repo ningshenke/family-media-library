@@ -427,14 +427,15 @@ async function downloadBook(initial, signal) {
 
 async function openBook(book, edge, paged=false, entry=null) {
   const chapter=entry?.kind==="chapter" ? entry : null;
-  const entryNote=chapter ? null : entry;
+  const direct=entry?.kind==="copy";
+  const entryNote=chapter || direct ? null : entry;
   if(book.owner!==owner || !sameLogin())return;
   offlineFinder.reset();
   const account=owner;
   const [download,pos]=await Promise.all([one("books",account,book.id),one("positions",account,book.id)]);
   if(owner!==account || !sameLogin())return;
   if(!download || !pos)throw Error("下载已移除。");
-  if(entry && (entry.gen!==download.gen || !includesPage(download.plan,entry.raw.page)))
+  if(entry && (entry.gen!==download.gen || (!direct && !includesPage(download.plan,entry.raw.page))))
     throw Error("下载范围已变化，请重新选择。");
   if(chapter){
     const ch=download.toc[chapter.index],old=book.toc[chapter.index];
@@ -920,7 +921,50 @@ async function synchronize(report="always") {
   tell(count ? "有 " + count + " 项在另一端也发生了变化，请处理冲突。" :
     pending ? "本机仍有变更等待同步。" : "已与服务器同步。");
 }
+function requestedCopy(){
+  if(location.hash!=="#read-copy")return null;
+  history.replaceState(null,"","/offline/");
+  try{
+    const item=sessionStorage.getItem("reader.localIssue");
+    sessionStorage.removeItem("reader.localIssue");
+    return JSON.parse(item) || {};
+  }catch{return {};}
+}
+
+async function readHomeCopy(target,identity){
+  const account=identity.owner,age=Date.now()-target.time;
+  const changed=()=>Error("本话的下载或可见范围已变化，请从离线书房重新选择。");
+  if(!(age>=0 && age<=120000) || typeof target.id!=="string" || !sameLogin())throw changed();
+  const book=await one("books",account,target.id);
+  if(!book || !localGroups.visible(book) || owner!==account || !sameLogin() ||
+    !comicCopyComplete(book,{format:book.format,pages:book.plan.count}) ||
+    comicCopyKey(sessionToken,account,book.id,book.gen,book.format,book.plan.count)!==target.key)throw changed();
+
+  // Pull only this position. Never send an unsynced edit or replace a
+  // concurrent local turn when opening the device copy from the home page.
+  if(identity.online){
+    let remote;
+    try{remote=await call(route(book.id),"GET",undefined,AbortSignal.timeout(3000));}
+    catch(e){
+      if(!temporaryConnectionError(e) && e.status!==404)throw e;
+      if(e.status!==404)reconnect.request();
+    }
+    if(remote)await transaction(["positions","books"],"readwrite",async stores=>{
+      const key=[account,book.id];
+      const pos=await read(stores.positions.get(key));
+      const live=await read(stores.books.get(key));
+      if(live?.gen!==book.gen || !sameLogin() || account!==owner)throw changed();
+      if(pos && !pos.dirty && !pos.conflict && pos.revision<remote.revision &&
+        includesPage(book.plan,remote.page))
+        await read(stores.positions.put({...cleanPosition(account,book.id,remote),kept:pos.kept}));
+    });
+  }
+  if(owner!==account || !sameLogin() || !localGroups.visible(book))throw changed();
+  await openBook(book,null,false,{kind:"copy",gen:book.gen});
+}
+
 async function start() {
+  const requested=requestedCopy();
   sessionToken = await readerDeviceSession.restore();
   if (!sameLogin()) {
     lockShelf();
@@ -972,6 +1016,12 @@ async function start() {
   await shelf();
   if (id.online && tabOnlyPdf() && (await list("books",owner)).some(b=>b.pdfSource)) {
     try { await preparePdfRuntime(); } catch(e) { boot = e.message; }
+  }
+  if(requested){
+    $("entryHint").hidden=!boot;
+    $("entryHint").textContent=boot;
+    await readHomeCopy(requested,id);
+    return;
   }
   const wanted = new URLSearchParams(location.search).get("book");
   const mediaKind=new URLSearchParams(location.search).get("media");
