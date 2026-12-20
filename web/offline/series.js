@@ -86,21 +86,41 @@ const offlineSeries=(()=>{
   }
   // Store membership with each completed download. Losing connection or
   // removing a file on the server never removes the local book or its drafts.
-  async function bind(downloads,byId) {
-    const changed=downloads.filter(b=>byId.get(b.id) &&
-      JSON.stringify(byId.get(b.id))!==JSON.stringify(b.series));
-    if (!changed.length) return;
-    await transaction(["books","assets"],"readwrite",async stores=>{
-      const {books}=stores,previous=new Set();
-      for (const book of changed) {
+  const signature=s=>s ? JSON.stringify(s,Object.keys(s).sort()) : "";
+  async function bind(downloads,byId,active=()=>true) {
+    const changed=downloads.filter(b=>byId.has(b.id) &&
+      signature(byId.get(b.id))!==signature(b.series));
+    if(!changed.length || !active())return;
+    const applied=await transaction(["books","assets"],"readwrite",async stores=>{
+      const {books}=stores,previous=new Set(),updates=[];
+      // Reject a stale directory as a unit. A progress or review write on
+      // the same download is independent and must survive this update.
+      for(const book of changed){
         const live=await read(books.get([book.owner,book.id]));
-        if (live?.gen!==book.gen || book.owner!==owner || !sameLogin()) continue;
+        if(!active() || !sameLogin() || book.owner!==owner || !live || live.gen!==book.gen ||
+          live.orderStamp!==book.orderStamp || signature(live.series)!==signature(book.series))return;
         const series=byId.get(book.id);
-        if(live.series && live.series.key!==series.key)previous.add(live.series.key);
-        await read(books.put({...live,series}));
+        if(live.series && live.series.key!==series?.key)previous.add(live.series.key);
+        updates.push({book,live,series,orderStamp:uid()});
       }
+      for(const {live,series,orderStamp} of updates)
+        await read(books.put({...live,series,orderStamp}));
       for(const key of previous)await offlineJackets.prune(stores,owner,key);
+      return updates;
     });
+    if(applied)for(const {book,series,orderStamp} of applied)Object.assign(book,{series,orderStamp});
+  }
+  async function reconcile(books,data,active){
+    const byId=new Map();
+    for(const row of data.items){
+      if(row.kind!=="books" || row.hidden || row.series===undefined)continue;
+      // Only an explicit null can detach a confirmed standalone book.
+      const s=row.series;
+      if(s===null || (typeof s?.title==="string" && typeof s.label==="string" &&
+        /^[a-f0-9]{64}$/.test(s.key) && Number.isSafeInteger(s.order) && s.order>=0 &&
+        Number.isSafeInteger(s.pages) && s.pages>0))byId.set(row.id,s);
+    }
+    await bind(books,byId,active);
   }
   async function refresh(books,signal) {
     const account=owner,before=await offlineJackets.snapshot(account);
@@ -112,9 +132,10 @@ const offlineSeries=(()=>{
         byId.set(item.id,byId.has(item.id) ? null : item.series);
       }
     }
-    await bind(books,byId);
-    const local=books.map(b=>({...b,series:byId.get(b.id) || b.series}));
-    await offlineJackets.refresh(rows,local,before,signal);
+    // A book in more than one automatic directory keeps its local choice.
+    for(const [id,series] of byId)if(!series)byId.delete(id);
+    await bind(books,byId,()=>account===owner && !signal?.aborted);
+    await offlineJackets.refresh(rows,books,before,signal);
   }
   function frame(title) {
     close();
@@ -994,7 +1015,7 @@ const offlineSeries=(()=>{
   }
   document.getElementById("seriesCatalog").onclick=()=>run(()=>choose());
   document.getElementById("seriesChapters").onclick=()=>run(()=>show(current,openBook,activePage.number));
-  return {shelf,choose,bind,refresh,reset,nearby,clearQuick,reader,position,turnControls,cross,strip,show,close};
+  return {shelf,choose,bind,reconcile,refresh,reset,nearby,clearQuick,reader,position,turnControls,cross,strip,show,close};
 })();
 
 // Only an actual visit can write a checkpoint. Decoding a neighbouring issue

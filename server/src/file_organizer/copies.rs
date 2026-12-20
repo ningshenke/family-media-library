@@ -6,7 +6,11 @@ use crate::{
     auth::{preference_owner, session, user},
     db::{Error, Result, Store},
 };
-use axum::{Json, extract::State, http::HeaderMap};
+use axum::{
+    Json,
+    extract::{Query, State},
+    http::HeaderMap,
+};
 use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -20,9 +24,15 @@ pub struct Copies {
     revision: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub struct Options {
+    comics: Option<u8>,
+}
+
 pub async fn get(
     State(store): State<Store>,
     h: HeaderMap,
+    Query(options): Query<Options>,
     Json(request): Json<Copies>,
 ) -> Result<Json<Value>> {
     let key = session(&h)?;
@@ -64,6 +74,9 @@ pub async fn get(
                 ids.push(id);
             }
             rows.push(json!({"kind":i.kind,"id":i.id,"groups":ids,"hidden":omitted}));
+        }
+        if options.comics == Some(1) {
+            crate::comic_series::copies::describe(&tx, uid, &mut rows)?;
         }
         Ok(Json(json!({"owner":request.owner,"revision":revision,"groups":groups.into_values().collect::<Vec<_>>(),"items":rows})))
     }).await

@@ -71,6 +71,17 @@ const localGroups=(()=>{
       try{data=await copyGroups.read(who);}catch{}
     }
     if(turn!==request || !live(who))return;
+    if(bookRows && data?.owner===who){
+      // An organizer edit can be the device's last online operation.
+      // Consume its saved order even on a cold, disconnected launch.
+      try{
+        await offlineSeries.reconcile(bookRows,data,()=>live(who) && turn===request);
+      }catch{
+        warning=true;
+        force=true;
+      }
+      if(turn!==request || !live(who))return;
+    }
     if(warning || connected)$("copyWarning").hidden=!warning;
     apply(data,[...books,...complete]);
   }

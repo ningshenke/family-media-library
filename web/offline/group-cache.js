@@ -31,7 +31,9 @@ const copyGroups=(()=>{
       const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
       let next;
       try{
-        next=await send("/me/organizer/copies","POST",{owner:account,items:batch,revision},abort.signal);
+        // Older services ignore this query and keep returning plain groups.
+        const path="/me/organizer/copies"+(batch.some(r=>r.kind==="books")?"?comics=1":"");
+        next=await send(path,"POST",{owner:account,items:batch,revision},abort.signal);
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
         (revision!==undefined && next.revision!==revision) || next.items.length!==batch.length ||
