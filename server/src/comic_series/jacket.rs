@@ -30,7 +30,15 @@ pub struct Choice {
     book: Option<String>,
 }
 
-// Resolve against the complete catalog, never the filtered personal shelf.
+// Keep the personal jacket across a rename. A manual collection can
+// never adopt or overwrite a jacket belonging to an automatic directory.
+fn key(group: &Series) -> &str {
+    if group.folder.starts_with('/') {
+        group.folder.rsplit_once('/').unwrap().0
+    } else {
+        &group.folder
+    }
+}
 // If a directory disappeared, a single moved file or an ambiguous duplicate
 // cannot identify its replacement. Reading the catalog never writes a rebind.
 pub(super) fn attach(db: &Connection, uid: i64, groups: &mut [Series]) -> Result<()> {
@@ -38,10 +46,13 @@ pub(super) fn attach(db: &Connection, uid: i64, groups: &mut [Series]) -> Result
     let folders: HashMap<_, _> = groups
         .iter()
         .enumerate()
-        .map(|(i, group)| (group.folder.as_str(), i))
+        .map(|(i, group)| (key(group), i))
         .collect();
     let mut by_book = HashMap::<&str, HashSet<usize>>::new();
     for (i, group) in groups.iter().enumerate() {
+        if group.folder.starts_with('/') {
+            continue;
+        }
         for item in &group.chapters {
             by_book.entry(&item.book).or_default().insert(i);
         }
@@ -70,11 +81,12 @@ pub(super) fn attach(db: &Connection, uid: i64, groups: &mut [Series]) -> Result
             original: Some(folder.clone()),
         };
         if let Some(&i) = folders.get(folder.as_str()) {
-            if source.is_some_and(|set| set.contains(&i)) {
+            if groups[i].chapters.iter().any(|ch| ch.book == book) {
                 jacket.book = Some(book);
             }
             jackets[i] = jacket;
-        } else if let (Some(source), Some(other)) = (source, row.get::<_, Option<String>>(2)?)
+        } else if !folder.starts_with('/')
+            && let (Some(source), Some(other)) = (source, row.get::<_, Option<String>>(2)?)
             && let Some(also) = by_book.get(other.as_str())
         {
             let mut candidates = source.intersection(also);
@@ -114,12 +126,14 @@ pub async fn save(
             if preference_owner(&tx, uid)? != change.owner {
                 return Err(Error::conflict("家庭库或账号已切换，请重新登录。"));
             }
-            let mut catalog = groups(&tx, None, false)?;
+            crate::file_organizer::browse(&tx, uid)?;
+            let mut catalog = groups(&tx, uid, None, false)?;
             attach(&tx, uid, &mut catalog)?;
             let group = catalog
                 .into_iter()
                 .find(|s| s.folder == change.folder)
                 .ok_or_else(|| Error::conflict("漫画目录已变化，请刷新后再选择。"))?;
+            let jacket_key = self::key(&group).to_owned();
             let current = group
                 .jacket
                 .ok_or_else(|| Error::internal("missing series choice"))?;
@@ -148,7 +162,7 @@ pub async fn save(
                 tx.execute(
                     "INSERT INTO comic_jackets(user_id,folder,book,companion,revision)
                 VALUES(?,?,?,?,lower(hex(randomblob(16))))",
-                    params![uid, group.folder, book, companion],
+                    params![uid, jacket_key, book, companion],
                 )?;
             }
             tx.commit()?;

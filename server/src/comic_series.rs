@@ -78,8 +78,8 @@ fn chapter(name: &str, book: String, directory: bool) -> Option<Chapter> {
     })
 }
 
-// Membership comes from shared local paths. Personal progress and shelf records
-// keep their existing per-file IDs across folder renames and newly added issues.
+// Personal choices override automatic directory grouping for this account.
+// Reading progress and shelf records keep their per-file IDs.
 pub async fn list(
     State(store): State<Store>,
     Query(options): Query<Options>,
@@ -93,7 +93,7 @@ pub async fn list(
             crate::file_organizer::browse(db, uid)?;
             let offline = (options.offline == Some(1)).then_some(books.as_path());
             let gallery = options.gallery == Some(1);
-            let mut items = groups(db, offline, gallery)?;
+            let mut items = groups(db, uid, offline, gallery)?;
             if gallery {
                 jacket::attach(db, uid, &mut items)?;
                 if offline.is_some() {
@@ -117,7 +117,7 @@ pub(crate) mod jacket;
 pub(crate) mod search;
 
 pub(crate) fn home_gallery(db: &rusqlite::Connection, uid: i64) -> Result<Vec<Series>> {
-    let mut series = groups(db, None, true)?;
+    let mut series = groups(db, uid, None, true)?;
     jacket::attach(db, uid, &mut series)?;
     Ok(series)
 }
@@ -138,9 +138,9 @@ impl Series {
 // Keep the same ordering as the chapter picker, including covers, numbered
 // issues with edited display titles and different folders of the same name.
 // Expose only the work title to the client. Each catalog ID appears once.
-pub(crate) fn index_for_organizer(db: &rusqlite::Connection) -> Result<()> {
+pub(crate) fn index_for_organizer(db: &rusqlite::Connection, uid: i64) -> Result<()> {
     let mut add = db.prepare("INSERT OR IGNORE INTO organizer_issues VALUES(?,?,?,?)")?;
-    for (collection, series) in groups(db, None, false)?.into_iter().enumerate() {
+    for (collection, series) in groups(db, uid, None, false)?.into_iter().enumerate() {
         let title = series.name();
         for (ordinal, ch) in series.chapters.iter().enumerate() {
             add.execute(rusqlite::params![
@@ -154,7 +154,12 @@ pub(crate) fn index_for_organizer(db: &rusqlite::Connection) -> Result<()> {
     Ok(())
 }
 
-fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> Result<Vec<Series>> {
+fn groups(
+    db: &rusqlite::Connection,
+    uid: i64,
+    offline: Option<&Path>,
+    gallery: bool,
+) -> Result<Vec<Series>> {
     // Avoid an indexed lookup per location in large text-only libraries.
     let possible: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM books WHERE format IN ('pdf','cbz','comic-dir'))",
@@ -165,53 +170,86 @@ fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> R
         return Ok(Vec::new());
     }
     let root = offline.and_then(|books| books.canonicalize().ok());
-    let mut query = db.prepare("SELECT l.path,l.book,b.format,b.pages FROM shared_locations l JOIN books b ON b.id=l.book WHERE b.format IN ('pdf','cbz','comic-dir') ORDER BY l.path")?;
+    // Relative disk paths cannot start with '/'. This namespace is only
+    // used for display/group keys; downloads still use the real location.
+    let mut query = db.prepare(
+        "SELECT l.path,l.book,b.format,b.pages,i.position,g.id,g.name,b.title
+        FROM shared_locations l JOIN books b ON b.id=l.book
+        LEFT JOIN personal_issues i ON i.owner=?1 AND i.item=l.book
+        LEFT JOIN organizer_groups g ON g.owner=i.owner AND g.id=i.group_id
+        WHERE b.format IN ('pdf','cbz','comic-dir') ORDER BY l.path",
+    )?;
+    let mut assigned = std::collections::HashSet::new();
     let mut groups: BTreeMap<String, Vec<Chapter>> = BTreeMap::new();
     let mut directories = BTreeMap::new();
     let mut archives: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut rows = query.query([])?;
+    let mut rows = query.query([uid])?;
     while let Some(row) = rows.next()? {
         let path: String = row.get(0)?;
         let format: String = row.get(2)?;
-        if gallery && format == "comic-dir" {
-            directories.insert(path.clone(), row.get::<_, String>(1)?);
-        }
-        let Some((folder, name)) = path.rsplit_once('/') else {
-            continue;
-        };
-        if folder == "上传" {
-            continue;
-        }
-        // Only independently indexed directories have a book ID here. Volumes of
-        // one directory book stay in that book's own table of contents.
-        if let Some(mut item) = chapter(name, row.get(1)?, format == "comic-dir") {
+        let book: String = row.get(1)?;
+        let (folder, mut item) = if let Some(number) = row.get::<_, Option<u32>>(4)? {
+            // A shared book may have several locations. A member chose
+            // the content identity once, not each of its paths.
+            if !assigned.insert(book.clone()) {
+                continue;
+            }
+            let key = format!(
+                "/个人合集 {}/{}",
+                row.get::<_, i64>(5)?,
+                row.get::<_, String>(6)?
+            );
+            let label = format!("第{number}话 · {}", row.get::<_, String>(7)?);
+            (
+                key,
+                Chapter {
+                    book,
+                    label,
+                    number: Some(number),
+                    download: None,
+                },
+            )
+        } else {
+            if gallery && format == "comic-dir" {
+                directories.insert(path.clone(), book.clone());
+            }
+            let Some((folder, name)) = path.rsplit_once('/') else {
+                continue;
+            };
+            if folder == "上传" {
+                continue;
+            }
+            let Some(item) = chapter(name, book, format == "comic-dir") else {
+                continue;
+            };
             if gallery && format == "cbz" {
                 archives
                     .entry(folder.to_owned())
                     .or_default()
                     .push(name.to_owned());
             }
-            if offline.is_some() {
-                // Size is only an estimate. Don't read/hash whole PDFs for a selection UI.
-                let original_bytes =
-                    root.as_ref()
-                        .filter(|_| format != "comic-dir")
-                        .and_then(|dir| {
-                            let file = dir.join(&path).canonicalize().ok()?;
-                            if !file.starts_with(dir) {
-                                return None;
-                            }
-                            let meta = file.metadata().ok()?;
-                            meta.is_file().then_some(meta.len())
-                        });
-                item.download = Some(Download {
-                    format,
-                    pages: row.get(3)?,
-                    original_bytes,
+            (folder.to_owned(), item)
+        };
+        if offline.is_some() {
+            // Size is only an estimate. Don't read/hash whole PDFs for a selection UI.
+            let original_bytes = root
+                .as_ref()
+                .filter(|_| format != "comic-dir")
+                .and_then(|dir| {
+                    let file = dir.join(&path).canonicalize().ok()?;
+                    if !file.starts_with(dir) {
+                        return None;
+                    }
+                    let meta = file.metadata().ok()?;
+                    meta.is_file().then_some(meta.len())
                 });
-            }
-            groups.entry(folder.to_owned()).or_default().push(item);
+            item.download = Some(Download {
+                format,
+                pages: row.get(3)?,
+                original_bytes,
+            });
         }
+        groups.entry(folder).or_default().push(item);
     }
     let mut series = Vec::new();
     // A CBZ-only folder also has a legacy directory book made of the first
@@ -219,12 +257,13 @@ fn groups(db: &rusqlite::Connection, offline: Option<&Path>, gallery: bool) -> R
     let mut pages =
         db.prepare("SELECT file,entry IS NOT NULL FROM comic_pages WHERE book=? ORDER BY file")?;
     for (folder, mut chapters) in groups {
-        if chapters
-            .iter()
-            .filter(|c| c.number.is_some())
-            .take(2)
-            .count()
-            < 2
+        if !folder.starts_with('/')
+            && chapters
+                .iter()
+                .filter(|c| c.number.is_some())
+                .take(2)
+                .count()
+                < 2
         {
             continue;
         }

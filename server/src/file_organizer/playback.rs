@@ -77,7 +77,7 @@ impl Scope {
         if length != wanted.len() {
             return Err(Error::bad("选择中有重复文件。"));
         }
-        prepare_view(db, view)?;
+        prepare_view(db, uid, view)?;
         let window = page_rows(
             db,
             uid,

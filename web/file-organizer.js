@@ -40,9 +40,10 @@
   }
   // A newer query supersedes a pending read. A write must finish first so its
   // revision cannot be lost when the user changes pages or filter text.
+  const manual=g=>Number.isInteger(g?.issues);
   function changesVisibility(change){
     if(!change)return false;
-    if(change.op==="hide" || change.op==="hideTag")return true;
+    if(["hide","hideTag","comicFolder","moveIssue"].includes(change.op) || manual(groups.get(change.group)))return true;
     // Consult the old group before removal. A hidden tag being deleted can
     // reveal many files even when its current page contains no visible cards.
     return (change.op==="membership" || change.op==="remove") && groups.get(change.group)?.hidden;
@@ -64,6 +65,13 @@
     const request=async()=>{
       const params=new URLSearchParams({space,page,order:$("orgOrder").value,kind:$("orgKind").value,q:$("orgQuery").value.trim()});
       if(group)params.set("group",group);
+      // A PDF can switch between books and comics. Return the whole folder
+      // in reading order, but keep the user's old filters if the write fails.
+      const regroup=change?.op==="comicFolder";
+      if(regroup){
+        params.set("page","0");params.set("order","series");
+        params.set("kind","");params.set("q","");
+      }
       try{
         const next=await api("/me/organizer?"+params,change?"PUT":"GET",
           change?{owner:data.owner,revision:data.revision,change}:undefined,signal);
@@ -73,6 +81,10 @@
         const changed=snapshot && snapshot!==next.snapshot;
         const cleared=(conflict || changed) && (preserve || change?.op==="layout") && countSelected();
         if(conflict || changesVisibility(change))dirty=true;
+        if(regroup){
+          $("orgKind").value=$("orgQuery").value="";
+          $("orgOrder").value="series";
+        }
         accept(next);
         if(conflict || changed || !preserve && change?.op!=="layout")clearSelection();
         after?.();
@@ -160,7 +172,7 @@
       if(snapshot)fields.append(element("p",scopeText()));
       const select=element("select","");
       select.setAttribute("aria-label","选择"+label);
-      for(const g of options)select.add(new Option(g.name+(g.hidden?"（已隐藏）":""),g.id));
+      for(const g of options)select.add(new Option(g.name+(g.hidden?"（已隐藏）":manual(g)?"（漫画合集）":""),g.id));
       select.add(new Option("新建"+label,""));
       fields.append(select);
       const input=nameField(fields);
@@ -168,12 +180,45 @@
       fields.append(hint);
       select.onchange=()=>{
         input.disabled=input.hidden=!!select.value;
-        hint.textContent=groups.get(Number(select.value))?.hidden
-          ?"加入后这些文件会进入隐藏区。":"同一个文件可加入多个"+label+"。";
+        const target=groups.get(Number(select.value));
+        hint.textContent=target?.hidden?"加入后这些文件会进入隐藏区。":
+          manual(target)?"新分话会追加到合集末尾。每个文件只能指定一套手动合集，可同时放入多个普通文件夹。":
+            "同一个文件可加入多个"+label+"。";
       };
       select.onchange();
       return ()=>update(select.value?{op:"membership",group:Number(select.value),files,add:true}:
         {op:"create",category,name:input.value,files});
+    });
+  }
+  function toggleComic(g){
+    const enabled=!manual(g);
+    edit(enabled?"设为漫画合集":"取消漫画合集",enabled?"确认归组":"取消归组",fields=>{
+      fields.append(element("strong",g.name));
+      if(enabled){
+        fields.append(element("p","整个文件夹至少需要两个本地 PDF、CBZ 或图片目录。初始按标题中的数字排序，之后可以逐话改序。"),
+          element("p","只替换你看到的自动分组。隐藏和筛选不会缩小归组范围。文件仍留在原处，阅读进度不变。"));
+      }else{
+        fields.append(element("p","清除手动话序，恢复按原目录和文件名自动识别。保留这个虚拟文件夹、原件、隐藏设置和阅读进度。"));
+      }
+      return ()=>update({op:"comicFolder",group:g.id,enabled},null,{
+        top:true,message:enabled?"已归组。点文件下方的话号调整顺序。":"已恢复自动识别。"
+      });
+    });
+  }
+  function moveIssue(g,f){
+    edit("调整话序","移动",fields=>{
+      fields.append(element("strong",f.title));
+      const row=element("label","移到第几话","orgStart");
+      const input=element("input","");
+      input.type="number";input.inputMode="numeric";input.required=true;
+      input.min=1;input.max=g.issues;input.value=f.issue;
+      row.append(input);
+      fields.append(row,element("p","当前第 "+f.issue+" 话，共 "+g.issues+" 话。其间的分话会依次顺移，隐藏或暂时不可用的文件也占用话号。"));
+      return ()=>{
+        if(input.valueAsNumber===f.issue){editor.close();return;}
+        const position=input.valueAsNumber;
+        update({op:"moveIssue",group:g.id,item:f.id,position},null,{message:"已移到第 "+position+" 话。按系列排序可查看话序。"});
+      };
     });
   }
   function toggleTag(g){
@@ -192,6 +237,8 @@
       area.append(control(current.name,()=>changeSpace(space),"orgBack","left"),
         control("重命名",()=>groupName(space,current)));
       if(space==="tag")area.append(control(current.hidden?"恢复标签":"隐藏标签",()=>toggleTag(current)));
+      if(space==="folder" && data.manualComics)
+        area.append(control(manual(current)?"取消漫画合集":"设为漫画合集",()=>toggleComic(current),"quiet orgComic"));
       area.append(control("移除",()=>remove(current)));
       const title=sequenceTitle(data.readable,data.playable,false);
       if(title)area.append(control(title,playback,"primary orgPlay","play"));
@@ -210,7 +257,7 @@
     for(const g of list){
       const count=g.count;
       const tile=control("",()=>changeSpace(space,g.id),"orgFolder",space==="folder"?"folder":"bookmark");
-      tile.append(element("strong",g.name),element("small",g.hidden?"已隐藏":count+" 项"));
+      tile.append(element("strong",g.name),element("small",g.hidden?"已隐藏":manual(g)?"漫画合集 · "+count+" 话":count+" 项"));
       items.append(tile);
     }
     if(!list.length)empty("尚无"+categories[space],"在全部文件中勾选一项或多项即可添加。");
@@ -326,7 +373,14 @@
     if(f.labels.length || f.hidden){
       const labels=element("div","","orgLabels");
       if(f.hidden)labels.append(control("取消单独隐藏",()=>update({op:"hide",hidden:false,files:[ref(f)]}),"orgPill"));
+      const current=groups.get(group);
+      if(manual(current) && f.issue){
+        const move=control("第 "+f.issue+" 话 · 改序",()=>moveIssue(current,f),"orgPill orgMove");
+        move.setAttribute("aria-label",f.title+"，第 "+f.issue+" 话，调整话序");
+        labels.append(move);
+      }
       for(const g of f.labels){
+        if(g===current && manual(g))continue;
         const pill=control((g.hidden?"隐藏 · ":g.category==="tag"?"# ":"")+g.name,
           ()=>changeSpace(g.category,g.id),"orgPill",g.category==="folder"?"folder":null);
         if(g.hidden){

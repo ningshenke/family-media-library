@@ -81,6 +81,7 @@
 .org-grid .orgCard:has(input:checked) { outline-offset:2px }
 .orgLabels { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
 #organizer .orgPill { display:inline-block; padding:4px 8px; border-radius:7px; background:var(--soft); border:0; font-size:12px; min-height:28px; color:var(--accent); max-width:100%; overflow-wrap:anywhere }
+#organizer .orgMove { min-height:40px; font-size:14px; font-weight:600; padding:6px 10px; }
 #organizer .orgPill svg { vertical-align:middle; width:14px; height:14px; margin-right:4px }
 #organizer .orgReason { color:var(--ink); border:1px dashed var(--muted); background:transparent }
 #orgItems:not(.org-grid) .orgCard { --side:42px; padding:10px 42px 10px 9px; border-bottom:1px solid var(--line); border-radius:5px }

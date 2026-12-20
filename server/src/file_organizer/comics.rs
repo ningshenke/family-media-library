@@ -1,0 +1,137 @@
+//! The organizer revision and its immediate transaction cover both folder
+//! membership and the numbering shown by all comic readers.
+use super::{Item, group_type};
+use crate::db::{Error, Result};
+use rusqlite::{Connection, OptionalExtension, params};
+
+pub(super) fn active(db: &Connection, uid: i64, id: i64) -> Result<bool> {
+    Ok(db
+        .prepare("SELECT 1 FROM personal_comics WHERE owner=? AND group_id=?")?
+        .exists([uid, id])?)
+}
+
+pub(super) fn validate_title(name: &str) -> Result<()> {
+    if name.contains(['/', '\\']) {
+        return Err(Error::bad("漫画合集名称不能包含斜杠。请先重命名文件夹。"));
+    }
+    Ok(())
+}
+
+pub(super) fn set(db: &Connection, uid: i64, id: i64, enabled: bool) -> Result<()> {
+    if group_type(db, uid, id)? != "folder" {
+        return Err(Error::bad("请先选择虚拟文件夹。"));
+    }
+    if enabled == active(db, uid, id)? {
+        return Ok(());
+    }
+    if !enabled {
+        db.execute(
+            "DELETE FROM personal_comics WHERE owner=? AND group_id=?",
+            [uid, id],
+        )?;
+        return Ok(());
+    }
+    let name: String = db.query_row(
+        "SELECT name FROM organizer_groups WHERE owner=? AND id=?",
+        [uid, id],
+        |r| r.get(0),
+    )?;
+    validate_title(&name)?;
+    // Use the complete membership, not the current page, filter or hidden
+    // view. A hidden book keeps its number until the member restores it.
+    let mut q = db.prepare(&format!(
+        "{} SELECT m.kind,m.item FROM organizer_members m
+        LEFT JOIN catalog b ON b.id=m.item AND m.kind='books'
+        WHERE m.owner=?1 AND m.group_id=?2 ORDER BY b.title COLLATE file_number,m.item",
+        crate::metadata::CATALOG
+    ))?;
+    let files = q
+        .query_map([uid, id], |r| {
+            Ok(Item {
+                kind: r.get(0)?,
+                id: r.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if files.len() < 2 {
+        return Err(Error::bad("请先加入至少两个分话文件。"));
+    }
+    db.execute(
+        "INSERT INTO personal_comics(owner,group_id) VALUES(?,?)",
+        [uid, id],
+    )?;
+    append(db, uid, id, &files)
+}
+
+pub(super) fn append(db: &Connection, uid: i64, id: i64, files: &[Item]) -> Result<()> {
+    let mut last: i64 = db.query_row(
+        "SELECT coalesce(max(position),0) FROM personal_issues WHERE owner=? AND group_id=?",
+        [uid, id],
+        |r| r.get(0),
+    )?;
+    let mut eligible = db.prepare(
+        "SELECT 1 FROM books b WHERE b.id=? AND b.format IN ('pdf','cbz','comic-dir')
+        AND EXISTS (SELECT 1 FROM shared_locations l WHERE l.book=b.id)",
+    )?;
+    let mut assigned =
+        db.prepare("SELECT group_id FROM personal_issues WHERE owner=? AND item=?")?;
+    let mut add =
+        db.prepare("INSERT INTO personal_issues(owner,group_id,item,position) VALUES(?,?,?,?)")?;
+    for f in files {
+        if f.kind != "books" || !eligible.exists([&f.id])? {
+            return Err(Error::bad(
+                "合集只能包含可用的本地 PDF、CBZ 或图片目录。请检查整个文件夹。",
+            ));
+        }
+        if let Some(group) = assigned
+            .query_row(params![uid, f.id], |r| r.get::<_, i64>(0))
+            .optional()?
+        {
+            if group != id {
+                return Err(Error::conflict(
+                    "已有分话属于另一套手动合集。请先从原合集移出，普通文件夹不受影响。",
+                ));
+            }
+            continue;
+        }
+        last += 1;
+        add.execute(params![uid, id, f.id, last])?;
+    }
+    Ok(())
+}
+
+pub(super) fn order(
+    db: &Connection,
+    uid: i64,
+    id: i64,
+    movement: Option<(String, u32)>,
+) -> Result<()> {
+    let mut q = db.prepare(
+        "SELECT item,position FROM personal_issues
+         WHERE owner=? AND group_id=? ORDER BY position,item",
+    )?;
+    let mut rows = q
+        .query_map([uid, id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if let Some((item, to)) = movement {
+        if to == 0 || to as usize > rows.len() {
+            return Err(Error::bad("请输入合集内的有效话号。"));
+        }
+        let at = rows
+            .iter()
+            .position(|(key, _)| key == &item)
+            .ok_or_else(|| Error::conflict("分话已变化，请刷新后重试。"))?;
+        let entry = rows.remove(at);
+        rows.insert(to as usize - 1, entry);
+    }
+    let mut set = db
+        .prepare("UPDATE personal_issues SET position=? WHERE owner=? AND group_id=? AND item=?")?;
+    for (offset, (item, old)) in rows.iter().enumerate() {
+        if *old != offset as i64 + 1 {
+            set.execute(params![offset as i64 + 1, uid, id, item])?;
+        }
+    }
+    Ok(())
+}

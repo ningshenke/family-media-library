@@ -1,5 +1,6 @@
 //! The file browser groups stable catalog items. It never changes a path,
 //! modifies shared metadata or grants access to an original.
+mod comics;
 pub(crate) mod copies;
 pub(crate) mod playback;
 
@@ -168,7 +169,7 @@ struct Window {
     snapshot: String,
 }
 
-fn prepare_view(db: &Connection, view: &View) -> Result<()> {
+fn prepare_view(db: &Connection, uid: i64, view: &View) -> Result<()> {
     db.create_collation("file_number", crate::comic::natural)?;
     db.execute_batch(
         "CREATE TEMP TABLE organizer_issues (
@@ -176,7 +177,7 @@ fn prepare_view(db: &Connection, view: &View) -> Result<()> {
     ) WITHOUT ROWID",
     )?;
     if matches!(view.kind.as_str(), "" | "books" | "comics") {
-        crate::comic_series::index_for_organizer(db)?;
+        crate::comic_series::index_for_organizer(db, uid)?;
     }
     Ok(())
 }
@@ -209,7 +210,9 @@ fn page_rows(
             WHERE m.owner=?1 AND m.kind=f.kind AND m.item=f.id),
            CASE WHEN ?6 THEN (SELECT group_concat(g.name,' ') FROM organizer_members m
             JOIN organizer_groups g ON g.owner=m.owner AND g.id=m.group_id
-            WHERE m.owner=?1 AND m.kind=f.kind AND m.item=f.id) END,i.title,f.work
+            WHERE m.owner=?1 AND m.kind=f.kind AND m.item=f.id) END,i.title,f.work,
+           CASE WHEN ?3 IS NOT NULL AND f.kind='books' THEN
+             (SELECT position FROM personal_issues WHERE owner=?1 AND group_id=?3 AND item=f.id) END
          FROM files f LEFT JOIN organizer_hidden h ON h.owner=?1 AND h.kind=f.kind AND h.item=f.id
          LEFT JOIN organizer_issues i ON f.kind='books' AND i.book=f.id
          WHERE (?2='' OR f.kind=?2)
@@ -301,6 +304,9 @@ fn page_rows(
         if !view.order.is_empty() {
             file["work"] = json!(r.get::<_, Option<String>>(11)?);
         }
+        if let Some(number) = r.get::<_, Option<u32>>(12)? {
+            file["issue"] = json!(number);
+        }
         files.push(file);
     }
     Ok(Window {
@@ -316,17 +322,23 @@ fn page_rows(
 fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
     let (revision, layout) = settings(db, uid)?;
     let mut groups = db.prepare(
-        "SELECT id,name,category,hidden FROM organizer_groups
-         WHERE owner=? ORDER BY name COLLATE NOCASE,id",
+        "SELECT g.id,g.name,g.category,g.hidden,CASE WHEN c.group_id IS NOT NULL THEN
+           (SELECT count(*) FROM personal_issues i WHERE i.owner=c.owner AND i.group_id=c.group_id) END
+         FROM organizer_groups g LEFT JOIN personal_comics c ON c.owner=g.owner AND c.group_id=g.id
+         WHERE g.owner=? ORDER BY g.name COLLATE NOCASE,g.id",
     )?;
     let mut groups = groups
         .query_map([uid], |r| {
-            Ok(json!({
+            let mut group = json!({
                 "id": r.get::<_, i64>(0)?,
                 "name": r.get::<_, String>(1)?,
                 "category": r.get::<_, String>(2)?,
                 "hidden": r.get::<_, bool>(3)?
-            }))
+            });
+            if let Some(total) = r.get::<_, Option<u32>>(4)? {
+                group["issues"] = json!(total);
+            }
+            Ok(group)
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut page = view.page.unwrap_or(0) as usize;
@@ -364,6 +376,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
             response["readable"] = json!(window.readable);
             response["individualHidden"] = json!(window.individually_hidden);
         }
+        response["manualComics"] = json!(true);
         response["page"] = json!(page);
         response["total"] = json!(total);
         response["pageSize"] = json!(PAGE_SIZE);
@@ -382,7 +395,7 @@ pub async fn get(
         .work(move |db| {
             let tx = db.transaction()?;
             let uid = user(&tx, &key)?.id;
-            prepare_view(&tx, &view)?;
+            prepare_view(&tx, uid, &view)?;
             snapshot(&tx, uid, &view)
         })
         .await
@@ -398,6 +411,15 @@ pub struct Mutation {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Change {
+    ComicFolder {
+        group: i64,
+        enabled: bool,
+    },
+    MoveIssue {
+        group: i64,
+        item: String,
+        position: u32,
+    },
     Layout {
         layout: String,
     },
@@ -556,11 +578,26 @@ fn edit_files(
             update.execute(params![uid, f.kind, f.id])?;
         }
     }
+    if let Some(id) = group
+        && comics::active(db, uid, id)?
+    {
+        if add {
+            comics::append(db, uid, id, files)?;
+        } else {
+            comics::order(db, uid, id, None)?;
+        }
+    }
     Ok(())
 }
 
 fn apply(db: &Connection, uid: i64, view: &View, change: Change) -> Result<()> {
     match change {
+        Change::ComicFolder { group, enabled } => comics::set(db, uid, group, enabled)?,
+        Change::MoveIssue {
+            group,
+            item,
+            position,
+        } => comics::order(db, uid, group, Some((item, position)))?,
         Change::Layout { layout } => {
             if !matches!(layout.as_str(), "grid" | "list" | "details") {
                 return Err(Error::bad("请重新选择视图。"));
@@ -597,6 +634,9 @@ fn apply(db: &Connection, uid: i64, view: &View, change: Change) -> Result<()> {
         }
         Change::Rename { group, name } => {
             group_type(db, uid, group)?;
+            if comics::active(db, uid, group)? {
+                comics::validate_title(&name)?;
+            }
             if db.execute(
                 "UPDATE OR IGNORE organizer_groups SET name=? WHERE owner=? AND id=?",
                 params![check_name(&name)?, uid, group],
@@ -639,17 +679,37 @@ pub async fn save(
 ) -> Result<Json<Value>> {
     view.validate()?;
     let key = session(&h)?;
-    store.work(move|db|{
-  let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-  let uid=user(&tx,&key)?.id;
-  if preference_owner(&tx,uid)?!=input.owner{return Err(Error::conflict("家庭库或账号已切换，请重新登录。"))}
-  if settings(&tx,uid)?.0!=input.revision{return Err(Error::conflict("其他页面已修改整理设置，请刷新后重试。"))}
-  tx.execute("INSERT INTO organizer_settings(owner,revision) VALUES(?,lower(hex(randomblob(16))))
-            ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision",[uid])?;
-  prepare_view(&tx,&view)?;
-  apply(&tx,uid,&view,input.change)?;
-  let result=snapshot(&tx,uid,&view)?;
-  tx.commit()?;
-  Ok(result)
- }).await
+    store
+        .work(move |db| {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let uid = user(&tx, &key)?.id;
+            if preference_owner(&tx, uid)? != input.owner {
+                return Err(Error::conflict("家庭库或账号已切换，请重新登录。"));
+            }
+            if settings(&tx, uid)?.0 != input.revision {
+                return Err(Error::conflict("其他页面已修改整理设置，请刷新后重试。"));
+            }
+            tx.execute(
+                "INSERT INTO organizer_settings(owner,revision) VALUES(?,lower(hex(randomblob(16))))
+                 ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision",
+                [uid],
+            )?;
+            prepare_view(&tx, uid, &view)?;
+            let refresh = match &input.change {
+                Change::ComicFolder { .. } | Change::MoveIssue { .. } => true,
+                Change::Membership { group, .. }
+                | Change::Remove { group }
+                | Change::Rename { group, .. } => comics::active(&tx, uid, *group)?,
+                _ => false,
+            };
+            apply(&tx, uid, &view, input.change)?;
+            if refresh && matches!(view.kind.as_str(), "" | "books" | "comics") {
+                tx.execute("DELETE FROM temp.organizer_issues", [])?;
+                crate::comic_series::index_for_organizer(&tx, uid)?;
+            }
+            let result = snapshot(&tx, uid, &view)?;
+            tx.commit()?;
+            Ok(result)
+        })
+        .await
 }

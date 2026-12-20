@@ -183,14 +183,14 @@ def exercise(root, serve, host, old):
         check(guest)
         print("PASS independent progress and tag hiding after server restart")
     if old:
-        schema(root, 69)
+        schema(root, 70)
         copy = root / "rollback"
         rollback(root / "data/reader.sqlite3", copy / "data")
-        for binary, version in [(old, 68), (host, 69)]:
+        for binary, version in [(old, 68), (host, 70)]:
             with serve(copy, binary) as (guest, _):
                 check(guest)
             schema(copy, version)
-        print("PASS 68 to 69, previous Windows host on rollback copy, second upgrade")
+        print("PASS 68 to 70, previous Windows host on rollback copy, second upgrade")
     if serve is windows_host:
         large_selection(root, host, client)
 

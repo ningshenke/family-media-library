@@ -17,7 +17,10 @@ async page=>{
   const mode=name=>press('[data-layout="'+name+'"]');
   const entry=async()=>{
     await idle();
-    if(!await $("#openOrganizer").isVisible())await press("#moreViews");
+    // On a viewport change the media query can hide the mobile shortcut
+    // one frame before the navigation handler moves the file button.
+    await $("#openOrganizer:visible, #moreViews:visible").first().waitFor();
+    if(await $("#moreViews").isVisible())await press("#moreViews");
     await press("#openOrganizer");
     await $(".orgCard").first().waitFor();
   };

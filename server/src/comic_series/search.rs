@@ -47,7 +47,7 @@ pub(crate) fn page(
 ) -> Result<Value> {
     // Reuse the catalog's grouping rules and shared_locations boundary. Do
     // not read original pages, scan disk, or treat private OPDS paths as series.
-    let series = groups(db, None, false)?;
+    let series = groups(db, uid, None, false)?;
     let mut positions = HashMap::new();
     if !series.is_empty() {
         let mut q = db.prepare(
