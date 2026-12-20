@@ -479,7 +479,8 @@ pub async fn list(
                     if let Some(focus) = options.preview {
                         // Once chapters can be omitted, file offsets no longer describe
                         // positions on the shelf. Use the grouped cover window instead.
-                        if summarize && !ordered && groups.iter().any(|g|g.chapters.len()>summaries::LIMIT) {
+                        let long=summarize && groups.iter().any(|g|g.chapters.len()>summaries::LIMIT);
+                        if long && !ordered {
                             ordered=true;
                             options.shelf_mode=Some("covers".into());
                         }
@@ -512,44 +513,53 @@ pub async fn list(
             } else {
                 ""
             };
+            let mut result=Value::Null;
+            let mut ranks=Vec::new();
+            if let Some((series,revision))=gallery {
+                result = json!({ "series": series });
+                if !gaps.is_empty() {
+                    result["shelfGaps"] = json!(gaps);
+                }
+                if let Some(revision) = revision {
+                    result["layoutRevision"]=json!(revision);
+                    result["historyPartial"]=json!(partial);
+                }
+                if ordered {
+                    // A null value explicitly signals a complete, small shelf.
+                    result["shelfWindow"] = window.unwrap_or(Value::Null);
+                } else if let Some(window) = window {
+                    result["volume"] = window;
+                }
+                if summarize {
+                    ranks=summaries::project(&tx,uid,&mut result)?;
+                }
+            }
             let mut q = tx.prepare(&format!(
                 "{CATALOG} {BOOKS} WHERE {scope}
                  EXISTS (SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1)) ORDER BY b.title,b.id"
             ))?;
             let rows = q.query_map(rusqlite::params_from_iter(args), |r| {
                 let shelf = state(r)?;
+                let rank=r.get::<_,u32>(19)? as usize;
+                let order=if ranks.is_empty(){rank}else{
+                    *ranks.get(rank-1).ok_or(rusqlite::Error::InvalidQuery)?
+                };
                 let metadata: Value = crate::metadata::decode(r.get(12)?)?;
                 Ok(json!({
                     "id": r.get::<_,String>(0)?, "title": r.get::<_,String>(1)?,
                     "format": r.get::<_,String>(2)?, "pages": r.get::<_,u32>(3)?,
                     "page": r.get::<_,Option<u32>>(4)?, "displayPage":r.get::<_,Option<u32>>(17)?,
                     "progressRevision":r.get::<_, i64>(20)?,
-                    "libraryOrder":r.get::<_,i64>(19)?, "imageY":r.get::<_,Option<u32>>(18)?, "onShelf": shelf.on_shelf, "shelf": shelf, "metadata":metadata, "cover":crate::covers::row_state(r,13)?
+                    "libraryOrder":order, "imageY":r.get::<_,Option<u32>>(18)?, "onShelf": shelf.on_shelf, "shelf": shelf, "metadata":metadata, "cover":crate::covers::row_state(r,13)?
                 }))
             })?;
             let mut books = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             drop(q);
-            let Some((series,revision)) = gallery else {
+            if result.is_null(){
                 tx.commit()?;
                 return Ok(Json(Value::Array(books)));
-            };
-            let mut result = json!({ "series": series });
-            if !gaps.is_empty() {
-                result["shelfGaps"] = json!(gaps);
             }
-            if let Some(revision) = revision {
-                result["layoutRevision"]=json!(revision);
-                result["historyPartial"]=json!(partial);
-            }
-            if ordered {
-                // A null value explicitly signals a complete, small shelf.
-                result["shelfWindow"] = window.unwrap_or(Value::Null);
-            } else if let Some(window) = window {
-                result["volume"] = window;
-            }
-            if summarize {
-                summaries::project(&tx,uid,&mut result,&mut books)?;
-            } else if directory {
+            if directory {
                 summaries::check(&result["series"][0],&books,options.revision.as_deref())?;
             }
             tx.commit()?;

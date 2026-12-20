@@ -1,6 +1,7 @@
 //! A home card needs exact positions, totals and nearby shortcuts. Keep real
 //! chapter IDs for those actions. Expand a single work before using a complete
 //! directory, never pass a shortened chapter list to a reader or batch edit.
+use super::{CATALOG, effective_mark};
 use crate::{
     comic_series::{Series, home_gallery},
     db::{Error, Result},
@@ -35,11 +36,11 @@ pub(super) fn directory(db: &Connection, uid: i64, id: &str) -> Result<Series> {
 
 // This token detects stale chapter indices and shelf subsets. Authorization
 // always comes from the current account's filtered catalog, never the token.
-fn revision(group: &Value, rows: &[&Value]) -> Result<String> {
+fn revision(group: &Value, membership: impl Iterator<Item = bool>) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(serde_json::to_vec(group).map_err(Error::internal)?);
-    for b in rows {
-        hash.update([u8::from(b["onShelf"] == true)]);
+    for shelved in membership {
+        hash.update([u8::from(shelved)]);
     }
     Ok(hex::encode(hash.finalize()))
 }
@@ -61,28 +62,82 @@ pub(super) fn check(group: &Value, books: &[Value], expected: Option<&str>) -> R
         .map(|c| ids.get(c["book"].as_str()?).map(|&i| &books[i]))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(changed)?;
-    if Some(revision(group, &rows)?.as_str()) != expected {
+    if Some(revision(group, rows.iter().map(|b| b["onShelf"] == true))?.as_str()) != expected {
         return Err(changed());
     }
     Ok(())
 }
 
-fn read(book: &Value) -> bool {
-    !book["page"].is_null()
-}
-fn time(book: &Value) -> i64 {
-    book["shelf"]["lastReadAt"].as_i64().unwrap_or_default()
+// Captured in title/ID order to match the Home history. The full record
+// (cover, metadata, saved layout, etc.) is only needed for retained items.
+struct Record {
+    catalog: usize,
+    arrival: i64,
+    pages: u32,
+    started: bool,
+    time: i64,
+    shelved: bool,
+    marked_finished: bool,
+    finished: bool,
+    reading: bool,
 }
 
-fn latest(rows: &[&Value], numbers: &[Option<u64>], shelf: bool) -> Option<usize> {
+fn home_index(db: &Connection, uid: i64) -> Result<HashMap<String, Record>> {
+    // Keep the extra progress, mark and span reads off the entire catalogue.
+    // A single long series can share a library with thousands of novels.
+    let fraction = progress_fraction!();
+    let mut query = db.prepare(&format!(
+        "{CATALOG}
+         SELECT b.id,b.pages,p.page,s.book IS NOT NULL,m.mark,{fraction},
+            CASE WHEN v.opened_at IS NULL THEN p.updated_at
+                 ELSE MAX(v.opened_at,COALESCE(p.updated_at,0)) END,
+            (SELECT rowid FROM books WHERE id=b.id)
+         FROM catalog b
+         LEFT JOIN shelf s ON s.book=b.id AND s.user_id=?1
+         LEFT JOIN shelf_marks m ON m.book=b.id AND m.user_id=?1
+         LEFT JOIN progress p ON p.book=b.id AND p.user_id=?1
+         LEFT JOIN book_last_opened v ON v.book=b.id AND v.user_id=?1
+         LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page
+         WHERE b.id IN (SELECT id FROM temp.home_books)
+           AND EXISTS (SELECT 1 FROM book_access WHERE book=b.id AND owner IN(0,?1))
+         ORDER BY b.title,b.id"
+    ))?;
+    let mut records = query.query([uid])?;
+    let mut index = HashMap::new();
+    while let Some(r) = records.next()? {
+        let page: Option<i64> = r.get(2)?;
+        let shelved = r.get(3)?;
+        let mark: Option<String> = r.get(4)?;
+        let mark = mark.as_deref();
+        let marked_finished = mark == Some("finished");
+        index.insert(
+            r.get(0)?,
+            Record {
+                catalog: index.len(),
+                arrival: r.get(7)?,
+                pages: r.get(1)?,
+                started: page.is_some(),
+                time: r.get::<_, Option<i64>>(6)?.unwrap_or_default(),
+                shelved,
+                marked_finished,
+                finished: marked_finished
+                    || effective_mark(shelved, mark, r.get(5)?, page) == Some("finished"),
+                reading: mark == Some("reading"),
+            },
+        );
+    }
+    Ok(index)
+}
+
+fn latest(rows: &[&Record], numbers: &[Option<u64>], shelf: bool) -> Option<usize> {
     // Match comicSeries.latest, including ties with a separately read cover.
-    let eligible = (0..rows.len()).filter(|&i| !shelf || rows[i]["onShelf"] == true);
+    let eligible = (0..rows.len()).filter(|&i| !shelf || rows[i].shelved);
     let start = eligible
         .clone()
         .find(|&i| numbers[i].is_some())
         .or_else(|| eligible.clone().next())?;
     Some(eligible.fold(start, |best, i| {
-        if read(rows[i]) && (!read(rows[best]) || time(rows[i]) > time(rows[best])) {
+        if rows[i].started && (!rows[best].started || rows[i].time > rows[best].time) {
             i
         } else {
             best
@@ -90,23 +145,20 @@ fn latest(rows: &[&Value], numbers: &[Option<u64>], shelf: bool) -> Option<usize
     }))
 }
 
-pub(super) fn project(
-    db: &Connection,
-    uid: i64,
-    result: &mut Value,
-    books: &mut Vec<Value>,
-) -> Result<()> {
+pub(super) fn project(db: &Connection, uid: i64, result: &mut Value) -> Result<Vec<usize>> {
     let groups = result["series"].as_array().ok_or_else(changed)?;
     let length = |g: &Value| g["chapters"].as_array().map_or(0, Vec::len);
     if !groups.iter().any(|g| length(g) > LIMIT) {
-        return Ok(());
+        return Ok(Vec::new());
     }
+    let index = home_index(db, uid)?;
+    let mut ranks = Vec::new();
     // The single-series landing page is itself a directory with offline
     // ranges, so retain it. Shared file identities need explicit choices.
     if groups.len() == 1
-        && books.len() <= length(&groups[0]) + usize::from(groups[0].get("preview").is_some())
+        && index.len() <= length(&groups[0]) + usize::from(groups[0].get("preview").is_some())
     {
-        return Ok(());
+        return Ok(ranks);
     }
     let mut seen = HashSet::new();
     let mut shared = HashSet::new();
@@ -128,7 +180,6 @@ pub(super) fn project(
     for list in [pin, hide] {
         priority.extend(serde_json::from_str::<Vec<String>>(&list).map_err(Error::internal)?);
     }
-    let ids = index(books);
     let mut remove = HashSet::new();
     let mut windows = HashMap::new();
     let small = result["shelfWindow"].is_null();
@@ -137,20 +188,19 @@ pub(super) fn project(
             continue;
         }
         let chapters = group["chapters"].as_array().unwrap();
-        let Some(indices) = chapters
+        let Some(rows) = chapters
             .iter()
             .map(|c| {
                 let id = c["book"].as_str()?;
                 if shared.contains(id) {
                     return None;
                 }
-                ids.get(id).copied()
+                index.get(id)
             })
             .collect::<Option<Vec<_>>>()
         else {
             continue;
         };
-        let rows: Vec<_> = indices.iter().map(|&i| &books[i]).collect();
         let numbers: Vec<_> = chapters.iter().map(|c| c["number"].as_u64()).collect();
         let unique: HashSet<_> = numbers.iter().collect();
         if unique.len() != numbers.len() {
@@ -165,15 +215,14 @@ pub(super) fn project(
         let mut history = 0;
         let mut missing = false;
         for (i, b) in rows.iter().enumerate() {
-            let id = b["id"].as_str().unwrap();
-            let shelf = b["onShelf"] == true;
+            let id = chapters[i]["book"].as_str().unwrap();
+            let shelf = b.shelved;
             if priority.contains(id) || group["jacket"]["book"] == id || (small && shelf) {
                 keep.insert(i);
             }
-            let mark = &b["shelf"]["mark"];
-            if read(b) {
+            if b.started {
                 history += 1;
-                if mark != "finished" {
+                if !b.marked_finished {
                     recent.push(i);
                 }
             }
@@ -188,12 +237,11 @@ pub(super) fn project(
             missing |= !shelf;
             count += 1;
             on_shelf += usize::from(shelf);
-            pages += b["pages"].as_u64().unwrap_or_default();
-            let finished = mark == "finished" || b["shelf"]["effective"] == "finished";
-            completed += usize::from(finished);
-            if read(b) || finished {
+            pages += u64::from(b.pages);
+            completed += usize::from(b.finished);
+            if b.started || b.finished {
                 furthest = Some(n);
-            } else if mark != "reading" {
+            } else if !b.reading {
                 unread.push(i);
             }
         }
@@ -202,11 +250,11 @@ pub(super) fn project(
         keep.extend(
             rows.iter()
                 .enumerate()
-                .max_by_key(|(_, b)| b["libraryOrder"].as_u64())
+                .max_by_key(|(_, b)| b.arrival)
                 .map(|(i, _)| i),
         );
         // The banner breaks time ties in catalog order, unlike the picker.
-        recent.sort_by_key(|&i| (std::cmp::Reverse(time(rows[i])), indices[i]));
+        recent.sort_by_key(|&i| (std::cmp::Reverse(rows[i].time), rows[i].catalog));
         // The Recent dialog remains available even when the two most
         // recent reads are far apart and belong to this one series.
         keep.extend(recent.iter().take(2).copied());
@@ -218,24 +266,24 @@ pub(super) fn project(
             let mut misses = unread
                 .iter()
                 .copied()
-                .filter(|&i| numbers[i] < furthest && (!shelf || rows[i]["onShelf"] == true));
+                .filter(|&i| numbers[i] < furthest && (!shelf || rows[i].shelved));
             let first = misses.next();
             json!({"count":usize::from(first.is_some())+misses.count(),"first":first})
         };
         if keep.len() >= rows.len() {
             continue;
         }
-        let summary = json!({"revision":revision(group,&rows)?,"count":count,"pages":pages,
+        let summary = json!({"revision":revision(group,rows.iter().map(|b|b.shelved))?,"count":count,"pages":pages,
             "onShelf":on_shelf,"history":history,"completed":completed,"furthest":furthest,
             "gaps":gaps(false),"shelfGaps":gaps(true)});
         let mut compact = Vec::new();
         let mut subset = Vec::new();
         for (slot, chapter) in chapters.iter().enumerate() {
             if !keep.contains(&slot) {
-                remove.insert(indices[slot]);
+                remove.insert(rows[slot].catalog);
                 continue;
             }
-            if rows[slot]["onShelf"] == true {
+            if rows[slot].shelved {
                 subset.push(compact.len());
             }
             let mut entry = chapter.clone();
@@ -264,13 +312,21 @@ pub(super) fn project(
                 }
             }
         }
-        let mut at = 0;
-        books.retain(|_| {
-            at += 1;
-            !remove.contains(&(at - 1))
-        });
+        // The window function in BOOKS now sees a smaller set. Map its
+        // row numbers back to the original arrival ranks, including omitted
+        // issues, so old and new clients see identical libraryOrder values.
+        let mut selected: Vec<_> = index.into_iter().collect();
+        selected.sort_unstable_by_key(|(_, record)| record.arrival);
+        db.execute("DELETE FROM temp.home_books", [])?;
+        let mut add = db.prepare("INSERT INTO temp.home_books VALUES (?)")?;
+        for (position, (id, record)) in selected.into_iter().enumerate() {
+            if !remove.contains(&record.catalog) {
+                add.execute([id])?;
+                ranks.push(position + 1);
+            }
+        }
         result["historyPartial"] = json!(true);
         result["summarized"] = json!(true);
     }
-    Ok(())
+    Ok(ranks)
 }

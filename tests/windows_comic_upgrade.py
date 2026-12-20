@@ -82,6 +82,7 @@ def windows_host(root, host, *, setup=False, port=0, desktop_content=None, grace
                    READER_RS_PDF_DIR=pdf)
         guest = Client(f"http://127.0.0.1:{port}")
         proc = subprocess.Popen([binary], cwd=root, env=env, stdout=subprocess.DEVNULL)
+        guest.server_pid = proc.pid
         try:
             for _ in range(100):
                 if proc.poll() is not None:

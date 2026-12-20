@@ -739,8 +739,12 @@ pub(super) fn select(
         if let Some(g) = w.series {
             let group = &series[g];
             selected.insert(g);
-            for id in group.members() {
-                add.execute([id])?;
+            // Home seeded every series before selecting the visible shelf.
+            // Only a standalone page still needs the group's membership.
+            if home.is_none() {
+                for id in group.members() {
+                    add.execute([id])?;
+                }
             }
             if w.subset.len() != group.chapters.len() {
                 row["subset"] = json!(w.subset);
