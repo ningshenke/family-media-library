@@ -188,8 +188,9 @@ async function renderShelf() {
   const at=new Map(positions.map(p=>[p.id,p]));
   const work=new Map(jobs.map(j=>[j.id,j]));
   const cards=new Map();
+  const queued=new Set(batch?.items.slice(batch.index).map(item=>item.id));
   for (const job of jobs) {
-    if (seriesQueue.owns(batch,job.id)) continue;
+    if (queued.has(job.id)) continue;
     const el = card(job.title),
       running = transfers.has(job.id);
     el.append(
@@ -358,12 +359,13 @@ async function verifiedPages(job, numbers, cached, signal) {
   return pages;
 }
 
-function download(initial, signal) {
-  return downloadShelf.duringTransfer(initial.owner,"book/"+initial.id,()=>downloadBook(initial,signal));
+function download(initial, signal, review) {
+  return downloadShelf.duringTransfer(initial.owner,"book/"+initial.id,()=>downloadBook(initial,signal,review));
 }
-async function downloadBook(initial, signal) {
+async function downloadBook(initial, signal, review) {
   const who = await identify();
   if (who.owner !== initial.owner) throw Error("当前账号与下载任务不符。");
+  if(!review && initial.series)review=await seriesQueue.reviewSingle(initial,who,signal);
   if (initial.movedDownload && initial.cursor) await bookTransfer.verifyDestination(initial,signal);
   if (initial.pdfSource) await preparePdfRuntime(signal);
   for (;;) {
@@ -401,7 +403,9 @@ async function downloadBook(initial, signal) {
       }
       const corrections = await downloadCorrections(job.id,detail,old?.corrections,signal);
       if (signal.aborted || !sameLogin()) throw Error("下载已暂停。");
-      await publish(job, detail, notes, snapshot?.notesEpoch, cover, corrections, snapshot?.bookmarkState?.stamp);
+      const series=await review?.();
+      if(signal.aborted || !sameLogin() || owner!==job.owner)throw Error("下载已暂停。");
+      await publish(job, detail, notes, snapshot?.notesEpoch, cover, corrections, snapshot?.bookmarkState?.stamp, series);
       return;
     }
     const count = Math.min(

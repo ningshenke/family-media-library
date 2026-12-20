@@ -1015,7 +1015,7 @@ const offlineSeries=(()=>{
   }
   document.getElementById("seriesCatalog").onclick=()=>run(()=>choose());
   document.getElementById("seriesChapters").onclick=()=>run(()=>show(current,openBook,activePage.number));
-  return {shelf,choose,bind,reconcile,refresh,reset,nearby,clearQuick,reader,position,turnControls,cross,strip,show,close};
+  return {shelf,choose,groups,bind,reconcile,refresh,reset,nearby,clearQuick,reader,position,turnControls,cross,strip,show,close};
 })();
 
 // Only an actual visit can write a checkpoint. Decoding a neighbouring issue

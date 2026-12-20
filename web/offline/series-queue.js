@@ -32,6 +32,121 @@ const seriesQueue = (() => {
       return value;
     },database());
   }
+  // Resume by immutable book ID. Never fill a gap with the new occupant of
+  // the same issue number. The copies endpoint also works for standalone PDFs.
+  async function copies(account,items,revision,signal,order){
+    const path="/me/organizer/copies"+(order?"?comics=1":"");
+    const data=await call(path,"POST",{owner:account,revision,
+      items:items.map(item=>({kind:"books",id:item.id}))},signal);
+    if(data.owner!==account || typeof data.revision!=="string" ||
+      !Array.isArray(data.items) || data.items.length!==items.length ||
+      data.items.some((r,i)=>r.kind!=="books" || r.id!==items[i].id || typeof r.hidden!=="boolean"))
+      throw Error("分话状态无法核对，请重新同步。");
+    return data;
+  }
+  async function inspect(identity,items,signal){
+    const rows=[];
+    let revision;
+    if(identity.organizerVersion>=1){
+      for(let i=0;i<items.length;i+=256){
+        const reply=await copies(identity.owner,items.slice(i,i+256),revision,signal,true);
+        if(revision!==undefined && revision!==reply.revision)throw Error("分组已变化，请重新继续。");
+        revision=reply.revision;
+        rows.push(...reply.items);
+      }
+    }
+    // Older services omit the series field. So do ambiguous placements.
+    // For those, only accept the chosen directory or a single exact ID match.
+    const unresolved=new Set(items.filter((item,i)=>!rows[i]?.hidden && rows[i]?.series===undefined)
+      .map(item=>item.id));
+    const matches=new Map();
+    if(unresolved.size){
+      const catalog=offlineSeries.groups(await call("/comic-series?offline=1","GET",undefined,signal));
+      for(const group of catalog)for(const item of group.items){
+        if(!unresolved.has(item.id))continue;
+        if(!matches.has(item.id))matches.set(item.id,[]);
+        matches.get(item.id).push(item);
+      }
+    }
+    const groups=new Map(),held=[];
+    for(const [i,item] of items.entries()){
+      const row=rows[i];
+      let series=row?.series;
+      if(row?.hidden){
+        held.push({...item,hold:"hidden"});
+        continue;
+      }
+      if(series===undefined){
+        const candidates=matches.get(item.id) || [];
+        const selected=candidates.length===1 ? candidates[0] :
+          candidates.find(c=>c.series.key===item.series.key);
+        if(selected?.format===item.format)series=selected.series;
+      }
+      if(series!==null && (!series || series.pages!==item.pages || !Number.isSafeInteger(series.order) ||
+        series.order<0 || typeof series.title!=="string" || typeof series.label!=="string" ||
+        !/^[a-f0-9]{64}$/.test(series.key))){
+        held.push({...item,hold:"unavailable"});
+        continue;
+      }
+      const key=series?.key ?? item.id;
+      if(!groups.has(key))groups.set(key,[]);
+      // Retain the old descriptor for older shells, but never publish it for
+      // a standalone file or treat it as an active directory.
+      groups.get(key).push({...item,hold:null,standalone:series===null,series:series ?? item.series});
+    }
+    const ready=[];
+    for(const group of groups.values()){
+      group.sort((a,b)=>a.series.order-b.series.order);
+      ready.push(...group);
+    }
+    return {revision,items:ready.concat(held)};
+  }
+  function heldText(items){
+    const hidden=items.filter(item=>item.hold==="hidden").length;
+    const other=items.filter(item=>item.hold==="unavailable").length;
+    return [hidden && hidden+" 项已隐藏",other && other+" 项无法确认原件或归属"].filter(Boolean).join("，");
+  }
+  async function changed(account,item,revision,signal){
+    if(revision===undefined)return false;
+    const reply=await copies(account,[item],undefined,signal,false);
+    return reply.revision!==revision || reply.items[0].hidden;
+  }
+  const binding=item=>item.standalone?null:item.series;
+  // A verified partial job can outlive the queue that created it.
+  async function reviewSingle(job,identity,signal){
+    const result=await inspect(identity,[{...job,pages:job.plan.count}],signal);
+    const item=result.items[0];
+    if(item.hold)throw Error(heldText(result.items)+"，请恢复后再继续。");
+    return async()=>{
+      if(await changed(identity.owner,item,result.revision,signal))throw Error("分组已变化，请重新继续。");
+      return binding(item);
+    };
+  }
+  const recheck=Symbol("organizer changed");
+  async function refresh(s){
+    s.checking=true;
+    render(s.plan);
+    const identity=await identify();
+    verify(s);
+    const plan=s.plan;
+    if(identity.owner!==plan.owner)throw Error("下载账号已变化。");
+    const result=await inspect(identity,plan.items.slice(plan.index),s.ctrl.signal);
+    verify(s);
+    const items=plan.items.slice(0,plan.index).concat(result.items);
+    s.plan=await save(plan,{...plan,items});
+    s.revision=result.revision;
+    s.checking=false;
+    if(s.revision!==undefined)localGroups.recheck();
+  }
+  async function confirmItem(s,item){
+    const stamp=s.plan.stamp;
+    const live=await current(s.plan.owner);
+    verify(s);
+    if(live?.stamp!==stamp)throw Error("其他页面已调整队列，请刷新后再继续。");
+    if(await changed(s.plan.owner,item,s.revision,s.ctrl.signal))throw recheck;
+    verify(s);
+    return binding(item);
+  }
   function reset() {
     active?.ctrl.abort();
     active=null;
@@ -46,13 +161,22 @@ const seriesQueue = (() => {
     if (!plan) return;
     const item=plan.items[plan.index];
     const running=!!active;
-    const title=node("h2",item.series.title);
-    const label=node("p",(running?"下载中":"等待继续")+" · 已完成 "+(plan.index-(plan.skipped||0))+" / "+plan.items.length+" · "+item.series.label);
+    const checking=active?.checking;
+    const display=running && !checking && !item.hold;
+    const title=node("h2",display && !item.standalone ? item.series.title : "漫画下载");
+    const status=checking ? "正在核对目录" : running ? "下载中" : "等待继续";
+    const name=item.standalone ? "独立文件" : item.series.label;
+    const label=node("p",status+" · 已完成 "+(plan.index-(plan.skipped||0))+" / "+plan.items.length+
+      (display?" · "+name:""));
     const meter=node("progress");
     meter.max=plan.items.length;
     meter.value=plan.index;
     meter.setAttribute("aria-label","整组下载进度");
-    const detail=node("p",running ? "正在准备图页，请保持页面打开" : failure || "继续时会沿用已保存的分片。");
+    const held=heldText(plan.items.slice(plan.index));
+    const hint=held ? held+"。恢复后点「继续下载」，或结束队列并保留已传分片。" :
+      "继续时会核对原来选中的文件，按最新话序接着下载。";
+    const detail=node("p",checking ? "正在检查话序和隐藏状态…" :
+      running ? "正在准备图页，请保持页面打开" : failure || hint);
     if (running) {active.meter=meter;active.detail=detail;}
     box.append(title,label,meter,detail);
     if (running) {
@@ -66,8 +190,9 @@ const seriesQueue = (() => {
         failure="";
         await renderShelf();
       }));
-      if (plan.items.length>plan.index+1)
+      if (!item.hold && plan.items.length>plan.index+1)
         box.lastElementChild.append(button("跳过本话",async()=>{
+          if(!confirm("跳过上次任务中的「"+(item.standalone?"独立文件":item.series.label)+"」？未完成的分片将保留。"))return;
           const next=await save(plan,{...plan,index:plan.index+1,skipped:(plan.skipped||0)+1});
           await start(next);
         }));
@@ -92,7 +217,8 @@ const seriesQueue = (() => {
     const stored=await one("books",owner,id);
     verify(s);
     if (complete(stored,item)) {
-      await offlineSeries.bind([stored],new Map([[id,series]]));
+      const currentSeries=await confirmItem(s,item);
+      await offlineSeries.bind([stored],new Map([[id,currentSeries]]),()=>s===active && !signal.aborted);
       return;
     }
     let job=await one("jobs",owner,id);
@@ -110,23 +236,35 @@ const seriesQueue = (() => {
     if (transfers.has(id)) throw Error("本话正在单独下载。");
     transfers.set(id,s.ctrl);
     try {
-      await download(job,signal);
+      await download(job,signal,()=>confirmItem(s,item));
       verify(s);
       const result=await one("books",owner,id);
       if (!complete(result,item)) throw Error("下载任务发生变化，请重新继续。");
-      await offlineSeries.bind([result],new Map([[id,series]]));
+      // The publication transaction attached the reviewed directory.
     } finally {
       if (transfers.get(id)===s.ctrl) transfers.delete(id);
     }
   }
   async function process(s) {
     try {
+      let retries=0;
+      await refresh(s);
       while (s.plan) {
         verify(s);
         const plan=s.plan;
-        render(plan);
         const item=plan.items[plan.index];
-        await transfer(s,item);
+        if(item.hold)break;
+        render(plan);
+        try{
+          await confirmItem(s,item);
+          await transfer(s,item);
+          retries=0;
+        }catch(e){
+          if(e!==recheck)throw e;
+          if(++retries>3)throw Error("分组仍在变化，请稍后继续。");
+          await refresh(s);
+          continue;
+        }
         verify(s);
         if(!s.artChecked){
           s.artChecked=true;
@@ -160,5 +298,5 @@ const seriesQueue = (() => {
     active={plan,ctrl:new AbortController()};
     process(active).catch(e=>tell(e.message,true));
   }
-  return {current,owns,complete,reset,render,progress,start};
+  return {current,reviewSingle,complete,reset,render,progress,start};
 })();

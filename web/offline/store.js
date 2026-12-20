@@ -209,7 +209,7 @@ function coverUpdate(stored, remote, fetched) {
   if (fetched === undefined && (remote.pending || remote.image !== (stored?.cover?.id ?? null))) return {};
   return {cover: fetched === undefined ? stored?.cover : fetched, coverRevision: remote.revision};
 }
-async function publish(job, remote, notes, epoch, cover, corrections, bookmarkStamp) {
+async function publish(job, remote, notes, epoch, cover, corrections, bookmarkStamp, reviewedSeries) {
   await transaction(
     ["jobs", "books", "pages", "assets", "notes", "positions"],
     "readwrite",
@@ -231,9 +231,11 @@ async function publish(job, remote, notes, epoch, cover, corrections, bookmarkSt
         await read(s.pages.delete(prefix(...key, previous.gen)));
         await read(s.assets.delete(prefix(...key, previous.gen)));
       }
+      // A confirmed standalone file must not inherit the interrupted job's directory.
+      const series=reviewedSeries===undefined ? live.series ?? previous?.series : reviewedSeries;
       await read(
         s.books.put({
-          ...live, series: live.series ?? previous?.series,
+          ...live, series,
           navigation:bookNavigation(remote), title: remote.title || live.title, notesEpoch: uid(), downloaded: Date.now(),
           openedAt:previous?.openedAt,
           reviewState:copyReviews.refresh(previous?.reviewState,notes.reviewState),
@@ -247,7 +249,7 @@ async function publish(job, remote, notes, epoch, cover, corrections, bookmarkSt
           shelfDraft: previous?.shelfDraft, shelfStamp: uid(), pendingOpen: previous?.pendingOpen
         }),
       );
-      if(previous?.series && live.series && previous.series.key!==live.series.key)
+      if(previous?.series && previous.series.key!==series?.key)
         await offlineJackets.prune(s,job.owner,previous.series.key);
       if (!pos?.dirty && (!pos || pos.revision <= remote.revision))
         await read(
