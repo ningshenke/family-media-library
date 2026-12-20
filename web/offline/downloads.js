@@ -669,7 +669,9 @@ const downloadShelf=(()=>{
     const data=await load(account);
     if(!valid())return;
     const {records,totals:summary}=measure(data,mediaSets.collect(data.media));
-    const listening=await offlineMedia.protectedAudio(account,records.map(r=>r.item));
+    const [listening,reading]=await Promise.all([
+      offlineMedia.protectedAudio(account,records.map(r=>r.item)),bookUse.reasons(account,data.books)
+    ]);
     if(!valid())return;
     totals=summary;
     const dialog=$("spaceDialog"),box=$("spaceSummary");
@@ -690,7 +692,7 @@ const downloadShelf=(()=>{
     const list=$("spaceList");
     list.replaceChildren();
     snapshot=[...records].sort((a,b)=>b.bytes-a.bytes || compare(a,b)).map(record=>{
-      const reason=[listening.get(record.item?.key),record.reason].filter(Boolean).join(" · ");
+      const reason=[listening.get(record.item?.key),reading.get(record.book?.id),record.reason].filter(Boolean).join(" · ");
       const r={...record,reason};
       const line=node("label"),input=node("input"),detail=node("span");
       input.type="checkbox";input.disabled=!!r.reason;

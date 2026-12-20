@@ -198,24 +198,11 @@ const mediaStore=(()=>{
     if(!names.size)return [];
     return items.filter(m=>m && m.owner===account && playerKeys(m).some(key=>names.has(key))).map(m=>m.key);
   }
-  // Only take immediately available locks. Never queue a destructive
-  // action for the moment a player closes or a different user logs in.
-  function withPlayerLocks(m,mode,action){
-    if(!navigator.locks?.request)return action();
-    const keys=playerKeys(m);
-    const enter=i=>i===keys.length?action():
-      navigator.locks.request(keys[i],{mode,ifAvailable:true},lock=>lock?enter(i+1):false);
-    return enter(0);
-  }
   function protectPlayback(m){
-    return new Promise((ready,reject)=>{
-      withPlayerLocks(m,"shared",()=>new Promise(release=>ready(release))).then(acquired=>{
-        if(acquired===false)reject(Error("其他窗口正在管理这份下载，请稍后重试。"));
-      },reject);
-    });
+    return downloadLocks.hold(playerKeys(m));
   }
   function remove(row,cleanOnly=false,partial=false){
-    return withPlayerLocks(row,"exclusive",()=>removeUnlocked(row,cleanOnly,partial));
+    return downloadLocks.exclusive(playerKeys(row),()=>removeUnlocked(row,cleanOnly,partial));
   }
   async function removeUnlocked(row,cleanOnly,partial){
     return tx(["parts","items","points"],true,async(parts,items,points)=>{

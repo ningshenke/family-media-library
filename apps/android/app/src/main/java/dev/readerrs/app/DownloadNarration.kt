@@ -21,6 +21,11 @@ internal class DownloadNarration private constructor(
     }
     override fun time(spans: JSONArray) { storage.request("time",JSONObject().put("spans",spans)) }
     override fun close()=storage.close()
+    fun anchor(origin:String,loginGeneration:Long,owner:String,tag:String):JSONObject? {
+        if(server!=origin || generation!=loginGeneration || scope.optString("owner")!=owner ||
+            scope.optString("tag")!=tag)return null
+        return JSONObject().put("id",book).put("gen",scope.getString("gen"))
+    }
     companion object {
         fun from(origin: Uri, msg: JSONObject, generation: Long): DownloadNarration? {
             val book=msg.optString("book")

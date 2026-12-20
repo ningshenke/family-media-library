@@ -69,12 +69,15 @@ function clearShelfCovers() {
   for (const url of shelfCoverUrls) URL.revokeObjectURL(url);
   shelfCoverUrls.clear();
 }
+let releaseReading=null;
 function panel(name) {
   if (name !== "shelf") clearShelfCovers();
   if(viewName==="choose" && name!=="choose")bookPicker.reset();
   viewName = name;
   activityMeter.setBook(name==="reader" ? current?.id : null);
   if (name !== "reader") {
+    releaseReading?.();
+    releaseReading=null;
     comicPage.set("");
     readingGestures.close();
     bookNavigator.close();
@@ -292,7 +295,7 @@ async function renderShelf() {
           (kept?"本机保留的位置或私人批注会一起删除，无法恢复。":"")))return;
         const removed=await eraseBook(book,kept ? {kept:pos?.kept} : false);
         await renderShelf();
-        tell(removed?"已移除本机下载。":"记录已变化，本次没有移除。",!removed);
+        tell(removed?"已移除本机下载。":"下载正在使用或记录已变化，本次没有移除。",!removed);
       }),
     );
     actions(el, ...controls);
@@ -422,7 +425,7 @@ async function downloadBook(initial, signal, review) {
       if (signal.aborted || !sameLogin()) throw Error("下载已暂停。");
       const series=await review?.();
       if(signal.aborted || !sameLogin() || owner!==job.owner)throw Error("下载已暂停。");
-      await publish(job, detail, notes, snapshot?.notesEpoch, cover, corrections, snapshot?.bookmarkState?.stamp, series);
+      await publish(job, detail, notes, snapshot?.notesEpoch, cover, corrections, snapshot?.bookmarkState?.stamp, series, old, signal);
       return;
     }
     const count = Math.min(
@@ -448,6 +451,15 @@ async function downloadBook(initial, signal, review) {
 }
 
 async function openBook(book, edge, paged=false, entry=null) {
+  if(book.owner!==owner || !sameLogin())return;
+  const release=await bookUse.hold(book);
+  try{
+    await showDownloadedBook(book,edge,paged,entry,release);
+  }finally{
+    if(releaseReading!==release)release();
+  }
+}
+async function showDownloadedBook(book,edge,paged,entry,release) {
   const chapter=entry?.kind==="chapter" ? entry : null;
   const direct=entry?.kind==="copy";
   const entryNote=chapter || direct ? null : entry;
@@ -493,6 +505,8 @@ async function openBook(book, edge, paged=false, entry=null) {
         ),
     ),
   );
+  releaseReading?.();
+  releaseReading=release;
   panel("reader");
   downloadSpeech.show();
   if(["txt","epub","kindle"].includes(current.format) && !current.imagePublication){

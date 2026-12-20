@@ -50,6 +50,12 @@ async page=>{
     check(await surface(2,1).evaluate(n=>n.getContext("2d").getImageData(n.width/2,n.height/2,1,1).data[3]===255),"empty PDF");
     check(await page.evaluate(async id=>!(await one("positions",owner,id)).dirty &&
       !(await one("books",owner,id)).pendingOpen,ids[2]),"prefetch marked as read");
+    const protectedIssues=()=>page.evaluate(async ids=>{
+      const books=await list("books",owner),busy=await bookUse.reasons(owner,books);
+      return ids.map(id=>busy.has(id));
+    },ids);
+    const protectedNow=await protectedIssues();
+    check(protectedNow[1] && protectedNow[2] && !protectedNow[5],"strip did not protect the active and prefetched issues separately");
     for(const [width,height] of [[320,568],[844,390],[1180,760],[390,844]]){
       await page.setViewportSize({width,height});
       await anchor(1,3,.675);
@@ -96,6 +102,7 @@ async page=>{
     await locate(3,1,.625);
     await click(el("stripBack"));
     await idle();
+    check(!(await protectedIssues()).some(Boolean),"strip kept a download after returning to the shelf");
     stage="damaged neighbor";
     await page.evaluate(async id=>{
       const b=await one("books",owner,id);

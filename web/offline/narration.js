@@ -2,6 +2,33 @@
 
 const downloadSpeech = (() => {
   let port, supported=false, available=[];
+  let nextRequest=0;
+  const requests=new Map();
+  function clearRequests(){
+    for(const finish of requests.values())finish(null);
+  }
+  async function protectedBooks(account,books){
+    const result=new Map();
+    if(!navigator.userAgent.includes("FamilyNarrationGuard/1"))return result;
+    const eligible=books.filter(b=>b.owner===account && !b.imagePublication &&
+      ["txt","epub","kindle","pdf"].includes(b.format));
+    if(!eligible.length || owner!==account || !sameLogin())return result;
+    const request=++nextRequest;
+    const active=port && await new Promise(resolve=>{
+      const finish=items=>{clearTimeout(timer);requests.delete(request);resolve(items);};
+      const timer=setTimeout(()=>finish(null),1800);
+      requests.set(request,finish);
+      try{port.postMessage(JSON.stringify({type:"downloadUsage",request,owner:account,tag:sha256(sessionToken)}));}
+      catch{finish(null);}
+    });
+    for(const book of eligible){
+      if(!Array.isArray(active) || active.some(a=>typeof a?.id!=="string" || typeof a.gen!=="string"))
+        result.set(book.id,"暂时无法确认后台朗读状态，请重新打开");
+      else if(active.some(a=>a.id===book.id && a.gen===book.gen))
+        result.set(book.id,"后台朗读中，请先结束朗读");
+    }
+    return result;
+  }
   function show(){
     $("downloadSpeech").hidden=!(supported && current && !current.imagePublication &&
       ["txt","epub","kindle","pdf"].includes(current.format));
@@ -16,11 +43,14 @@ const downloadSpeech = (() => {
   }
   window.addEventListener("message",event=>{
     if(event.data!=="reader-rs-speech-v1" || event.source || !event.ports[0])return;
+    clearRequests();
     port?.close();
     port=event.ports[0];
     port.onmessage=event=>{
       const msg=JSON.parse(event.data);
-      if(msg.type==="returned"){
+      if(msg.type==="downloadUsage"){
+        requests.get(msg.request)?.(msg.books);
+      }else if(msg.type==="returned"){
         if(current?.id===msg.book && viewName==="reader" && sameLogin())run(()=>openBook(current));
       }else if(msg.type==="voices" || msg.type==="unavailable"){
         available=(msg.voices||[]).filter(v=>!v.remote);
@@ -53,5 +83,5 @@ const downloadSpeech = (() => {
       scope:{owner,id:book.id,tag:sha256(sessionToken),gen:book.gen,corrections:book.corrections?.revision??0,
         position:{page:pos.page,offset:pos.offset},until:until?{page:until.page,offset:until.offset||0}:null}}));
   });
-  return {show,logout(){port?.postMessage('{"type":"logout"}');}};
+  return {show,protectedBooks,logout(){clearRequests();port?.postMessage('{"type":"logout"}');}};
 })();

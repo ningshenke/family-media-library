@@ -1033,10 +1033,21 @@ const stripSource = {
     const end=chapters[index].book.localEnd;
     return end.text+(end.id?"，回书房可补充下载":"");
   },
-  async position(book){
-    const [current,pos]=await Promise.all(["books","positions"].map(n=>one(n,book.owner,book.id)));
-    if (!pos || current?.gen!==book.gen) throw Error("下载已更新，请返回书房重新打开。");
-    return pos;
+  // The strip can render neighbouring issues. Protect only the downloads
+  // reached in this session, including any kept in the preview cache.
+  readers:new Map(),
+  async position(book,signal){
+    const readers=this.readers;
+    const release=await bookUse.hold(book);
+    try{
+      const [current,pos]=await Promise.all(["books","positions"].map(n=>one(n,book.owner,book.id)));
+      if(signal?.aborted || readers!==this.readers || owner!==book.owner || !sameLogin() ||
+          !pos || current?.gen!==book.gen)throw Error("下载已更新，请返回书房重新打开。");
+      if(!readers.has(book.id))readers.set(book.id,release);
+      return pos;
+    }finally{
+      if(readers.get(book.id)!==release)release();
+    }
   },
   pdf:doc=>openStoredPdf(doc),
   async thumbnail(book,page,signal,account){
@@ -1056,7 +1067,11 @@ const stripSource = {
     imageY:at.imageY,gen:at.book.gen,expected,visit
   }),
   start(){ readingGestures.close();resetOfflinePdf(); },
-  close:()=>offlineSeries.close(),
+  close(){
+    for(const release of this.readers.values())release();
+    this.readers=new Map();
+    offlineSeries.close();
+  },
   label:(control,label)=>control.replaceChildren(node("span",label+" ▾")),
   issues:({group,index,select,page})=>offlineSeries.show(group.chapters[index].book,b=>{
     const next=group.chapters.findIndex(c=>c.book.id===b.id && c.book.gen===b.gen);

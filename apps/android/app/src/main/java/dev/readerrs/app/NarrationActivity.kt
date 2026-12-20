@@ -67,6 +67,7 @@ class NarrationActivity : Activity() {
     @Deprecated("Framework back navigation")
     override fun onBackPressed(){leave()}
     private fun leave(){
+        pendingRequest?.let { NarrationService.cancelStaged(it) }
         pendingRequest=null
         returning=true
         toggle.isEnabled=false

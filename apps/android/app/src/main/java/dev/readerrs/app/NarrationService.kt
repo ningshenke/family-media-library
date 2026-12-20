@@ -285,7 +285,11 @@ class NarrationService : Service() {
         engine?.shutdown();media.release();unregisterReceiver(noisy)
         network.shutdown()
         val source=grant
-        statistics.execute { main.post { source?.close() } }
+        if(source is DownloadNarration)finishingDownloads.add(source)
+        statistics.execute { main.post {
+            try { source?.close() }
+            finally { if(source is DownloadNarration)finishingDownloads.remove(source) }
+        } }
         statistics.shutdown();current=null
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
@@ -296,6 +300,19 @@ class NarrationService : Service() {
         private var staged:Pair<String,NarrationSource>?=null
         internal var current:NarrationService?=null
             private set
+        // Accessed on the main thread, including the final bridge shutdown.
+        private val finishingDownloads=mutableSetOf<DownloadNarration>()
+        internal fun downloadAnchors(origin:String,generation:Long,owner:String,tag:String):org.json.JSONArray {
+            val anchors=org.json.JSONArray()
+            val sources=listOfNotNull(staged?.second,current?.grant)+finishingDownloads
+            for(source in sources.filterIsInstance<DownloadNarration>()){
+                source.anchor(origin,generation,owner,tag)?.let { anchors.put(it) }
+            }
+            return anchors
+        }
+        internal fun cancelStaged(request:String){
+            if(staged?.first==request)staged=null
+        }
         internal fun stage(grant:NarrationSource):String{
             val id=UUID.randomUUID().toString()
             staged=id to grant

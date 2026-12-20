@@ -209,7 +209,73 @@ function coverUpdate(stored, remote, fetched) {
   if (fetched === undefined && (remote.pending || remote.image !== (stored?.cover?.id ?? null))) return {};
   return {cover: fetched === undefined ? stored?.cover : fetched, coverRevision: remote.revision};
 }
-async function publish(job, remote, notes, epoch, cover, corrections, bookmarkStamp, reviewedSeries) {
+// Hold shared access for as long as a reader or player needs its copy.
+// A destructive action must never wait for another window to close.
+const downloadLocks=(()=>{
+  function enter(keys,mode,action){
+    if(!navigator.locks?.request)return action();
+    const next=i=>i===keys.length?action():
+      navigator.locks.request(keys[i],{mode,ifAvailable:true},lock=>lock?next(i+1):false);
+    return next(0);
+  }
+  function hold(keys){
+    return new Promise((ready,reject)=>{
+      enter(keys,"shared",()=>new Promise(release=>ready(release))).then(acquired=>{
+        if(acquired===false)reject(Error("其他窗口正在管理这份下载，请稍后重试。"));
+      },reject);
+    });
+  }
+  return {hold,exclusive:(keys,action)=>enter(keys,"exclusive",action)};
+})();
+
+const bookUse=(()=>{
+  // Use the file identity, not the current generation. A refill swaps generations.
+  const prefix="offline-reader/",key=b=>prefix+sha256(JSON.stringify([b.owner,b.id]));
+  const local=new Map();
+  async function hold(book){
+    const name=key(book),release=await downloadLocks.hold([name]);
+    const readers=local.get(name) || new Set();
+    readers.add(release);
+    local.set(name,readers);
+    return ()=>{
+      if(readers.delete(release) && !readers.size)local.delete(name);
+      release();
+    };
+  }
+  async function reasons(account,books){
+    const result=await downloadSpeech.protectedBooks(account,books);
+    const active=new Set(local.keys());
+    if(navigator.locks?.query){
+      for(const lock of (await navigator.locks.query()).held)
+        if(lock.mode==="shared" && lock.name.startsWith(prefix))active.add(lock.name);
+    }
+    if(active.size)for(const b of books){
+      if(b.owner===account && active.has(key(b)))result.set(b.id,"阅读中，请先关闭阅读页");
+    }
+    return result;
+  }
+  function exclusive(book,action){
+    const name=key(book);
+    return downloadLocks.exclusive([name],async()=>{
+      const busy=await downloadSpeech.protectedBooks(book.owner,[book]);
+      if(busy.has(book.id) || local.has(name) || book.owner!==owner || !sameLogin())return false;
+      return action();
+    });
+  }
+  return {hold,reasons,exclusive};
+})();
+
+async function publish(job, remote, notes, epoch, cover, corrections, bookmarkStamp, reviewedSeries, old, signal) {
+  const commit=async()=>{
+    if(signal.aborted || job.owner!==owner || !sameLogin())throw Error("下载已暂停。");
+    await publishUnlocked(job,remote,notes,epoch,cover,corrections,bookmarkStamp,reviewedSeries,old?.gen);
+    return true;
+  };
+  // New downloads have no copy in use. Only replacement needs a reader check.
+  const done=old ? await bookUse.exclusive(old,commit) : await commit();
+  if(!done)throw Error("已保留旧副本和下载任务。请关闭阅读页或结束后台朗读，再点「继续下载」。");
+}
+async function publishUnlocked(job, remote, notes, epoch, cover, corrections, bookmarkStamp, reviewedSeries, expected) {
   await transaction(
     ["jobs", "books", "pages", "assets", "notes", "positions"],
     "readwrite",
@@ -225,6 +291,7 @@ async function publish(job, remote, notes, epoch, cover, corrections, bookmarkSt
         throw Error("下载尚未完成或已被替换");
       const previous = await read(s.books.get(key)),
         pos = await read(s.positions.get(key));
+      if(previous?.gen!==expected)throw Error("下载已变化，请重新确认。");
       if (remote.txtLayout && (previous?.layoutRevision ?? -1) > remote.txtLayout.revision)
         throw Error("个人目录刚在另一端更新，请继续下载以读取最新目录。");
       if (previous) {
@@ -286,7 +353,10 @@ function bookProtection(book,pos,notes,job) {
   if (pos?.kept || notes.some(n=>n.localOnly)) return "有本机保留记录";
   return "";
 }
-async function eraseBook(snapshot,discardLocal=false) {
+function eraseBook(snapshot,discardLocal=false) {
+  return bookUse.exclusive(snapshot,()=>eraseUnlocked(snapshot,discardLocal));
+}
+async function eraseUnlocked(snapshot,discardLocal) {
   const {owner:account,id,gen}=snapshot;
   return transaction(
     ["books", "pages", "assets", "positions", "jobs", "notes"],

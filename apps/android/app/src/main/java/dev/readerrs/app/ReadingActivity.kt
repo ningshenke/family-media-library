@@ -269,7 +269,7 @@ class ReadingActivity : Activity() {
         web.settings.apply {
             userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilySpokenList/1 FamilyNoteExport/1 FamilyCopyGroups/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1 FamilyStripScreen/1"
             val generation = intent.getLongExtra("loginGeneration", 0L)
-            if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation"
+            if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation FamilyNarrationGuard/1"
             javaScriptEnabled = true
             domStorageEnabled = true
             blockNetworkLoads = localOnly

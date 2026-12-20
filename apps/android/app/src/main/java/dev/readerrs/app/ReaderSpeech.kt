@@ -52,6 +52,17 @@ internal class ReaderSpeech(private val activity: ReadingActivity) {
                             NarrationGrant.from(origin,command)?.let { activity.openNarration(it) }
                         }
                     }
+                    "downloadUsage" -> {
+                        val current=Uri.parse(web.url ?: return)
+                        val generation=activity.intent.getLongExtra("loginGeneration",0L)
+                        val request=command.optInt("request",0)
+                        if(current.scheme!=origin.scheme || current.encodedAuthority!=origin.encodedAuthority ||
+                            current.encodedPath!="/offline/" || generation<=0 || request<=0)return
+                        val books=NarrationService.downloadAnchors(origin.toString(),generation,
+                            command.optString("owner"),command.optString("tag"))
+                        val reply=JSONObject().put("type","downloadUsage").put("request",request).put("books",books)
+                        sender.postMessage(WebMessage(reply.toString()))
+                    }
                     "download" -> {
                         val current=Uri.parse(web.url ?: return)
                         val generation=activity.intent.getLongExtra("loginGeneration",0)
