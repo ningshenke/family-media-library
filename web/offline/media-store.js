@@ -182,10 +182,46 @@ const mediaStore=(()=>{
         await read(items.put({...current,failed:!!failure,failure:failure || ""}));
     });
   }
-  async function remove(row,cleanOnly=false,partial=false){
+  // Keep playback separate from the dirty position flag. A player can
+  // remain open after sync, and a second tab can have an older dialog.
+  const playerPrefix="offline-player/";
+  function playerKeys(m){
+    const name=(...args)=>playerPrefix+sha256(JSON.stringify([m.owner,...args]));
+    const keys=[name("file",m.key)];
+    if(albumId(m))keys.push(name("album",m.kind,m.library || "",albumId(m)));
+    return keys;
+  }
+  async function playingKeys(account,items){
+    if(!navigator.locks?.query)return [];
+    const {held}=await navigator.locks.query();
+    const names=new Set(held.filter(l=>l.mode==="shared" && l.name.startsWith(playerPrefix)).map(l=>l.name));
+    if(!names.size)return [];
+    return items.filter(m=>m && m.owner===account && playerKeys(m).some(key=>names.has(key))).map(m=>m.key);
+  }
+  // Only take immediately available locks. Never queue a destructive
+  // action for the moment a player closes or a different user logs in.
+  function withPlayerLocks(m,mode,action){
+    if(!navigator.locks?.request)return action();
+    const keys=playerKeys(m);
+    const enter=i=>i===keys.length?action():
+      navigator.locks.request(keys[i],{mode,ifAvailable:true},lock=>lock?enter(i+1):false);
+    return enter(0);
+  }
+  function protectPlayback(m){
+    return new Promise((ready,reject)=>{
+      withPlayerLocks(m,"shared",()=>new Promise(release=>ready(release))).then(acquired=>{
+        if(acquired===false)reject(Error("其他窗口正在管理这份下载，请稍后重试。"));
+      },reject);
+    });
+  }
+  function remove(row,cleanOnly=false,partial=false){
+    return withPlayerLocks(row,"exclusive",()=>removeUnlocked(row,cleanOnly,partial));
+  }
+  async function removeUnlocked(row,cleanOnly,partial){
     return tx(["parts","items","points"],true,async(parts,items,points)=>{
       const current=await read(items.get([row.owner,row.key]));
-      if(!current || current.generation!==row.generation || row.owner!==owner || !sameLogin())return false;
+      if(!current || current.generation!==row.generation || row.owner!==owner || !sameLogin() ||
+          albumId(current)!==albumId(row) || current.library!==row.library)return false;
       const point=await read(points.get([row.owner,work(current)]));
       if(cleanOnly && (point?.dirty || point?.conflict))return false;
       if(partial){
@@ -284,5 +320,5 @@ const mediaStore=(()=>{
     if(!part || start<0 || start>=part.blob.size)throw Error("设备上的影音分片不完整");
     return new Uint8Array(await part.blob.slice(start,start+count).arrayBuffer());
   }
-  return {guide,artwork,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,resumeOrder,schedule,begin,append,playback,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState,albumId,byTrack,finished};
+  return {guide,artwork,audioPlan,audioSlice:storedSlice,storedSlice,item,rows,pendingPage,partialPage,resumeOrder,schedule,begin,append,playback,protectPlayback,playingKeys,remove,checkpoint,acknowledge,key,availability,point,sameAlbum,work,transferState,albumId,byTrack,finished};
 })();

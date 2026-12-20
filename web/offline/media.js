@@ -8,6 +8,8 @@ const offlineMedia=(()=>{
   async function protectedAudio(account,items){
     const tracks=items.filter(m=>m?.owner===account && m.kind!=="video");
     const protectedKeys=new Map();
+    for(const key of await mediaStore.playingKeys(account,items))
+      protectedKeys.set(key,"其他窗口正在使用，请先关闭播放器");
     const current=playing?.m;
     if(current?.owner===account)for(const m of items){
       if(m?.owner===account && (m.key===current.key || mediaStore.sameAlbum(current,m)))
@@ -71,6 +73,7 @@ const offlineMedia=(()=>{
     const player=playing;
     if(!player)return;
     if(save)storePosition();
+    lastSave.then(player.release,player.release);
     playing=null;
     player.view?.destroy(!!keepScreen);
     player.el.pause();player.el.removeAttribute("src");player.el.load();URL.revokeObjectURL(player.url);
@@ -120,10 +123,21 @@ const offlineMedia=(()=>{
     if(nativeFor(m))return background(m);
     nativePort?.postMessage('{"type":"stop"}');
     const who=owner,ticket=++generation,previous=playing;
+    const release=await mediaStore.protectPlayback(m);
+    try{
+      if(!live(who) || ticket!==generation || playing!==previous || viewName!=="media")return;
+      await openPlayer(m,who,ticket,previous,release);
+    }finally{
+      // A stale selection or a failed read never owns a player.
+      if(playing?.release!==release)release();
+    }
+  }
+  async function openPlayer(m,who,ticket,previous,release){
     previous?.el.pause();
     await storePosition();
     const data=await mediaStore.playback(who,m.key);
-    if(data.m.generation!==m.generation)throw Error("这份下载已更换，请重新选择。");
+    if(data.m.generation!==m.generation || mediaStore.albumId(data.m)!==mediaStore.albumId(m) ||
+      data.m.library!==m.library)throw Error("这份下载已更换，请重新选择。");
     m=data.m;
     const {prev,next:following}=mediaSets.neighbors((await mediaStore.rows("items",who)).filter(localGroups.visible),m);
     const guide=await mediaStore.guide(m).catch(()=>null);
@@ -132,7 +146,7 @@ const offlineMedia=(()=>{
     const keepScreen=m.kind==="video" && previous?.screen;
     playerStop(false,keepScreen);
     const el=document.createElement(m.kind==="video"?"video":"audio"),url=URL.createObjectURL(data.blob);
-    const p={m:data.m,el,url,subtitleUrls:[],last:0,ready:false,finished:false,lastPosition:null};playing=p;
+    const p={m:data.m,el,url,release,subtitleUrls:[],last:0,ready:false,finished:false,lastPosition:null};playing=p;
     activityMeter.attach(el,m.kind,m.library?"nas/"+m.collectionId:m.work);
     el.controls=true;el.preload="auto";el.playsInline=true;
     el.onloadedmetadata=()=>{
@@ -715,7 +729,9 @@ const offlineMedia=(()=>{
       if(reason)throw Error(reason);
       if(transfer)throw Error("请先暂停当前下载。");
       if(playing?.m.key===m.key)playerStop();
-      await lastSave;await mediaStore.remove(m);expandedKey=null;await render();
+      await lastSave;
+      if(!await mediaStore.remove(m))throw Error("下载已经变化或正在使用，请刷新后重试。");
+      expandedKey=null;await render();
     }));
     li.append(r.toggle,actions);
     return li;
