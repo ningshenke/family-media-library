@@ -5,10 +5,10 @@
 // Apply the member's choices before folding chapters into an album or comic.
 // Space management and conflict protection still receive the complete inventory.
 const localGroups=(()=>{
-  let account=null,connected=false,force=false,active=copyGroups.view(null),books=[],request=0;
+  let account=null,connected=false,force=false,active=copyGroups.view(null),request=0;
   const live=who=>who===owner && who===account && sameLogin();
   function reset(){
-    request++;account=null;books=[];connected=force=false;active=copyGroups.view(null);
+    request++;account=null;connected=force=false;active=copyGroups.view(null);
     $("copyFilter").hidden=true;$("copyScope").replaceChildren();
     $("copyWarning").hidden=true;
   }
@@ -50,12 +50,21 @@ const localGroups=(()=>{
       downloadShelf.changeScope();
     };
   }
-  async function prepare(who,bookRows,media,jobs=[]){
+  // Capture the write guard before either inventory is read. A stale list
+  // must not become authoritative just because it finished loading last.
+  const snapshot=who=>copyGroups.read(who).catch(()=>undefined);
+  function bookKeys(who){
+    return transaction(["books","jobs"],"readonly",async stores=>{
+      const keys=await Promise.all(Object.values(stores).map(s=>read(s.getAllKeys(prefix(who)))));
+      return keys.flat().map(([,id])=>({id}));
+    });
+  }
+  async function prepare(who,prior,bookRows,media,jobs=[]){
     if(!live(who))return;
     const turn=++request;
     // Replacing an excerpt gives us both a complete copy and a pending
     // task for the same book. Only request and count that file once.
-    if(bookRows)books=[...new Set([...bookRows,...jobs].map(b=>b.id))].map(id=>({id}));
+    let books=[];
     // Pending tasks use the same IDs as complete copies. Keep their groups
     // on the device so that hidden titles stay out of search after a restart.
     const files=media.items.filter(m=>!m.library || (m.size>0 && m.bytes===m.size));
@@ -65,8 +74,12 @@ const localGroups=(()=>{
       return call(...args);
     };
     try{
+      const rows=bookRows?[...bookRows,...jobs]:await bookKeys(who);
+      books=[...new Set(rows.map(b=>b.id))].map(id=>({id}));
+      if(turn!==request || !live(who))return;
+      if(prior===undefined)throw Error("未能读取本机分组。");
       data=connected && !media.error?
-        await copyGroups.refresh(who,send,books,files,force):await copyGroups.read(who);
+        await copyGroups.refresh(who,send,books,files,force,prior):prior;
       if(turn===request && !media.error)force=false;
     }catch(e){
       if(turn!==request || !live(who))return;
@@ -93,7 +106,7 @@ const localGroups=(()=>{
     const row=active.entry(item);
     return row && !row.hidden?row.groups.map(id=>active.labels.get(id)?.name).join(" "):"";
   }
-  return {reset,connect,recheck,prepare,names,scope:()=>active.choice,
+  return {reset,connect,recheck,snapshot,prepare,names,scope:()=>active.choice,
     enabled:()=>!$("copyFilter").hidden,visible:item=>active.visible(item),
     hidden:item=>!!active.entry(item)?.hidden,revision:()=>active.revision,stamp:()=>active.stamp};
 })();

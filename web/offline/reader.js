@@ -60,6 +60,7 @@ async function run(fn) {
     busy = false;
     $("books").inert = false;
     document.body.removeAttribute("aria-busy");
+    if(groupsPending)followGroups();
   }
 }
 const shelfCoverUrls = new Set();
@@ -167,6 +168,7 @@ async function renderShelf() {
   if (!owner || viewName !== "shelf") return;
   const request = ++shelfRequest;
   const account=owner;
+  const prior=await localGroups.snapshot(account);
   const [books, jobs, positions, notes, estimate, batch, media, jackets] = await Promise.all([
     ...["books", "jobs", "positions", "notes"].map((n) => list(n, owner)),
     navigator.storage?.estimate?.().catch(() => null),
@@ -174,7 +176,7 @@ async function renderShelf() {
     downloadShelf.mediaSnapshot(account),offlineJackets.snapshot(account),
   ]);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
-  await localGroups.prepare(account,books,media,jobs);
+  await localGroups.prepare(account,prior,books,media,jobs);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   clearShelfCovers();
   $("downloads").replaceChildren();
@@ -1253,7 +1255,28 @@ const reconnect = (() => {
   return {request,reset};
 })();
 const offlineNotice="已离线，重连后自动同步进度。";
+// Refresh the current list in place, leaving open books, playback and
+// transfers alone. Recheck on return in case storage events were missed.
+let groupsPending=false;
+async function followGroups(){
+  const account=owner;
+  if(!account || !sameLogin() || !["shelf","media"].includes(viewName))return;
+  if(busy){groupsPending=true;return;}
+  groupsPending=false;
+  const data=await localGroups.snapshot(account);
+  if(account!==owner || !sameLogin() || data===undefined || data?.stamp===localGroups.stamp())return;
+  if(busy){groupsPending=true;return;}
+  try{
+    if(viewName==="media")await offlineMedia.render();
+    else if(viewName==="shelf")await renderShelf();
+  }catch(e){
+    if(account===owner && sameLogin())tell(e.message,true);
+  }
+}
+window.addEventListener("pageshow",e=>{if(e.persisted)followGroups();});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)followGroups();});
 window.addEventListener("storage", (event) => {
+  if(event.key===copyGroups.notification)followGroups();
   if (
     event.key === "reader.session" ||
     (event.key === identityKey && !event.newValue)

@@ -3,6 +3,12 @@
 // The online organizer, the offline shelf and Android's local audio bridge
 // share the same IndexedDB record. Store neither paths nor content here.
 const copyGroups=(()=>{
+  // Only the random commit stamp leaves IndexedDB. Each tab reads its own
+  // signed-in account again after the transaction has committed.
+  const notification="reader.copyGroups.changed";
+  function announce(stamp){
+    try{localStorage.setItem(notification,stamp);}catch{}
+  }
   const key=account=>"copyGroups:"+account;
   const mediaKind={music:"music",video:"videos",audiobook:"audiobooks"};
   const ref=item=>({kind:item.library?null:mediaKind[item.kind] || "books",id:item.id});
@@ -23,6 +29,9 @@ const copyGroups=(()=>{
     };
     return {visible,choice,labels,entry,revision:data?.revision,stamp:data?.stamp};
   }
+  function sameFiles(data,refs){
+    return data?.items.length===refs.length && refs.every((r,n)=>id(r)===id(data.items[n]));
+  }
   async function save(account,send,refs,prior){
     const groups=new Map(),items=[];
     let revision;
@@ -37,7 +46,8 @@ const copyGroups=(()=>{
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
         (revision!==undefined && next.revision!==revision) || next.items.length!==batch.length ||
-        next.items.some((item,n)=>id(item)!==id(batch[n])))throw Error("下载分组已变更，请重新同步。");
+        next.items.some((item,n)=>id(item)!==id(batch[n]) || typeof item.hidden!=="boolean" ||
+          !Array.isArray(item.groups)))throw Error("下载分组已变更，请重新同步。");
       revision=next.revision;
       for(const group of next.groups)groups.set(group.id,group);
       items.push(...next.items);
@@ -45,22 +55,29 @@ const copyGroups=(()=>{
     const result={owner:account,revision,items,groups:[...groups.values()],
       stamp:crypto.getRandomValues(new Uint32Array(4)).join("-")};
     // A slow response cannot replace a newer edit, even across tabs.
-    return readerDeviceSession.updatePreference(key(account),live=>
+    const saved=await readerDeviceSession.updatePreference(key(account),live=>
       (live?.stamp===prior?.stamp)?result:live);
+    if(saved===result && (prior?.revision!==revision || prior?.partial || !sameFiles(prior,refs))){
+      announce(result.stamp);
+    }
+    return saved;
   }
-  async function refresh(account,send,books,media,force=false){
-    const prior=await read(account);
+  async function refresh(account,send,books,media,force,prior){
     const refs=[...books.map(b=>({kind:"books",id:b.id})),...media.filter(m=>
       !m.library && mediaKind[m.kind]).map(ref)];
     if(!refs.length && !prior?.items.length)return prior;
-    if(!force && !prior?.partial && prior?.items.length===refs.length && refs.every((r,n)=>id(r)===id(prior.items[n])))return prior;
+    if(!force && !prior?.partial && sameFiles(prior,refs))return prior;
     return save(account,send,refs,prior);
   }
   async function afterEdit(account,revision,send){
-    const prior=await read(account);
-    if(!prior?.items.length || prior.revision===revision)return;
-    const result=await save(account,send,prior.items.map(({kind,id})=>({kind,id})),prior);
-    if(result?.revision!==revision)throw Error("请在离线书房同步分组。");
+    // A download in another tab may have committed first. Re-read the
+    // server once for the new set of IDs, never replay the user's edit.
+    let prior=await read(account);
+    for(let attempt=0;attempt<2;attempt++){
+      if(!prior?.items.length || prior.revision===revision)return;
+      prior=await save(account,send,prior.items.map(({kind,id})=>({kind,id})),prior);
+    }
+    if(prior?.items.length && prior.revision!==revision)throw Error("请在离线书房同步分组。");
   }
   // A queue can outlive the picker, and a large file can take hours. Check
   // one immutable ID without treating this reply as a full inventory refresh.
@@ -75,7 +92,7 @@ const copyGroups=(()=>{
     if(row.hidden){
       // If the connection drops before the full refresh, remember this
       // restriction without promoting the rest of a stale snapshot.
-      await readerDeviceSession.updatePreference(key(account),live=>{
+      const saved=await readerDeviceSession.updatePreference(key(account),live=>{
         if(signal.aborted || live?.stamp!==stamp || (live && live.owner!==account))return live;
         const items=live?.items || [];
         const at=items.findIndex(r=>id(r)===id(file));
@@ -85,8 +102,9 @@ const copyGroups=(()=>{
         return {owner:account,items,groups:live?.groups || [],partial:true,
           stamp:crypto.getRandomValues(new Uint32Array(4)).join("-")};
       });
+      if(saved?.partial && saved.stamp!==stamp)announce(saved.stamp);
     }
     return {hidden:row.hidden,revision:state.revision};
   }
-  return {read,refresh,afterEdit,view,checkFile};
+  return {read,refresh,afterEdit,view,checkFile,notification};
 })();

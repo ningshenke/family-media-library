@@ -763,10 +763,11 @@ const offlineMedia=(()=>{
     if(live(who) && viewName==="shelf")return renderShelf();
     if(!live(who) || viewName!=="media")return;
     const ticket=++requestId;
+    const prior=await localGroups.snapshot(who);
     const [all,points,last]=await Promise.all([mediaStore.rows("items",who),mediaStore.rows("points",who),
       nativeAudio?readerDeviceSession.readPreference("lastAudio:"+who):null]);
     if(!live(who) || viewName!=="media" || ticket!==requestId)return;
-    await localGroups.prepare(who,null,{items:all});
+    await localGroups.prepare(who,prior,null,{items:all});
     if(!live(who) || viewName!=="media" || ticket!==requestId)return;
     const rows=all.filter(localGroups.visible);
     const bytes=rows.reduce((total,m)=>total+m.bytes+(m.artBytes||0),0);
@@ -885,6 +886,6 @@ const offlineMedia=(()=>{
     window.scrollTo(0,0);
     await queue(items,compatible);
   }
-  return {init,open,manage,back,reset,sync,search,downloadFilms,resumeMoved,playSaved,resume,nativeFor,protectedAudio,
+  return {init,open,manage,back,reset,sync,render,search,downloadFilms,resumeMoved,playSaved,resume,nativeFor,protectedAudio,
     pause:()=>transfer?.controller.abort(),busy:()=>!!transfer,current:()=>transfer?.current};
 })();
