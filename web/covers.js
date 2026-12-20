@@ -80,6 +80,22 @@ const bookCovers = (() => {
     (issueBatch ||= issueGallery()).add(button,book,number);
   }
 
+  // A stuck thumbnail must not monopolize a gallery slot. Include body
+  // transfer in the deadline, but leave full size covers and editors alone.
+  async function thumbnail(parent,read){
+    if(parent.aborted)throw new DOMException("已取消","AbortError");
+    const ctrl=new AbortController();
+    const stop=()=>ctrl.abort();
+    parent.addEventListener("abort",stop,{once:true});
+    const timeout=setTimeout(stop,12000);
+    try{
+      return await read(ctrl.signal);
+    }finally{
+      clearTimeout(timeout);
+      parent.removeEventListener("abort",stop);
+    }
+  }
+
   async function issuePicture(book,signal){
     const cover=book.cover;
     const pdf=book.format==="pdf" && !cover?.image;
@@ -110,6 +126,10 @@ const bookCovers = (() => {
       const art=element("div","","issueArt jacket");
       art.setAttribute("aria-hidden","true");
       bookplate(art,book.id,"");
+      // Keep the issue number visible while a real preview is on the way.
+      // A missing or undecodable image restores the local drawing.
+      if(!viewport && (book.format==="pdf" || book.cover?.pending || book.cover?.image))
+        art.classList.add("coverPending");
       const label=String(number ?? "");
       const caption=button.querySelector(".issueNumber,.issueName");
       if(label && (!caption || caption.dataset.pages)){
@@ -159,7 +179,7 @@ const bookCovers = (() => {
     async function load(entry,signal){
       const {art,book}=entry,cover=book.cover;
       try{
-        const data=await issuePicture(book,signal);
+        const data=await thumbnail(signal,child=>issuePicture(book,child));
         if(!data || signal.aborted || !art.isConnected)return;
         const image=new Image();
         image.className="bookCover";
@@ -178,6 +198,8 @@ const bookCovers = (() => {
           URL.revokeObjectURL(entry.url);
           entry.url=null;
         }
+      }finally{
+        if(!signal.aborted)art.classList.remove("coverPending");
       }
     }
     return {add,clear};
@@ -326,6 +348,7 @@ const bookCovers = (() => {
     const signal = cards.signal;
     const fromPdf = explicitCover && book.format === "pdf" && !cover?.image;
     if (!fromPdf && !cover?.image && !cover?.pending) return;
+    if (card.id==="lastReading") art.classList.add("coverPending");
     const img = document.createElement("img");
     img.className = "bookCover";
     img.alt = "";
@@ -337,7 +360,8 @@ const bookCovers = (() => {
         if (signal.aborted || !card.isConnected) return;
         // A separate 封面.pdf is also just a preview. Never fetch its
         // document bytes to show a thumbnail on home or in the directory.
-        const got = fromPdf ? await issuePicture(book,signal) : await picture(book, cover, signal, false);
+        const got = await thumbnail(signal,child=>fromPdf ?
+          issuePicture(book,child) : picture(book,cover,child,false));
         if (signal.aborted || !card.isConnected) return;
         if (got) {
           const url = URL.createObjectURL(got.blob);
@@ -359,6 +383,8 @@ const bookCovers = (() => {
           book.cover = { ...cover, pending: false, image: got?.id ?? null };
       } catch (error) {
         if (!signal.aborted) img.title = error.message;
+      } finally {
+        art.classList.remove("coverPending");
       }
     };
     observer.observe(card);
