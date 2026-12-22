@@ -71,6 +71,16 @@ def exercise(root, args):
     wait_for(lambda: bounds(adb, "展开详情"), "saved layout with service stopped")
     tap("按标签或虚拟文件夹浏览下载")
     tap("出门")
+    # Leave the folder by restarting. In the default unfiltered library,
+    # only the device's pending hide can exclude the second song.
+    tap("隐藏管理")
+    tap("02细雨")
+    tap("隐藏所选")
+    wait_for(lambda: bounds(adb, "已在本机生效"), "saved offline hide")
+    enter_room(adb, origin, offline=True)
+    wait_for(lambda: bounds(adb, "已在本机生效"), "unsent hide persisted")
+    tap("按标签或虚拟文件夹浏览下载")
+    tap("全部可见")
     tap("封面网格")
     tap("展开详情")
     wait_for(lambda: bounds(adb, "收起详情"), "expanded album")
@@ -80,16 +90,27 @@ def exercise(root, args):
     wait_for(lambda: bounds(adb, "曲目"), "album actions")
     tap("曲目")
     tap("1 01清风")
-    wait_for(lambda: playing("清风"), "first track in folder")
+    wait_for(lambda: playing("清风"), "first visible track")
     adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
     try:
         adb("shell", "cmd", "media_session", "dispatch", "next")
-        wait_for(lambda: playing("归途"), "skip second track outside folder")
+        wait_for(lambda: playing("归途"), "skip the locally hidden track")
         adb("shell", "cmd", "media_session", "dispatch", "pause")
     finally:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard")
-    print("PASS persisted compact view, grid album details, offline folder and screen-off native queue skips unselected track")
+    enter_room(adb, origin, offline=True)
+    tap("隐藏管理")
+    tap("恢复")
+    tap("02细雨")
+    tap("恢复所选")
+    wait_for(lambda: bounds(adb, "已撤销待同步的设置"), "restore before reconnect")
+    enter_room(adb, origin, offline=True)
+    tap("按标签或虚拟文件夹浏览下载")
+    wait_for(lambda: bounds(adb, "全部可见 · 3"), "three visible tracks after restore")
+    tap("出门")
+    wait_for(lambda: bounds(adb, "展开详情"), "restored folder")
+    print("PASS offline cold starts, hide and restore, compact layouts and screen-off skip in all visible tracks")
 
 
 if __name__ == "__main__":

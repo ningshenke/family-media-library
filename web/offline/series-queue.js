@@ -42,6 +42,7 @@ const seriesQueue = (() => {
       !Array.isArray(data.items) || data.items.length!==items.length ||
       data.items.some((r,i)=>r.kind!=="books" || r.id!==items[i].id || typeof r.hidden!=="boolean"))
       throw Error("分话状态无法核对，请重新同步。");
+    await copyGroups.holdPending(account,data.items);
     return data;
   }
   async function inspect(identity,items,signal){

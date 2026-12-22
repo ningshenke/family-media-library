@@ -65,6 +65,31 @@ def exercise(root, args):
         assert data["revision"] == shelf["revision"] and len(data["items"][0]["groups"]) == 2
         assert all(set(i) == {"kind", "id", "hidden", "groups"} for i in data["items"])
         print("PASS requested IDs only, membership overlap, account boundary and stale batch rejection")
+        visibility = path+"?visibility=1"
+        tag = next(g["id"] for g in data["groups"] if g["name"] == "出游")
+        folder = next(g["id"] for g in data["groups"] if g["name"] == "夜航")
+        single = dict(file=row["潮声"], hidden=True)
+        whole = dict(tag=tag, hidden=True)
+        batch = dict(owner=owner, revision=data["revision"], changes=[single, whole])
+        guest.call(path, "PUT", batch, 401)
+        member.call(path, "PUT", batch, 409)
+        for bad in [single, dict(tag=folder, hidden=True),
+                    dict(file=dict(kind="books", id="missing"), hidden=True)]:
+            client.call(path, "PUT", dict(batch, changes=[single, bad]), 400)
+            unchanged = client.call(visibility, "POST", query)
+            assert unchanged["revision"] == batch["revision"] and not unchanged["items"][1]["hidden"]
+        committed = client.call(path, "PUT", batch)
+        client.call(path, "PUT", batch, 409)
+        both = client.call(visibility, "POST", query)
+        assert both["revision"] == committed["revision"] and both["items"][1]["individual"]
+        assert next(g for g in both["groups"] if g["id"] == tag)["hidden"]
+        undone = client.call(path, "PUT", dict(batch, revision=committed["revision"],
+                                               changes=[dict(single, hidden=False)]))
+        remaining = client.call(visibility, "POST", query)["items"][1]
+        assert remaining["hidden"] and not remaining["individual"]
+        client.call(path, "PUT", dict(batch, revision=undone["revision"], changes=[dict(whole, hidden=False)]))
+        assert not client.call(visibility, "POST", query)["items"][1]["hidden"]
+        print("PASS atomic file/tag visibility, rollback, independent causes and version guards")
         with browser_session(guest.base, root, login["password"]) as run:
             report = run(Path(__file__).with_name("offline_groups_browser.cjs"))
             assert "copyGroupsOK" in report.split("### Ran Playwright code")[0], report[:330]

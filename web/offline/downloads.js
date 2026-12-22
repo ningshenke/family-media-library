@@ -11,6 +11,7 @@ const localGroups=(()=>{
     request++;account=null;connected=force=false;active=copyGroups.view(null);
     $("copyFilter").hidden=true;$("copyScope").replaceChildren();
     $("copyWarning").hidden=true;
+    copyVisibility.reset();
   }
   function connect(identity){
     reset();
@@ -18,6 +19,7 @@ const localGroups=(()=>{
     force=connected=identity.online && identity.organizerVersion>=1;
   }
   function recheck(){connected=force=true;}
+  function defer(){connected=force=false;}
   function apply(data,all){
     const select=$("copyScope"),previous=active.choice;
     const full=copyGroups.view(data);
@@ -42,7 +44,7 @@ const localGroups=(()=>{
     if([...select.options].some(o=>o.value===previous))select.value=previous;
     active=copyGroups.view(data,select.value);
     $("copyFilter").hidden=select.options.length<=1;
-    $("copyScopeTip").textContent=select.value==="hidden"?"仅查看隐藏的下载。联网后可在「我的文件」恢复。":
+    $("copyScopeTip").textContent=select.value==="hidden"?"仅查看隐藏的下载。点「隐藏管理」可恢复。":
       select.value?"显示组内的本机文件和未完成任务。":"数量按文件计算，含未完成的本地任务。";
     select.onchange=()=>{
       if(!live(account) || busy){select.value=active.choice;return;}
@@ -75,7 +77,7 @@ const localGroups=(()=>{
     };
     try{
       const rows=bookRows?[...bookRows,...jobs]:await bookKeys(who);
-      books=[...new Set(rows.map(b=>b.id))].map(id=>({id}));
+      books=[...new Map(rows.map(b=>[b.id,b])).values()];
       if(turn!==request || !live(who))return;
       if(prior===undefined)throw Error("未能读取本机分组。");
       data=connected && !media.error?
@@ -100,13 +102,15 @@ const localGroups=(()=>{
       if(turn!==request || !live(who))return;
     }
     if(warning || connected)$("copyWarning").hidden=!warning;
-    apply(data,[...books,...files]);
+    const all=[...books,...files];
+    apply(data,all);
+    if(bookRows)copyVisibility.bind(data,active,all);
   }
   function names(item){
     const row=active.entry(item);
     return row && !row.hidden?row.groups.map(id=>active.labels.get(id)?.name).join(" "):"";
   }
-  return {reset,connect,recheck,snapshot,prepare,names,scope:()=>active.choice,
+  return {reset,connect,recheck,defer,snapshot,prepare,names,scope:()=>active.choice,
     enabled:()=>!$("copyFilter").hidden,visible:item=>active.visible(item),
     hidden:item=>!!active.entry(item)?.hidden,revision:()=>active.revision,stamp:()=>active.stamp};
 })();

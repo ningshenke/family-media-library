@@ -671,6 +671,23 @@ fn apply(db: &Connection, uid: i64, view: &View, change: Change) -> Result<()> {
     Ok(())
 }
 
+// Both online edits and queued device changes compare and rotate this
+// revision inside the same immediate transaction as the actual writes.
+fn begin_edit(db: &Connection, uid: i64, owner: &str, revision: &str) -> Result<()> {
+    if preference_owner(db, uid)? != owner {
+        return Err(Error::conflict("家庭库或账号已切换，请重新登录。"));
+    }
+    if settings(db, uid)?.0 != revision {
+        return Err(Error::conflict("其他页面已修改整理设置，请刷新后重试。"));
+    }
+    db.execute(
+        "INSERT INTO organizer_settings(owner,revision) VALUES(?,lower(hex(randomblob(16))))
+         ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision",
+        [uid],
+    )?;
+    Ok(())
+}
+
 pub async fn save(
     State(store): State<Store>,
     h: HeaderMap,
@@ -683,17 +700,7 @@ pub async fn save(
         .work(move |db| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let uid = user(&tx, &key)?.id;
-            if preference_owner(&tx, uid)? != input.owner {
-                return Err(Error::conflict("家庭库或账号已切换，请重新登录。"));
-            }
-            if settings(&tx, uid)?.0 != input.revision {
-                return Err(Error::conflict("其他页面已修改整理设置，请刷新后重试。"));
-            }
-            tx.execute(
-                "INSERT INTO organizer_settings(owner,revision) VALUES(?,lower(hex(randomblob(16))))
-                 ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision",
-                [uid],
-            )?;
+            begin_edit(&tx, uid, &input.owner, &input.revision)?;
             prepare_view(&tx, uid, &view)?;
             let refresh = match &input.change {
                 Change::ComicFolder { .. } | Change::MoveIssue { .. } => true,

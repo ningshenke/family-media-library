@@ -862,6 +862,44 @@ body:has(#localNotebook:not([hidden])) #message:empty { display:none; }
 #copyFilter small { display:block; padding-top:5px; color:var(--muted); font-size:13px }
 #copyWarning { color:var(--warning); font-size:14px }
 
+#shelf .shelfTitle { flex-wrap:wrap; }
+#shelf #disk { flex:1 1 112px; }
+#shelf #visibilityOpen { color:var(--action); padding:0 5px; background:none; border:none; min-height:42px; }
+#visibilityStatus { color:var(--action); font-size:14px; }
+body:has(#visibilityDialog[open]) { overflow:hidden; }
+#visibilityDialog {
+  box-sizing:border-box; width:min(94vw,540px); max-height:92dvh; background:var(--paper);
+  border:1px solid var(--line); border-radius:18px; padding:16px; color:var(--ink);
+}
+#visibilityDialog[open] { display:flex; flex-direction:column; gap:10px; }
+#visibilityDialog::backdrop { background:#0e231f99; }
+#visibilityDialog :is(h2,p) { margin:0; }
+#visibilityDialog h2 { font-size:19px; }
+#visibilityDialog :is(button,input) { font-size:16px; }
+#visibilityDialog button { border-radius:12px; min-height:44px; }
+#visibilityDialog :is(p,small) { color:var(--hint); font-size:14px; line-height:1.5; }
+.visibilityHead,.visibilityFooter { display:flex; align-items:center; gap:10px; }
+.visibilityHead { justify-content:space-between; }
+#visibilityClose { width:44px; font-size:24px; color:var(--hint); background:none; border:none; padding:0; }
+#visibilityTabs { display:grid; grid-template-columns:repeat(3,1fr); padding:3px; background:var(--wash); border-radius:14px; }
+#visibilityTabs button { background:transparent; color:var(--hint); border:0; padding-inline:0; }
+#visibilityTabs [aria-pressed=true],#visibilitySave { background:var(--action); color:var(--base); border:none; }
+#visibilityFind { box-sizing:border-box; min-height:44px; width:100%; }
+#visibilityRows { min-height:60px; overflow:auto; overscroll-behavior:contain; }
+#visibilityRows:empty { min-height:0; }
+#visibilityDialog .visibilityRow { display:flex; align-items:center; gap:12px; padding:11px 4px; margin:0; border-bottom:1px solid var(--line); }
+#visibilityDialog label { cursor:pointer; }
+#visibilityDialog label:has(:checked) { background:var(--wash); }
+#visibilityDialog .visibilityRow input { width:20px; height:20px; margin:0; flex:none; accent-color:var(--action); }
+.visibilityRow :is(strong,small) { display:block; overflow-wrap:anywhere; font-weight:400; }
+.visibilityRow strong { font-size:16px; }
+.visibilityFooter button { flex:1; padding-inline:4px; }
+@media(max-height:480px){
+  #visibilityDialog[open] { display:block; overflow:auto; }
+  #visibilityDialog > * + * { margin-top:8px; }
+  #visibilityRows { overflow:visible; }
+}
+
 /* All three layouts use the same live rows, so changing the view cannot
    restart playback, lose the selected group or change the search target. */
 #localViews {

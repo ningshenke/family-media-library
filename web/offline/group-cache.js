@@ -17,9 +17,87 @@ const copyGroups=(()=>{
     const value=await readerDeviceSession.readPreference(key(account));
     return value?.owner===account && Array.isArray(value.items) ? value:null;
   };
+  // Keep the server's individual and tag flags intact. All local readers,
+  // including the Android audio bridge, see the same projected hidden bit.
+  const stamp=()=>crypto.getRandomValues(new Uint32Array(4)).join("-");
+  const target=e=>e.file?id(e.file):"tag/"+e.tag;
+  function flags(data){
+    const result=new Map(data.items.map(r=>[id(r),r.individual]));
+    for(const g of data.groups)if(g.category==="tag")result.set("tag/"+g.id,g.hidden);
+    return result;
+  }
+  function project(data){
+    const choices=flags(data);
+    for(const e of data.pending || [])choices.set(target(e),e.hidden);
+    for(const r of data.items){
+      if(typeof r.individual!=="boolean")continue;
+      r.hidden=choices.get(id(r)) || r.groups.some(g=>choices.get("tag/"+g));
+    }
+    return data;
+  }
+  const conflict=data=>!!data?.pending?.length &&
+    (data.base!==data.revision || !!data.rejected);
+  async function update(account,expected,change){
+    const result=await readerDeviceSession.updatePreference(key(account),live=>{
+      if(!live || live.owner!==account || expected!==live.stamp)
+        throw Error("本机分组已变化，请重新选择。");
+      return {...change(live),stamp:stamp()};
+    });
+    announce(result.stamp);
+    return result;
+  }
+  function edit(account,expected,changes){
+    return update(account,expected,data=>{
+      if(conflict(data) || data.partial)throw Error("请先同步并核对隐藏设置。");
+      const original=flags(data),pending=new Map((data.pending || []).map(e=>[target(e),e]));
+      for(const e of changes){
+        const k=target(e);
+        if(typeof original.get(k)!=="boolean")throw Error("请联网同步后再整理。");
+        // Once a write might be in flight, keep an explicit inverse until
+        // the server confirms the outcome. An offline undo can cancel it.
+        if(!data.attempted && original.get(k)===e.hidden)pending.delete(k);
+        else pending.set(k,e);
+      }
+      if(pending.size>200)throw Error("最多暂存 200 项隐藏设置，请先同步。");
+      return project({...data,base:data.revision,pending:[...pending.values()]});
+    });
+  }
+  function resolve(account,expected,keep){
+    return update(account,expected,data=>{
+      if(!conflict(data) || data.partial)throw Error("请先同步并核对隐藏设置。");
+      const current=flags(data);
+      if(keep && data.pending.some(e=>!current.has(target(e))))
+        throw Error("标签已移除，请采用服务器设置后再整理。");
+      return project({...data,base:data.revision,attempted:false,rejected:false,
+        pending:keep?data.pending:[]});
+    });
+  }
+  async function submit(account,send,prior){
+    const batch=await update(account,prior.stamp,data=>({...data,attempted:true}));
+    const changes=batch.pending.map(({file,tag,hidden})=>file?{file,hidden}:{tag,hidden});
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),8000);
+    try{
+      const response=await send("/me/organizer/copies","PUT",
+        {owner:account,revision:batch.base,changes},abort.signal);
+      if(response.owner!==account || typeof response.revision!=="string" || response.revision===batch.base)
+        throw Error("未能核对隐藏设置，请重新同步。");
+    }catch(e){
+      if(e.status===400)batch.rejected=true;
+      else if(e.status!==409)throw e;
+    }finally{clearTimeout(timer);}
+    // Read back all causes, including tags edited on another device. A
+    // timed-out successful write is also acknowledged through this path.
+    return batch;
+  }
   function view(data,choice=""){
     const files=new Map(data?.items.map(r=>[id(r),r]));
-    const labels=new Map(data?.groups.map(g=>[g.id,g]));
+    const labels=new Map(data?.groups.map(g=>[g.id,{...g}]));
+    const single=new Map();
+    for(const e of data?.pending || []){
+      if(e.file)single.set(id(e.file),e.hidden);
+      else if(labels.has(e.tag))labels.get(e.tag).hidden=e.hidden;
+    }
+    const individual=r=>single.get(id(r)) ?? r.individual;
     const entry=item=>files.get(id(ref(item)));
     const visible=item=>{
       const r=entry(item);
@@ -27,10 +105,19 @@ const copyGroups=(()=>{
       if(r?.hidden)return false;
       return !choice || !!r?.groups.includes(Number(choice));
     };
-    return {visible,choice,labels,entry,revision:data?.revision,stamp:data?.stamp};
+    return {visible,choice,labels,entry,individual,revision:data?.revision,stamp:data?.stamp};
   }
   function sameFiles(data,refs){
     return data?.items.length===refs.length && refs.every((r,n)=>id(r)===id(data.items[n]));
+  }
+  function retainPending(refs,prior){
+    // A removed local download must not silently drop an unsent choice.
+    // Retain just its identity until the batch is settled.
+    const known=new Set(refs.map(id));
+    for(const e of prior?.pending || []){
+      const file=e.file || e.anchor;
+      if(!known.has(id(file))){refs.push(file);known.add(id(file));}
+    }
   }
   async function save(account,send,refs,prior){
     const groups=new Map(),items=[];
@@ -41,7 +128,7 @@ const copyGroups=(()=>{
       let next;
       try{
         // Older services ignore this query and keep returning plain groups.
-        const path="/me/organizer/copies"+(batch.some(r=>r.kind==="books")?"?comics=1":"");
+        const path="/me/organizer/copies?visibility=1"+(batch.some(r=>r.kind==="books")?"&comics=1":"");
         next=await send(path,"POST",{owner:account,items:batch,revision},abort.signal);
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
@@ -52,12 +139,22 @@ const copyGroups=(()=>{
       for(const group of next.groups)groups.set(group.id,group);
       items.push(...next.items);
     }
-    const result={owner:account,revision,items,groups:[...groups.values()],
-      stamp:crypto.getRandomValues(new Uint32Array(4)).join("-")};
+    const result={owner:account,revision,items,groups:[...groups.values()],stamp:stamp()};
+    if(prior?.pending?.length){
+      if(items.some(r=>typeof r.individual!=="boolean") ||
+        result.groups.some(g=>typeof g.hidden!=="boolean"))throw Error("请更新服务器再同步隐藏设置。");
+      const raw=flags(result);
+      const pending=prior.pending.filter(e=>prior.base===revision || raw.get(target(e))!==e.hidden);
+      if(pending.length){
+        Object.assign(result,{pending,base:prior.base,rejected:prior.rejected,attempted:prior.attempted});
+        project(result);
+      }
+    }
     // A slow response cannot replace a newer edit, even across tabs.
     const saved=await readerDeviceSession.updatePreference(key(account),live=>
       (live?.stamp===prior?.stamp)?result:live);
-    if(saved===result && (prior?.revision!==revision || prior?.partial || !sameFiles(prior,refs))){
+    if(saved===result && (prior?.revision!==revision || prior?.partial || prior?.rejected ||
+      prior?.pending?.length!==result.pending?.length || !sameFiles(prior,refs))){
       announce(result.stamp);
     }
     return saved;
@@ -65,6 +162,11 @@ const copyGroups=(()=>{
   async function refresh(account,send,books,media,force,prior){
     const refs=[...books.map(b=>({kind:"books",id:b.id})),...media.filter(m=>
       !m.library && mediaKind[m.kind]).map(ref)];
+    retainPending(refs,prior);
+    if(prior?.pending?.length && !conflict(prior) && (force || !prior.attempted)){
+      prior=await submit(account,send,prior);
+      force=true;
+    }
     if(!refs.length && !prior?.items.length)return prior;
     if(!force && !prior?.partial && sameFiles(prior,refs))return prior;
     return save(account,send,refs,prior);
@@ -78,6 +180,16 @@ const copyGroups=(()=>{
       prior=await save(account,send,prior.items.map(({kind,id})=>({kind,id})),prior);
     }
     if(prior?.items.length && prior.revision!==revision)throw Error("请在离线书房同步分组。");
+  }
+  // A pending hide also pauses the transfer while its server write is
+  // unresolved. A pending restore cannot bypass a server-side hold.
+  async function holdPending(account,rows){
+    const data=await read(account);
+    if(!data?.pending?.length)return;
+    const hidden=new Set(data.pending.filter(e=>e.hidden).map(target));
+    for(const row of rows){
+      if(hidden.has(id(row)) || row.groups?.some(g=>hidden.has("tag/"+g)))row.hidden=true;
+    }
   }
   // A queue can outlive the picker, and a large file can take hours. Check
   // one immutable ID without treating this reply as a full inventory refresh.
@@ -99,12 +211,13 @@ const copyGroups=(()=>{
         if(at>=0 && items[at].hidden)return live;
         const mask={...file,hidden:true,groups:[]};
         if(at<0)items.push(mask);else items[at]=mask;
-        return {owner:account,items,groups:live?.groups || [],partial:true,
+        return {...live,owner:account,items,groups:live?.groups || [],partial:true,
           stamp:crypto.getRandomValues(new Uint32Array(4)).join("-")};
       });
       if(saved?.partial && saved.stamp!==stamp)announce(saved.stamp);
     }
+    if(!row.hidden)await holdPending(account,[row]);
     return {hidden:row.hidden,revision:state.revision};
   }
-  return {read,refresh,afterEdit,view,checkFile,notification};
+  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,resolve,conflict};
 })();

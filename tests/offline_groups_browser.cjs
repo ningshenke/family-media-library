@@ -177,6 +177,107 @@ async page=>{
     await page.context().setOffline(false);
     await id("localFlags").waitFor({state:"hidden",timeout:18000});
     await press("sync");await idle();
+    stage="stage visibility with server disconnected";
+    await page.setViewportSize({width:390,height:844});
+    await select("全部可见");
+    await page.context().setOffline(true);
+    const visibility=id("visibilityDialog"),toggles=id("visibilityTabs");
+    const openChoices=async mode=>{
+      await press("visibilityOpen");await visibility.waitFor();
+      await click(button(toggles,mode));
+    };
+    const row=name=>id("visibilityRows").locator(".visibilityRow").filter({hasText:name});
+    const mark=async name=>row(name).first().locator("input").check({timeout:4000});
+    const confirmSave=async (key="visibilitySave")=>{
+      await page.evaluate(()=>{
+        const old=window.confirm;
+        window.confirm=msg=>{
+          window.confirm=old;
+          return msg.includes("未下载的文件") || msg.includes("放弃这些本机更改");
+        };
+      });
+      await press(key);await idle();
+    };
+    const expected=async count=>page.waitForFunction(n=>copyVisibility.pending()===n,count,{timeout:14000});
+    await openChoices("文件");
+    check(!await row("山间小路").count(),"hidden title in ordinary list");
+    await mark("潮声");
+    await mark("林间手记");
+    await press("visibilitySave");await idle();await expected(2);
+    check(!await local("潮声").count() && !await local("林间手记").count(),"individual visibility");
+    await openChoices("标签");
+    await mark("出游");await confirmSave();await expected(3);
+    check(!await local("山河纪行").count(),"hidden video via tag");
+    check(await page.evaluate(async()=>{
+      const data=await copyGroups.read(owner);
+      const rows=data.items.map(r=>({...r,hidden:false}));
+      await copyGroups.holdPending(owner,rows);
+      return rows.filter(r=>r.hidden).length===3;
+    }),"queued transfers ignored pending file or tag");
+    await page.setViewportSize({width:390,height:844});
+    await page.reload();await id("visibilityOpen").waitFor();await idle();await expected(3);
+    check(!await local("潮声").count() && !await local("林间手记").count() &&
+      !await local("山河纪行").count(),"pending flags lost on cold restart");
+    await openChoices("恢复");
+    check((await row("潮声").innerText()).includes("单独隐藏") &&
+      (await row("潮声").innerText()).includes("出游"),"two independent causes");
+    check(await row("山河纪行").locator("input").isDisabled(),"implied flag was editable");
+    for(const width of [320,390,1120]){
+      await page.setViewportSize({width,height:720});
+      check(await visibility.evaluate(d=>d.scrollWidth<=d.clientWidth && d.getBoundingClientRect().right<=innerWidth),
+        "visibility overflow "+width);
+    }
+    await page.setViewportSize({width:390,height:844});
+    await mark("潮声");
+    await press("visibilitySave");await idle();await expected(2);
+    check(!await local("潮声").count(),"restored past hidden tag");
+    stage="lost successful visibility response";
+    const endpoint="**/me/organizer/copies";
+    let saved=0;
+    await page.route(endpoint,async route=>{
+      if(route.request().method()!=="PUT")return route.continue();
+      const response=await route.fetch();
+      if(response.ok())saved++;
+      await route.abort();
+    },{times:1});
+    await page.context().setOffline(false);
+    await id("copyWarning").waitFor({timeout:11000});
+    check(saved===1,"lost write did not reach server");
+    await press("sync");await idle();await expected(0);
+    check(!await local("潮声").count() && !await local("林间手记").count(),"acknowledgement lost");
+    const state=()=>page.evaluate(async()=>{
+      const shelf=await call("/me/organizer");
+      const file=shelf.files.find(f=>f.title==="林间手记");
+      return [file.hidden,shelf.groups.find(g=>g.name==="出游").hidden];
+    });
+    check((await state()).every(Boolean),"server flags missing");
+    stage="concurrent member edit and explicit conflict choices";
+    const race=async()=>{
+      await page.context().setOffline(true);
+      await openChoices("恢复");
+      await mark("标签 · 出游");await mark("林间手记");await confirmSave();await expected(2);
+      check(await local("潮声").count() && await local("林间手记").count(),"restore projection");
+      await page.route(endpoint,async route=>{
+        const {owner,revision}=route.request().postDataJSON();
+        await route.fetch({url:base+"/api/v1/me/organizer?page=0",method:"PUT",
+          postData:{owner,revision,change:{op:"layout",layout:"list"}}});
+        await route.continue();
+      },{times:1});
+      await page.context().setOffline(false);
+      await page.waitForFunction(()=>document.getElementById("visibilityOpen").textContent==="核对隐藏设置",
+        null,{timeout:14000});
+      check((await state()).every(Boolean),"overwrote concurrent revision");
+      await press("visibilityOpen");await visibility.waitFor();
+      check((await id("visibilityRows").innerText()).includes("服务器隐藏"),"missing server comparison");
+    };
+    await race();
+    await confirmSave("visibilityDiscard");await expected(0);
+    check(!await local("潮声").count() && !await local("林间手记").count(),"discarded projection still visible");
+    await race();
+    await confirmSave();await expected(0);
+    check(!(await state()).some(Boolean),"explicit reapply failed");
+    check(!await local("山间小路").count(),"unrelated hidden tag lost");
+    stage="sign out after visibility sync";
     await press("signOut");await idle();
     check(!await scope.locator("option").count() && !await shown.count(),"sign out");
     await page.goto(base+"/");await login("second");

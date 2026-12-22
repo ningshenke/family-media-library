@@ -86,6 +86,37 @@ async page=>{
   await shelf.locator("#localEmpty").waitFor();
   check(await query.inputValue()==="枫桥","lost search on organizer edit");
   check((await cached(old)).hidden===2,"lost change");
+  // Both offline windows share a saved selection. A second editor that
+  // was already open must not overwrite the first window's newer choice.
+  await edit(false);
+  await book(shelf,"枫桥").first().waitFor();
+  const track=old.locator("#mediaSaved li").filter({hasText:"溪水"});
+  await track.waitFor();
+  await context.setOffline(true);
+  try{
+    const second=await context.newPage();watch(second);
+    await second.goto(base+"/offline/");await second.locator("#visibilityOpen").waitFor();await idle(second);
+    const choose=async(tab,name)=>{
+      await click(tab,"#visibilityOpen");
+      await tab.locator("#visibilityRows label").filter({hasText:name}).locator("input").check();
+    };
+    await choose(second,"星野");
+    await choose(shelf,"溪水");
+    await click(shelf,"#visibilitySave");
+    await track.waitFor({state:"detached"});
+    await click(second,"#visibilitySave");
+    await second.locator("#message").filter({hasText:"本机分组已变化"}).waitFor();
+    await book(second,"星野").first().waitFor();
+    check((await cached(old)).hidden===1,"stale editor overwrote device hide");
+    check(await query.inputValue()==="枫桥","offline hide cleared another search");
+    await second.close();
+    await click(shelf,"#visibilityOpen");
+    await click(shelf,'[data-mode="restore"]');
+    await shelf.locator("#visibilityRows label").filter({hasText:"溪水"}).locator("input").check();
+    await click(shelf,"#visibilitySave");
+    await track.waitFor();
+    check((await cached(old)).hidden===0,"restored track absent in another window");
+  }finally{await context.setOffline(false);}
   check(!errors.length,errors.join(", "));
   return {offlineWindowsOK:true};
 }

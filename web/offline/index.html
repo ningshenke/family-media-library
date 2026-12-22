@@ -57,6 +57,7 @@
     <script src="/offline/series.js" defer></script>
     <script src="/offline/comic-strip.js" defer></script>
     <link rel="stylesheet" href="/offline/downloads.css" />
+    <script src="/offline/visibility.js" defer></script>
     <script src="/offline/downloads.js" defer></script>
     <link rel="stylesheet" href="/offline/book-picker.css" />
     <script src="/offline/book-picker.js" defer></script>
@@ -82,6 +83,7 @@
       <section id="shelf">
         <div class="shelfTitle">
           <div id="disk"></div>
+          <button id="visibilityOpen" aria-haspopup="dialog" aria-controls="visibilityDialog" hidden>隐藏管理</button>
           <button id="manageSpace" data-symbol="drive" disabled>空间管理</button>
         </div>
         <p id="entryHint" hidden></p>
@@ -100,6 +102,7 @@
             <div id="mediaJobs"></div>
           </div>
         </div>
+        <p id="visibilityStatus" role="status" hidden></p>
         <p id="copyWarning" hidden>分组未能更新，可能仍显示上次同步的结果。联网后请点「同步」。</p>
         <div id="libraryBar" hidden>
           <div id="copyFilter" hidden>
@@ -492,6 +495,25 @@
         </form>
       </dialog>
     </main>
+    <dialog id="visibilityDialog" aria-labelledby="visibilityTitle">
+      <div class="visibilityHead">
+        <h2 id="visibilityTitle">隐藏管理</h2>
+        <button id="visibilityClose" aria-label="关闭隐藏管理" autofocus>×</button>
+      </div>
+      <div id="visibilityTabs" role="group" aria-label="隐藏管理范围">
+        <button data-mode="files">文件</button>
+        <button data-mode="tags">标签</button>
+        <button data-mode="restore">恢复</button>
+      </div>
+      <p id="visibilityHint"></p>
+      <input type="search" id="visibilityFind" placeholder="查找文件或标签" aria-label="查找文件或标签" />
+      <div id="visibilityRows"></div>
+      <p id="visibilityEmpty" hidden></p>
+      <div class="visibilityFooter">
+        <button id="visibilityDiscard" hidden>采用服务器</button>
+        <button id="visibilitySave" class="primary">隐藏所选</button>
+      </div>
+    </dialog>
     <dialog id="spaceDialog" aria-labelledby="spaceTitle">
       <div class="spaceHead"><h2 id="spaceTitle">空间管理</h2><button id="closeSpace">关闭</button></div>
       <div id="spaceSummary"></div>

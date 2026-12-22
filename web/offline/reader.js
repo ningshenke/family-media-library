@@ -953,7 +953,7 @@ async function synchronize(report="always") {
   if(account!==owner || !sameLogin() || (report==="shelf" && viewName!=="shelf"))return;
   const count = positions.concat(notes,points).filter((n) => n.conflict).length +
     books.filter(b=>b.shelfDraft?.conflict).length+books.filter(b=>b.reviewState?.conflict).length;
-  const pending = media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
+  const pending = copyVisibility.pending() || media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
     books.some(b=>b.shelfDraft || b.reviewState?.dirty || b.pendingOpen || localBookmarks.pending(b).length);
   tell(count ? "有 " + count + " 项在另一端也发生了变化，请处理冲突。" :
     pending ? "本机仍有变更等待同步。" : "已与服务器同步。");

@@ -27,6 +27,7 @@ pub struct Copies {
 #[derive(Deserialize)]
 pub struct Options {
     comics: Option<u8>,
+    visibility: Option<u8>,
 }
 
 pub async fn get(
@@ -62,22 +63,87 @@ pub async fn get(
             WHERE m.owner=? AND m.kind=? AND m.item=? ORDER BY g.id")?;
         for i in &request.items{
             let args=params![uid,i.kind,i.id];
-            let mut omitted=hidden.exists(args)?;
+            let individual=hidden.exists(args)?;
+            let mut omitted=individual;
             let mut ids=Vec::new();
             let mut links=members.query(args)?;
             while let Some(row)=links.next()?{
                 let id:i64=row.get(0)?;
                 let category:String=row.get(1)?;
                 let name:String=row.get(2)?;
-                omitted |= row.get::<_,bool>(3)?;
-                groups.entry(id).or_insert_with(||json!({"id":id,"category":category,"name":name}));
+                let masked=row.get::<_,bool>(3)?;
+                omitted |= masked;
+                groups.entry(id).or_insert_with(||{
+                    let mut group=json!({"id":id,"category":category,"name":name});
+                    if options.visibility==Some(1){ group["hidden"]=json!(masked); }
+                    group
+                });
                 ids.push(id);
             }
-            rows.push(json!({"kind":i.kind,"id":i.id,"groups":ids,"hidden":omitted}));
+            let mut result=json!({"kind":i.kind,"id":i.id,"groups":ids,"hidden":omitted});
+            if options.visibility==Some(1){ result["individual"]=json!(individual); }
+            rows.push(result);
         }
         if options.comics == Some(1) {
             crate::comic_series::copies::describe(&tx, uid, &mut rows)?;
         }
         Ok(Json(json!({"owner":request.owner,"revision":revision,"groups":groups.into_values().collect::<Vec<_>>(),"items":rows})))
     }).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Batch {
+    owner: String,
+    revision: String,
+    changes: Vec<Visibility>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Visibility {
+    File { file: Item, hidden: bool },
+    Tag { tag: i64, hidden: bool },
+}
+
+// A disconnected device sends absolute choices, never toggles. A lost
+// response can be reconciled by reading the individual and tag flags.
+pub async fn visibility(
+    State(store): State<Store>,
+    h: HeaderMap,
+    Json(batch): Json<Batch>,
+) -> Result<Json<Value>> {
+    let key = session(&h)?;
+    store
+        .work(move |db| {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let uid = user(&tx, &key)?.id;
+            super::begin_edit(&tx, uid, &batch.owner, &batch.revision)?;
+            if batch.changes.is_empty() || batch.changes.len() > 200 {
+                return Err(Error::bad("每次可同步 1 到 200 项隐藏设置。"));
+            }
+            let mut files = HashSet::new();
+            let mut tags = HashSet::new();
+            for change in batch.changes {
+                match change {
+                    Visibility::File { file, hidden } => {
+                        super::edit_files(&tx, uid, None, hidden, std::slice::from_ref(&file))?;
+                        if !files.insert(file) {
+                            return Err(Error::bad("请合并同一文件的隐藏设置。"));
+                        }
+                    }
+                    Visibility::Tag { tag, hidden } => {
+                        if !tags.insert(tag) {
+                            return Err(Error::bad("请合并同一标签的隐藏设置。"));
+                        }
+                        let change = super::Change::HideTag { group: tag, hidden };
+                        super::apply(&tx, uid, &super::View::default(), change)?;
+                    }
+                }
+            }
+            let (revision, _) = settings(&tx, uid)?;
+            tx.commit()?;
+            Ok(Json(json!({"owner":batch.owner,"revision":revision})))
+        })
+        .await
 }
