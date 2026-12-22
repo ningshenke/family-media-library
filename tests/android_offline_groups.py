@@ -111,6 +111,43 @@ def exercise(root, args):
     tap("出门")
     wait_for(lambda: bounds(adb, "展开详情"), "restored folder")
     print("PASS offline cold starts, hide and restore, compact layouts and screen-off skip in all visible tracks")
+    # All edits below run against the bundled page with the server stopped.
+    # Edit the chosen folder, then create a tag that shares the same track.
+    tap("整理分组")
+    tap("02细雨")
+    wait_for(lambda: bounds(adb, "将加入"), "new folder member")
+    tap("保存更改")
+    wait_for(lambda: bounds(adb, "已在本机生效"), "pending folder change")
+    enter_room(adb, origin, offline=True)
+    tap("按标签或虚拟文件夹浏览下载")
+    tap("出门 · 3")
+    tap("整理分组")
+    tap("标签")
+
+    def new_tag_field():
+        # WebView can omit hints and accessible names for blank inputs.
+        # In create mode the name field precedes the file search box.
+        nodes = controls(adb)
+        fields = [n for n in nodes if n.get("class") == "android.widget.EditText"]
+        if len(fields) == 2 and any(n.get("text") == "新建并加入" for n in nodes):
+            return tuple(map(int, re.findall(r"\d+", fields[0].get("bounds"))))
+
+    x, y, right, bottom = wait_for(new_tag_field, "new tag field")
+    adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+    adb("shell", "input", "text", "Road")
+    wait_for(lambda: bounds(adb, "Road"), "tag name entered")
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    tap("02细雨")
+    tap("新建并加入")
+    wait_for(lambda: bounds(adb, "已在本机生效 · 3"), "new tag and membership saved")
+    enter_room(adb, origin, offline=True)
+    tap("按标签或虚拟文件夹浏览下载")
+    wait_for(lambda: bounds(adb, "出门 · 3"), "folder membership retained")
+    tap("Road · 1")
+    tap("展开详情")
+    wait_for(lambda: bounds(adb, "02细雨"), "one song in new tag")
+    print("PASS Android offline folder edit, new overlapping tag and filtered song after restarts")
 
 
 if __name__ == "__main__":

@@ -277,6 +277,134 @@ async page=>{
     await confirmSave();await expected(0);
     check(!(await state()).some(Boolean),"explicit reapply failed");
     check(!await local("山间小路").count(),"unrelated hidden tag lost");
+    stage="offline membership across groups";
+    await page.context().setOffline(true);
+    const group=id("memberGroup"),name=id("memberName"),rows=id("memberRows");
+    const file=title=>rows.locator("label").filter({hasText:title}).locator("input");
+    const editGroup=async(kind,label)=>{
+      await press("memberOpen");await id("memberDialog").waitFor();
+      await click(id("memberTabs").locator('[data-kind="'+kind+'"]'));
+      await group.selectOption(label?{label}:"");
+    };
+    const commit=async(confirm=false)=>{
+      if(confirm){
+        await page.evaluate(()=>{const old=window.confirm;window.confirm=msg=>{
+          window.confirm=old;return msg.includes("隐藏标签") || msg.includes("筛选外");
+        };});
+      }
+      await press("memberSave");await idle();
+      check(!await id("memberDialog").isVisible(),"group edit was not saved");
+    };
+    await editGroup("folder");
+    check(!await file("山间小路").count(),"hidden download in ordinary group editor");
+    await name.fill("夜航");
+    await file("林间手记").check();
+    check(await id("memberSave").isDisabled(),"duplicate name allowed");
+    await name.fill("通勤路线");
+    await file("潮声").check();
+    for(const width of [320,390,1120]){
+      await page.setViewportSize({width,height:740});
+      check(await id("memberDialog").evaluate(d=>d.scrollWidth<=d.clientWidth && d.getBoundingClientRect().right<=innerWidth),
+        "group editor overflow "+width);
+    }
+    await page.setViewportSize({width:390,height:844});
+    await commit();await expected(3);
+    await select("通勤路线");
+    check(await shown.count()===2 && await novel.count()===1,"created folder projection");
+    const stable=await scope.inputValue();
+    await editGroup("folder","夜航");
+    check(await file("林间手记").isChecked(),"membership not selected");
+    await file("林间手记").uncheck();
+    await commit();await expected(4);
+    check(await shown.count()===2 && await scope.inputValue()===stable,"removed from wrong group");
+    await select("夜航");
+    check(!await novel.count() && await local("山河纪行").count()===1,"removed member still shown");
+    await editGroup("folder","空文件夹");
+    await id("memberFind").fill("第一章");
+    await press("memberAll");
+    await commit();await expected(5);
+    await editGroup("tag");
+    await name.fill("散步");await file("林间手记").check();
+    await commit();await expected(7);
+    await editGroup("tag","归档 · 已隐藏");
+    await file("山河纪行").check();await commit(true);await expected(8);
+    await select("全部可见");
+    check(!await local("山河纪行").count(),"hidden tag failed to mask new member");
+    await editGroup("tag","归档 · 已隐藏");
+    await id("memberSubset").selectOption("hidden");
+    await file("山河纪行").uncheck();await commit(true);await expected(7);
+    check(await local("山河纪行").count()===1,"local undo lost original visibility");
+    await page.reload();await id("memberOpen").waitFor();await idle();
+    await select("空文件夹");check(await shown.count()===1 && await local("第一章").count(),"empty group edit lost");
+    await select("散步");check(await shown.count()===1 && await novel.count(),"new tag lost");
+    await select("通勤路线");
+    check(await scope.inputValue()===stable && await shown.count()===2,"offline group ID changed");
+    stage="missing acknowledgement for creation";
+    let creations=0;
+    await page.route(endpoint,async route=>{
+      const response=await route.fetch();
+      if(response.ok())creations++;
+      await route.abort();
+    },{times:1});
+    await page.context().setOffline(false);
+    await id("copyWarning").waitFor({timeout:11000});
+    check(creations===1,"server did not accept new group");
+    await press("sync");await idle();await expected(0);
+    check(await scope.inputValue()===stable,"group ID changed after retry");
+    check(await page.evaluate(async stable=>{
+      const data=await call("/me/organizer");
+      const created=data.groups.filter(g=>g.name==="通勤路线");
+      const note=await call("/me/notebook/books?space="+stable);
+      const book=data.files.find(f=>f.title==="林间手记");
+      const labels=data.groups.filter(g=>book.groups.includes(g.id)).map(g=>g.name).sort();
+      return created.length===1 && String(created[0].id)===stable &&
+        note.books.length===1 && note.books[0].id===book.id &&
+        labels.join("/")===["随身","通勤路线","散步"].sort().join("/");
+    },stable),"server membership, note scope or duplicate creation");
+    stage="membership conflict on remote group rename";
+    await page.context().setOffline(true);
+    await editGroup("folder","通勤路线");await file("潮声").uncheck();await commit();
+    await expected(1);
+    await page.route(endpoint,async route=>{
+      const {owner,revision}=route.request().postDataJSON();
+      await route.fetch({url:base+"/api/v1/me/organizer?page=0",method:"PUT",
+        postData:{owner,revision,change:{op:"rename",group:Number(stable),name:"早班车"}}});
+      await route.continue();
+    },{times:1});
+    await page.context().setOffline(false);
+    await page.waitForFunction(()=>document.getElementById("visibilityOpen").textContent==="核对分组设置");
+    await press("visibilityOpen");await visibility.waitFor();
+    check((await id("visibilityRows").innerText()).includes("早班车"),"rename not shown");
+    await page.evaluate(()=>{window.confirm=m=>m.includes("本机选择同步");});
+    await press("visibilitySave");await idle();await expected(0);
+    await select("早班车");
+    check(await shown.count()===1 && await novel.count() && await scope.inputValue()===stable,"wrong group after rebase");
+    stage="new folder has same name as another device";
+    await page.context().setOffline(true);
+    await editGroup("folder");
+    await name.fill("散步日");await file("潮声").check();await commit();await expected(2);
+    await select("散步日");
+    const draftId=await scope.inputValue();
+    await page.route(endpoint,async route=>{
+      const {owner,revision}=route.request().postDataJSON();
+      await route.fetch({url:base+"/api/v1/me/organizer?page=0",method:"PUT",
+        postData:{owner,revision,change:{op:"create",category:"folder",name:"散步日"}}});
+      await route.continue();
+    },{times:1});
+    await page.context().setOffline(false);
+    await page.waitForFunction(()=>document.getElementById("visibilityOpen").textContent==="核对分组设置");
+    await press("visibilityOpen");await visibility.waitFor();
+    check(await id("visibilitySave").isDisabled(),"same-name collision would overwrite");
+    await visibility.locator(".retryName").fill("河边散步");
+    await press("visibilitySave");await idle();await expected(0);
+    await select("河边散步");
+    check(await scope.inputValue()===draftId && await local("潮声").count()===1,"renamed file mapping lost");
+    check(await page.evaluate(async stable=>{
+      const data=await call("/me/organizer");
+      const song=data.files.find(f=>f.title==="潮声");
+      const other=data.groups.find(g=>g.name==="散步日");
+      return other && song.groups.includes(Number(stable)) && !song.groups.includes(other.id);
+    },draftId),"merged into the other device's new group");
     stage="sign out after visibility sync";
     await press("signOut");await idle();
     check(!await scope.locator("option").count() && !await shown.count(),"sign out");

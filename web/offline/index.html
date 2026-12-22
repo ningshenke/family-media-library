@@ -57,6 +57,7 @@
     <script src="/offline/series.js" defer></script>
     <script src="/offline/comic-strip.js" defer></script>
     <link rel="stylesheet" href="/offline/downloads.css" />
+    <script src="/offline/membership.js" defer></script>
     <script src="/offline/visibility.js" defer></script>
     <script src="/offline/downloads.js" defer></script>
     <link rel="stylesheet" href="/offline/book-picker.css" />
@@ -83,6 +84,7 @@
       <section id="shelf">
         <div class="shelfTitle">
           <div id="disk"></div>
+          <button id="memberOpen" aria-haspopup="dialog" aria-controls="memberDialog" hidden>整理分组</button>
           <button id="visibilityOpen" aria-haspopup="dialog" aria-controls="visibilityDialog" hidden>隐藏管理</button>
           <button id="manageSpace" data-symbol="drive" disabled>空间管理</button>
         </div>
@@ -495,6 +497,38 @@
         </form>
       </dialog>
     </main>
+    <dialog id="memberDialog" aria-labelledby="memberTitle">
+      <div class="visibilityHead">
+        <h2 id="memberTitle">整理分组</h2>
+        <button id="memberClose" aria-label="关闭分组整理" autofocus>×</button>
+      </div>
+      <div id="memberTabs" role="group" aria-label="选择分组类型">
+        <button data-kind="tag">标签</button>
+        <button data-kind="folder">虚拟文件夹</button>
+      </div>
+      <select id="memberGroup" aria-label="选择或新建分组"></select>
+      <input id="memberName" type="text" maxlength="60" aria-label="新分组名称" hidden />
+      <p id="memberHint"></p>
+      <div class="memberSearch">
+        <input id="memberFind" type="search" placeholder="搜索本机文件" aria-label="搜索本机文件" />
+        <select id="memberSubset" aria-label="文件范围">
+          <option value="visible">全部可见</option>
+          <option value="inside">已在组内</option>
+          <option value="hidden">隐藏区</option>
+        </select>
+      </div>
+      <div class="memberTools">
+        <span id="memberSummary" role="status"></span>
+        <button id="memberAll">全选结果</button>
+      </div>
+      <div id="memberScroll">
+        <div id="memberRows"></div>
+        <button id="memberMore" hidden>显示更多</button>
+      </div>
+      <div class="visibilityFooter">
+        <button id="memberSave" class="primary">保存更改</button>
+      </div>
+    </dialog>
     <dialog id="visibilityDialog" aria-labelledby="visibilityTitle">
       <div class="visibilityHead">
         <h2 id="visibilityTitle">隐藏管理</h2>

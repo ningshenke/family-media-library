@@ -28,6 +28,11 @@ pub struct Copies {
 pub struct Options {
     comics: Option<u8>,
     visibility: Option<u8>,
+    directory: Option<u8>,
+}
+
+pub(crate) fn device_group(id: i64) -> bool {
+    (-9_007_199_254_740_991..=-4_503_599_627_370_496).contains(&id)
 }
 
 pub async fn get(
@@ -87,7 +92,21 @@ pub async fn get(
         if options.comics == Some(1) {
             crate::comic_series::copies::describe(&tx, uid, &mut rows)?;
         }
-        Ok(Json(json!({"owner":request.owner,"revision":revision,"groups":groups.into_values().collect::<Vec<_>>(),"items":rows})))
+        let mut result=json!({"owner":request.owner,"revision":revision,"groups":groups.into_values().collect::<Vec<_>>(),"items":rows});
+        // Only the first batch asks for destinations, including empty groups.
+        // Never expose the titles, IDs or counts of other catalog items.
+        if options.directory==Some(1) {
+            let mut q=tx.prepare("SELECT g.id,g.name,g.category,g.hidden,c.group_id IS NOT NULL
+                FROM organizer_groups g LEFT JOIN personal_comics c ON c.owner=g.owner AND c.group_id=g.id
+                WHERE g.owner=? ORDER BY g.id")?;
+            let rows=q.query_map([uid],|r|Ok(json!({
+                "id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,
+                "category":r.get::<_,String>(2)?,"hidden":r.get::<_,bool>(3)?,
+                "manual":r.get::<_,bool>(4)?
+            })))?;
+            result["directory"]=json!(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+        Ok(Json(result))
     }).await
 }
 
@@ -96,19 +115,35 @@ pub async fn get(
 pub struct Batch {
     owner: String,
     revision: String,
-    changes: Vec<Visibility>,
+    changes: Vec<DeviceChange>,
 }
 
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-enum Visibility {
-    File { file: Item, hidden: bool },
-    Tag { tag: i64, hidden: bool },
+enum DeviceChange {
+    File {
+        file: Item,
+        hidden: bool,
+    },
+    Tag {
+        tag: i64,
+        hidden: bool,
+    },
+    Membership {
+        file: Item,
+        group: i64,
+        member: bool,
+    },
+    Create {
+        create: i64,
+        category: String,
+        name: String,
+    },
 }
 
 // A disconnected device sends absolute choices, never toggles. A lost
-// response can be reconciled by reading the individual and tag flags.
-pub async fn visibility(
+// response can be reconciled by reading back group IDs and memberships.
+pub async fn save(
     State(store): State<Store>,
     h: HeaderMap,
     Json(batch): Json<Batch>,
@@ -120,19 +155,45 @@ pub async fn visibility(
             let uid = user(&tx, &key)?.id;
             super::begin_edit(&tx, uid, &batch.owner, &batch.revision)?;
             if batch.changes.is_empty() || batch.changes.len() > 200 {
-                return Err(Error::bad("每次可同步 1 到 200 项隐藏设置。"));
+                return Err(Error::bad("每次可同步 1 到 200 项整理设置。"));
             }
             let mut files = HashSet::new();
             let mut tags = HashSet::new();
+            let mut links = HashSet::new();
             for change in batch.changes {
                 match change {
-                    Visibility::File { file, hidden } => {
+                    DeviceChange::Create { create, category, name } => {
+                        // SQLite allocates positive IDs for online groups. A random
+                        // negative JS-safe integer remains stable on replay, even
+                        // after a lost acknowledgement or a concurrent rename.
+                        if !device_group(create)
+                            || !matches!(category.as_str(), "tag" | "folder")
+                        {
+                            return Err(Error::bad("本机分组标识或类型无效。"));
+                        }
+                        if tx.execute(
+                            "INSERT OR IGNORE INTO organizer_groups(id,owner,category,name) VALUES(?,?,?,?)",
+                            params![create, uid, category, super::check_name(&name)?],
+                        )? == 0 {
+                            return Err(Error::bad("分组名称或标识已被使用。"));
+                        }
+                    }
+                    DeviceChange::Membership { file, group, member } => {
+                        if super::comics::active(&tx, uid, group)? {
+                            return Err(Error::bad("请在我的文件中调整漫画合集。"));
+                        }
+                        super::edit_files(&tx, uid, Some(group), member, std::slice::from_ref(&file))?;
+                        if !links.insert((group, file)) {
+                            return Err(Error::bad("请合并同一文件在同一分组的更改。"));
+                        }
+                    }
+                    DeviceChange::File { file, hidden } => {
                         super::edit_files(&tx, uid, None, hidden, std::slice::from_ref(&file))?;
                         if !files.insert(file) {
                             return Err(Error::bad("请合并同一文件的隐藏设置。"));
                         }
                     }
-                    Visibility::Tag { tag, hidden } => {
+                    DeviceChange::Tag { tag, hidden } => {
                         if !tags.insert(tag) {
                             return Err(Error::bad("请合并同一标签的隐藏设置。"));
                         }

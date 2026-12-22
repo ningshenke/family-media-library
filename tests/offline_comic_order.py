@@ -30,6 +30,13 @@ def protocol(guest, client, files, state):
     owner = state["owner"]
     payload = dict(owner=owner, items=files)
     assert all("series" not in row for row in client.call(path, "POST", payload)["items"])
+    directory = client.call(path+"?directory=1", "POST", payload)
+    group, = directory["directory"]
+    assert group["manual"] and group["category"] == "folder" and group["name"] == "远山"
+    attempt = dict(owner=owner, revision=directory["revision"],
+                   changes=[dict(group=group["id"], file=files[0], member=False)])
+    client.call(path, "PUT", attempt, 400)
+    assert client.call(path+"?directory=1", "POST", payload) == directory
     path += "?comics=1"
     guest.call(path, "POST", payload, 401)
     client.call(path, "POST", dict(payload, owner="switched"), 409)

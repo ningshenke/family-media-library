@@ -90,16 +90,47 @@ def exercise(root, args):
         client.call(path, "PUT", dict(batch, revision=undone["revision"], changes=[dict(whole, hidden=False)]))
         assert not client.call(visibility, "POST", query)["items"][1]["hidden"]
         print("PASS atomic file/tag visibility, rollback, independent causes and version guards")
+        directory = path+"?directory=1&visibility=1"
+        current = client.call(directory, "POST", query)
+        assert "directory" not in data
+        assert {g["name"] for g in current["directory"]} == {"随身", "夜航", "出游", "归档", "未下载分组"}
+        peer_state = member.call(ROUTE)
+        assert member.call(directory, "POST", dict(query, owner=peer_state["owner"]))["directory"] == []
+        group = -9007199254740991
+        create = dict(create=group, category="folder", name="测试分组")
+        link = dict(file=row["林间手记"], group=group, member=True)
+        save = dict(owner=owner, revision=current["revision"], changes=[create, link])
+        for invalid in [[dict(create, create=-2)], [dict(create, name="随身")], [create, link, link],
+                        [create, dict(link, file=dict(kind="books", id="missing"))]]:
+            client.call(path, "PUT", dict(save, changes=invalid), 400)
+        assert client.call(directory, "POST", query) == current
+        applied = client.call(path, "PUT", save)
+        client.call(path, "PUT", save, 409)
+        member.call(path, "PUT", dict(owner=peer_state["owner"], revision=peer_state["revision"],
+                                     changes=[link]), 400)
+        notes = client.call("/me/notebook/books?space="+str(group))
+        assert [b["id"] for b in notes["books"]] == [row["林间手记"]["id"]]
+        client.call("/me/notebook/books?space=-2", status=400)
+        state = client.call("/me/organizer?page=0&space=folder&group="+str(group))
+        assert state["revision"] == applied["revision"] and len(state["files"]) == 1
+        state = change(client, ROUTE, state, op="membership", group=group, files=[row["林间手记"]], add=False)
+        state = change(client, ROUTE, state, op="create", category="folder", name="空文件夹")
+        assert next(g for g in state["groups"] if g["name"] == "空文件夹")["id"] > 0
+        print("PASS offline creation, file and folder IDs, scoped notes, peer isolation and replay")
         with browser_session(guest.base, root, login["password"]) as run:
             report = run(Path(__file__).with_name("offline_groups_browser.cjs"))
             assert "copyGroupsOK" in report.split("### Ran Playwright code")[0], report[:330]
         assert contents(root) == originals
         assert not member.call(ROUTE)["groups"]
-        print("PASS offline scopes, hidden copies, same device edit, space management and new login")
+        print("PASS visibility, offline tag and folder membership, rename, concurrent creation and new login")
     with serve(root, args.host or args.image) as (guest, _):
         client.base = guest.base
         cache = client.call(path, "POST", dict(owner=owner, items=[row["话2"], row["第一章"]]))
         assert cache["items"][0]["hidden"] and not cache["items"][1]["hidden"]
+        again = client.call(directory, "POST", query)
+        mapping = {g["id"]: g["name"] for g in again["directory"]}
+        assert {mapping[g] for g in again["items"][0]["groups"]} == {"随身", "早班车", "散步"}
+        assert {mapping[g] for g in again["items"][1]["groups"]} == {"出游", "河边散步"}
         assert client.call("/books/"+row["林间手记"]["id"])["revision"] > 0
         print("PASS hidden tag and synchronized offline position after restart")
 

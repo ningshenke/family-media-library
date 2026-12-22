@@ -864,40 +864,67 @@ body:has(#localNotebook:not([hidden])) #message:empty { display:none; }
 
 #shelf .shelfTitle { flex-wrap:wrap; }
 #shelf #disk { flex:1 1 112px; }
-#shelf #visibilityOpen { color:var(--action); padding:0 5px; background:none; border:none; min-height:42px; }
+#shelf :is(#visibilityOpen,#memberOpen) { color:var(--action); padding:0 5px; background:none; border:none; min-height:42px; }
 #visibilityStatus { color:var(--action); font-size:14px; }
-body:has(#visibilityDialog[open]) { overflow:hidden; }
-#visibilityDialog {
+body:has(:is(#visibilityDialog,#memberDialog)[open]) { overflow:hidden; }
+:is(#visibilityDialog,#memberDialog) {
   box-sizing:border-box; width:min(94vw,540px); max-height:92dvh; background:var(--paper);
   border:1px solid var(--line); border-radius:18px; padding:16px; color:var(--ink);
 }
-#visibilityDialog[open] { display:flex; flex-direction:column; gap:10px; }
-#visibilityDialog::backdrop { background:#0e231f99; }
-#visibilityDialog :is(h2,p) { margin:0; }
-#visibilityDialog h2 { font-size:19px; }
-#visibilityDialog :is(button,input) { font-size:16px; }
-#visibilityDialog button { border-radius:12px; min-height:44px; }
-#visibilityDialog :is(p,small) { color:var(--hint); font-size:14px; line-height:1.5; }
+:is(#visibilityDialog,#memberDialog)[open] { display:flex; flex-direction:column; gap:10px; }
+:is(#visibilityDialog,#memberDialog)::backdrop { background:#0e231f99; }
+:is(#visibilityDialog,#memberDialog) :is(h2,p) { margin:0; }
+:is(#visibilityDialog,#memberDialog) h2 { font-size:19px; }
+:is(#visibilityDialog,#memberDialog) :is(button,input) { font-size:16px; }
+:is(#visibilityDialog,#memberDialog) button { border-radius:12px; min-height:44px; }
+:is(#visibilityDialog,#memberDialog) :is(p,small) { color:var(--hint); font-size:14px; line-height:1.5; }
 .visibilityHead,.visibilityFooter { display:flex; align-items:center; gap:10px; }
 .visibilityHead { justify-content:space-between; }
-#visibilityClose { width:44px; font-size:24px; color:var(--hint); background:none; border:none; padding:0; }
-#visibilityTabs { display:grid; grid-template-columns:repeat(3,1fr); padding:3px; background:var(--wash); border-radius:14px; }
-#visibilityTabs button { background:transparent; color:var(--hint); border:0; padding-inline:0; }
-#visibilityTabs [aria-pressed=true],#visibilitySave { background:var(--action); color:var(--base); border:none; }
+:is(#visibilityClose,#memberClose) { width:44px; font-size:24px; color:var(--hint); background:none; border:none; padding:0; }
+:is(#visibilityTabs,#memberTabs) { display:grid; grid-template-columns:repeat(3,1fr); padding:3px; background:var(--wash); border-radius:14px; }
+:is(#visibilityTabs,#memberTabs) button { background:transparent; color:var(--hint); border:0; padding-inline:0; }
+:is(#visibilityTabs,#memberTabs) [aria-pressed=true],#visibilitySave { background:var(--action); color:var(--base); border:none; }
 #visibilityFind { box-sizing:border-box; min-height:44px; width:100%; }
 #visibilityRows { min-height:60px; overflow:auto; overscroll-behavior:contain; }
 #visibilityRows:empty { min-height:0; }
-#visibilityDialog .visibilityRow { display:flex; align-items:center; gap:12px; padding:11px 4px; margin:0; border-bottom:1px solid var(--line); }
-#visibilityDialog label { cursor:pointer; }
-#visibilityDialog label:has(:checked) { background:var(--wash); }
-#visibilityDialog .visibilityRow input { width:20px; height:20px; margin:0; flex:none; accent-color:var(--action); }
+:is(#visibilityDialog,#memberDialog) .visibilityRow { display:flex; align-items:center; gap:12px; padding:11px 4px; margin:0; border-bottom:1px solid var(--line); }
+:is(#visibilityDialog,#memberDialog) label { cursor:pointer; }
+:is(#visibilityDialog,#memberDialog) label:has(:checked) { background:var(--wash); }
+:is(#visibilityDialog,#memberDialog) .visibilityRow input { width:20px; height:20px; margin:0; flex:none; accent-color:var(--action); }
 .visibilityRow :is(strong,small) { display:block; overflow-wrap:anywhere; font-weight:400; }
 .visibilityRow strong { font-size:16px; }
 .visibilityFooter button { flex:1; padding-inline:4px; }
 @media(max-height:480px){
-  #visibilityDialog[open] { display:block; overflow:auto; }
-  #visibilityDialog > * + * { margin-top:8px; }
+  :is(#visibilityDialog,#memberDialog)[open] { display:block; overflow:auto; }
+  :is(#visibilityDialog,#memberDialog) > * + * { margin-top:8px; }
   #visibilityRows { overflow:visible; }
+}
+
+#visibilityDialog .visibilityRow input.retryName {
+  box-sizing:border-box; display:block; margin:8px 0 0; width:100%; min-height:44px; font-size:16px;
+}
+#memberTabs { grid-template-columns:repeat(2,1fr); }
+#memberDialog :is(select,input:not([type=checkbox])) { box-sizing:border-box; min-height:44px; width:100%; min-width:0; font-size:16px; }
+#memberDialog #memberScroll { min-height:65px; overflow:auto; overscroll-behavior:contain; }
+#memberDialog .memberSearch { display:grid; grid-template-columns:minmax(0,1fr) 7em; gap:8px; }
+.memberTools { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#memberSummary { font-size:14px; color:var(--hint); }
+#memberDialog #memberAll { flex:none; padding:0 5px; font-size:14px; color:var(--action); background:transparent; border:0; }
+#memberRows .visibilityRow > span { flex:1; min-width:0; }
+#memberRows .visibilityRow > small { color:var(--action); flex:none; }
+#memberRows .leaving > small { color:var(--warning); }
+#memberMore { width:100%; margin-top:10px; }
+#memberDialog #memberSave { background:var(--action); color:var(--base); border:0; }
+@media(max-width:430px){
+  #shelf .shelfTitle #disk { flex-basis:100%; }
+  #shelf .shelfTitle { row-gap:0; }
+  #memberDialog { padding:12px; }
+  #memberDialog[open] { gap:6px; }
+}
+@media(max-height:620px) {
+  #memberDialog[open] { display:block; overflow:auto; }
+  #memberDialog > * + * { margin-top:8px; }
+  #memberDialog #memberScroll { overflow:visible; }
 }
 
 /* All three layouts use the same live rows, so changing the view cannot

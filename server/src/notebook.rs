@@ -26,7 +26,7 @@ pub(crate) const OWN_BOOK: &str =
 // book's own records even after hiding, or a refresh can drop local notes.
 pub(crate) const SCOPE: &str = "(?2=-2 OR (
     (?2=-1) = (b.id IN (SELECT item FROM organizer_omitted WHERE owner=?1 AND kind='books'))
-    AND (?2<=0 OR b.id IN (SELECT item FROM organizer_members
+    AND (?2 IN (0,-1) OR b.id IN (SELECT item FROM organizer_members
         WHERE owner=?1 AND kind='books' AND group_id=?2))))";
 
 pub async fn books(
@@ -158,7 +158,7 @@ impl Filter {
             Some(s) => s
                 .parse::<i64>()
                 .ok()
-                .filter(|&n| n > 0)
+                .filter(|&n| n > 0 || crate::file_organizer::copies::device_group(n))
                 .ok_or_else(|| Error::bad("无效的笔记文件分组")),
         }
     }
