@@ -145,6 +145,48 @@ class ReadingActivity : Activity() {
         view.postWebMessage(android.webkit.WebMessage("family-paper-v1", arrayOf(channels[1])), origin)
         sendSystemAppearance(resources.configuration)
     }
+    // The task owns a small navigation record, never the WebView history,
+    // authorization token, file contents or an outstanding edit.
+    private var filePort: android.webkit.WebMessagePort? = null
+    private var filePlace: String? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        filePlace?.let {
+            outState.putString("filesOrigin", intent.getStringExtra("server"))
+            outState.putString("filesPlace", it)
+        }
+    }
+
+    private fun attachFiles(view: WebView, origin: Uri, previous: String?) {
+        if (filePort != null) return
+        val ports = view.createWebMessageChannel()
+        val local = ports[0]
+        filePort = local
+        filePlace = previous
+        local.setWebMessageCallback(object : android.webkit.WebMessagePort.WebMessageCallback() {
+            override fun onMessage(port: android.webkit.WebMessagePort, message: android.webkit.WebMessage) {
+                if (port !== filePort || isDestroyed) return
+                val current = Uri.parse(view.url ?: return)
+                if (current.scheme != origin.scheme || current.encodedAuthority != origin.encodedAuthority ||
+                    current.encodedPath != "/") return
+                val raw = message.data ?: return
+                if (raw.length > 4096) return
+                if (raw.startsWith("resume:")) {
+                    val expected = raw.removePrefix("resume:")
+                    val point = filePlace
+                    filePlace = null
+                    val sameLogin = point != null && expected.length == 64 &&
+                        runCatching { org.json.JSONObject(point).getString("stamp") == expected }.getOrDefault(false)
+                    port.postMessage(android.webkit.WebMessage(if (sameLogin) point else ""))
+                } else {
+                    filePlace = raw.takeIf { it.startsWith("{") }
+                }
+            }
+        })
+        view.postWebMessage(android.webkit.WebMessage("family-files-place-v1", arrayOf(ports[1])), origin)
+    }
+
     private var audioPort: android.webkit.WebMessagePort? = null
     private fun attachAudio(view: WebView, origin: Uri) {
         val ports = view.createWebMessageChannel()
@@ -276,6 +318,9 @@ class ReadingActivity : Activity() {
             !localOnly && prefs.getString("baseUrl",null) == origin.toString() &&
                 it in AddressRecoveryActivity.oldAddresses(prefs,origin.toString())
         }
+        var previousFiles = savedInstanceState?.takeIf {
+            it.getString("filesOrigin") == origin.toString()
+        }?.getString("filesPlace")
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
@@ -332,6 +377,9 @@ class ReadingActivity : Activity() {
                 applyPaper(if (systemNight(resources.configuration)) "night" else "default")
                 bookTransfer?.close()
                 bookTransfer = null
+                filePort?.close()
+                filePort = null
+                filePlace = null
                 audioPort?.close()
                 audioPort = null
                 speech.detach()
@@ -352,6 +400,8 @@ class ReadingActivity : Activity() {
                     }
                     if (current.encodedPath == "/") {
                         attachAudio(view, origin)
+                        attachFiles(view, origin, previousFiles)
+                        previousFiles = null
                         val generation = intent.getLongExtra("loginGeneration", 0L)
                         if (generation > 0) view.evaluateJavascript("typeof readerDeviceSession !== 'undefined'") { supported ->
                             if (supported == "false" && view.url == url && !isDestroyed) {
@@ -601,6 +651,8 @@ class ReadingActivity : Activity() {
         paperPort?.close()
         paperPort = null
         bookTransfer?.close()
+        filePort?.close()
+        filePort = null
         audioPort?.close()
         if (::speech.isInitialized) speech.destroy()
         selection?.onReceiveValue(null)

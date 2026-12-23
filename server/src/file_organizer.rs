@@ -494,6 +494,64 @@ pub async fn get(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ReturnPoint {
+    owner: String,
+    view: View,
+    anchor: Option<Item>,
+}
+
+// A saved page number can refer to different files after a rescan, reorder or
+// another device's edit. Locate the old ID in the *current* filtered order.
+// The lookup and page read share one transaction and all visibility rules.
+pub async fn restore(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Json(request): Json<ReturnPoint>,
+) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    let mut view = request.view;
+    view.validate()?;
+    if view.page.is_none()
+        || view.order.is_empty()
+        || !matches!(view.space.as_str(), "all" | "tag" | "folder")
+    {
+        return Err(Error::bad("无法恢复这个文件页面。"));
+    }
+    store
+        .work(move |db| {
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            if preference_owner(&tx, uid)? != request.owner {
+                return Err(Error::conflict("账号已变化，请重新打开我的文件。"));
+            }
+            prepare_view(&tx, uid, &view)?;
+            if let Some(anchor) = request.anchor
+                && (view.space == "all" || view.group.is_some())
+            {
+                let mut found = None;
+                page_rows(
+                    &tx,
+                    uid,
+                    &view,
+                    0,
+                    Some(&mut |item, index, _| {
+                        if item == anchor {
+                            found = Some((index / PAGE_SIZE) as u32);
+                        }
+                        Ok(())
+                    }),
+                )?;
+                if found.is_some() {
+                    view.page = found;
+                }
+            }
+            snapshot(&tx, uid, &view)
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Mutation {
     owner: String,
     revision: String,

@@ -105,7 +105,7 @@
         params.set("kind","");params.set("q","");
       }
       try{
-        const next=await api("/me/organizer?"+params,change?"PUT":"GET",
+        const next=restore?.loaded || await api("/me/organizer?"+params,change?"PUT":"GET",
           change?{owner:data.owner,revision:data.revision,change}:undefined,signal);
         if(now!==generation || !dialog.open)return;
         if(!Number.isInteger(next.page))throw Error("请更新家庭库服务后重新打开我的文件。");
@@ -134,8 +134,22 @@
             const button=items.children[i].querySelector(".orgOpen");
             // An inert list cannot receive focus when returning from playback.
             items.inert=false;
-            button.scrollIntoView({block:"center"});
+            if(restore.loaded && !restore.details){
+              const card=items.children[i];
+              const rect=card.getBoundingClientRect();
+              const offset=Math.max(4-rect.height,Math.min(scroll.clientHeight-44,restore.offset));
+              scroll.scrollTop+=rect.top-scroll.getBoundingClientRect().top-offset;
+            }else button.scrollIntoView({block:"center"});
             button.focus({preventScroll:true});
+            if(restore.details){
+              const more=items.children[i].querySelector(".orgMore");
+              queueMicrotask(()=>{
+                if(!pending && dialog.open && !editor.open && now===generation && more.isConnected){
+                  more.focus({preventScroll:true});
+                  more.click();
+                }
+              });
+            }
           }
         }
         note(cleared?"文件或分组已变化，已载入最新结果并取消跨页选择。":message);
@@ -163,6 +177,7 @@
           items.inert=$("orgPages").inert=$("orgBatch").inert=false;
           dialog.removeAttribute("aria-busy");
           planPositions();
+          rememberPlace();
         }
       }
     };
@@ -448,6 +463,7 @@
     if(data && !pending && !group && categories[space]){
       groupCards();
       scroll.scrollTop=0;
+      rememberPlace();
     }
   };
   function empty(title,hint){
@@ -660,6 +676,7 @@
       return ()=>{editor.close();box.click();};
     });
     planPositions(0);
+    rememberPlace();
   }
 
   // A hold changes the footer height. Its release can land on a different
@@ -1160,8 +1177,96 @@
   // contains the view and filter, never a cached copy of the catalog.
   let origin=null;
   const returning=kind=>origin?.kind===kind && origin.session===token;
+  // Persist only a navigation target. A fresh login, the hidden space,
+  // batch selections and edits never participate in automatic recovery.
+  const tabKey="family.filePlace.v1";
+  const stamp=()=>sha256("family-file-place-v1:"+token);
+  let channel=null,asked=false,interacted=false,scrollTimer;
+  const engaged=()=>{interacted=true;};
+  for(const event of ["pointerdown","keydown"])window.addEventListener(event,engaged,{once:true,capture:true});
+  function place(){
+    if(!dialog.open || pending || !user || !token || !data || space==="hidden" ||
+      groups.get(group)?.hidden || typeof sha256!=="function")return "";
+    const top=scroll.getBoundingClientRect().top;
+    const detail=editor.open && inspected?.place.isConnected ? inspected.file : null;
+    const index=detail?visible.indexOf(detail):visible.findIndex((_,i)=>
+      items.children[i].getBoundingClientRect().bottom>top+4);
+    const row=index>=0?items.children[index]:null;
+    return JSON.stringify({
+      stamp:stamp(),owner:data.owner,space,group,page,scroll:Math.round(scroll.scrollTop),
+      filter:$("orgKind").value,order:$("orgOrder").value,query:$("orgQuery").value.trim(),
+      find:$("orgFind").value,anchor:row?ref(visible[index]):null,
+      offset:row?Math.round(row.getBoundingClientRect().top-top):0,details:!!detail
+    });
+  }
+  function rememberPlace(){
+    clearTimeout(scrollTimer);
+    if(!channel || dialog.open && pending)return;
+    try{channel.postMessage(place());}catch{}
+  }
+  scroll.addEventListener("scroll",()=>{
+    if(!channel || pending)return;
+    clearTimeout(scrollTimer);
+    scrollTimer=setTimeout(rememberPlace,120);
+  },{passive:true});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)rememberPlace();});
+  window.addEventListener("pagehide",event=>{
+    if(channel || event.persisted)return;
+    try{
+      const value=place();
+      if(value)sessionStorage.setItem(tabKey,value);
+      else sessionStorage.removeItem(tabKey);
+    }catch{}
+  });
+  function canResume(){
+    return !!initialShelfSession && initialShelfSession===token && user && !interacted &&
+      !dialog.open && !document.querySelector("dialog[open]") && document.body.dataset.panel==="collection";
+  }
+  async function reopen(raw){
+    if(!raw || raw.length>4096 || !canResume())return;
+    try{
+      const p=JSON.parse(raw);
+      if(p?.stamp!==stamp() || !["all","tag","folder"].includes(p.space) ||
+         typeof p.query!=="string" || typeof p.find!=="string" || p.find.length>60 ||
+         !Number.isFinite(p.scroll) || !Number.isFinite(p.offset))return;
+      const view={space:p.space,group:p.group,page:p.page,kind:p.filter,order:p.order,q:p.query,positions:true};
+      const current=token;
+      const next=await api("/me/organizer/restore","POST",{owner:p.owner,view,anchor:p.anchor});
+      if(!canResume() || token!==current || next.owner!==p.owner)return;
+      const currentGroup=next.groups.find(g=>g.id===p.group && g.category===p.space);
+      if(currentGroup?.hidden)return;
+      const sameFolder=p.group==null || !!currentGroup;
+      const target=sameFolder && p.anchor && next.files.find(f=>f.kind===p.anchor.kind && f.id===p.anchor.id);
+      const moved=!sameFolder || p.anchor && !target;
+      $("orgFind").value=p.find;
+      show({space:p.space,group:p.group,page:next.page,filter:p.filter,order:p.order,query:p.query,
+        scroll:moved?0:p.scroll,offset:p.offset,focus:target?.id,kind:target?.kind,
+        details:!!target && p.details===true,loaded:next},
+        moved?"上次的文件或分组已不可见，已载入当前列表。":"");
+    }catch{
+      // The home shelf is already loaded. A stale task must not block it.
+    }
+  }
+  function resumePlace(){
+    if(!canResume() || typeof sha256!=="function")return;
+    if(channel && !asked){
+      asked=true;
+      channel.postMessage("resume:"+stamp());
+    }
+    try{
+      const saved=sessionStorage.getItem(tabKey);
+      sessionStorage.removeItem(tabKey);
+      if(saved && performance.getEntriesByType("navigation")[0]?.type==="reload")reopen(saved);
+    }catch{}
+  }
+  window.addEventListener("message",e=>{
+    if(channel || e.source || e.data!=="family-files-place-v1" || !e.ports[0])return;
+    channel=e.ports[0];
+    channel.onmessage=event=>{if(asked)reopen(event.data);};
+    if(dialog.open)rememberPlace();else resumePlace();
+  });
   window.fileOrganizer={
-    returning,playAt,playerChanged,wakePositions,
+    returning,playAt,playerChanged,wakePositions,resumePlace,
     readingList:()=>returning("books") && origin.program ? origin : null,
     forget(){origin=null;},
     async back(){
@@ -1247,6 +1352,7 @@
     inspected=null;
     leavePicker?.();
     planPositions();
+    rememberPlace();
   };
   $("orgCancel").onclick=()=>{if(leavePicker)leavePicker();else if(!pending)editor.close();};
   $("orgClose").onclick=()=>{if(!saving)dialog.close();};
@@ -1254,6 +1360,7 @@
     if(!pending)update(null,()=>{dirty=true;},{preserve:true,refresh:true});
   };
   dialog.onclose=()=>{
+    rememberPlace();
     stopPositions();
     inspected=null;
     generation++;pending=saving=false;
@@ -1290,6 +1397,7 @@
     note();
     render();
   };
+  resumePlace();
   $("orgSelect").onclick=()=>{
     if(pending)return;
     choose(visible,!visible.every(checked));

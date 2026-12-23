@@ -195,6 +195,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/metadata.js",get(||async { javascript(include_str!("../../web/metadata.js")) }))
         .route("/batch-book-metadata.js",get(||async {javascript(include_str!("../../web/batch-book-metadata.js"))}))
         .route("/shelf.js",get(||async { javascript(include_str!("../../web/shelf.js")) }))
+        .route("/api/v1/me/organizer/restore",post(file_organizer::restore).layer(axum::extract::DefaultBodyLimit::max(8192)))
         .route("/api/v1/me/organizer/positions",post(file_organizer::positions).layer(axum::extract::DefaultBodyLimit::max(65536)))
         .route("/api/v1/me/organizer/downloads",post(file_organizer::downloads::preview).layer(axum::extract::DefaultBodyLimit::max(65536)))
         .route("/api/v1/me/organizer/playback",post(file_organizer::playback::preview).layer(axum::extract::DefaultBodyLimit::max(65536)))

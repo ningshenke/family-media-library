@@ -91,6 +91,7 @@ async function resetSession() {
   readingAssist.reset();mediaClasses.reset();
   statistics.close();
   familySearch.reset();
+  initialShelfSession=null;
   window.fileOrganizer?.forget();
   $("orgEdit")?.close();
   $("organizer")?.close();
@@ -877,6 +878,7 @@ async function connectActivity() {
     }
   }
 }
+let initialShelfSession=null;
 room.init();
 comicStrip.init();
 notebookRestore.init();readingAssist.init();chapterSummary.init();mediaClasses.init();
@@ -887,6 +889,8 @@ action(async () => {
   connectActivity();
   await loadCollection("shelf");
   listening.signedIn();
+  initialShelfSession=token;
+  window.fileOrganizer?.resumePlace?.();
 });
 
 listening.init();
