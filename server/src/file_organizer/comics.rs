@@ -17,6 +17,23 @@ pub(super) fn validate_title(name: &str) -> Result<()> {
     Ok(())
 }
 
+// Conversion previews and creation must use the same title and tie-breaker.
+// A LEFT JOIN on metadata::CATALOG materializes the entire catalog for every
+// folder. Only its title projection is needed, so start at the member index
+// and look up the book and shared override by primary key. These are the
+// real members, including those omitted from the current browsing view.
+const FOLDER_ORDER: &str = "
+    SELECT m.kind, m.item,
+           m.kind='books' AND coalesce(b.format IN ('pdf','cbz','comic-dir'),0)
+               AND EXISTS(SELECT 1 FROM main.shared_locations l WHERE l.book=m.item),
+           EXISTS(SELECT 1 FROM personal_issues i
+                  WHERE i.owner=m.owner AND i.item=m.item AND i.group_id<>m.group_id)
+    FROM organizer_members m
+    LEFT JOIN main.books b ON m.kind='books' AND b.id=m.item
+    LEFT JOIN book_overrides o ON o.book=b.id AND o.scope=0
+    WHERE m.owner=?1 AND m.group_id=?2
+    ORDER BY coalesce(json_extract(o.fields,'$.title'),b.title) COLLATE file_number, m.item";
+
 pub(super) fn set(db: &Connection, uid: i64, id: i64, enabled: bool) -> Result<()> {
     if group_type(db, uid, id)? != "folder" {
         return Err(Error::bad("请先选择虚拟文件夹。"));
@@ -39,12 +56,7 @@ pub(super) fn set(db: &Connection, uid: i64, id: i64, enabled: bool) -> Result<(
     validate_title(&name)?;
     // Use the complete membership, not the current page, filter or hidden
     // view. A hidden book keeps its number until the member restores it.
-    let mut q = db.prepare(&format!(
-        "{} SELECT m.kind,m.item FROM organizer_members m
-        LEFT JOIN catalog b ON b.id=m.item AND m.kind='books'
-        WHERE m.owner=?1 AND m.group_id=?2 ORDER BY b.title COLLATE file_number,m.item",
-        crate::metadata::CATALOG
-    ))?;
+    let mut q = db.prepare(FOLDER_ORDER)?;
     let files = q
         .query_map([uid, id], |r| {
             Ok(Item {
@@ -170,13 +182,7 @@ pub(super) fn describe_conversions(
         .filter(|(_, r)| r["kind"] == "books")
         .map(|(i, r)| Ok((r["id"].as_str().ok_or_else(invalid)?.to_owned(), i)))
         .collect::<Result<_>>()?;
-    let mut q=db.prepare(&format!(
-        "{} SELECT m.item, m.kind='books' AND coalesce(b.format IN ('pdf','cbz','comic-dir'),0)
-             AND EXISTS(SELECT 1 FROM main.shared_locations l WHERE l.book=m.item),
-             EXISTS(SELECT 1 FROM personal_issues i WHERE i.owner=m.owner AND i.item=m.item AND i.group_id<>m.group_id)
-         FROM organizer_members m LEFT JOIN catalog b ON b.id=m.item AND m.kind='books'
-         WHERE m.owner=?1 AND m.group_id=?2 ORDER BY b.title COLLATE file_number,m.item",
-         crate::metadata::CATALOG))?;
+    let mut q = db.prepare(FOLDER_ORDER)?;
     let mut slots = vec![Vec::new(); items.len()];
     let field = if reply["directory"].is_array() {
         "directory"
@@ -197,11 +203,11 @@ pub(super) fn describe_conversions(
             None
         };
         while let Some(r) = rows.next()? {
-            let item: String = r.get(0)?;
+            let item: String = r.get(1)?;
             let n = order.len() as i64 + 1;
-            if !r.get::<_, bool>(1)? {
+            if !r.get::<_, bool>(2)? {
                 blocked.get_or_insert("format");
-            } else if r.get::<_, bool>(2)? {
+            } else if r.get::<_, bool>(3)? {
                 blocked.get_or_insert("assigned");
             } else if let Some(index) = indexes.get(&item) {
                 slots[*index].push((id, n));

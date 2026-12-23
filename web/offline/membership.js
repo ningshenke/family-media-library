@@ -424,6 +424,10 @@ const membershipEditor=(()=>{
     const valid=()=>owner===data.owner && sameLogin() && viewName==="shelf";
     const byName=(a,b)=>a.name.localeCompare(b.name,"zh-CN",{numeric:true});
     const norm=s=>s.trim().normalize("NFKC").toLocaleLowerCase();
+    const issueNumber=q=>{
+      const m=/^(?:#\s*(\d+)|第\s*(\d+)\s*话)$/u.exec(q);
+      return m?Number(m[1] || m[2]):null;
+    };
     const removed=(data.pending || []).filter(e=>e.remove).map(e=>({
       id:e.remove,name:e.name,category:e.category,removing:true
     }));
@@ -496,7 +500,7 @@ const membershipEditor=(()=>{
         const {entry:file,inside}=row;
         const line=node("label",null,"visibilityRow"),label=node("span"),input=node("input");
         const badge=node("small");
-        label.append(node("strong",file.name),node("small",file.info));
+        label.append(node("strong",file.name),node("small",row.n?"第 "+row.n+" 话 · "+file.info:file.info));
         input.type="checkbox";
         input.checked=row.checked;
         function state(){
@@ -519,9 +523,10 @@ const membershipEditor=(()=>{
     }
     function search(){
       const q=norm(query.value),mode=filter.value;
+      const number=kind==="comic" && target?issueNumber(q):null;
       for(const r of rows){
         const include=mode==="hidden"?r.entry.hidden:!r.entry.hidden && (mode!=="inside" || r.inside);
-        r.match=include && (!q || r.words.includes(q));
+        r.match=include && (number===null?(!q || r.words.includes(q)):r.n===number);
       }
       shown=rows.filter(r=>r.match);
       limit=60;draw();
@@ -584,6 +589,7 @@ const membershipEditor=(()=>{
         return {entry,inside,checked:inside,pick:0,n,words:norm(entry.name+" "+entry.info)};
       });
       if(manual)rows.sort((a,b)=>(a.n || Infinity)-(b.n || Infinity));
+      query.placeholder=manual && target?"搜文件名或 #话号":"搜索本机文件";
       query.value="";filter.value=view.choice==="hidden"?"hidden":"visible";
       filter.querySelector('[value="inside"]').disabled=!target;
       search();
@@ -716,6 +722,45 @@ const membershipEditor=(()=>{
       preview(true);
     };
     const review=$("rosterReview"),applyRoster=$("rosterApply"),reviewRows=$("rosterRows");
+    const browse=$("rosterBrowse"),find=$("rosterFind"),range=$("rosterRange");
+    const prev=$("rosterPrev"),next=$("rosterNext");
+    // Search and paging affect this copy of the preview only. The commit
+    // always uses the reviewed group version or the original checkbox edits.
+    function reviewList(items,numbered,empty){
+      const size=40;
+      let results=items,offset=0;
+      browse.hidden=items.length<=12;
+      find.value="";
+      find.placeholder=numbered?"搜文件名或 #话号，仅筛选预览":"搜文件名，仅筛选预览";
+      find.setAttribute("aria-label",find.placeholder);
+      function drawPage(){
+        const end=Math.min(results.length,offset+size);
+        range.textContent=results.length?(offset/size+1)+"/"+Math.ceil(results.length/size)+" 页 · "+results.length+" 项":"无匹配";
+        prev.disabled=offset===0;
+        next.disabled=end>=results.length;
+        const rows=document.createDocumentFragment();
+        for(const item of results.slice(offset,end)){
+          const line=node("div");
+          line.append(node("small",item.action),node("span",item.name));
+          rows.append(line);
+        }
+        if(!results.length)rows.append(node("p",items.length?"本机可见清单中没有匹配项。":empty));
+        reviewRows.replaceChildren(rows);
+        reviewRows.scrollTop=0;
+      }
+      prev.onclick=()=>{offset=Math.max(0,offset-size);drawPage();};
+      next.onclick=()=>{if(offset+size<results.length){offset+=size;drawPage();}};
+      find.oninput=()=>{
+        const q=norm(find.value),number=numbered?issueNumber(q):null;
+        results=q?items.filter(item=>number===null?norm(item.name).includes(q):item.n===number):items;
+        offset=0;drawPage();
+      };
+      find.onkeydown=e=>{
+        if(e.key==="Enter"){e.preventDefault();find.blur();}
+        if(e.key==="Escape" && find.value){e.preventDefault();find.value="";find.oninput();}
+      };
+      drawPage();
+    }
     convert.onclick=()=>{
       if(busy || !valid() || convert.hidden || convert.disabled || edits().length)return;
       const group=target.id,undo=target.converting,enable=!target.manual;
@@ -737,12 +782,11 @@ const membershipEditor=(()=>{
       reviewRows.replaceChildren();
       reviewRows.hidden=!!(problem || undo);
       if(!reviewRows.hidden){
-        for(const f of visible.sort((a,b)=>slot(a)-slot(b))){
-          const line=node("div"),n=slot(f);
-          line.append(node("small",n?"第 "+n+" 话":"原成员"),node("span",f.name));
-          reviewRows.append(line);
-        }
-        if(!visible.length)reviewRows.append(node("p","本机没有可见的已下载成员。"));
+        const entries=visible.map(f=>{
+          const n=slot(f);
+          return {n,name:f.name,action:n?"第 "+n+" 话":"原成员"};
+        }).sort((a,b)=>a.n-b.n);
+        reviewList(entries,true,"本机没有可见的已下载成员。");
       }
       box.classList.add("reviewing");
       review.hidden=false;
@@ -776,12 +820,10 @@ const membershipEditor=(()=>{
         "其余分话依次重排。")+"保留下载、原件和进度。";
       reviewRows.replaceChildren();
       let rank=0;
-      for(const r of [...remove,...add]){
+      if(!undo)reviewList([...remove,...add].map(r=>{
         const action=!target?"第 "+(++rank)+" 话":!r.checked?"移出":original.has(r.entry.file.id)?"还原":"追加 "+(++rank);
-        const line=node("div");
-        line.append(node("small",action),node("span",r.entry.name));
-        reviewRows.append(line);
-      }
+        return {action,name:r.entry.name,n:rank};
+      }),!target,"没有更改。");
       reviewRows.hidden=undo;
       box.classList.add("reviewing");
       review.hidden=false;
@@ -799,6 +841,8 @@ const membershipEditor=(()=>{
       review.hidden=true;
       reviewRows.replaceChildren();
       $("rosterTitle").textContent=$("rosterInfo").textContent="";
+      browse.hidden=true;find.value=range.textContent="";
+      find.oninput=find.onkeydown=prev.onclick=next.onclick=null;
       applyRoster.disabled=false;applyRoster.onclick=null;
     }
     $("rosterBack").onclick=()=>{closeReview();save.focus();};

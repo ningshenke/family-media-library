@@ -585,6 +585,14 @@
       <section id="rosterReview" hidden>
         <strong id="rosterTitle"></strong>
         <p id="rosterInfo"></p>
+        <div id="rosterBrowse" hidden>
+          <input id="rosterFind" type="search" autocomplete="off" aria-label="筛选核对清单" />
+          <div>
+            <button id="rosterPrev" aria-label="上一页分话">上一页</button>
+            <span id="rosterRange" role="status"></span>
+            <button id="rosterNext" aria-label="下一页分话">下一页</button>
+          </div>
+        </div>
         <div id="rosterRows" tabindex="0"></div>
         <div class="visibilityFooter">
           <button id="rosterBack">返回修改</button>
