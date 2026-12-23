@@ -95,9 +95,21 @@ def exercise(root, args):
         folder_path = route(space="folder", group=folder)
         group = client.call(folder_path)
         assert group["total"] == args.size - 1
+        view = dict(space="folder", group=folder, order="series", page=0)
+        batch = dict(owner=group["owner"], view=view, snapshot=group["snapshot"], exclude=True, items=[])
+        offset, refs = 0, set()
+        while offset is not None:
+            page = client.call(ROUTE + "/downloads", "POST", dict(scope=batch, offset=offset))
+            assert page["total"] == group["total"] and 0 < len(page["items"]) <= 512
+            assert page["next"] in (None, offset + len(page["items"]))
+            refs.update(item["id"] for item in page["items"])
+            offset = page["next"]
+        assert refs == {item[0] for item in books} - {first["files"][0]["id"]}
         removed = change(client, folder_path, group, op="membership", group=folder, add=False,
                          files=all_files(group))
         assert removed["total"] == 0 and client.call(novels)["total"] == args.size
+        client.call(ROUTE + "/downloads", "POST", dict(scope=batch, offset=512), 409)
+        print("PASS download manifest pages, excluded ID and stale continuation")
         assert not member.call(path)["groups"]
         # Changes by another device must invalidate the old bulk operation,
         # even when all the titles remain eligible under the same query.

@@ -1093,3 +1093,34 @@ body:has(.mixDialog[open]) { overflow:hidden; }
 .mixGrip { font-size:13px; text-align:center; color:var(--hint); touch-action:none; cursor:grab; user-select:none; padding:9px 0; }
 .mixGrip::after { display:block; margin:3px auto 0; content:""; width:15px; height:3px; border-block:1px solid currentColor; }
 @media(max-height:400px){ .mixDialog[open] { display:block; overflow:auto; } }
+
+#groupDownload,#groupTask {
+  box-sizing:border-box; color:var(--ink); border:1px solid var(--line); border-radius:19px;
+  padding:16px; background:var(--surface); font-size:15px; overflow-wrap:anywhere;
+}
+#groupDownload { width:min(94vw,32rem); max-height:90vh; max-height:90dvh; }
+body:has(#groupDownload[open]) { overflow:hidden; }
+#groupDownload::backdrop { background:#0a211f91; }
+#groupTask { margin-block:12px; }
+#groupTask progress { width:100%; height:10px; margin:7px 0; accent-color:var(--action); }
+#groupDownload h2 { font-size:20px; margin:0; }
+#groupDownload strong { display:block; font-size:18px; margin-top:14px; }
+#groupDownload :is(small,p), #groupTask small { display:block; color:var(--hint); font-size:14px; margin:5px 0; }
+#groupDownload :is(.batchAlert,[role=alert]) { color:var(--ink); font-weight:600; }
+#groupDownload [role=alert]:empty { display:none; }
+:is(#groupDownload,#groupTask) button {
+  border:0; padding:6px 14px; font-size:15px; min-height:44px;
+  border-radius:12px; background:var(--wash); color:var(--action);
+}
+:is(#groupDownload,#groupTask) .batchMain { flex:1; background:var(--action); color:var(--base); }
+#groupDownload [aria-label="关闭下载预览"] { min-width:44px; background:none; font-size:22px; }
+.batchLine,.batchTypes,.batchOptions,.batchRows div { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.batchLine:last-child { margin-top:14px; }
+.batchTypes,.batchOptions { flex-wrap:wrap; justify-content:flex-start; margin:10px 0; }
+#groupDownload label { display:flex; align-items:center; min-height:42px; font-size:14px; gap:5px; padding:0 10px; margin:0; }
+.batchTypes label { background:var(--wash); color:var(--action); border-radius:12px; }
+#groupDownload input { width:18px; min-height:0; height:18px; accent-color:var(--action); margin:0; }
+.batchRows { max-height:29vh; max-height:29dvh; overflow:auto; overscroll-behavior:contain; }
+.batchRows div { border-bottom:1px solid var(--line); padding:6px 0; }
+.batchRows small { flex:none; }
+.batchRows button { width:100%; }

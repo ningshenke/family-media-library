@@ -99,6 +99,7 @@ function lockShelf() {
   $("localNotes").disabled=true;
   comicStrip.reset();
   seriesQueue.reset();
+  groupDownloads.reset();
   offlineSeries.reset();
   offlineMedia.reset();
   $("media").hidden=true;$("mediaOpen").disabled=true;
@@ -172,7 +173,7 @@ async function renderShelf() {
   const request = ++shelfRequest;
   const account=owner;
   const prior=await localGroups.snapshot(account);
-  const data=await downloadShelf.load(account);
+  const [data,groupPlan]=await Promise.all([downloadShelf.load(account),groupDownloads.current(account)]);
   const {books,jobs,media,batch,positions,notes,info,queued}=data;
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   await localGroups.prepare(account,prior,books,media,jobs);
@@ -182,6 +183,7 @@ async function renderShelf() {
   $("downloads").replaceChildren();
   $("books").replaceChildren();
   seriesQueue.render(batch);
+  groupDownloads.render(groupPlan);
   const cards=new Map();
   for (const job of jobs) {
     if (queued.has(job.id) || !localGroups.visible(job)) continue;
@@ -1060,6 +1062,14 @@ async function start() {
     $("entryHint").hidden=!boot;
     $("entryHint").textContent=boot;
     await readHomeCopy(requested,id);
+    return;
+  }
+  const selection=new URLSearchParams(location.search).get("selection");
+  if(selection){
+    history.replaceState(null,"","/offline/");
+    $("entryHint").hidden=!boot;
+    $("entryHint").textContent=boot;
+    await groupDownloads.preview(selection,id.online);
     return;
   }
   const wanted = new URLSearchParams(location.search).get("book");

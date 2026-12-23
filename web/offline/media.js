@@ -455,6 +455,7 @@ const offlineMedia=(()=>{
         nextReview=performance.now()+5000;
       }
       row=await mediaStore.append(row,data);
+      task.progress?.(row.bytes,row.size);
       downloadShelf.mediaProgress(row);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
     }
@@ -993,6 +994,30 @@ const offlineMedia=(()=>{
     if(!transfer && items.length && items.every(m=>live(m.owner) && !m.unavailable))
       queue(items,false).catch(e=>tell(e.message,true));
   }
+  // A mixed group already owns the durable list. Reuse the regular media
+  // range checks, progress records, artwork and space-management locks.
+  async function downloadMember(who,item,compatible,controller,progress){
+    if(!live(who) || transfer)throw Error("请等待当前影音下载完成。");
+    const task={who,controller,organizer:true,guides:[],progress};
+    transfer=task;
+    try{
+      await downloadShelf.duringTransfer(who,"media",async()=>{
+        if(!live(who) || controller.signal.aborted)throw Error("下载已暂停。");
+        const [job]=await mediaStore.schedule(who,[item],compatible);
+        if(!job)return;
+        task.current=job;
+        await mediaStore.transferState(job,false);
+        try{await download(job,task);}
+        catch(e){
+          if(e===heldByOwner)throw new HiddenDownload();
+          if(!controller.signal.aborted)await mediaStore.transferState(job,downloadShelf.failure(e));
+          throw e;
+        }
+      });
+    }finally{
+      if(transfer===task)transfer=null;
+    }
+  }
   async function downloadFilms(account,items,compatible){
     if(!live(account) || transfer || !items.length)return;
     await shelf();
@@ -1000,6 +1025,6 @@ const offlineMedia=(()=>{
     window.scrollTo(0,0);
     await queue(items,compatible);
   }
-  return {init,open,manage,back,reset,sync,render,search,downloadFilms,resumeMoved,playSaved,resume,nativeFor,protectedAudio,
+  return {init,open,manage,back,reset,sync,render,search,downloadMember,downloadFilms,resumeMoved,playSaved,resume,nativeFor,protectedAudio,
     pause:()=>transfer?.controller.abort(),busy:()=>!!transfer,current:()=>transfer?.current};
 })();

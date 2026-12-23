@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Scope {
+pub(super) struct Scope {
     view: View,
     owner: String,
     snapshot: String,
@@ -50,7 +50,12 @@ struct Program {
 }
 
 impl Scope {
-    fn visit(self, db: &Connection, uid: i64, each: &mut super::OnMatch<'_>) -> Result<()> {
+    pub(super) fn visit(
+        self,
+        db: &Connection,
+        uid: i64,
+        each: &mut super::OnMatch<'_>,
+    ) -> Result<()> {
         let view = &self.view;
         view.validate()?;
         if self.owner != preference_owner(db, uid)? {
@@ -61,7 +66,7 @@ impl Scope {
             || view.space == "hidden"
             || self.items.len() > 200
         {
-            return Err(Error::bad("请重新选择可播放的文件。"));
+            return Err(Error::bad("请重新选择文件。"));
         }
         if matches!(view.space.as_str(), "tag" | "folder")
             && group_type(

@@ -2,6 +2,7 @@
 //! modifies shared metadata or grants access to an original.
 mod comics;
 pub(crate) mod copies;
+pub(crate) mod downloads;
 pub(crate) mod playback;
 
 use crate::{
@@ -377,6 +378,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
             response["individualHidden"] = json!(window.individually_hidden);
         }
         response["manualComics"] = json!(true);
+        response["groupDownloads"] = json!(true);
         response["page"] = json!(page);
         response["total"] = json!(total);
         response["pageSize"] = json!(PAGE_SIZE);

@@ -242,6 +242,8 @@
       area.append(control("移除",()=>remove(current)));
       const title=sequenceTitle(data.readable,data.playable,false);
       if(title)area.append(control(title,playback,"primary orgPlay","play"));
+      if(data.groupDownloads && data.total && !current.hidden)
+        area.append(control("下载本组",downloadChoice,"orgDownload"));
     }else if(index){
       area.append(element("span",space==="tag"?"给不同类型的文件加上同一标签":"同一文件可以放进多个文件夹"),
         control("新建"+categories[space],()=>groupName(space),"primary","plus"));
@@ -307,6 +309,8 @@
     across.textContent=snapshot && !selected.size?"取消全选":"全选结果";
     const play=$("orgGroup").querySelector(".orgPlay");
     if(play)play.hidden=!!count;
+    const download=$("orgGroup").querySelector(".orgDownload");
+    if(download)download.hidden=!!count;
     if(!count)return;
     const picked=[...selected.values()],refs=picked.map(ref);
     const files=snapshot?{snapshot,except:refs}:refs;
@@ -331,6 +335,7 @@
     const books=picked.filter(f=>f.kind==="books").length;
     const title=sequenceTitle(snapshot?data.readable>books:books,snapshot?data.playable>media:media,true);
     if(space!=="hidden" && title)foot.append(control(title,playback,"orgPlay"));
+    if(space!=="hidden" && data.groupDownloads)foot.append(control("下载所选",downloadChoice,"orgDownload"));
     const individual=picked.filter(f=>f.hidden).length;
     if(space!=="hidden")foot.append(control("隐藏",()=>change("隐藏",{op:"hide",hidden:true,files})));
     else if(snapshot?data.individualHidden>individual:individual)
@@ -549,13 +554,57 @@
     load(Number.isInteger(at) && at>0?Math.floor(at/pageSize):0);
   }
 
-  function playback(){
-    const turn=generation, account=token, picked=countSelected();
-    const scope={
+  function selectionScope(){
+    return {
       owner:data.owner,snapshot:data.snapshot,
       view:{space,group,page,kind:$("orgKind").value,order:$("orgOrder").value,q:$("orgQuery").value.trim()},
-      exclude:!!snapshot || !picked,items:[...selected.values()].map(ref)
+      exclude:!!snapshot || !countSelected(),items:[...selected.values()].map(ref)
     };
+  }
+  // Older Android packages own their offline HTML. Browsers may still have
+  // the previous offline shell installed after a server upgrade.
+  let checkingShell=false;
+  async function downloadShell(){
+    if(navigator.userAgent.includes("ReaderRSOfflinePDF/")){
+      if(!navigator.userAgent.includes("FamilyGroupDownloads/1"))
+        throw Error("请更新家庭库 APK 后再用分组下载。");
+      return;
+    }
+    const worker=navigator.serviceWorker;
+    if(!worker?.controller)return;
+    const ready=async()=> (await (await fetch("/offline/",{cache:"no-store"})).text()).includes('id="groupDownload"');
+    if(await ready())return;
+    note("正在更新离线书房…");
+    const reg=await worker.getRegistration("/");
+    await reg?.update();
+    for(let i=0;i<60;i++){
+      if(await ready())return;
+      if(!reg?.installing && !reg?.waiting && i>=5)break;
+      await new Promise(r=>setTimeout(r,200));
+    }
+    throw Error("离线书房还未更新，请稍后再试。");
+  }
+  async function downloadChoice(){
+    if(!data.groupDownloads || pending || space==="hidden" || (!group && !countSelected()))return;
+    if(checkingShell)return;
+    const turn=generation,scope=selectionScope();
+    checkingShell=true;
+    try{await downloadShell();}
+    catch(e){if(turn===generation)note(e.name==="TypeError"?"无法检查离线书房，请重试。":e.message);return;}
+    finally{checkingShell=false;}
+    if(turn!==generation || !dialog.open || pending)return;
+    if(JSON.stringify(scope)!==JSON.stringify(selectionScope())){
+      note("选择已变化，请重新确认。");return;
+    }
+    // Pass only the selection in this tab. Nothing sensitive goes in the URL.
+    try{
+      const nonce=crypto.getRandomValues(new Uint32Array(4)).join("-");
+      sessionStorage.setItem("family.downloadSelection",JSON.stringify({nonce,scope}));
+      location.assign("/offline/?selection="+nonce);
+    }catch{note("浏览器无法传递下载选择，请检查站点存储设置。");}
+  }
+  function playback(){
+    const turn=generation,account=token,picked=countSelected(),scope=selectionScope();
     const label=groups.get(group)?.name || "所选文件";
     const valid=()=>turn===generation && account===token && dialog.open;
     action(async()=>{

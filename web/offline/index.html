@@ -45,6 +45,7 @@
     <script src="/offline/media-store.js" defer></script>
     <script src="/offline/media-sets.js" defer></script>
     <script src="/offline/playlist.js" defer></script>
+    <script src="/offline/group-downloads.js" defer></script>
     <script src="/offline/music-queue.js" defer></script>
     <script src="/offline/audio-guide.js" defer></script>
     <link rel="stylesheet" href="/offline/film-picker.css" />
@@ -98,6 +99,7 @@
           <button id="localNotes" data-symbol="note" aria-label="离线笔记" disabled>笔记</button>
           <button id="sync" data-symbol="sync" aria-label="同步进度与笔记" title="同步进度、笔记、分组和漫画封面">同步</button>
         </div>
+        <section id="groupTask" aria-label="分组下载" hidden></section>
         <div id="taskArea" hidden>
           <button id="taskSwitch" aria-expanded="true" aria-controls="taskRows"></button>
           <div id="taskRows">
@@ -150,6 +152,7 @@
         </dialog>
         <div id="localEmpty" hidden></div>
       </section>
+      <dialog id="groupDownload" aria-labelledby="groupDownloadTitle"></dialog>
       <dialog id="playlistDialog" aria-labelledby="playlistTitle">
         <div class="visibilityHead">
           <h2 id="playlistTitle"></h2>
