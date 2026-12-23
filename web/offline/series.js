@@ -174,6 +174,17 @@ const offlineSeries=(()=>{
   // only known neighbours, and never bridge a hidden or undownloaded gap.
   function projectOrder(data,byId,downloads){
     const view=copyGroups.view(data);
+    // A hidden copy has no public series descriptor in the response. Use
+    // only the owner's slot, group and downloaded title in the hidden area;
+    // never connect this slot to a visible neighbour.
+    if(data.issueRosters)for(const book of downloads){
+      if(byId.has(book.id))continue;
+      const row=view.entry(book),slot=row?.sequence,group=view.labels.get(slot?.group);
+      if(!row?.rosterFile || !group?.roster || !book.navigation?.count)continue;
+      const {number,total}=slot;
+      byId.set(book.id,{key:group.roster.key,title:group.name,total,distinct:total,number,order:number-1,
+        label:"第"+number+"话 · "+book.title,pages:book.navigation.count,unique:true,orderGap:true});
+    }
     if(!(view.orders.size || view.rosters.size) || copyGroups.conflict(data))return;
     const rows=new Map(),detached=new Set(),appended=new Set();
     for(const e of view.rosters.values()){
@@ -182,8 +193,9 @@ const offlineSeries=(()=>{
     }
     for(const book of downloads){
       const row=view.entry(book),slot=row?.sequence;
-      if(!row || row.hidden)continue;
-      if(detached.has(book.id)){byId.set(book.id,null);continue;}
+      if(!row)continue;
+      if(detached.has(book.id) && !appended.has(book.id)){byId.set(book.id,null);continue;}
+      if(row.hidden)continue;
       const roster=slot && view.rosters.get(slot.group);
       const change=roster || (slot && view.orders.get(slot.group));
       const series=byId.get(book.id);
@@ -1180,7 +1192,8 @@ const offlineSeries=(()=>{
     const group=view.labels.get(slot?.group);
     if(!group?.manual || view.choice==="hidden")return;
     if(view.rosters.has(group.id)){
-      box.append(node("p",view.orderable?"分话增删待同步 · 可在整理分组撤销":"分话增删待同步或核对","orderPending"));
+      const action=view.rosters.get(group.id).transfer?"跨合集移动":"分话增删";
+      box.append(node("p",action+(view.orderable?"待同步 · 可在整理分组撤销":"待同步或核对"),"orderPending"));
       return;
     }
     if(slot.total<2)return;

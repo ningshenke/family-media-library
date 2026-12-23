@@ -1503,3 +1503,30 @@ body:has(#copyGallery[open]) { overflow:hidden }
   #memberDialog.comicMembers[open]:not(.batching) { display:flex; flex-direction:column }
   #memberDialog.comicMembers #memberScroll { overflow:auto }
 }
+
+#memberDialog.movingIssues > :is(.memberSearch,.memberTools,#memberScroll),
+#memberDialog.movingIssues #memberSave { display:none }
+#memberDialog.comicMembers #transferRows small { overflow-wrap:anywhere }
+#memberDialog.comicMembers #transferRows .visibilityRow > small { font-weight:600 }
+#memberDialog.comicMembers #transferSave {
+  position:sticky; bottom:0; box-shadow:0 8px 0 var(--paper);
+}
+@media (max-height:620px) {
+  #memberDialog.comicMembers.transferring[open] { display:block; overflow:auto }
+  #memberDialog.comicMembers.transferring #memberTransfer { gap:4px }
+  #memberDialog.comicMembers #transferList { max-height:none; overflow:visible }
+}
+@media (min-width:600px) and (max-height:480px) {
+  #memberDialog.comicMembers.transferring { width:min(94vw,760px) }
+  #memberDialog.comicMembers #memberTransfer.reviewing {
+    display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+    grid-template-rows:auto auto auto 1fr; column-gap:16px;
+  }
+  #memberDialog.comicMembers #memberTransfer.reviewing > * { grid-column:1; min-width:0 }
+  #memberDialog.comicMembers #memberTransfer.reviewing #transferList {
+    grid-column:2; grid-row:1 / 4; overflow:auto; max-height:calc(92dvh - 130px);
+  }
+  #memberDialog.comicMembers #memberTransfer.reviewing #transferSave { grid-column:2; grid-row:4; align-self:end }
+  #memberDialog.comicMembers #memberTransfer.reviewing #transferTarget { grid-template-columns:auto minmax(0,1fr); align-items:center }
+  #memberDialog.comicMembers #transferPreview { grid-column:1/-1 }
+}

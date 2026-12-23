@@ -160,7 +160,10 @@ pub async fn get(
         if !guides.is_empty(){result["issueGuides"]=json!(guides);}
         if editable {result["coverEdits"]=json!(true);}
         if options.sequence==Some(1){result["issueOrder"]=json!(true);}
-        if options.rosters==Some(1) && options.sequence==Some(1){result["issueRosters"]=json!(true);}
+        if options.rosters==Some(1) && options.sequence==Some(1){
+            result["issueRosters"]=json!(true);
+            result["issueTransfers"]=json!(true);
+        }
         if options.transfers==Some(1){result["folderMoves"]=json!(true);}
         // Only the first batch asks for destinations, including empty groups.
         // Never expose the titles, IDs or counts of other catalog items.
@@ -234,6 +237,14 @@ enum DeviceChange {
         into: i64,
         entries: Vec<Item>,
         name: Option<String>,
+    },
+    Relocate {
+        relocate: i64,
+        into: i64,
+        version: String,
+        #[serde(rename = "targetVersion")]
+        target_version: String,
+        issues: Vec<(String, u32)>,
     },
     Roster {
         roster: i64,
@@ -326,6 +337,7 @@ pub async fn save(
                 .changes
                 .iter()
                 .map(|c| match c {
+                    DeviceChange::Relocate { issues, .. } => issues.len().max(1),
                     DeviceChange::Roster { detach, append, .. } => {
                         (detach.len() + append.len()).max(1)
                     }
@@ -370,6 +382,23 @@ pub async fn save(
                             return Err(Error::bad("请合并同一文件在同一分组的更改。"));
                         }
                         continue;
+                    }
+                    DeviceChange::Relocate {
+                        relocate,
+                        into,
+                        issues,
+                        ..
+                    } => {
+                        // Both complete orders are guarded by this one operation.
+                        if relocate == into || issues.is_empty() || !groups.insert(*into) {
+                            return Err(Error::bad("请选择分话和另一套尚未调整的合集。"));
+                        }
+                        for (book, _) in issues {
+                            if !roster_files.insert(book) {
+                                return Err(Error::bad("同一分话不能重复移动。"));
+                            }
+                        }
+                        *relocate
                     }
                     DeviceChange::Roster {
                         roster,
@@ -428,6 +457,27 @@ pub async fn save(
                             return Err(Error::bad("不能同时移动文件和移除相关文件夹。"));
                         }
                         transfer_files(&tx, uid, transfer, into, &entries, name.as_deref())?;
+                    }
+                    DeviceChange::Relocate {
+                        relocate,
+                        into,
+                        version,
+                        target_version,
+                        issues,
+                    } => {
+                        // The original slots and both versions must still match. If
+                        // appending fails, dropping the transaction restores every
+                        // source slot, folder link and cover selection.
+                        let append = issues.iter().map(|(id, _)| id.clone()).collect();
+                        super::comics::edit_roster(&tx, uid, relocate, &version, issues, vec![])?;
+                        super::comics::edit_roster(
+                            &tx,
+                            uid,
+                            into,
+                            &target_version,
+                            vec![],
+                            append,
+                        )?;
                     }
                     DeviceChange::Roster {
                         roster,

@@ -43,6 +43,11 @@ async function scan(groups,revision,options={}){
         row.sequence={group:15,number:options.sequence[n-1],total:3,version:options.version};
         row.groups=[15];
       }
+      if(options.pair?.[n]){
+        const [group,number]=options.pair[n],meta=groups.find(g=>g.id===group).roster;
+        row.sequence={group,number,total:meta.total,version:meta.version};
+        row.groups=[group];
+      }
       if(n===1 && options.applied){row.groups=[id];row.hidden=true;}
       if(n===2 && options.missing)row.available=false;
       if(options.coverEdits && row.available)row.coverFor=n===options.picked?[10]:[];
@@ -50,6 +55,7 @@ async function scan(groups,revision,options={}){
     });
     const page={owner,revision,folderMoves:!!options.folderMoves,issueOrder:!!options.sequence,groupManagement:!!options.managed,groups:[],items};
     if(options.rosters)page.issueRosters=true;
+    if(options.pair)page.issueTransfers=true;
     if(options.coverEdits)page.coverEdits=true;
     if(count===0)page.directory=groups;
     if(count===1 && options.stale)page.revision="other";
@@ -199,11 +205,49 @@ async function scan(groups,revision,options={}){
   const stagedRoster=await move("Stage",{...reviewed,names:{}});
   assert.deepEqual(structuredClone(stagedRoster.changes),[{roster:15,version:rosterSource.version,
     detach:[["copy-2",2]],append:["copy-4"]}]);
+  const unchangedRoster=await scan(rosterDir(rosterSource.version),"different",rosterSource);
+  await assert.rejects(move("Finish",{...unchangedRoster,changes:stagedRoster.changes}),/变化/);
+  assert(db.pending && db.attempted);
   const completed=await scan(rosterDir(rosterTarget.version),"new",rosterTarget);
   assert.equal(completed.matched,1);
   await move("Finish",{...completed,changes:stagedRoster.changes});
   assert(!db.pending && db.items.find(r=>r.id==="copy-4").sequence.number===3);
   console.log("PASS offline roster edits, order interlock, removed copies, downgrade and address change");
+  {
+    const pair=(after=false)=>[
+      {...collection,roster:{version:(after?"c":"a").repeat(64),total:after?1:3,key:"a".repeat(64)}},
+      {...collection,id:16,name:"远游",roster:{version:(after?"d":"b").repeat(64),total:after?4:2,key:"b".repeat(64)}}
+    ];
+    const beforeMove={folderMoves:true,rosters:true,sequence:[],pair:{1:[15,1],2:[15,2],3:[15,3]}};
+    const afterMove={...beforeMove,pair:{1:[16,4],2:[15,1],3:[16,3]}};
+    db=original();
+    await move("Finish",await scan(pair(),"old",beforeMove));
+    const sendIssues={source:15,into:16,entries:[file(3),file(1)],comic:true};
+    await api.transfer(owner,db.stamp,sendIssues);
+    assert.equal(api.remaining(db),198);
+    assert.equal(api.view(db).entry(file(1)).sequence.number,4);
+    await assert.rejects(api.order(owner,db.stamp,16,[]),/同步/);
+    await assert.rejects(api.roster(owner,db.stamp,15,null),/撤销/);
+    await assert.rejects(api.transfer(owner,db.stamp,sendIssues),/撤销/);
+    await assert.rejects(scan(pair(),"old",{...beforeMove,pair:null}),/更新新地址/);
+    const changedDest=pair();
+    changedDest[1].roster.version="e".repeat(64);
+    const paused=await scan(changedDest,"new",beforeMove);
+    assert(paused.rows[0].skip && paused.rows[0].detail.includes("暂停整批移动"));
+    db.items=db.items.filter(f=>f.id!=="copy-3");
+    const reviewedMove=await scan(pair(),"old",beforeMove);
+    const moved=await move("Stage",{...reviewedMove,names:{}});
+    assert.deepEqual(structuredClone(moved.changes),[{relocate:15,into:16,version:"a".repeat(64),
+      targetVersion:"b".repeat(64),issues:[["copy-3",3],["copy-1",1]]}]);
+    const wrong=await scan(pair(true),"new",{...afterMove,pair:{1:[16,3],2:[15,1],3:[16,4]}});
+    await assert.rejects(move("Finish",{...wrong,changes:moved.changes}),/变化/);
+    assert(db.pending && db.attempted);
+    const acknowledged=await scan(pair(true),"new",afterMove);
+    assert.equal(acknowledged.matched,1);
+    await move("Finish",{...acknowledged,changes:moved.changes});
+    assert(!db.pending && db.items.find(f=>f.id==="copy-3").sequence.number===3);
+    console.log("PASS cross-collection guards, downgrade, lost copy, stale target and exact readback");
+  }
   const src={...existing,category:"folder",id:10,name:"途中"};
   const dst={...src,id:11,name:"车上"};
   const library=[src,dst,existing];

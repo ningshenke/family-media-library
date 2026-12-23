@@ -8,7 +8,7 @@ const movedGroups=(()=>{
   const normalize=name=>name.trim().normalize("NFKC").toLocaleLowerCase();
   function satisfies(server){
     const current=copyGroups.baseline(server);
-    return e=>current(e)===copyGroups.desired(e) &&
+    return e=>copyGroups.desired(e)!==undefined && current(e)===copyGroups.desired(e) &&
       (!e.create || server.groups.some(g=>g.id===e.create && g.category===e.category));
   }
   function describe(prior,server){
@@ -16,6 +16,8 @@ const movedGroups=(()=>{
     const pending=(prior.pending || []).filter(e=>!matches(e));
     if(pending.some(e=>e.cover) && !server.coverEdits)
       throw Error("请先更新新地址的服务端，再同步分组封面。");
+    if(pending.some(e=>e.comic) && !server.issueTransfers)
+      throw Error("请先更新新地址的服务端，再同步跨合集移动。");
     if(pending.some(e=>e.transfer) && !server.folderMoves)
       throw Error("请先更新新地址的服务端，再同步文件夹移动。");
     if(pending.some(e=>e.append) && !server.issueRosters)
@@ -115,9 +117,23 @@ const movedGroups=(()=>{
   async function finish(account,input){
     if(review?.prior.owner!==account || review.info.stamp!==input.stamp ||
        review.info.revision!==input.revision)retry();
-    const {server}=review;
+    const {server,prior}=review;
     review=null;
-    if(input.changes && !input.changes.every(satisfies(server)))retry();
+    if(input.changes){
+      const matches=satisfies(server);
+      for(const change of input.changes){
+        // Roster and cross-collection requests only carry the original
+        // versions and slots. Readback needs the journal's complete counts.
+        if(change.roster || change.relocate){
+          const entry=prior.pending?.find(e=>change.roster?e.append && e.sequence===change.roster:
+            e.comic && e.transfer===change.relocate && e.into===change.into);
+          if(!entry)retry();
+          const wire=copyGroups.wire(entry);
+          if(!Object.keys(wire).every(k=>JSON.stringify(wire[k])===JSON.stringify(change[k])) ||
+             !matches(entry))retry();
+        }else if(!matches(change))retry();
+      }
+    }
     await copyGroups.update(account,input.stamp,()=>server);
     return {};
   }
