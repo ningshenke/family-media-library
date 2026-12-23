@@ -55,6 +55,7 @@ async function scan(groups,revision,options={}){
     });
     const page={owner,revision,folderMoves:!!options.folderMoves,issueOrder:!!options.sequence,groupManagement:!!options.managed,groups:[],items};
     if(options.rosters)page.issueRosters=true;
+    if(options.creation)page.issueCreation=true;
     if(options.pair)page.issueTransfers=true;
     if(options.coverEdits)page.coverEdits=true;
     if(count===0)page.directory=groups;
@@ -213,6 +214,40 @@ async function scan(groups,revision,options={}){
   await move("Finish",{...completed,changes:stagedRoster.changes});
   assert(!db.pending && db.items.find(r=>r.id==="copy-4").sequence.number===3);
   console.log("PASS offline roster edits, order interlock, removed copies, downgrade and address change");
+  {
+    const opts={rosters:true,sequence:[],creation:true};
+    const group=api.newId(),name="远游",chapters=["copy-2","copy-1"];
+    const edits=chapters.map(id=>({id,member:true}));
+    db=original();
+    await move("Finish",await scan([],"old",opts));
+    const save=(items,title=name)=>api.roster(owner,db.stamp,group,items,title);
+    await assert.rejects(save(edits.slice(1)),/至少/);
+    await assert.rejects(save(edits,"远\\游"),/斜杠/);
+    await assert.rejects(save(db.items.slice(0,200).map(r=>({id:r.id,member:true}))),/200/);
+    await save(edits);
+    assert.equal(api.remaining(db),197);
+    assert.equal(api.view(db).entry(file(2)).sequence.number,1);
+    await assert.rejects(api.roster(owner,db.stamp,group,[{id:file(2).id,member:false}]),/至少/);
+    await assert.rejects(api.roster(owner,db.stamp,api.newId(),edits,"旅行"),/另一套/);
+    await api.roster(owner,db.stamp,group,[{id:file(3).id,member:true}]);
+    assert.equal(api.view(db).entry(file(3)).sequence.number,3);
+    await api.roster(owner,db.stamp,group,[{id:file(3).id,member:false}]);
+    await assert.rejects(scan([],"old",{...opts,creation:false}),/更新新地址/);
+    const collision=await scan([{...collection,id:group,manual:false}],"new",opts);
+    assert(collision.rows[0].skip);
+    const reviewed=await scan([],"old",opts);
+    const staged=await move("Stage",{...reviewed,names:{}});
+    assert.deepEqual(structuredClone(staged.changes),[{collection:group,name,chapters}]);
+    const made=[{...collection,id:group,name,roster:{version:"c".repeat(64),total:2,key:"a".repeat(64)}}];
+    const wrong=await scan(made,"new",{...opts,pair:{1:[group,1],2:[group,2]}});
+    await assert.rejects(move("Finish",{...wrong,changes:staged.changes}),/变化/);
+    assert(db.pending && db.attempted);
+    const done=await scan(made,"new",{...opts,pair:{1:[group,2],2:[group,1]}});
+    assert.equal(done.matched,1);
+    await move("Finish",{...done,changes:staged.changes});
+    assert(!db.pending && db.items.find(f=>f.id==="copy-1").sequence.number===2);
+    console.log("PASS new series guards, local edits, downgrade, collision, wrong order and address recovery");
+  }
   {
     const pair=(after=false)=>[
       {...collection,roster:{version:(after?"c":"a").repeat(64),total:after?1:3,key:"a".repeat(64)}},

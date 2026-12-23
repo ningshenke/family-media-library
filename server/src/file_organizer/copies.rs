@@ -163,6 +163,7 @@ pub async fn get(
         if options.rosters==Some(1) && options.sequence==Some(1){
             result["issueRosters"]=json!(true);
             result["issueTransfers"]=json!(true);
+            result["issueCreation"]=json!(true);
         }
         if options.transfers==Some(1){result["folderMoves"]=json!(true);}
         // Only the first batch asks for destinations, including empty groups.
@@ -237,6 +238,11 @@ enum DeviceChange {
         into: i64,
         entries: Vec<Item>,
         name: Option<String>,
+    },
+    NewSeries {
+        collection: i64,
+        name: String,
+        chapters: Vec<String>,
     },
     Relocate {
         relocate: i64,
@@ -337,6 +343,7 @@ pub async fn save(
                 .changes
                 .iter()
                 .map(|c| match c {
+                    DeviceChange::NewSeries { chapters, .. } => chapters.len() + 1,
                     DeviceChange::Relocate { issues, .. } => issues.len().max(1),
                     DeviceChange::Roster { detach, append, .. } => {
                         (detach.len() + append.len()).max(1)
@@ -382,6 +389,17 @@ pub async fn save(
                             return Err(Error::bad("请合并同一文件在同一分组的更改。"));
                         }
                         continue;
+                    }
+                    DeviceChange::NewSeries {
+                        collection,
+                        chapters,
+                        ..
+                    } => {
+                        if chapters.len() < 2 || chapters.iter().any(|id| !roster_files.insert(id))
+                        {
+                            return Err(Error::bad("新合集至少需要两话，且分话不能重复使用。"));
+                        }
+                        *collection
                     }
                     DeviceChange::Relocate {
                         relocate,
@@ -457,6 +475,28 @@ pub async fn save(
                             return Err(Error::bad("不能同时移动文件和移除相关文件夹。"));
                         }
                         transfer_files(&tx, uid, transfer, into, &entries, name.as_deref())?;
+                    }
+                    DeviceChange::NewSeries {
+                        collection,
+                        name,
+                        chapters,
+                    } => {
+                        super::comics::validate_title(&name)?;
+                        create_on_device(&tx, uid, collection, "folder", &name)?;
+                        // Enable the empty folder first so append uses the order
+                        // chosen on the device, including non-numeric titles.
+                        tx.execute(
+                            "INSERT INTO personal_comics(owner,group_id) VALUES(?,?)",
+                            [uid, collection],
+                        )?;
+                        let files: Vec<_> = chapters
+                            .into_iter()
+                            .map(|id| Item {
+                                kind: "books".into(),
+                                id,
+                            })
+                            .collect();
+                        super::edit_files(&tx, uid, Some(collection), true, &files)?;
                     }
                     DeviceChange::Relocate {
                         relocate,

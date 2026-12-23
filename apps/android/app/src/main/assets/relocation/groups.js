@@ -16,6 +16,8 @@ const movedGroups=(()=>{
     const pending=(prior.pending || []).filter(e=>!matches(e));
     if(pending.some(e=>e.cover) && !server.coverEdits)
       throw Error("请先更新新地址的服务端，再同步分组封面。");
+    if(pending.some(e=>e.create && e.append) && !server.issueCreation)
+      throw Error("请先更新新地址的服务端，再同步新建漫画合集。");
     if(pending.some(e=>e.comic) && !server.issueTransfers)
       throw Error("请先更新新地址的服务端，再同步跨合集移动。");
     if(pending.some(e=>e.transfer) && !server.folderMoves)
@@ -124,8 +126,9 @@ const movedGroups=(()=>{
       for(const change of input.changes){
         // Roster and cross-collection requests only carry the original
         // versions and slots. Readback needs the journal's complete counts.
-        if(change.roster || change.relocate){
-          const entry=prior.pending?.find(e=>change.roster?e.append && e.sequence===change.roster:
+        if(change.collection || change.roster || change.relocate){
+          const entry=prior.pending?.find(e=>change.collection?e.append && e.create===change.collection:
+            change.roster?e.append && e.sequence===change.roster:
             e.comic && e.transfer===change.relocate && e.into===change.into);
           if(!entry)retry();
           const wire=copyGroups.wire(entry);

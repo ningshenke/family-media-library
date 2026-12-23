@@ -1504,6 +1504,21 @@ body:has(#copyGallery[open]) { overflow:hidden }
   #memberDialog.comicMembers #memberScroll { overflow:auto }
 }
 
+@media (min-width:640px) and (max-height:519px) {
+  #memberDialog.comicMembers[open]:not(.reviewing,.batching):has(#memberName:not([hidden])) {
+    display:grid;
+    width:min(94vw,850px);
+    grid-template-columns:minmax(272px,1fr) minmax(0,1.2fr);
+    grid-template-rows:auto auto auto auto minmax(44px,1fr) auto;
+    column-gap:14px;
+    height:92dvh;
+  }
+  #memberDialog.comicMembers > :is(.visibilityHead,#memberTabs,.memberDestination,#memberName,#memberHint,.visibilityFooter) { grid-column:1 }
+  #memberDialog.comicMembers > .memberSearch { grid-column:2; grid-row:1 }
+  #memberDialog.comicMembers > .memberTools { grid-column:2; grid-row:2 }
+  #memberDialog.comicMembers #memberScroll { grid-column:2; grid-row:3/-1; overflow:auto }
+}
+
 #memberDialog.movingIssues > :is(.memberSearch,.memberTools,#memberScroll),
 #memberDialog.movingIssues #memberSave { display:none }
 #memberDialog.comicMembers #transferRows small { overflow-wrap:anywhere }

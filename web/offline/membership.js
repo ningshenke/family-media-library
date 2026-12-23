@@ -443,7 +443,7 @@ const membershipEditor=(()=>{
     const initial=view.labels.get(Number(view.choice));
     const order=files.slice().sort(byName);
     const move=$("memberMove"),undoRoster=$("rosterUndo");
-    const canRoster=data.issueRosters && !data.attempted && groups.some(g=>g.manual);
+    const canRoster=data.issueRosters && !data.attempted && (data.issueCreation || groups.some(g=>g.manual));
     $("rosterTab").hidden=!canRoster;
     let pickOrder=0;
     const rosterChanges=()=>edits().sort((a,b)=>a.pick-b.pick).map(r=>({id:r.entry.file.id,member:r.checked}));
@@ -462,15 +462,20 @@ const membershipEditor=(()=>{
     function update(){
       const changes=edits(),added=changes.filter(r=>r.checked).length;
       const name=create.value.trim();
-      const duplicate=!target && (groups.some(g=>g.category===kind && norm(g.name)===norm(name)) ||
-        copyGroups.collides(data,{category:kind,name}));
+      const category=kind==="comic"?"folder":kind;
+      const duplicate=!target && (groups.some(g=>g.category===category && norm(g.name)===norm(name)) ||
+        copyGroups.collides(data,{category,name}));
       openBatch.disabled=move.disabled=undoRoster.disabled=!!changes.length;
       move.title=changes.length?"请先保存或撤销成员选择。":"";
       manage.disabled=!!changes.length;
       manage.title=manage.disabled?"请先保存或撤销成员选择。":"";
       let rosterError="";
+      if(kind==="comic" && !target){
+        const ranks=new Map(changes.sort((a,b)=>a.pick-b.pick).map((r,i)=>[r,i+1]));
+        for(const r of shown.slice(0,limit))r.badge.textContent=r.checked?"第 "+ranks.get(r)+" 话":"";
+      }
       if(kind==="comic" && changes.length){
-        try{copyGroups.rosterPlan(data,target.id,rosterChanges());}
+        try{copyGroups.rosterPlan(data,target?.id ?? -1,rosterChanges(),target?undefined:name);}
         catch(e){rosterError=e.message;}
       }
       const over=changes.length+Number(!target)>200;
@@ -502,9 +507,10 @@ const membershipEditor=(()=>{
           state();update();
         };
         state();
+        row.badge=badge;
         line.append(input,label,badge);lines.append(line);
       }
-      if(!shown.length)lines.append(node("p","没有匹配的本机文件。"));
+      if(!shown.length)lines.append(node("p",kind==="comic" && !target && !rows.length?"请先下载未加入手工合集的 PDF、CBZ 或图片目录。":"没有匹配的本机文件。"));
       list.replaceChildren(lines);
       more.hidden=shown.length<=limit;
       more.textContent="再显示 "+Math.min(60,Math.max(0,shown.length-limit))+" 项";
@@ -524,15 +530,16 @@ const membershipEditor=(()=>{
       target=groups.find(g=>g.id===Number(select.value));
       const moving=kind==="comic" && !!view.rosters.get(target?.id)?.transfer;
       move.textContent=moving?"查看移动":kind==="comic"?"移动分话":"移动文件";
-      move.hidden=kind==="comic"?(!data.issueTransfers || !!data.attempted || view.orders.has(target?.id) ||
+      move.hidden=kind==="comic"?(!target || !data.issueTransfers || !!data.attempted || view.orders.has(target?.id) ||
         (!moving && (view.rosters.has(target?.id) || !groups.some(g=>g.manual && g.id!==target?.id)))):
         (!data.folderMoves || kind!=="folder" || !target || !!target.removing || !!data.attempted ||
         (target.draft && !data.pending?.some(e=>e.transfer && e.into===target.id)));
       manage.hidden=kind==="comic" || !target || !data.managed || !!target.removing;
+      undoRoster.textContent=target?.draft?"撤销新建":"撤销增删";
       undoRoster.hidden=kind!=="comic" || moving || !view.rosters.has(target?.id);
       box.classList.toggle("removing",!!target?.removing);
       box.classList.toggle("movingIssues",moving);
-      const noun=kind==="tag"?"标签":"虚拟文件夹";
+      const noun=kind==="comic"?"漫画合集":kind==="tag"?"标签":"虚拟文件夹";
       create.hidden=!!target;create.value="";create.placeholder="新"+noun+"名称";
       if(target?.removing){
         openBatch.disabled=false;
@@ -543,12 +550,12 @@ const membershipEditor=(()=>{
       }
       const manual=kind==="comic";
       box.classList.toggle("comicMembers",manual);
-      const waiting=manual && (view.orders.has(target.id) || moving);
+      const waiting=manual && (view.orders.has(target?.id) || moving);
       const locked=new Set();
-      if(manual)for(const [id,e] of view.rosters)if(id!==target.id){
+      if(manual)for(const [id,e] of view.rosters)if(id!==target?.id){
         for(const book of copyGroups.rosterIds(e))locked.add(book);
       }
-      $("memberHint").textContent=manual?(moving?"跨合集移动待同步。点「查看移动」可撤销。":waiting?"话序待同步。请先同步或撤销调序，再增删分话。":
+      $("memberHint").textContent=manual?(!target?"至少选两话，按勾选顺序排列。":moving?"跨合集移动待同步。点「查看移动」可撤销。":waiting?"话序待同步。请先同步或撤销调序，再增删分话。":
         "勾选按顺序追加，取消勾选移出并重排话号。保留原件和下载。"):target?.hidden?"这是隐藏标签。加入后会隐藏，移出后可能恢复显示。":
         (target?"勾选加入，取消勾选移出。":"输入名称，再勾选要加入的文件。")+
         (kind==="folder"?"保留原件和其他分组。"+(canRoster?"":"漫画合集请到「我的文件」调整。"):"只影响本人账号。");
@@ -556,7 +563,7 @@ const membershipEditor=(()=>{
         if(!manual)return true;
         const row=view.entry(entry.file);
         return !waiting && entry.file.kind==="books" && row?.rosterFile && !locked.has(row.id) &&
-          (!row.sequence || row.sequence.group===target.id);
+          (!row.sequence || row.sequence.group===target?.id);
       };
       rows=order.filter(eligible).map(entry=>{
         const inside=!!target && entry.groups.includes(target.id);
@@ -577,9 +584,10 @@ const membershipEditor=(()=>{
       for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.kind===kind));
       const manual=kind==="comic";
       const options=groups.filter(g=>manual?g.manual:g.category===kind && !g.manual);
-      const noun=kind==="tag"?"标签":"虚拟文件夹";
+      const noun=kind==="comic"?"漫画合集":kind==="tag"?"标签":"虚拟文件夹";
       select.replaceChildren(...(manual?[]:[new Option("＋ 新建"+noun,"")]));
       for(const g of options)select.add(new Option(g.name+(g.removing?" · 待移除":g.hidden?" · 已隐藏":""),String(g.id)));
+      if(manual && data.issueCreation)select.add(new Option("＋ 新建漫画合集",""));
       if(first && initial && options.some(g=>g.id===initial.id))select.value=String(initial.id);
       else if(options.length)select.selectedIndex=manual?0:1;
       choose();
@@ -597,7 +605,7 @@ const membershipEditor=(()=>{
     manage.onclick=()=>{
       if(busy || !valid() || !target || manage.disabled)return;
       mode(true);
-      const noun=kind==="tag"?"标签":"虚拟文件夹";
+      const noun=kind==="comic"?"漫画合集":kind==="tag"?"标签":"虚拟文件夹";
       $("memberCurrent").textContent=noun+" · "+target.name;
       rename.value=target.name;
       $("memberEffect").textContent=(target.draft?"本机新建的分组尚未同步。":
@@ -665,7 +673,7 @@ const membershipEditor=(()=>{
         groupName:name,category:kind}));
       if(!target)batch.unshift({create:group,name,category:kind,anchor:batch[0].file});
       try{
-        if(kind==="comic")await copyGroups.roster(data.owner,data.stamp,group,rosterChanges());
+        if(kind==="comic")await copyGroups.roster(data.owner,data.stamp,group,rosterChanges(),target?undefined:name);
         else await copyGroups.edit(data.owner,data.stamp,batch);
       }catch(e){
         if(!valid())return;
@@ -699,16 +707,17 @@ const membershipEditor=(()=>{
       const changes=edits();
       const add=changes.filter(r=>r.checked).sort((a,b)=>a.pick-b.pick);
       const remove=changes.filter(r=>!r.checked);
-      const original=new Set(view.rosters.get(target.id)?.detach.map(([id])=>id));
+      const original=new Set(view.rosters.get(target?.id)?.detach.map(([id])=>id));
       const outside=changes.filter(r=>!r.match).length;
-      $("rosterTitle").textContent=(undo?"撤销增删 · ":"核对分话 · ")+target.name;
-      $("rosterInfo").textContent=(undo?"撤销这套合集尚未同步的全部增删，恢复此前的顺序。":
+      $("rosterTitle").textContent=(undo?undoRoster.textContent+" · ":target?"核对分话 · ":"新建合集 · ")+(target?.name || create.value.trim());
+      $("rosterInfo").textContent=(undo?(target.draft?"撤销本机新建的合集，恢复此前的分组。":"撤销这套合集尚未同步的全部增删，恢复此前的顺序。"):
+        !target?"按以下顺序新建 "+add.length+" 话。"+(outside?"其中 "+outside+" 话在筛选范围外。":""):
         "加入 "+add.length+" 话，移出 "+remove.length+" 话。"+(outside?"其中 "+outside+" 话在筛选范围外。":"")+
         "其余分话依次重排。")+"保留下载、原件和进度。";
       reviewRows.replaceChildren();
       let rank=0;
       for(const r of [...remove,...add]){
-        const action=!r.checked?"移出":original.has(r.entry.file.id)?"还原":"追加 "+(++rank);
+        const action=!target?"第 "+(++rank)+" 话":!r.checked?"移出":original.has(r.entry.file.id)?"还原":"追加 "+(++rank);
         const line=node("div");
         line.append(node("small",action),node("span",r.entry.name));
         reviewRows.append(line);

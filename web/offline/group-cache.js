@@ -54,6 +54,17 @@ const copyGroups=(()=>{
   const rosterIds=e=>[...e.detach.map(([id])=>id),...e.append];
   function rosterState(files,groups,e){
     const group=groups.get(e.sequence),meta=group?.roster;
+    if(e.create){
+      // An ID alone cannot acknowledge a lost response. Check every slot.
+      const fresh=!group || group.draft;
+      if(!fresh && (!group.manual || meta?.total!==e.append.length))return undefined;
+      for(const [i,id] of e.append.entries()){
+        const row=files.get("books/"+id),s=row?.sequence;
+        if(!row?.rosterFile || (fresh?!!s:s?.group!==e.create || s.number!==i+1 || s.version!==meta.version))
+          return undefined;
+      }
+      return !fresh;
+    }
     if(!group?.manual || !meta)return undefined;
     const unchanged=meta.version===e.version;
     const total=e.total-e.detach.length+e.append.length;
@@ -70,14 +81,26 @@ const copyGroups=(()=>{
     }
     return !unchanged;
   }
-  function rosterPlan(data,group,changes){
+  function checkSeriesName(name){
+    if(!name || [...name].length>60 || /[\/\\\x00-\x1f\x7f-\x9f]/u.test(name))
+      throw Error("请输入 1 到 60 个字符的合集名，不能含斜杠或控制字符。");
+  }
+  function rosterPlan(data,group,changes,name){
     const g=data.groups.find(g=>g.id===group);
     const old=data.pending?.find(e=>e.sequence===group);
     if(data.pending?.some(e=>e.comic && touches(e,group)))throw Error("请先同步或撤销跨合集移动。");
-    if(!data.issueRosters || !g?.manual || !g.roster || data.partial || data.attempted || conflict(data) ||
-       old && !old.append)throw Error("请先同步并核对合集和话序。");
+    const creating=name!==undefined || !!old?.create;
+    if(!data.issueRosters || data.partial || data.attempted || conflict(data) || old && !old.append ||
+       (creating?(!data.issueCreation || !data.editable || (old?!g?.draft:!!g)):(!g?.manual || !g.roster)))throw Error("请先同步并核对合集和话序。");
     const pending=(data.pending || []).filter(e=>e!==old);
     if(!changes)return {pending};
+    if(creating){
+      name=old?.name ?? name.trim();
+      checkSeriesName(name);
+      if(collides(data,{category:"folder",name}) || pending.some(e=>e.category==="folder" &&
+        (e.rename || e.remove || e.create) && norm(e.name)===norm(name)))
+        throw Error("已有同名文件夹或合集，请重新命名。");
+    }
     const locked=new Set(pending.filter(e=>e.append).flatMap(rosterIds));
     const detach=new Map(old?.detach),append=new Set(old?.append);
     const files=new Map(data.items.filter(r=>r.kind==="books").map(r=>[r.id,r]));
@@ -89,17 +112,18 @@ const copyGroups=(()=>{
         if(member)detach.delete(id);else detach.set(id,row.sequence.number);
       }else if(member)append.add(id);else append.delete(id);
     }
+    if(creating && append.size<2)throw Error("新合集至少需要两话。");
     if(append.size || detach.size){
-      const entry={sequence:group,moves:[],version:g.roster.version,total:g.roster.total,
-        detach:[...detach],append:[...append],name:"合集成员 · "+g.name};
+      const entry={sequence:group,moves:[],version:g?.roster.version ?? "",total:g?.roster.total ?? 0,
+        detach:[...detach],append:[...append],...(creating?{create:group,category:"folder",name}:{name:"合集成员 · "+g.name})};
       if(baseline(data)(entry)!==false)throw Error("合集已变化，请同步后再调整。");
       pending.push(entry);
     }
     if(size(pending)>200)throw Error("最多暂存 200 项整理设置，请减少选择或先同步。");
     return {pending};
   }
-  function roster(account,expected,group,changes){
-    return update(account,expected,data=>localProjection({...data,base:data.revision,...rosterPlan(data,group,changes)}));
+  function roster(account,expected,group,changes,name){
+    return update(account,expected,data=>localProjection({...data,base:data.revision,...rosterPlan(data,group,changes,name)}));
   }
   function rosterSlots(files,rosters){
     if(!rosters.size)return;
@@ -320,6 +344,8 @@ const copyGroups=(()=>{
     }
     for(const e of data.pending || []){
       if(e.append && !conflict(data)){
+        if(e.create)groups.set(e.create,{id:e.create,category:"folder",manual:true,draft:true,
+          name:e.name,hidden:false,roster:{version:"",total:0}});
         for(const book of rosterIds(e)){
           const r=files.get("books/"+book);
           if(!r)continue;
@@ -378,6 +404,7 @@ const copyGroups=(()=>{
     if(comic)return {relocate:transfer,into,version:comic.version,targetVersion:comic.targetVersion,
       issues:entries.map((f,i)=>[f.id,comic.numbers[i]])};
     if(transfer)return {transfer,into,entries,...(create?{name}:{})};
+    if(create && append)return {collection:create,name,chapters:append};
     if(append)return {roster:sequence,version,detach,append};
     if(sequence)return {sequence,version,moves};
     if(rename)return {rename,name};
@@ -500,7 +527,7 @@ const copyGroups=(()=>{
       return project({...data,base:data.revision,pending:data.batchUndo.pending});
     });
   }
-  const size=pending=>pending.reduce((n,e)=>n+(e.append?e.append.length+e.detach.length:e.transfer?e.entries.length+Number(!!e.create):Math.max(1,e.moves?.length || e.saved?.length || 0)),0);
+  const size=pending=>pending.reduce((n,e)=>n+(e.append?e.append.length+e.detach.length+Number(!!e.create):e.transfer?e.entries.length+Number(!!e.create):Math.max(1,e.moves?.length || e.saved?.length || 0)),0);
   function manage(account,expected,group,op,value){
     return update(account,expected,data=>{
       const raw=data.groups.find(g=>g.id===group);
@@ -570,6 +597,10 @@ const copyGroups=(()=>{
       return detail+(baseline(data)(e)===undefined?
         "文件夹或成员已变化，整批移动暂停，请按新目录重新选择。":"保留本机将从原文件夹移出，其他分组和隐藏设置保留。");
     }
+    if(e.create && e.append){
+      if(!valid(e))return "分话已失效、被其他合集使用或话序不符，无法新建这套合集。";
+      return "新建漫画合集 · "+e.append.length+" 话"+(collides(data,e)?"，服务器已有同名文件夹或合集，请改名。":"");
+    }
     if(e.append){
       return "追加 "+e.append.length+" 话，移出 "+e.detach.length+" 话。"+(valid(e)?
         "合集与原话号未变化，可以保留本机选择。":"成员、话序或文件已变化。已暂停整批修改，请按新目录重新选择。");
@@ -606,6 +637,7 @@ const copyGroups=(()=>{
     const pending=data.pending.filter(applicable(data));
     for(const e of pending){
       if(!e.remove && !e.group && renames.has(destination(e)))e.name=renames.get(destination(e));
+      if(e.append && e.create)checkSeriesName(e.name);
       if(renames.has(e.group))e.groupName=renames.get(e.group);
     }
     return pending;
@@ -691,7 +723,7 @@ const copyGroups=(()=>{
   }
   async function snapshot(account,send,refs,check){
     const groups=new Map(),items=[],guides=new Map();
-    let revision,directory,managed=false,issueOrder=true,issueRosters=true,issueTransfers=true,folderMoves=true,coverEdits=true;
+    let revision,directory,managed=false,issueOrder=true,issueRosters=true,issueTransfers=true,issueCreation=true,folderMoves=true,coverEdits=true;
     for(let i=0;i<Math.max(1,refs.length);i+=256){
       const batch=refs.slice(i,i+256);
       const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
@@ -718,6 +750,7 @@ const copyGroups=(()=>{
       }
       if(next.issueOrder!==true)issueOrder=false;
       if(next.issueRosters!==true)issueRosters=false;
+      if(next.issueCreation!==true)issueCreation=false;
       if(next.issueTransfers!==true)issueTransfers=false;
       if(next.folderMoves!==true)folderMoves=false;
       if(next.coverEdits!==true)coverEdits=false;
@@ -741,12 +774,13 @@ const copyGroups=(()=>{
       /^[a-f0-9]{64}$/.test(g.roster.key));
     coverEdits=coverEdits && !!directory && directory.every(g=>["auto","pick","icon"].includes(g.coverMode) &&
       g.iconOnly===(g.coverMode==="icon"));
-    return {owner:account,revision,items,issueGuides:[...guides.values()].filter(Boolean),managed,issueOrder,issueRosters,issueTransfers:issueTransfers && issueRosters && folderMoves,folderMoves,coverEdits,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
+    return {owner:account,revision,items,issueGuides:[...guides.values()].filter(Boolean),managed,issueOrder,issueRosters,issueCreation:issueCreation && issueRosters && !!directory,issueTransfers:issueTransfers && issueRosters && folderMoves,folderMoves,coverEdits,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
   }
   function reconcile(result,prior){
     const {revision,items}=result;
     if(prior?.pending?.length){
       if(prior.pending.some(e=>e.cover) && !result.coverEdits)throw Error("请升级服务器再同步分组封面。");
+      if(prior.pending.some(e=>e.create && e.append) && !result.issueCreation)throw Error("请更新服务器再同步新建漫画合集。");
       if(prior.pending.some(e=>e.comic) && !result.issueTransfers)throw Error("请更新服务器再同步跨合集移动。");
       if(prior.pending.some(e=>e.transfer) && !result.folderMoves)throw Error("请升级服务器再同步文件夹移动。");
       if(prior.pending.some(e=>e.append) && !result.issueRosters)throw Error("请更新服务器再同步合集成员。");
@@ -769,7 +803,7 @@ const copyGroups=(()=>{
     const saved=await readerDeviceSession.updatePreference(key(account),live=>
       (live?.stamp===prior?.stamp)?result:live);
     if(saved===result && (JSON.stringify(prior?.issueGuides)!==JSON.stringify(result.issueGuides) ||
-      prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.issueTransfers!==result.issueTransfers || prior?.issueRosters!==result.issueRosters || prior?.issueOrder!==result.issueOrder || prior?.folderMoves!==result.folderMoves || prior?.coverEdits!==result.coverEdits || prior?.partial || prior?.rejected ||
+      prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.issueCreation!==result.issueCreation || prior?.issueTransfers!==result.issueTransfers || prior?.issueRosters!==result.issueRosters || prior?.issueOrder!==result.issueOrder || prior?.folderMoves!==result.folderMoves || prior?.coverEdits!==result.coverEdits || prior?.partial || prior?.rejected ||
       prior?.pending?.length!==result.pending?.length || !sameFiles(prior,refs))){
       announce(result.stamp);
     }
@@ -790,6 +824,7 @@ const copyGroups=(()=>{
       retainPending(probe,prior);
       const latest=await snapshot(account,send,probe,true);
       if(!latest.coverEdits && prior.pending.some(e=>e.cover))throw Error("请升级服务器再同步分组封面。");
+      if(!latest.issueCreation && prior.pending.some(e=>e.create && e.append))throw Error("请更新服务器再同步新建漫画合集。");
       if(!latest.issueTransfers && prior.pending.some(e=>e.comic))throw Error("请更新服务器再同步跨合集移动。");
       if(!latest.folderMoves && prior.pending.some(e=>e.transfer))throw Error("请升级服务器再同步文件夹移动。");
       if(!latest.issueRosters && prior.pending.some(e=>e.append))throw Error("请更新服务器再同步合集成员。");

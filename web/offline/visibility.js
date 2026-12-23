@@ -73,7 +73,7 @@ const copyVisibility=(()=>{
         for(const {e,rename} of rows){
           if(!(e.create || e.rename) || !applicable(e))continue;
           const name=norm(rename?rename.value:e.name),k=e.category+"/"+name;
-          if(!name || (used.has(k) && used.get(k)!==e.rename))save.disabled=true;
+          if(!name || (e.create && e.append && /[\/\\]/u.test(rename?.value || e.name)) || (used.has(k) && used.get(k)!==e.rename))save.disabled=true;
           used.set(k,e.create || e.rename);
         }
         return;
