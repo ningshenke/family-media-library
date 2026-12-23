@@ -583,7 +583,7 @@ const downloadShelf=(()=>{
     mediaSets.close();
     offlinePlaylist.reset();
     $("shelf").classList.remove("oneComic");
-    summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";flag="";
+    summaries=[];totals=null;clearSpace();activeJobs.clear();category="all";flag="";
     $("localFlags").hidden=true;
     for(const child of $("localFlags").children)child.textContent="";
     $("localQuery").value="";$("localOrder").value="recent";
@@ -990,9 +990,9 @@ const downloadShelf=(()=>{
     offlineSeries.nearby(compact ? single : null,positions,notes);
     filter();
   }
-  function releaseSize(rows){
+  function releaseSize(rows,inventory=snapshot){
     const selected=new Set(rows);
-    const retained=new Set(snapshot.filter(r=>!selected.has(r)).map(r=>r.jacket));
+    const retained=new Set(inventory.filter(r=>!selected.has(r)).map(r=>r.jacket));
     let size=sum(rows);
     for(const art of new Set(rows.map(r=>r.jacket)))
       if(art && !retained.has(art))size+=art.blob?.size || 0;
@@ -1061,7 +1061,7 @@ const downloadShelf=(()=>{
       if(hiddenScope!==(select.value==="hidden")){
         hiddenScope=!hiddenScope;
         $("spaceQuery").value="";
-        for(const r of snapshot)r.input.checked=false;
+        for(const r of snapshot)r.checked=false;
       }
       spaceFilter();
     };
@@ -1081,39 +1081,87 @@ const downloadShelf=(()=>{
     tell("本机分组已变化或无法读取，请重新打开空间管理。",true);
     return false;
   }
+  const pageLength=40;
+  let spacePage=0,results=[];
+  function clearSpace(){
+    snapshot=[];results=[];spacePage=0;
+    $("spaceQuery").value="";
+    for(const id of ["spaceList","spacePage","spaceScope"])$(id).replaceChildren();
+    $("spacePager").hidden=true;$("spaceScope").onchange=null;
+  }
   function selectable(){
-    // Bulk selection in the default view must not abandon resumable tasks.
-    return snapshot.filter(r=>!r.line.hidden && !r.reason && (!r.partial || state==="partial" || state==="selected"));
+    // Select all matches, including off-page items. Retain resumable tasks
+    // unless the user chose the incomplete filter or checked one explicitly.
+    return results.filter(r=>!r.reason && (!r.partial || state==="partial" || state==="selected"));
   }
   function selection(){
-    const selected=snapshot.filter(r=>r.input.checked);
-    const hidden=selected.filter(r=>r.line.hidden).length;
+    const selected=snapshot.filter(r=>r.checked);
+    const hidden=selected.filter(r=>!r.matched).length;
     const incomplete=selected.filter(r=>r.partial).length;
     const shared=selected.filter(r=>!r.partial && r.groups.length>1).length;
     $("spaceSelected").textContent="已选 "+selected.length+" 项 · "+size(releaseSize(selected));
     $("spaceRemove").disabled=!selected.length || cleaning;
     const items=selectable();
     $("spaceToggle").disabled=cleaning || !items.length;
-    $("spaceToggle").textContent=items.length && items.every(r=>r.input.checked)?"取消本组选择":"全选本组";
+    const all=items.length && items.every(r=>r.checked);
+    $("spaceToggle").textContent=items.length && results.length>pageLength?
+      (all?"取消全选":"全选 "+items.length+" 项"):(all?"取消本组选择":"全选本组");
     const note=hidden?hidden+" 项在筛选范围外，点「已选」查看。":
       incomplete?"将放弃 "+incomplete+" 项未完成任务，保留已完成的旧版。":
       shared?shared+" 项属于多个分组。移除后各组都将失去本机副本。":
       hiddenScope?"这里只移除隐藏的本机下载，保留服务器原件和隐藏设置。":
       state==="protected"?"先同步、核对进度或暂停下载，再重新打开空间管理。":
       state==="partial"?"移除后将放弃未完成的任务，已下载的旧版会保留。":
-      state==="all" && snapshot.some(r=>r.partial)?"全选会跳过未完成任务，点「未完成」可单独清理。":
+      state==="all" && results.some(r=>r.partial)?"全选会跳过未完成任务，点「未完成」可单独清理。":
+      results.length>pageLength?"全选包含所有页的匹配项。只移除本机下载。":
       "只移除本机下载，保留服务器原件。";
     $("spaceInfo").textContent=(totals?.error?"影音存储读取失败。":"")+note;
   }
+  function spaceLine(r){
+    const line=node("label"),input=node("input"),detail=node("span");
+    input.type="checkbox";input.disabled=!!r.reason;input.checked=r.checked;
+    input.onchange=()=>{
+      r.checked=input.checked;
+      if(state!=="selected")return selection();
+      const at=Array.from($("spaceList").children).indexOf(line);
+      spaceFilter(false);
+      const remaining=$("spaceList").querySelectorAll("input");
+      (remaining[Math.min(at,remaining.length-1)] || $("spaceState").querySelector('[aria-pressed="true"]')).focus();
+    };
+    const title=node("strong",r.title);
+    if(r.partial)title.prepend(node("span","未完成","partialLabel"));
+    const caption=node("small",r.caption);
+    if(r.groups.length>1)caption.append(node("span"," · "+r.groups.length+" 个分组","spaceShared"));
+    detail.append(title,caption);
+    line.append(input,detail,node("span",size(r.bytes)));
+    return line;
+  }
+  function displayPage(index,resetScroll=true){
+    const list=$("spaceList"),last=Math.max(0,Math.ceil(results.length/pageLength)-1);
+    spacePage=Math.max(0,Math.min(last,index));
+    const start=spacePage*pageLength,top=list.scrollTop;
+    list.replaceChildren(...results.slice(start,start+pageLength).map(spaceLine));
+    list.scrollTop=resetScroll?0:top;
+    $("spacePrev").disabled=!spacePage;
+    $("spaceNext").disabled=spacePage===last;
+    $("spacePage").value=String(spacePage);
+  }
   function spaceFilter(resetScroll=true){
     const scope=$("spaceScope").value,type=$("spaceType").value,q=fold($("spaceQuery").value.trim());
-    let count=0;
-    for(const r of snapshot){
+    results=snapshot.filter(r=>{
       const matches=state==="all" || (state==="partial" && r.partial) ||
-        (state==="protected" && r.reason) || (state==="selected" && r.input.checked);
-      r.line.hidden=!matches || !inScope(r,scope) || (type!=="all" && r.kind!==type) || (q && !r.words.includes(q));
-      if(!r.line.hidden)count++;
+        (state==="protected" && r.reason) || (state==="selected" && r.checked);
+      r.matched=!!matches && inScope(r,scope) && (type==="all" || r.kind===type) && (!q || r.words.includes(q));
+      return r.matched;
+    });
+    const count=results.length,page=$("spacePage");
+    $("spacePager").hidden=count<=pageLength;
+    page.replaceChildren();
+    if(count>pageLength)for(let start=0;start<count;start+=pageLength){
+      const range=(start+1)+"–"+Math.min(count,start+pageLength)+" / "+count;
+      page.add(new Option(range,String(start/pageLength)));
     }
+    displayPage(resetScroll?0:spacePage,resetScroll);
     for(const b of $("spaceState").children)b.setAttribute("aria-pressed",String(state===b.dataset.state));
     $("spaceList").hidden=!count;
     const empty=$("spaceEmpty");
@@ -1121,7 +1169,6 @@ const downloadShelf=(()=>{
     empty.textContent=count?"":!snapshot.length?"本机没有下载":
       !scope && snapshot.every(r=>r.concealed)?"本机下载都在隐藏区，可切换分组查看。":type!=="all" || q?"没有符合条件的文件":
       state==="selected"?"还没有选中文件":state==="partial"?"没有未完成的任务":"没有受保护的文件";
-    if(resetScroll)$("spaceList").scrollTop=0;
     selection();
   }
   async function showSpace(){
@@ -1159,35 +1206,42 @@ const downloadShelf=(()=>{
       $("spaceType").add(new Option(label,kind));
     }
     box.append(track,legend);
-    const list=$("spaceList");
-    list.replaceChildren();
     snapshot=[...records].sort((a,b)=>b.bytes-a.bytes || compare(a,b)).map(record=>{
       const reason=[listening.get(record.item?.key),reading.get(record.book?.id),record.reason].filter(Boolean).join(" · ");
       const r={...record,reason};
-      const line=node("label"),input=node("input"),detail=node("span");
-      input.type="checkbox";input.disabled=!!r.reason;
-      input.onchange=()=>state==="selected"?spaceFilter(false):selection();
       const extra=[names[r.kind],r.detail || r.item?.series?.title || r.item?.collection,
         r.item && mediaSets.label(r.item),r.reason].filter(Boolean);
-      const title=node("strong",r.title);
-      if(r.partial)title.prepend(node("span","未完成","partialLabel"));
-      const caption=node("small",extra.join(" · "));
-      if(r.groups.length>1)caption.append(node("span"," · "+r.groups.length+" 个分组","spaceShared"));
-      detail.append(title,caption);
-      line.append(input,detail,node("span",size(r.bytes)));list.append(line);
       const labels=r.groups.map(id=>view.labels.get(id).name);
       const words=fold([r.title,r.item?.series?.fileTitle,r.item?.detail,...extra,...labels].join(" "));
-      return {...r,line,input,words};
+      return {...r,words,checked:false,caption:extra.join(" · ")};
     });
     spaceFilter();
     dialog.showModal();
   }
+  let stopping=false;
+  function stopCleaning(){
+    if(!cleaning)return;
+    stopping=true;
+    $("closeSpace").disabled=true;
+    $("spaceProgressText").textContent="正在停止，等待当前文件处理完毕…";
+  }
+  function cleanupUI(total){
+    cleaning=!!total;
+    stopping=false;
+    $("spaceWork").hidden=!cleaning;
+    $("closeSpace").textContent=cleaning?"停止移除":"关闭";
+    $("closeSpace").disabled=false;
+    $("spaceProgress").max=total || 1;
+    $("spaceProgress").value=0;
+    $("spaceProgressText").textContent=total?"正在核对 "+total+" 项下载…":"";
+    if(cleaning)$("closeSpace").focus();
+  }
   async function removeSelected(){
-    const rows=snapshot.filter(r=>r.input.checked && !r.reason && r.concealed===hiddenScope);
+    const rows=snapshot.filter(r=>r.checked && !r.reason && r.concealed===hiddenScope);
     const account=owner,dialog=$("spaceDialog");
     if(!rows.length || cleaning || !account || !sameLogin() || totals?.account!==account)return;
     const unfinished=rows.filter(r=>r.partial).length;
-    const hidden=rows.filter(r=>r.line.hidden).length;
+    const hidden=rows.filter(r=>!r.matched).length;
     const shared=rows.filter(r=>!r.partial && r.groups.length>1).length;
     const warning=(hiddenScope?"所选下载位于隐藏区。":"")+
       (shared?shared+" 项属于多个分组，移除后所有分组都将失去这些本机副本。":"")+
@@ -1196,28 +1250,50 @@ const downloadShelf=(()=>{
     if(!confirm("从这台设备移除所选 "+rows.length+" 项下载（"+size(releaseSize(rows))+"）？"+warning+"服务器原件会保留。"))return;
     const current=await localGroups.snapshot(account);
     if(!dialog.open || !sameLogin() || owner!==account || !checkSpaceView(current))return;
-    cleaning=true;selection();
-    const removed=[];
+    cleanupUI(rows.length);
+    const removed=[],inventory=snapshot;
+    let done=0,changed=false,failed=false;
+    const invalidate=e=>{if(e.key===copyGroups.notification)changed=true;};
+    window.addEventListener("storage",invalidate);
     try{
-      const listening=await offlineMedia.protectedAudio(account,snapshot.map(r=>r.item));
+      const listening=await offlineMedia.protectedAudio(account,inventory.map(r=>r.item));
       for(const r of rows){
-        if(!dialog.open || !sameLogin() || owner!==account)break;
-        if(r.item && (offlineMedia.busy() || listening.has(r.item.key)))continue;
-        if(r.book && transfers.has(r.book.id))continue;
-        const ok=r.partial?await discardPartial(r,account):
-          r.book?await eraseBook(r.book):await mediaStore.remove(r.item,true);
-        if(ok)removed.push(r);
+        if(stopping || !dialog.open || !sameLogin() || owner!==account)break;
+        if(changed){
+          changed=false;
+          const latest=await localGroups.snapshot(account);
+          if(stopping || !sameLogin() || owner!==account || !dialog.open || !checkSpaceView(latest))break;
+        }
+        const held=(r.item && (offlineMedia.busy() || listening.has(r.item.key))) ||
+          (r.book && transfers.has(r.book.id));
+        if(!held){
+          const ok=r.partial?await discardPartial(r,account):
+            r.book?await eraseBook(r.book):await mediaStore.remove(r.item,true);
+          if(ok)removed.push(r);
+        }
+        done++;
+        if(!stopping && dialog.open){
+          $("spaceProgress").value=done;
+          $("spaceProgressText").textContent="已处理 "+done+" / "+rows.length+" 项，已移除 "+removed.length+" 项";
+        }
       }
+    }catch{
+      // Each file is committed separately. Do not retry a destructive
+      // operation in the background or report unvisited files as protected.
+      failed=true;
     }finally{
-      cleaning=false;
-      const freed=releaseSize(removed);
+      window.removeEventListener("storage",invalidate);
+      const freed=releaseSize(removed,inventory);
+      cleanupUI(0);
       dialog.close();
       if(account===owner && sameLogin()){
         if(viewName==="media")await offlineMedia.render();else await renderShelf();
         if(account!==owner || !sameLogin())return;
-        const skipped=rows.length-removed.length;
+        const skipped=done-removed.length,left=rows.length-done;
         tell("已移除 "+removed.length+" 项本机下载，合计 "+size(freed)+"。"+
-          (skipped?"另有 "+skipped+" 项状态变化或正在使用，已保留。":""));
+          (skipped?"另有 "+skipped+" 项状态变化或正在使用，已保留。":"")+
+          (failed?"本机存储操作失败，请重新打开空间管理核对。":left?"已停止。":"")+
+          (left?"剩余 "+left+" 项未处理。":""),failed);
       }
     }
   }
@@ -1243,13 +1319,16 @@ const downloadShelf=(()=>{
     };
     downloadBudget.init();
     $("mediaManageSpace").onclick=$("manageSpace").onclick=()=>run(showSpace);
-    $("closeSpace").onclick=()=>$("spaceDialog").close();
-    $("spaceDialog").onclose=()=>{
-      if(!$("spaceDialog").open){
-        snapshot=[];$("spaceQuery").value="";$("spaceList").replaceChildren();
-        $("spaceScope").replaceChildren();$("spaceScope").onchange=null;
-      }
+    $("closeSpace").onclick=()=>cleaning?stopCleaning():$("spaceDialog").close();
+    $("spaceDialog").oncancel=e=>{
+      if(cleaning){e.preventDefault();stopCleaning();}
     };
+    $("spaceDialog").onclose=()=>{
+      if(!$("spaceDialog").open)clearSpace();
+    };
+    $("spacePrev").onclick=()=>displayPage(spacePage-1);
+    $("spaceNext").onclick=()=>displayPage(spacePage+1);
+    $("spacePage").onchange=()=>displayPage(Number($("spacePage").value));
     $("spaceType").onchange=$("spaceQuery").oninput=()=>spaceFilter();
     for(const b of $("spaceState").children)b.onclick=()=>{
       state=b.dataset.state;
@@ -1261,8 +1340,8 @@ const downloadShelf=(()=>{
     };
     $("spaceToggle").onclick=()=>{
       const items=selectable();
-      const checked=!items.every(r=>r.input.checked);
-      for(const r of items)r.input.checked=checked;
+      const checked=!items.every(r=>r.checked);
+      for(const r of items)r.checked=checked;
       spaceFilter(false);
     };
     $("spaceRemove").onclick=()=>run(removeSelected);

@@ -732,6 +732,11 @@
     </dialog>
     <dialog id="spaceDialog" aria-labelledby="spaceTitle">
       <div class="spaceHead"><h2 id="spaceTitle">空间管理</h2><button id="closeSpace">关闭</button></div>
+      <div id="spaceWork" hidden>
+        <strong id="spaceProgressText" role="status"></strong>
+        <progress id="spaceProgress" aria-label="移除本机下载进度"></progress>
+        <span>停止后保留尚未处理的下载。已移除的内容可从服务器重新下载。</span>
+      </div>
       <div id="spaceSummary"></div>
       <button id="budgetEdit" aria-haspopup="dialog">下载上限</button>
       <div class="spaceFind">
@@ -746,6 +751,11 @@
         </div>
         <button id="spaceToggle">全选本组</button>
       </div>
+      <nav id="spacePager" aria-label="本机下载分页" hidden>
+        <button id="spacePrev" aria-controls="spaceList">上一页</button>
+        <select id="spacePage" aria-label="跳到下载范围" aria-controls="spaceList"></select>
+        <button id="spaceNext" aria-controls="spaceList">下一页</button>
+      </nav>
       <div id="spaceList"></div>
       <div id="spaceEmpty" hidden></div>
       <div id="spaceInfo" role="status"></div>

@@ -639,6 +639,19 @@ body:has(#mediaNow .cinema) #message { font-size:14px; margin:4px 0 8px; min-hei
 #spaceDialog #spaceState button[aria-pressed=true] { background:var(--wash); color:var(--action); font-weight:650; }
 #spaceDialog #spaceToggle { color:var(--action); font-weight:550; padding-right:0; }
 #spaceDialog #spaceList { min-height:76px; }
+#spacePager:not([hidden]) { display:flex; flex:none; align-items:center; gap:6px; }
+#spaceDialog #spacePager button { flex:none; padding-inline:10px; }
+#spaceDialog #spacePage { flex:1; min-width:0; padding-inline:5px; text-align:center; font-variant-numeric:tabular-nums; }
+#spaceDialog #spacePager button:disabled { opacity:.45; }
+#spaceDialog:has(#spaceWork:not([hidden])) { display:block; height:auto; }
+#spaceDialog #spaceWork:not([hidden]) ~ * { display:none; }
+#spaceWork:not([hidden]) { display:grid; gap:12px; padding:16px 0; }
+#spaceWork span { color:var(--hint); font-size:14px; }
+#spaceProgress { width:100%; accent-color:var(--action); }
+@media(max-width:360px) {
+  #spaceDialog #spacePager button { font-size:13px; padding-inline:6px; }
+  #spaceDialog #spacePage { font-size:13px; }
+}
 #spaceList input:focus-visible { outline:2px solid var(--action); outline-offset:2px; }
 #spaceDialog .spaceHead { background:var(--paper); }
 #spaceList .partialLabel {
@@ -1237,6 +1250,8 @@ body:has(#groupDownload[open]) { overflow:hidden; }
   #spaceDialog #budgetEdit { grid-area:3/1; }
   #spaceDialog .spaceFind { grid-area:4/1; }
   #spaceDialog #spaceScope { grid-area:5/1; align-self:start; }
+  #spaceDialog #spacePager { grid-area:6/1/8; align-self:end; }
+  #spaceDialog #spacePager button { font-size:13px; padding-inline:6px; }
   #spaceDialog .spaceFilter { grid-area:1/2; }
   #spaceDialog #spaceState button,#spaceDialog #spaceToggle { font-size:13px; padding-inline:5px; }
   #spaceDialog #spaceList,#spaceEmpty { grid-area:2/2/6; overflow-y:auto; }
