@@ -254,6 +254,9 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "series-previews.js" => {
             crate::javascript(include_str!("../../web/offline/series-previews.js")).into_response()
         }
+        "issue-batch.js" => {
+            crate::javascript(include_str!("../../web/offline/issue-batch.js")).into_response()
+        }
         "series.js" => {
             crate::javascript(include_str!("../../web/offline/series.js")).into_response()
         }

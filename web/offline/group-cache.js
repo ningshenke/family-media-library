@@ -558,7 +558,7 @@ const copyGroups=(()=>{
       let next;
       try{
         // Older services ignore this query and keep returning plain groups.
-        const path="/me/organizer/copies?visibility=1&sequence=1&transfers=1&covers=1&coverEdits=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1&issueGuides=1":"");
+        const path="/me/organizer/copies?visibility=1&sequence=1&transfers=1&covers=1&coverEdits=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1&issueGuides=1&issueKeys=1":"");
         next=await send(path,"POST",{owner:account,items:batch,revision},abort.signal);
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
@@ -570,6 +570,8 @@ const copyGroups=(()=>{
            !Array.isArray(g.numbers) || g.numbers.length>32768 || typeof g.states!=="string" ||
            g.states.length!==g.numbers.length || !/^[nrpf]+$/.test(g.states) ||
            g.numbers.some(n=>n!==null && (!Number.isSafeInteger(n) || n<0)))continue;
+        if(g.bindings && (!Array.isArray(g.bindings) || g.bindings.length!==g.numbers.length ||
+          g.bindings.some(k=>typeof k!=="string" || !/^[a-f0-9]{64}$/.test(k))))delete g.bindings;
         const old=guides.get(g.key);
         if(!guides.has(g.key))guides.set(g.key,g);
         else if(old?.version!==g.version || old.states!==g.states)guides.set(g.key,null);

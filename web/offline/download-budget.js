@@ -204,5 +204,13 @@ const downloadBudget=(()=>{
       run(()=>save($("budgetAmount").valueAsNumber*factor()));
     };
   }
-  return {check,store,receive,current,free,used,left,summary,init,reset};
+  // A preview is advisory. The shared reservation still checks actual
+  // payload bytes for every write, including resumed and partial issues.
+  async function previewSpace(account){
+    const [rule,space]=await Promise.all([current(account),free(true)]);
+    const allowance=rule?.limit ? left(rule.limit,await measure(account)) : null;
+    checkAccount(account);
+    return {available:space.available,allowance};
+  }
+  return {check,store,receive,current,free,used,left,summary,init,reset,previewSpace};
 })();

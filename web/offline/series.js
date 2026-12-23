@@ -104,7 +104,7 @@ const offlineSeries=(()=>{
     posterTask?.abort();
     if(posterURL)URL.revokeObjectURL(posterURL);
     posterURL=posterTask=null;
-    dialog().classList.remove("localDirectory","longDirectory","illustrated","readerSheet","orderEditor");
+    dialog().classList.remove("localDirectory","longDirectory","illustrated","readerSheet","orderEditor","issueBatch");
     dialog().style.removeProperty("translate");
     if (dialog().open) dialog().close();
     dialog().replaceChildren();
@@ -661,8 +661,18 @@ const offlineSeries=(()=>{
     });
     preview.className="directoryPreview";
     preview.setAttribute("aria-label","分话预览");
-    bar.append(caption,locate,preview,order);
-    let reverse=false,filter=initialFilter==="missed" && summary.missed.size?"missed":"all";
+    const batch=button("批量补",()=>{
+      const missing=filter==="missed"?summary.missedItems.filter(b=>b.remote):summary.remote;
+      if(!missing.length || reader || !sameLogin() || owner!==account)return;
+      frame("补下载");
+      issueBatch({panel,here,guide:view.issueGuides.get(here.series.key),items:missing,missed:filter==="missed",
+        grid,back:()=>show(here,select,null,filter),close});
+    });
+    batch.className="issueBatchOpen";
+    batch.setAttribute("aria-label","批量补下载");
+    bar.append(caption,locate,preview,batch,order);
+    let reverse=false,filter=initialFilter==="missed" && summary.missed.size?"missed":
+      initialFilter==="missing" && summary.remote.length?"missing":"all";
     const filters=node("div",null,"directoryFilters");
     filters.setAttribute("role","group");
     filters.setAttribute("aria-label","按阅读、下载和同步状态筛选");
@@ -772,6 +782,8 @@ const offlineSeries=(()=>{
         const tab=filters.querySelector('[aria-pressed="true"]');
         if(tab && filters.isConnected)tab.scrollIntoView({block:"nearest",inline:"nearest"});
       });
+      batch.hidden=reader || !hasRemote;
+      preview.hidden=!batch.hidden;
       preview.disabled=!active.length || hasRemote;
       if(reverse)active.reverse();
       hint.textContent=hasRemote?(reader?"回离线书房补下载":"上次同步 · 点话号补下载"):

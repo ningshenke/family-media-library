@@ -11,6 +11,7 @@ pub(crate) fn describe(
     uid: i64,
     rows: &mut [Value],
     with_guides: bool,
+    with_keys: bool,
 ) -> Result<Vec<Value>> {
     let mut guides = Vec::new();
     let mut interested = HashMap::new();
@@ -56,7 +57,7 @@ pub(crate) fn describe(
                 states = Some(crate::reading_status::comic_states(db, uid)?);
             }
             if let Some(states) = &states {
-                guides.push(guide(&group, &key, states));
+                guides.push(guide(&group, &key, states, with_keys));
                 remaining -= group.chapters.len();
             }
         }
@@ -110,7 +111,12 @@ pub(crate) fn describe(
 
 // Only send visible issue numbers and one status character per slot. The
 // digest binds an eventual download suggestion to the precise ordered IDs.
-fn guide(group: &super::Series, key: &str, states: &HashMap<String, char>) -> Value {
+fn guide(
+    group: &super::Series,
+    key: &str,
+    states: &HashMap<String, char>,
+    with_keys: bool,
+) -> Value {
     let mut numbers = Vec::with_capacity(group.chapters.len());
     let mut flags = String::with_capacity(group.chapters.len());
     let mut identity = String::new();
@@ -124,5 +130,17 @@ fn guide(group: &super::Series, key: &str, states: &HashMap<String, char>) -> Va
         identity.push_str(&chapter.book);
         identity.push('\n');
     }
-    json!({"key":key,"numbers":numbers,"states":flags,"version":digest(identity.as_bytes())})
+    let mut result =
+        json!({"key":key,"numbers":numbers,"states":flags,"version":digest(identity.as_bytes())});
+    // An offline batch can survive unrelated edits. Bind each visible
+    // version to its collection without exposing the source path or ID.
+    if with_keys {
+        let bindings: Vec<_> = group
+            .chapters
+            .iter()
+            .map(|chapter| digest(format!("{key}:{}", chapter.book).as_bytes()))
+            .collect();
+        result["bindings"] = json!(bindings);
+    }
+    result
 }

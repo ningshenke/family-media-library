@@ -29,6 +29,8 @@ pub struct Options {
     comics: Option<u8>,
     #[serde(rename = "issueGuides")]
     issue_guides: Option<u8>,
+    #[serde(rename = "issueKeys")]
+    issue_keys: Option<u8>,
     sequence: Option<u8>,
     transfers: Option<u8>,
     covers: Option<u8>,
@@ -145,7 +147,7 @@ pub async fn get(
             super::comics::describe_order(&tx,uid,&mut rows)?;
         }
         let guides=if options.comics==Some(1) {
-            crate::comic_series::copies::describe(&tx, uid, &mut rows, options.issue_guides==Some(1))?
+            crate::comic_series::copies::describe(&tx, uid, &mut rows, options.issue_guides==Some(1), options.issue_keys==Some(1))?
         }else{Vec::new()};
         let mut result=json!({"owner":request.owner,"revision":revision,"groups":groups.into_values().collect::<Vec<_>>(),"items":rows});
         if !guides.is_empty(){result["issueGuides"]=json!(guides);}

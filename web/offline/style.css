@@ -577,3 +577,47 @@ html:has(#runPicker[open]) { overflow:hidden; }
   #seriesDialog .orderControls button { padding-inline:7px; }
   .orderNumber { gap:6px; }
 }
+
+/* Pick only missing episodes. Selection and review share a fixed footer. */
+#seriesDialog .directoryNav button.issueBatchOpen {
+  background:var(--selected); color:#fff; font-weight:600; padding-inline:10px;
+}
+#seriesDialog.issueBatch { height:min(620px,92dvh); overflow:auto; }
+.issueBatch .seriesHead h2 { font-size:19px; }
+.issueBatch .seriesHead strong { margin-left:auto; font-size:14px; color:var(--series-ink); }
+.issueBatchBody,.batchVersions { min-width:0; min-height:0; display:flex; flex-direction:column; gap:10px; flex:1; }
+.issueBatchBody > .seriesGrid { flex:1; min-height:68px; }
+.issueBatchBody .seriesTiles { align-content:start; }
+.issueBatchBody .seriesTiles button { gap:3px; min-width:0; }
+#seriesDialog .issueBatchBody .seriesTiles button { min-height:58px; }
+.issueBatchBody .seriesTiles button[aria-pressed=false] small { opacity:.8; }
+.batchRange,.batchFooter,.batchPager { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+.batchRange input,.batchVersions select { min-width:0; width:100%; font-size:16px; padding-inline:8px; }
+.batchRange button,.batchFooter button { white-space:nowrap; flex:none; }
+.batchRange input { max-width:12em; }
+.batchRange button:last-child { margin-left:auto; }
+.batchRange,.batchFooter,.batchNotice,.batchFeedback,.batchPager { flex:none; }
+.batchFooter { border-top:1px solid var(--series-line); padding-top:10px; }
+.batchFooter .primary { margin-left:auto; }
+.batchFooter button[hidden],.directoryNav button[hidden] { display:none; }
+.batchVersions { min-height:62px; }
+.batchPage { min-height:53px; overflow-y:auto; overscroll-behavior:contain; padding:3px; }
+.batchPage label { display:grid; grid-template-columns:minmax(5em,auto) minmax(0,1fr); gap:10px; align-items:center;
+  color:var(--series-ink); margin:0; padding:6px 0; border-bottom:1px solid var(--series-line); }
+.batchPage select:has(option[value=""]:checked) { border:2px solid #bb8229; }
+.batchFeedback,.batchNotice { line-height:1.5; overflow-wrap:anywhere; }
+@media (max-width:520px) {
+  #seriesDialog.issueBatch { padding:14px 12px max(14px,env(safe-area-inset-bottom)); height:min(660px,95dvh); }
+  .issueBatch .seriesHead h2 { font-size:17px; }
+  .issueBatchBody .seriesTiles { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #seriesDialog.issueBatch button { font-size:14px; padding-inline:7px; }
+  .batchRange,.batchFooter { gap:5px; }
+  .batchRange input { padding-inline:4px; }
+  .batchPage label { font-size:14px; gap:5px; }
+  #seriesDialog .batchPage select { font-size:14px; padding-inline:4px; }
+}
+@media (max-height:470px) {
+  #seriesDialog.issueBatch { height:100dvh; max-height:100dvh; padding-block:6px; gap:4px; }
+  .issueBatchBody,.batchVersions { gap:4px; }
+  .batchFooter { padding-top:4px; }
+}
