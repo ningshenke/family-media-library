@@ -6,6 +6,8 @@ const membershipEditor=(()=>{
   const dialog=()=>$("memberDialog");
   function reset(){
     dialog().close();
+    $("memberAdmin").hidden=true;
+    $("memberRename").value=$("memberCurrent").textContent="";
     $("memberOpen").onclick=null;
     $("memberOpen").hidden=true;
     $("memberRows").replaceChildren();
@@ -14,7 +16,7 @@ const membershipEditor=(()=>{
   }
   function bind(data,view,files,conflict){
     const trigger=$("memberOpen");
-    trigger.hidden=!data?.editable || !files.length || conflict;
+    trigger.hidden=!data?.editable || (!files.length && !(data.managed && data.groups.some(g=>!g.manual))) || conflict;
     trigger.disabled=!!data?.partial;
     trigger.onclick=()=>{
       if(!busy && !trigger.hidden && owner===data.owner && sameLogin())show(data,view,files);
@@ -27,7 +29,22 @@ const membershipEditor=(()=>{
     const valid=()=>owner===data.owner && sameLogin() && viewName==="shelf";
     const byName=(a,b)=>a.name.localeCompare(b.name,"zh-CN",{numeric:true});
     const norm=s=>s.trim().normalize("NFKC").toLocaleLowerCase();
-    const groups=[...view.labels.values()].sort(byName);
+    const removed=(data.pending || []).filter(e=>e.remove).map(e=>({
+      id:e.remove,name:e.name,category:e.category,removing:true
+    }));
+    const groups=[...removed,...view.labels.values()].sort(byName);
+    const manage=$("memberManage"),admin=$("memberAdmin"),rename=$("memberRename");
+    const back=$("memberCancel"),apply=$("memberApply"),drop=$("memberRemove"),error=$("memberError");
+    function mode(editing){
+      admin.hidden=!editing;
+      box.classList.toggle("managing",editing);
+      $("memberTitle").textContent=editing?"管理分组":"整理分组";
+      if(!editing){
+        rename.value=$("memberCurrent").textContent=error.textContent="";
+        delete drop.dataset.confirm;
+      }
+    }
+    mode(false);
     const initial=view.labels.get(Number(view.choice));
     const order=files.slice().sort(byName);
     let kind,target,rows=[],shown=[],limit;
@@ -35,7 +52,10 @@ const membershipEditor=(()=>{
     function update(){
       const changes=edits(),added=changes.filter(r=>r.checked).length;
       const name=create.value.trim();
-      const duplicate=!target && groups.some(g=>g.category===kind && norm(g.name)===norm(name));
+      const duplicate=!target && (groups.some(g=>g.category===kind && norm(g.name)===norm(name)) ||
+        copyGroups.collides(data,{category:kind,name}));
+      manage.disabled=!!changes.length;
+      manage.title=manage.disabled?"请先保存或撤销成员选择。":"";
       const over=changes.length+Number(!target)>200;
       const outside=changes.length && changes.filter(r=>!r.match).length;
       $("memberSummary").textContent=duplicate?"已有同名分组，请重新命名。":over?"每批最多 200 项，新建分组计一项。":
@@ -80,9 +100,17 @@ const membershipEditor=(()=>{
       $("memberScroll").scrollTop=0;
     }
     function choose(){
-      target=view.labels.get(Number(select.value));
+      target=groups.find(g=>g.id===Number(select.value));
+      manage.hidden=!target || !data.managed || !!target.removing;
+      box.classList.toggle("removing",!!target?.removing);
       const noun=kind==="tag"?"标签":"虚拟文件夹";
       create.hidden=!!target;create.value="";create.placeholder="新"+noun+"名称";
+      if(target?.removing){
+        rows=[];list.replaceChildren();
+        $("memberHint").textContent="联网同步后，将从本人账号的全部设备移除「"+target.name+"」。下载和原件保留。";
+        save.disabled=false;save.textContent="撤销移除";
+        return;
+      }
       $("memberHint").textContent=target?.hidden?"这是隐藏标签。加入后会隐藏，移出后可能恢复显示。":
         (target?"勾选加入，取消勾选移出。":"输入名称，再勾选要加入的文件。")+
         (kind==="folder"?"保留原件和其他分组。漫画合集请到「我的文件」调整。":"只影响本人账号。");
@@ -104,13 +132,75 @@ const membershipEditor=(()=>{
       const options=groups.filter(g=>g.category===kind && !g.manual);
       const noun=kind==="tag"?"标签":"虚拟文件夹";
       select.replaceChildren(new Option("＋ 新建"+noun,""));
-      for(const g of options)select.add(new Option(g.name+(g.hidden?" · 已隐藏":""),String(g.id)));
+      for(const g of options)select.add(new Option(g.name+(g.removing?" · 待移除":g.hidden?" · 已隐藏":""),String(g.id)));
       if(first && initial && !initial.manual)select.value=String(initial.id);
       else if(options.length)select.selectedIndex=1;
       choose();
     }
+    function ready(){
+      delete drop.dataset.confirm;
+      drop.textContent="移除分组";
+      apply.disabled=!rename.value.trim() || rename.value.trim()===target.name;
+      error.textContent="";
+    }
+    manage.onclick=()=>{
+      if(busy || !valid() || !target || manage.disabled)return;
+      mode(true);
+      const noun=kind==="tag"?"标签":"虚拟文件夹";
+      $("memberCurrent").textContent=noun+" · "+target.name;
+      rename.value=target.name;
+      $("memberEffect").textContent=(target.draft?"本机新建的分组尚未同步。":
+        "改名或移除对本人账号的所有设备生效，包含未下载的文件。")+
+        (target.hidden?"移除隐藏标签后，仅由它隐藏的文件会恢复显示。":"")+
+        "移除分组保留原件、下载、进度和其他分组。";
+      ready();rename.focus();rename.select();
+    };
+    rename.oninput=ready;
+    rename.onkeydown=e=>{
+      if(e.key==="Enter" && !e.isComposing && !apply.disabled){e.preventDefault();apply.click();}
+    };
+    back.onclick=()=>{mode(false);manage.focus();};
+    box.oncancel=e=>{
+      if(busy)e.preventDefault();
+      else if(!admin.hidden){e.preventDefault();back.click();}
+    };
+    async function changeGroup(op){
+      if(!valid() || !box.open || !target)return;
+      const next=rename.value.trim();
+      try{
+        await copyGroups.manage(data.owner,data.stamp,target.id,op,next);
+      }catch(e){
+        if(!valid())return;
+        if(op==="undo" || e.message.includes("已变化")){
+          box.close();await renderShelf();throw e;
+        }
+        error.textContent=e.message || "未能保存分组。";
+        return;
+      }
+      box.close();
+      if(!valid())return;
+      localGroups.defer();
+      await renderShelf();
+      if(!valid())return;
+      tell(op==="undo"?"已撤销移除。":op==="rename"?"已改名为「"+next+"」。":
+        target.draft?"已移除未同步的本机分组。":"已在本机移除。同步前可到「整理分组」选择待移除的分组撤销。");
+      if(copyVisibility.pending())reconnect.request(navigator.onLine);
+    }
+    apply.onclick=()=>run(()=>changeGroup("rename"));
+    drop.onclick=()=>{
+      if(!drop.dataset.confirm){
+        drop.dataset.confirm="1";
+        drop.textContent="确认移除";
+        error.textContent=(target.draft?"未同步的本机分组将立即移除，无法撤销。":
+          "同步前可撤销。同步后会移除整个分组，包括它尚未同步的成员更改。")+
+          "确认移除「"+target.name+"」？";
+        return;
+      }
+      run(()=>changeGroup("remove"));
+    };
     async function commit(){
       if(!valid() || !box.open || save.disabled)return;
+      if(target?.removing)return changeGroup("undo");
       const changes=edits(),name=target?.name || create.value.trim();
       const group=target?.id ?? copyGroups.newId();
       const outside=changes.filter(r=>!r.match).length;
@@ -152,6 +242,9 @@ const membershipEditor=(()=>{
     for(const b of tabs.children)b.onclick=()=>category(b.dataset.kind,false);
     box.onclose=()=>{
       if(box.open)return;
+      mode(false);
+      box.classList.remove("removing");
+      manage.onclick=rename.oninput=rename.onkeydown=back.onclick=drop.onclick=apply.onclick=box.oncancel=null;
       list.replaceChildren();select.replaceChildren();create.value=query.value="";
       select.onchange=query.oninput=create.oninput=filter.onchange=all.onclick=more.onclick=save.onclick=null;
       for(const b of tabs.children)b.onclick=null;

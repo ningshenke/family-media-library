@@ -949,7 +949,22 @@ body:has(:is(#visibilityDialog,#memberDialog)[open]) { overflow:hidden; }
 #memberRows .visibilityRow > small { color:var(--action); flex:none; }
 #memberRows .leaving > small { color:var(--warning); }
 #memberMore { width:100%; margin-top:10px; }
-#memberDialog #memberSave { background:var(--action); color:var(--base); border:0; }
+#memberDialog :is(#memberSave,#memberApply) { background:var(--action); color:var(--base); border:0; }
+.memberDestination { display:flex; align-items:center; gap:8px }
+#memberDialog #memberManage { flex:none; background:var(--wash); color:var(--action); border:none; padding-inline:10px }
+#memberDialog.managing > :not(.visibilityHead,#memberAdmin),
+#memberDialog.removing :is(.memberSearch,.memberTools,#memberScroll) { display:none }
+#memberAdmin:not([hidden]) { display:grid; gap:10px; overflow:auto; overflow-wrap:anywhere; padding:2px }
+#memberCurrent { padding:10px; border-radius:10px; color:var(--action); background:var(--wash) }
+#memberAdmin label { font-size:14px }
+#memberAdmin #memberError,#memberAdmin #memberRemove { color:var(--danger,#b44334) }
+#memberError:empty { display:none }
+.memberControls { display:flex; flex-wrap:wrap; gap:6px; justify-content:end }
+#memberAdmin #memberRemove { margin-right:auto; background:transparent; border:none }
+#memberAdmin #memberRemove[data-confirm] { color:white; background:#a6362d }
+#memberAdmin .memberControls button { padding:6px 9px; font-size:15px }
+#memberDialog #memberHint { overflow-wrap:anywhere }
+#memberDialog.managing { overflow:auto }
 @media(max-width:430px){
   #shelf .shelfTitle #disk { flex-basis:100%; }
   #shelf .shelfTitle { row-gap:0; }

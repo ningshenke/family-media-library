@@ -14,18 +14,20 @@ const movedGroups=(()=>{
   function describe(prior,server){
     const matches=satisfies(server);
     const pending=(prior.pending || []).filter(e=>!matches(e));
-    const data=copyGroups.project({...server,items:server.items.map(item=>({...item})),pending});
+    if(pending.some(e=>e.remove || e.rename) && !server.managed)
+      throw Error("请先更新新地址的服务端，再同步分组改名和移除。");
+    const data=copyGroups.project({...server,base:prior.base,items:server.items.map(item=>({...item})),pending});
     const valid=copyGroups.applicable(data);
     const rows=pending.map(e=>({
       name:(e.tag?"标签 · ":"")+e.name,
       detail:copyGroups.compare(data,e),
       skip:!valid(e),
-      rename:e.create && copyGroups.collides(data,e)?String(e.create):"",
+      rename:(e.create || e.rename) && valid(e) && copyGroups.collides(data,e)?String(e.create || e.rename):"",
     }));
     const info={stamp:prior.stamp,revision:server.revision,rows,
       matched:(prior.pending?.length || 0)-pending.length,
       changed:!!pending.length && prior.base!==server.revision,
-      tags:pending.some(e=>e.tag)};
+      tags:pending.some(e=>e.tag || e.remove && e.category==="tag")};
     review={prior,server,data,info};
     return info;
   }
@@ -38,6 +40,7 @@ const movedGroups=(()=>{
     const keys=new Set(refs.map(r=>r.kind+"/"+r.id));
     for(const e of prior.pending || []){
       const f=e.file || e.anchor;
+      if(!f && (e.remove || e.rename))continue;
       if(!f)retry();
       const key=f.kind+"/"+f.id;
       if(!keys.has(key)){refs.push(f);keys.add(key);}
@@ -63,15 +66,17 @@ const movedGroups=(()=>{
        review.info.revision!==input.revision)retry();
     const {data,info,server}=review;
     review=null;
-    const names=new Map(),used=new Set(server.groups.map(g=>g.category+"/"+normalize(g.name)));
+    const names=new Map(),used=new Map(server.groups.map(g=>[g.category+"/"+normalize(g.name),g.id]));
+    const valid=copyGroups.applicable(data);
     for(const entry of data.pending){
-      if(!entry.create)continue;
-      const name=(input.names[String(entry.create)] ?? entry.name).trim();
+      if(!(entry.create || entry.rename) || !valid(entry))continue;
+      const id=entry.create || entry.rename;
+      const name=(input.names[String(id)] ?? entry.name).trim();
       const key=entry.category+"/"+normalize(name);
-      if(!name || name.length>60 || /[\x00-\x1f\x7f-\x9f]/u.test(name) || used.has(key))
+      if(!name || name.length>60 || /[\x00-\x1f\x7f-\x9f]/u.test(name) || (used.has(key) && used.get(key)!==entry.rename))
         throw Error("请输入未使用的分组名称，最多 60 个字符。");
-      names.set(entry.create,name);
-      used.add(key);
+      names.set(id,name);
+      used.set(key,id);
     }
     const pending=copyGroups.choices(data,names);
     if(!pending.length || pending.length>200)retry();
@@ -79,7 +84,7 @@ const movedGroups=(()=>{
     // until an independent read confirms the write.
     const staged=await copyGroups.update(account,info.stamp,live=>{
       for(const e of live.pending){
-        if(names.has(e.create || e.tag))e.name=names.get(e.create || e.tag);
+        if(names.has(e.create || e.rename || e.tag))e.name=names.get(e.create || e.rename || e.tag);
         if(names.has(e.group))e.groupName=names.get(e.group);
       }
       return copyGroups.project({...live,attempted:true});

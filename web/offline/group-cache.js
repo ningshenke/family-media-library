@@ -22,16 +22,23 @@ const copyGroups=(()=>{
   const stamp=()=>crypto.getRandomValues(new Uint32Array(4)).join("-");
   // Each file has one individual flag and an independent boolean for every
   // (file,group) pair. Never replace a server membership list with a stale one.
-  const target=e=>e.create?"new/"+e.create:e.group?"member/"+e.group+"/"+id(e.file):
+  const target=e=>e.rename?"rename/"+e.rename:e.remove?"remove/"+e.remove:e.create?"new/"+e.create:e.group?"member/"+e.group+"/"+id(e.file):
     e.file?id(e.file):"tag/"+e.tag;
-  const desired=e=>e.create?true:e.group?e.member:e.hidden;
-  const organizing=data=>data?.pending?.some(e=>e.group || e.create);
+  const desired=e=>e.rename?e.name:e.remove?false:e.create?true:e.group?e.member:e.hidden;
+  const manages=e=>!!(e.rename || e.remove);
+  const destination=e=>e.create || e.rename || e.remove || e.group || e.tag;
+  const organizing=data=>data?.pending?.some(e=>e.group || e.create || manages(e));
   function baseline(data,creates=[]){
     const files=new Map(data.items.map(r=>[id(r),r]));
     const groups=new Map(data.groups.map(g=>[g.id,g]));
     for(const e of creates)if(e.create && !groups.has(e.create))
       groups.set(e.create,{category:e.category,draft:true,hidden:false});
     return e=>{
+      if(manages(e)){
+        const group=groups.get(destination(e));
+        if(group?.manual)return undefined;
+        return e.rename?group?.name:!!group;
+      }
       if(e.create)return groups.has(e.create) && !groups.get(e.create).draft;
       if(e.tag)return groups.get(e.tag)?.hidden;
       const row=files.get(id(e.file));
@@ -46,12 +53,16 @@ const copyGroups=(()=>{
     // or an explicit decision to discard this device's whole batch.
     const groups=new Map(data.groups.filter(g=>!g.draft).map(g=>[g.id,g]));
     const files=new Map(data.items.map(r=>[id(r),r]));
-    const flags=new Map();
+    const flags=new Map(),removed=new Set();
     for(const r of data.items){
       if(r.serverGroups){r.groups=r.serverGroups;delete r.serverGroups;}
     }
     for(const e of data.pending || []){
-      if(e.create){
+      if(manages(e)){
+        // When a remote change invalidates a deletion, immediately reinstate
+        // the server's memberships and all its hiding reasons during review.
+        if(e.remove && !conflict(data))removed.add(e.remove);
+      }else if(e.create){
         if(!groups.has(e.create))groups.set(e.create,{id:e.create,name:e.name,category:e.category,
           hidden:false,draft:true,manual:false});
       }else if(e.group){
@@ -65,6 +76,10 @@ const copyGroups=(()=>{
     }
     data.groups=[...groups.values()];
     for(const r of data.items){
+      if(removed.size && r.groups.some(g=>removed.has(g))){
+        r.serverGroups??=r.groups;
+        r.groups=r.groups.filter(g=>!removed.has(g));
+      }
       if(typeof r.individual!=="boolean")continue;
       r.hidden=(flags.get(id(r)) ?? r.individual) ||
         r.groups.some(g=>flags.get("tag/"+g) ?? groups.get(g)?.hidden);
@@ -75,7 +90,9 @@ const copyGroups=(()=>{
     const [hi,lo]=crypto.getRandomValues(new Uint32Array(2));
     return -(2**52+(hi&0xfffff)*2**32+lo);
   }
-  function wire({file,tag,hidden,group,member,create,category,name}){
+  function wire({file,tag,hidden,group,member,create,category,name,rename,remove}){
+    if(rename)return {rename,name};
+    if(remove)return {remove};
     if(create)return {create,category,name};
     if(group)return {file,group,member};
     return file?{file,hidden}:{tag,hidden};
@@ -103,23 +120,62 @@ const copyGroups=(()=>{
         if(!data.attempted && original(e)===desired(e))pending.delete(k);
         else pending.set(k,e);
       }
-      if(pending.size>200)throw Error("最多暂存 200 项整理设置，请先同步。");
+      if(size([...pending.values()])>200)throw Error("最多暂存 200 项整理设置，请先同步。");
       return project({...data,base:data.revision,pending:[...pending.values()]});
+    });
+  }
+  const size=pending=>pending.reduce((n,e)=>n+Math.max(1,e.saved?.length || 0),0);
+  function manage(account,expected,group,op,value){
+    return update(account,expected,data=>{
+      const raw=data.groups.find(g=>g.id===group);
+      if(!data.managed || !raw || raw.manual || conflict(data) || data.partial)
+        throw Error("请先联网同步并核对分组。");
+      const same=e=>destination(e)===group;
+      const all=data.pending || [],prior=all.filter(same);
+      const deleting=prior.find(e=>e.remove);
+      if(data.attempted && prior.length)throw Error("上次提交结果还未确认，请先联网同步。");
+      let pending=all.filter(e=>!same(e));
+      if(op==="undo" && deleting){
+        pending.push(...(deleting.saved || []));
+      }else if(op==="remove" && !deleting){
+        // A group created and then removed before any send never leaves
+        // this device. For a real group, keep its unsent edits for undo.
+        if(!raw.draft)pending.push({remove:group,name:prior.find(e=>e.rename)?.name || raw.name,
+          category:raw.category,saved:prior});
+      }else if(op==="rename" && !deleting){
+        const name=value.trim(),category=raw.category;
+        if(!name || [...name].length>60 || /[\x00-\x1f\x7f-\x9f]/u.test(name))
+          throw Error("请输入 1 到 60 个字符的名称。");
+        if(collides(data,{rename:group,name,category}) || all.some(e=>
+          (e.rename || e.create || e.remove) && !same(e) && e.category===category && norm(e.name)===norm(name)))
+          throw Error("已有同名分组，或该名称尚待同步，请换个名称。");
+        // Keep group creation ahead of the related membership and tag edits.
+        if(!raw.draft && name!==raw.name)pending.push({rename:group,category,name,previous:raw.name});
+        for(const e of prior)if(!e.rename)pending.push(e.group?{...e,groupName:name}:{...e,name});
+      }else throw Error("本机分组已变化，请重新选择。");
+      if(size(pending)>200)throw Error("最多暂存 200 项整理设置，请先同步。");
+      return project({...data,base:data.revision,pending});
     });
   }
   const unavailable=(data,e)=>e.file && data.items.some(r=>
     r.id===e.file.id && r.kind===e.file.kind && r.available===false);
   function applicable(data){
     const current=baseline(data);
-    return e=>!unavailable(data,e) && current(e)!==undefined;
+    return e=>!(e.remove && conflict(data)) && !unavailable(data,e) && current(e)!==undefined;
   }
   const norm=s=>s.normalize("NFKC").toLocaleLowerCase().trim();
   function collides(data,e){
-    return data.groups.some(g=>!g.draft && g.category===e.category && norm(g.name)===norm(e.name));
+    return data.groups.some(g=>!g.draft && g.id!==e.rename && g.category===e.category && norm(g.name)===norm(e.name));
   }
   function compare(data,e){
     if(unavailable(data,e))return "文件已不可用，无法更新这项设置。";
-    const group=data.groups.find(g=>g.id===(e.tag || e.group || e.create));
+    const group=data.groups.find(g=>g.id===destination(e));
+    if(e.remove)return (group?"移除「"+group.name+"」":"分组已移除")+
+      (conflict(data)?" · 已暂停移除，核对后如仍需移除请重新选择。":" · 移除不会删除原件。")+
+      (group?.hidden?"该标签已隐藏，移除后部分文件会重新显示。":"");
+    if(e.rename)return "本机将「"+e.previous+"」改为「"+e.name+"」 · "+
+      (!group?"原分组已删除":group.manual?"已改为漫画合集":"服务器名称「"+group.name+"」")+
+      (collides(data,e)?"，已有同名分组，请换个名称。":"");
     if(e.create){
       return collides(data,e)?"服务器已有同名分组，请为本机分组改名。":"本机新建"+(e.category==="tag"?"标签":"虚拟文件夹");
     }
@@ -138,7 +194,7 @@ const copyGroups=(()=>{
   function choices(data,renames){
     const pending=data.pending.filter(applicable(data));
     for(const e of pending){
-      if(renames.has(e.create || e.tag))e.name=renames.get(e.create || e.tag);
+      if(!e.remove && !e.group && renames.has(destination(e)))e.name=renames.get(destination(e));
       if(renames.has(e.group))e.groupName=renames.get(e.group);
     }
     return pending;
@@ -162,8 +218,8 @@ const copyGroups=(()=>{
       if(response.owner!==account || typeof response.revision!=="string" || response.revision===batch.base)
         throw Error("未能核对整理设置，请重新同步。");
     }catch(e){
-      if(e.status===400)batch.rejected=true;
-      else if(e.status!==409)throw e;
+      if(e.status===400 || e.status===409)batch.rejected=true;
+      else throw e;
     }finally{clearTimeout(timer);}
     // Read back all causes, including tags edited on another device. A
     // timed-out successful write is also acknowledged through this path.
@@ -174,7 +230,9 @@ const copyGroups=(()=>{
     const labels=new Map(data?.groups.map(g=>[g.id,{...g}]));
     const single=new Map();
     for(const e of data?.pending || []){
-      if(e.file && !e.group)single.set(id(e.file),e.hidden);
+      if(e.rename && !conflict(data) && labels.has(e.rename))labels.get(e.rename).name=e.name;
+      else if(e.remove && !conflict(data))labels.delete(e.remove);
+      else if(e.file && !e.group)single.set(id(e.file),e.hidden);
       else if(labels.has(e.tag))labels.get(e.tag).hidden=e.hidden;
     }
     const individual=r=>single.get(id(r)) ?? r.individual;
@@ -196,19 +254,19 @@ const copyGroups=(()=>{
     const known=new Set(refs.map(id));
     for(const e of prior?.pending || []){
       const file=e.file || e.anchor;
-      if(!known.has(id(file))){refs.push(file);known.add(id(file));}
+      if(file && !known.has(id(file))){refs.push(file);known.add(id(file));}
     }
   }
   async function snapshot(account,send,refs,check){
     const groups=new Map(),items=[];
-    let revision,directory;
-    for(let i=0;i<refs.length;i+=256){
+    let revision,directory,managed=false;
+    for(let i=0;i<Math.max(1,refs.length);i+=256){
       const batch=refs.slice(i,i+256);
       const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
       let next;
       try{
         // Older services ignore this query and keep returning plain groups.
-        const path="/me/organizer/copies?visibility=1"+(check?"&availability=1":"")+(!i?"&directory=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
+        const path="/me/organizer/copies?visibility=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
         next=await send(path,"POST",{owner:account,items:batch,revision},abort.signal);
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
@@ -220,6 +278,7 @@ const copyGroups=(()=>{
           !["tag","folder"].includes(g.category) || typeof g.hidden!=="boolean" || typeof g.manual!=="boolean"))
           throw Error("分组目录无效，请重新同步。");
         directory=next.directory;
+        managed=next.groupManagement===true;
       }
       revision=next.revision;
       for(const group of next.groups)groups.set(group.id,group);
@@ -229,17 +288,17 @@ const copyGroups=(()=>{
       const known=new Set(directory.map(g=>g.id));
       if(items.some(r=>r.groups.some(g=>!known.has(g))))throw Error("分组目录不完整，请重新同步。");
     }
-    return {owner:account,revision,items,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
+    return {owner:account,revision,items,managed,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
   }
   function reconcile(result,prior){
     const {revision,items}=result;
     if(prior?.pending?.length){
-      if((organizing(prior) && !result.editable) || items.some(r=>typeof r.individual!=="boolean") ||
+      if((prior.pending.some(manages) && !result.managed) || (organizing(prior) && !result.editable) || items.some(r=>typeof r.individual!=="boolean") ||
         result.groups.some(g=>typeof g.hidden!=="boolean"))throw Error("请更新服务器再同步整理设置。");
       const raw=baseline(result);
       const pending=prior.pending.filter(e=>prior.base===revision || raw(e)!==desired(e));
       if(pending.length){
-        Object.assign(result,{pending,base:prior.base,rejected:prior.rejected,attempted:prior.attempted});
+        Object.assign(result,{pending,base:prior.base,rejected:prior.rejected && prior.base===revision,attempted:prior.attempted});
         project(result);
       }
     }
@@ -251,7 +310,7 @@ const copyGroups=(()=>{
     // A slow response cannot replace a newer edit, even across tabs.
     const saved=await readerDeviceSession.updatePreference(key(account),live=>
       (live?.stamp===prior?.stamp)?result:live);
-    if(saved===result && (prior?.revision!==revision || prior?.editable!==result.editable || prior?.partial || prior?.rejected ||
+    if(saved===result && (prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.partial || prior?.rejected ||
       prior?.pending?.length!==result.pending?.length || !sameFiles(prior,refs))){
       announce(result.stamp);
     }
@@ -261,11 +320,19 @@ const copyGroups=(()=>{
     const refs=[...books.map(b=>({kind:"books",id:b.id})),...media.filter(m=>
       !m.library && mediaKind[m.kind]).map(ref)];
     retainPending(refs,prior);
+    // With a pending destructive edit, read the directory first. This
+    // catches a server downgrade or a changed revision before issuing a PUT.
+    // A concurrent edit after this check is still rejected by the write.
+    if(prior?.pending?.some(manages) && !conflict(prior) && (force || !prior.attempted)){
+      const latest=await snapshot(account,send,refs.slice(0,1),true);
+      if(!latest.managed)throw Error("请更新服务器再同步整理设置。");
+      if(latest.revision!==prior.base)return save(account,send,refs,prior);
+    }
     if(prior?.pending?.length && !conflict(prior) && (force || !prior.attempted)){
       prior=await submit(account,send,prior);
       force=true;
     }
-    if(!refs.length && !prior?.items.length)return prior;
+    if(!refs.length && !prior?.items.length && !prior?.managed)return prior;
     if(!force && !prior?.partial && sameFiles(prior,refs))return prior;
     return save(account,send,refs,prior);
   }
@@ -274,7 +341,7 @@ const copyGroups=(()=>{
     // server once for the new set of IDs, never replay the user's edit.
     let prior=await read(account);
     for(let attempt=0;attempt<2;attempt++){
-      if(!prior?.items.length || prior.revision===revision)return;
+      if((!prior?.items.length && !prior?.managed) || prior.revision===revision)return;
       prior=await save(account,send,prior.items.map(({kind,id})=>({kind,id})),prior);
     }
     if(prior?.items.length && prior.revision!==revision)throw Error("请在离线书房同步分组。");
@@ -321,6 +388,6 @@ const copyGroups=(()=>{
     if(!row.hidden)await holdPending(account,[row]);
     return {hidden:row.hidden,revision:state.revision};
   }
-  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,resolve,conflict,newId,organizing,
+  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,manage,resolve,conflict,newId,organizing,
     applicable,collides,compare,choices,wire,snapshot,update,project,baseline,desired};
 })();

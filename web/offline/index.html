@@ -535,7 +535,22 @@
         <button data-kind="tag">标签</button>
         <button data-kind="folder">虚拟文件夹</button>
       </div>
-      <select id="memberGroup" aria-label="选择或新建分组"></select>
+      <div class="memberDestination">
+        <select id="memberGroup" aria-label="选择或新建分组"></select>
+        <button id="memberManage" hidden>管理分组</button>
+      </div>
+      <section id="memberAdmin" hidden>
+        <strong id="memberCurrent"></strong>
+        <label for="memberRename">新名称</label>
+        <input id="memberRename" type="text" maxlength="60" autocomplete="off" />
+        <p id="memberEffect"></p>
+        <p id="memberError" role="alert"></p>
+        <div class="memberControls">
+          <button id="memberRemove">移除分组</button>
+          <button id="memberCancel">返回</button>
+          <button id="memberApply">保存名称</button>
+        </div>
+      </section>
       <input id="memberName" type="text" maxlength="60" aria-label="新分组名称" hidden />
       <p id="memberHint"></p>
       <div class="memberSearch">

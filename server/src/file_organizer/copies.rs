@@ -29,6 +29,7 @@ pub struct Options {
     comics: Option<u8>,
     visibility: Option<u8>,
     directory: Option<u8>,
+    manage: Option<u8>,
     availability: Option<u8>,
     titles: Option<u8>,
 }
@@ -74,7 +75,8 @@ pub async fn get(
             return Err(Error::conflict("分组已变化，请重新同步。"));
         }
         let mut seen=HashSet::new();
-        if request.items.is_empty() || request.items.len()>256 || request.items.iter().any(|i|
+        let directory_only=options.directory==Some(1) && options.manage==Some(1);
+        if (request.items.is_empty() && !directory_only) || request.items.len()>256 || request.items.iter().any(|i|
             !matches!(i.kind.as_str(),"books"|"videos"|"music"|"audiobooks") ||
             i.id.is_empty() || i.id.len()>128 ||
             !i.id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c,b'-'|b'_'|b':')) ||
@@ -132,6 +134,7 @@ pub async fn get(
                 "category":r.get::<_,String>(2)?,"hidden":r.get::<_,bool>(3)?,
                 "manual":r.get::<_,bool>(4)?
             })))?;
+            result["groupManagement"]=json!(true);
             result["directory"]=json!(rows.collect::<rusqlite::Result<Vec<_>>>()?);
         }
         Ok(Json(result))
@@ -162,6 +165,13 @@ enum DeviceChange {
         group: i64,
         member: bool,
     },
+    Rename {
+        rename: i64,
+        name: String,
+    },
+    Remove {
+        remove: i64,
+    },
     Create {
         create: i64,
         category: String,
@@ -188,6 +198,24 @@ pub async fn save(
             let mut files = HashSet::new();
             let mut tags = HashSet::new();
             let mut links = HashSet::new();
+            // One final identity change per group. Reject contradictory edits
+            // regardless of wire order, including remove and re-create by ID.
+            let mut groups = HashSet::new();
+            let mut removed = HashSet::new();
+            for change in &batch.changes {
+                let id = match change {
+                    DeviceChange::Rename { rename, .. } => *rename,
+                    DeviceChange::Create { create, .. } => *create,
+                    DeviceChange::Remove { remove } => {
+                        removed.insert(*remove);
+                        *remove
+                    }
+                    _ => continue,
+                };
+                if !groups.insert(id) {
+                    return Err(Error::bad("同一分组只能新建、改名或移除一次。"));
+                }
+            }
             for change in batch.changes {
                 match change {
                     DeviceChange::Create { create, category, name } => {
@@ -206,7 +234,22 @@ pub async fn save(
                             return Err(Error::bad("分组名称或标识已被使用。"));
                         }
                     }
+                    DeviceChange::Rename { rename: group, name } => {
+                        if super::comics::active(&tx, uid, group)? {
+                            return Err(Error::bad("请在我的文件中调整漫画合集。"));
+                        }
+                        super::apply(&tx, uid, &super::View::default(), super::Change::Rename { group, name })?;
+                    }
+                    DeviceChange::Remove { remove: group } => {
+                        if super::comics::active(&tx, uid, group)? {
+                            return Err(Error::bad("请在我的文件中调整漫画合集。"));
+                        }
+                        super::apply(&tx, uid, &super::View::default(), super::Change::Remove { group })?;
+                    }
                     DeviceChange::Membership { file, group, member } => {
+                        if removed.contains(&group) {
+                            return Err(Error::bad("不能同时移除分组并调整成员。"));
+                        }
                         if super::comics::active(&tx, uid, group)? {
                             return Err(Error::bad("请在我的文件中调整漫画合集。"));
                         }
@@ -222,6 +265,9 @@ pub async fn save(
                         }
                     }
                     DeviceChange::Tag { tag, hidden } => {
+                        if removed.contains(&tag) {
+                            return Err(Error::bad("不能同时移除标签并修改隐藏设置。"));
+                        }
                         if !tags.insert(tag) {
                             return Err(Error::bad("请合并同一标签的隐藏设置。"));
                         }

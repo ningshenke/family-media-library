@@ -68,13 +68,13 @@ const copyVisibility=(()=>{
     function selected(){return rows.filter(r=>r.checkbox?.checked);}
     function count(){
       if(conflict){
-        const used=new Set(data.groups.filter(g=>!g.draft).map(g=>g.category+"/"+norm(g.name)));
+        const used=new Map(data.groups.filter(g=>!g.draft).map(g=>[g.category+"/"+norm(g.name),g.id]));
         save.disabled=omitted===rows.length;
         for(const {e,rename} of rows){
-          if(!e.create)continue;
+          if(!(e.create || e.rename) || !applicable(e))continue;
           const name=norm(rename?rename.value:e.name),k=e.category+"/"+name;
-          if(!name || used.has(k))save.disabled=true;
-          used.add(k);
+          if(!name || (used.has(k) && used.get(k)!==e.rename))save.disabled=true;
+          used.set(k,e.create || e.rename);
         }
         return;
       }
@@ -110,7 +110,7 @@ const copyVisibility=(()=>{
         title.append(node("strong",name),node("small",info));
         let checkbox,rename;
         if(conflict && !applicable(e))title.append(node("small","此项无法提交，将跳过。"));
-        if(conflict && e.create && copyGroups.collides(data,e)){
+        if(conflict && (e.create || e.rename) && applicable(e) && copyGroups.collides(data,e)){
           rename=node("input");rename.className="retryName";rename.maxLength=60;
           rename.placeholder="新名称";rename.setAttribute("aria-label","修改本机分组名称 · "+e.name);
           rename.oninput=count;title.append(rename);
@@ -145,7 +145,7 @@ const copyVisibility=(()=>{
       box.close();
       try{
         if(conflict){
-          const renames=new Map(rows.filter(r=>r.rename).map(r=>[r.e.create,r.rename.value.trim()]));
+          const renames=new Map(rows.filter(r=>r.rename).map(r=>[r.e.create || r.e.rename,r.rename.value.trim()]));
           await copyGroups.resolve(account,expected,keep,renames);
         }
         else await copyGroups.edit(account,expected,picked.map(({e})=>({

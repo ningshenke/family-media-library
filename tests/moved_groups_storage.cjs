@@ -41,7 +41,7 @@ async function scan(groups,revision,options={}){
       if(n===2 && options.missing)row.available=false;
       return row;
     });
-    const page={owner,revision,groups:[],items};
+    const page={owner,revision,groupManagement:!!options.managed,groups:[],items};
     if(count===0)page.directory=groups;
     if(count===1 && options.stale)page.revision="other";
     r=await move("Page",{reply:page});
@@ -89,5 +89,51 @@ async function scan(groups,revision,options={}){
   const latest=await scan([],"other");
   await move("Finish",latest);
   assert(!db.pending && db.groups.length===0 && !db.items.some(r=>r.hidden));
+  db={...original(),managed:true,groups:[existing,{...existing,id:5,name:"星光"}]};
+  await api.manage(owner,db.stamp,3,"rename","河流");
+  await api.manage(owner,db.stamp,5,"remove");
+  await assert.rejects(scan([existing],"new"),/更新新地址/);
+  const other=[{...existing,name:"更名"},{...existing,id:5,name:"留下"},{...existing,id:7,name:"河流"}];
+  const mismatch=await scan(other,"new",{managed:true});
+  assert(mismatch.rows[0].rename==="3" && mismatch.rows[1].skip && mismatch.rows[1].detail.includes("暂停移除"));
+  const renamed=await move("Stage",{...mismatch,names:{"3":"山川"}});
+  assert.equal(renamed.changes.length,1);
+  assert.equal(renamed.changes[0].rename,3);
+  assert.equal(renamed.changes[0].name,"山川");
+  const later=await scan([{...existing,name:"山川"},...other.slice(1)],"latest",{managed:true});
+  await move("Finish",{...later,changes:renamed.changes});
+  assert(!db.pending && db.groups[1].name==="留下");
+  // Even if the last local download is removed, group-only changes
+  // must survive the address change and be verified against the server.
+  db.items=[];
+  await api.manage(owner,db.stamp,5,"remove");
+  const empty=await move("Begin");
+  assert.equal(empty.items.length,0);
+  const report=await move("Page",{reply:{owner,revision:"latest",groupManagement:true,
+    directory:db.groups,groups:[],items:[]}});
+  assert(!report.rows[0].skip);
+  const removed=await move("Stage",{...report,names:{}});
+  assert.equal(removed.changes[0].remove,5);
+  await move("Begin");
+  const confirmed=await move("Page",{reply:{owner,revision:"final",groupManagement:true,
+    directory:db.groups.filter(r=>r.id!==5),groups:[],items:[]}});
+  await move("Finish",{...confirmed,changes:removed.changes});
+  assert(!db.pending && !db.groups.some(r=>r.id===5));
+  db={...original(),managed:true,groups:[existing,{...existing,id:5,name:"星光"}]};
+  await api.edit(owner,db.stamp,[{...link,group:3},{...hide,tag:3}]);
+  await api.manage(owner,db.stamp,3,"rename","明天");
+  assert(db.items[0].hidden && api.view(db).labels.get(3).name==="明天");
+  await api.manage(owner,db.stamp,3,"remove");
+  assert.equal(db.pending.length,1);
+  assert.equal(db.pending[0].name,"明天");
+  assert(!db.items[0].hidden && !api.view(db).labels.has(3));
+  assert.equal(JSON.stringify(api.wire(db.pending[0])),JSON.stringify({remove:3}));
+  await assert.rejects(api.manage(owner,db.stamp,5,"rename","明天"),/同名/);
+  await api.manage(owner,db.stamp,3,"undo");
+  assert(db.items[0].hidden && api.view(db).labels.get(3).name==="明天");
+  assert.equal(db.pending.length,3);
+  assert.equal(db.pending.find(e=>e.group).groupName,"明天");
+  console.log("PASS restore hidden tag, staged rename and pending links on undo");
+  console.log("PASS group rename collision, stale removal, capability check and empty device");
   console.log("PASS 260 files, stale page, rename, unavailable copy, lost ack, readback, adoption, concurrent edit");
 })().catch(err=>{console.error(err);process.exitCode=1;});

@@ -1,4 +1,4 @@
-"""Organize a mixed list offline on Android, restart and reconcile on reconnect."""
+"""Organize a mixed list or its source groups offline on Android and reconcile on reconnect."""
 import argparse
 from pathlib import Path
 import re
@@ -12,6 +12,7 @@ from group_reading import prepare
 from android_edit_reading_list import stable_buttons, drag_first_to_third
 from offline_list_edits import endpoint, example
 from windows_comic_upgrade import windows_host
+from windows_organizer_all import ROUTE
 
 
 def exercise(root, args):
@@ -34,6 +35,8 @@ def exercise(root, args):
     prepare(root)
     with windows_host(root, args.host, setup=True) as (guest, code):
         client, files, recent = example(guest, code, login)
+        if args.groups:
+            initial = {g["name"]: g["id"] for g in client.call(ROUTE)["groups"]}
         client.call(endpoint, "POST", dict(owner=recent["owner"], revision=recent["revision"],
                                            change=dict(op="forget")))
         port = urlsplit(guest.base).port
@@ -47,7 +50,7 @@ def exercise(root, args):
         wait_for(lambda: shows("分组下载完成"), "download finished", 55)
         wait_for(lambda: shows("本机可读 3 本"), "three books plus one outside the list")
     enter_room(adb, origin, offline=True)
-    if args.manage:
+    if args.manage or args.groups:
         def enter_name(name):
             def locate():
                 return next((n.get("bounds") for n in controls(adb)
@@ -60,6 +63,52 @@ def exercise(root, args):
             adb("shell", "input", "text", name)
             if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
                 adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+        if args.groups:
+            tap("整理分组")
+            tap("管理分组")
+            wait_for(lambda: shows("标签 · 小品"), "selected tag")
+            enter_name("River")
+            tap("保存名称")
+            wait_for(lambda: shows("已改名为「River」"), "renamed tag")
+            tap("整理分组")
+            tap("管理分组")
+            tap("移除分组")
+            tap("确认移除")
+            wait_for(lambda: shows("已在本机移除"), "tag removed")
+            enter_room(adb, origin, offline=True)
+            tap("整理分组")
+            tap("撤销移除")
+            wait_for(lambda: shows("已撤销移除"), "undo after restart")
+            tap("整理分组")
+            point("虚拟文件夹")  # aria-pressed exposes a ToggleButton in WebView
+            tap("管理分组")
+
+            def selected_folder():
+                return next((node.get("text").split(" · ")[1] for node in controls(adb)
+                             if node.get("text", "").startswith("虚拟文件夹 · ")), None)
+
+            removed = wait_for(selected_folder, "selected folder")
+            assert removed in ("随身读", "周末")
+            tap("移除分组")
+            tap("确认移除")
+            wait_for(lambda: shows("已在本机移除"), "folder removed")
+            enter_room(adb, origin, offline=True)
+            wait_for(lambda: shows("2 项分组设置待同步"), "durable rename and removal")
+            with windows_host(root, args.host, port=port) as (guest, _):
+                client.base = guest.base
+                point("同步")
+                expected = dict(initial)
+                expected["River"] = expected.pop("小品")
+                del expected[removed]
+
+                def synced():
+                    return {g["name"]: g["id"] for g in client.call(ROUTE)["groups"]} == expected
+
+                wait_for(synced, "same tag, one removed folder", 45)
+                wait_for(lambda: shows("已与服务器同步") and shows("本机可读 3 本"), "downloads intact", 45)
+            print("PASS Android offline rename, removal, cold undo, remove folder and verify after restart")
+            return
 
         tap("管理")
         tap("移除清单")
@@ -127,7 +176,9 @@ def exercise(root, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manage", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--manage", action="store_true")
+    mode.add_argument("--groups", action="store_true")
     parser.add_argument("--host", type=Path, required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--serial", required=True)

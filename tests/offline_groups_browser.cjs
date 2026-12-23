@@ -300,7 +300,7 @@ async page=>{
     await name.fill("夜航");
     await file("林间手记").check();
     check(await id("memberSave").isDisabled(),"duplicate name allowed");
-    await name.fill("通勤路线");
+    await name.fill("初稿");
     await file("潮声").check();
     for(const width of [320,390,1120]){
       await page.setViewportSize({width,height:740});
@@ -309,6 +309,13 @@ async page=>{
     }
     await page.setViewportSize({width:390,height:844});
     await commit();await expected(3);
+    await select("初稿");
+    const draftID=await scope.inputValue();
+    await editGroup("folder","初稿");await press("memberManage");
+    await id("memberRename").fill("通勤路线");await press("memberApply");await idle();
+    await expected(3);
+    check(await scope.inputValue()===draftID && await shown.count()===2 &&
+      (await scope.innerText()).includes("通勤路线"),"mixed book and music rename lost selection");
     await select("通勤路线");
     check(await shown.count()===2 && await novel.count()===1,"created folder projection");
     const stable=await scope.inputValue();
@@ -319,6 +326,12 @@ async page=>{
     check(await shown.count()===2 && await scope.inputValue()===stable,"removed from wrong group");
     await select("夜航");
     check(!await novel.count() && await local("山河纪行").count()===1,"removed member still shown");
+    await editGroup("folder","夜航");await press("memberManage");
+    await press("memberRemove");await press("memberRemove");await idle();await expected(4);
+    check(!(await scope.innerText()).includes("夜航"),"removed video folder stayed in scope");
+    await editGroup("folder","夜航 · 待移除");await commit();await expected(4);
+    await select("夜航");
+    check(!await novel.count() && await local("山河纪行").count()===1,"folder undo lost staged membership");
     await editGroup("folder","空文件夹");
     await id("memberFind").fill("第一章");
     await press("memberAll");
