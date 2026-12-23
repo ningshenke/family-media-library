@@ -17,6 +17,7 @@ function localComicEnd(book,after) {
   if(!s)return {text:"已读到下载末尾"};
   const last=book.plan.first+book.plan.count;
   if(last<s.pages)return {text:"本话仅到第 "+last+" 页",number:s.number,id:book.id};
+  if(s.orderGap)return {text:"第 "+(s.number+1)+" 话暂不可读",number:s.number+1};
   if(!s.next)return {text:"已到目录末尾"};
   const expected=s.number==null ? 1 : s.number+1;
   const next=after?.id===s.next ? after : null;
@@ -44,7 +45,7 @@ const offlineSeries=(()=>{
     posterTask?.abort();
     if(posterURL)URL.revokeObjectURL(posterURL);
     posterURL=posterTask=null;
-    dialog().classList.remove("localDirectory","longDirectory","illustrated","readerSheet");
+    dialog().classList.remove("localDirectory","longDirectory","illustrated","readerSheet","orderEditor");
     dialog().style.removeProperty("translate");
     if (dialog().open) dialog().close();
     dialog().replaceChildren();
@@ -110,6 +111,33 @@ const offlineSeries=(()=>{
     });
     if(applied)for(const {book,series,orderStamp} of applied)Object.assign(book,{series,orderStamp});
   }
+  // A download may cover just a few slots. Move absolute numbers, rebuild
+  // only known neighbours, and never bridge a hidden or undownloaded gap.
+  function projectOrder(data,byId,downloads){
+    const view=copyGroups.view(data);
+    if(!view.orders.size || copyGroups.conflict(data))return;
+    const rows=new Map();
+    for(const book of downloads){
+      const row=view.entry(book),slot=row?.sequence;
+      const change=slot && view.orders.get(slot.group);
+      const series=byId.get(book.id);
+      if(!series || !change || slot.version!==change.version)continue;
+      const number=copyGroups.shifted(slot.number,change.moves);
+      const label=series.label.replace(/^第\d+话/,"第"+number+"话");
+      const moved={...series,number,label,order:number-1};
+      delete moved.next;delete moved.prev;delete moved.nextUnique;delete moved.nextNumber;
+      byId.set(book.id,moved);
+      if(!row.hidden)rows.set(slot.group+"/"+number,{id:book.id,moved,slot});
+    }
+    for(const {moved,slot} of rows.values()){
+      const previous=rows.get(slot.group+"/"+(moved.number-1));
+      const next=rows.get(slot.group+"/"+(moved.number+1));
+      if(previous)moved.prev=previous.id;
+      if(next){
+        moved.next=next.id;moved.nextUnique=true;moved.nextNumber=moved.number+1;
+      }else if(moved.number<slot.total)moved.orderGap=true;
+    }
+  }
   async function reconcile(books,data,active){
     const byId=new Map();
     for(const row of data.items){
@@ -120,6 +148,7 @@ const offlineSeries=(()=>{
         /^[a-f0-9]{64}$/.test(s.key) && Number.isSafeInteger(s.order) && s.order>=0 &&
         Number.isSafeInteger(s.pages) && s.pages>0))byId.set(row.id,s);
     }
+    projectOrder(data,byId,books);
     await bind(books,byId,active);
   }
   async function refresh(books,signal) {
@@ -678,7 +707,7 @@ const offlineSeries=(()=>{
     const stop=localComicEnd(end,items[i+1]);
     const reach=end.id!==book.id ? "可连读至"+end.series.label :
       last<end.series.pages ? "" : "本机可读到"+end.series.label;
-    const text=reach && !end.series.next && last===end.series.pages ? reach :
+    const text=reach && !end.series.orderGap && !end.series.next && last===end.series.pages ? reach :
       [reach,stop.text].filter(Boolean).join(" · ");
     return {text,end,stop};
   }
@@ -882,6 +911,112 @@ const offlineSeries=(()=>{
   }
   dialog().addEventListener("close",()=>{if(!dialog().open)restorePreview?.();});
 
+  function arrange(view,group,items,current){
+    const account=owner,expected=view.stamp;
+    const earlier=view.orders.get(group.id)?.moves || [];
+    const slot=b=>view.entry(b).sequence;
+    const total=slot(current).total;
+    frame("调整话序");
+    const panel=dialog();
+    panel.classList.add("orderEditor");
+    const heading=node("div",null,"orderSeries");
+    heading.append(node("strong",group.name),node("small","整套 "+total+" 话 · 本页可选 "+items.length+" 话"));
+    const field=node("select");
+    field.setAttribute("aria-label","选择要移动的分话");
+    for(const item of items)field.add(new Option(item.series.label,item.id));
+    field.value=current.id;
+    const stepper=node("div",null,"orderNumber");
+    const target=node("input");
+    target.type="number";target.inputMode="numeric";target.min=1;target.max=total;
+    target.setAttribute("aria-label","目标话号");
+    const before=button("前移",()=>step(-1)),after=button("后移",()=>step(1));
+    stepper.append(before,node("span","第"),target,node("span","话"),after);
+    const preview=node("div",null,"orderPreview");
+    preview.setAttribute("role","status");
+    const warning=node("p","按整套话号移动，范围内未下载和隐藏的分话也会顺移。进度保留在原文件上。");
+    const controls=node("div",null,"orderControls");
+    const undo=button("撤销上次",()=>finish(earlier.slice(0,-1),"已撤销上次调序。"));
+    const restore=button("恢复原序",()=>{
+      if(confirm("放弃这套漫画尚未同步的全部调序？"))return finish([],"已恢复同步前的话序。");
+    });
+    const save=button("保存话序",()=>{
+      if(!valid())return;
+      const to=target.valueAsNumber;
+      return finish([...earlier,[selected.id,selected.series.number,to]],"已移到第 "+to+" 话。");
+    });
+    save.className="primary";
+    undo.hidden=!earlier.length;restore.hidden=earlier.length<2;
+    let selected;
+    const valid=()=>Number.isSafeInteger(target.valueAsNumber) && target.validity.valid &&
+      target.valueAsNumber!==selected.series.number;
+    function step(amount){
+      target.value=Math.max(1,Math.min(total,(target.valueAsNumber || selected.series.number)+amount));
+      draw();
+    }
+    function draw(){
+      const from=selected.series.number,to=target.valueAsNumber;
+      before.disabled=to<=1;after.disabled=to>=total;save.disabled=!valid();
+      preview.replaceChildren();
+      if(save.disabled){
+        preview.append(node("strong","当前第 "+from+" 话"),
+          node("p",from===to?"输入 1 到 "+total+" 之间的新话号，或点前移、后移。":"请输入 1 到 "+total+" 之间的整数。"));
+        return;
+      }
+      const first=to<from?to:from+1,last=to<from?from-1:to;
+      const range=first===last?"第 "+first+" 话":"第 "+first+" 至 "+last+" 话";
+      preview.append(node("strong","第 "+from+" 话 → 第 "+to+" 话"),
+        node("p",range+(first===last?"":"各")+(to<from?"后移一位。":"前移一位。")));
+      const at=items.find(b=>b.series.number===to);
+      preview.append(node("small",at?"目标位置原为「"+at.title+"」":"目标位置不在当前可选列表中。"));
+    }
+    function choose(){
+      selected=items[field.selectedIndex];
+      target.value=selected.series.number;
+      draw();
+    }
+    async function finish(moves,message){
+      if(owner!==account || !sameLogin() || !panel.open)return;
+      try{
+        await copyGroups.order(account,expected,group.id,moves);
+      }catch(e){
+        preview.replaceChildren(node("strong",e.message));
+        return;
+      }
+      close();
+      if(!sameLogin() || owner!==account)return;
+      localGroups.defer();
+      await renderShelf();
+      if(!sameLogin() || owner!==account)return;
+      const pending=localGroups.view().orders.has(group.id);
+      tell(message+(pending?"已保存在本机，联网后同步。":""));
+      if(copyVisibility.pending())reconnect.request(navigator.onLine);
+    }
+    field.onchange=choose;target.oninput=draw;
+    target.onfocus=()=>target.select();
+    target.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();target.blur();}};
+    controls.append(restore,undo,save);
+    panel.append(heading,field,stepper,preview,warning,controls);
+    choose();
+    panel.showModal();
+  }
+  function orderControl(items,book,controls,box){
+    const view=localGroups.view(),slot=view.entry(book)?.sequence;
+    const group=view.labels.get(slot?.group);
+    if(!group?.manual || slot.total<2 || view.choice==="hidden")return;
+    if(view.orders.has(group.id)){
+      const text=view.orderable?"话序已保存在本机 · 可撤销":"话序待同步或核对";
+      box.append(node("p",text,"orderPending"));
+    }
+    if(!view.orderable)return;
+    const eligible=items.filter(b=>{
+      const entry=view.entry(b);
+      return entry?.sequence?.group===group.id && entry.sequence.version===slot.version && !entry.hidden;
+    });
+    if(!eligible.includes(book))return;
+    const edit=button("调整话序",()=>arrange(view,group,eligible,book));
+    edit.className="editIssueOrder";edit.setAttribute("aria-haspopup","dialog");
+    controls.push(edit);
+  }
   function shelf(books,positions,notes) {
     const states=localStates(books.filter(b=>b.series),positions,notes);
     const rows=new Map(), containers=new Map();
@@ -918,6 +1053,7 @@ const offlineSeries=(()=>{
       const controls=[read,directory];
       if (stripSource.supports(book)) controls.splice(1,0,inside && pos.imageY!=null ?
         button("单页阅读",()=>openBook(book,null,true)) : button("连续阅读",()=>strip(book)));
+      orderControl(items,book,controls,box);
       actions(box,...controls);
       const history=issueHistory(items,book,states);
       if(history)box.append(history);

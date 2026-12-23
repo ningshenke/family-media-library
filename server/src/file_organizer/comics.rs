@@ -106,16 +106,116 @@ pub(super) fn order(
     id: i64,
     movement: Option<(String, u32)>,
 ) -> Result<()> {
+    let rows = ordered(db, uid, id)?;
+    apply_order(
+        db,
+        uid,
+        id,
+        rows,
+        movement.into_iter().map(|(item, to)| (item, None, to)),
+    )
+}
+
+type Positions = Vec<(String, i64)>;
+
+fn ordered(db: &Connection, uid: i64, id: i64) -> Result<Positions> {
     let mut q = db.prepare(
         "SELECT item,position FROM personal_issues
          WHERE owner=? AND group_id=? ORDER BY position,item",
     )?;
-    let mut rows = q
+    let rows = q
         .query_map([uid, id], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    if let Some((item, to)) = movement {
+    Ok(rows)
+}
+
+// A missing or hidden issue still owns a slot. Bind the device's moves to
+// the *whole* order, without returning the remaining IDs or their titles.
+fn version(rows: &Positions) -> String {
+    let mut bytes = Vec::new();
+    for (item, position) in rows {
+        bytes.extend(position.to_le_bytes());
+        bytes.extend((item.len() as u64).to_le_bytes());
+        bytes.extend(item.as_bytes());
+    }
+    crate::auth::digest(&bytes)
+}
+
+pub(super) fn describe_order(
+    db: &Connection,
+    uid: i64,
+    items: &mut [serde_json::Value],
+) -> Result<()> {
+    let mut query = db.prepare(
+        "SELECT i.group_id,i.position FROM personal_issues i
+         WHERE i.owner=? AND i.item=? AND EXISTS
+          (SELECT 1 FROM shared_locations l WHERE l.book=i.item)",
+    )?;
+    let mut versions = std::collections::HashMap::new();
+    for row in items {
+        if row["kind"] != "books" {
+            continue;
+        }
+        let Some((group, position)) = query
+            .query_row(params![uid, row["id"].as_str()], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })
+            .optional()?
+        else {
+            continue;
+        };
+        if let std::collections::hash_map::Entry::Vacant(entry) = versions.entry(group) {
+            let rows = ordered(db, uid, group)?;
+            entry.insert((version(&rows), rows.len()));
+        }
+        let (token, total) = &versions[&group];
+        row["sequence"] =
+            serde_json::json!({"group":group,"number":position,"total":total,"version":token});
+    }
+    Ok(())
+}
+
+pub(super) fn move_offline(
+    db: &Connection,
+    uid: i64,
+    id: i64,
+    expected: &str,
+    moves: Vec<(String, u32, u32)>,
+) -> Result<()> {
+    if !active(db, uid, id)? || moves.is_empty() {
+        return Err(Error::bad("请选择手工漫画合集和分话。"));
+    }
+    let rows = ordered(db, uid, id)?;
+    if version(&rows) != expected {
+        return Err(Error::conflict("漫画话序已变化，请同步后重新核对。"));
+    }
+    let mut available = db.prepare("SELECT 1 FROM shared_locations WHERE book=?")?;
+    for (item, _, _) in &moves {
+        if !available.exists([item])? {
+            return Err(Error::conflict("分话已不可用，请重新同步。"));
+        }
+    }
+    apply_order(
+        db,
+        uid,
+        id,
+        rows,
+        moves
+            .into_iter()
+            .map(|(item, from, to)| (item, Some(from), to)),
+    )
+}
+
+fn apply_order(
+    db: &Connection,
+    uid: i64,
+    id: i64,
+    mut rows: Positions,
+    movement: impl Iterator<Item = (String, Option<u32>, u32)>,
+) -> Result<()> {
+    for (item, from, to) in movement {
         if to == 0 || to as usize > rows.len() {
             return Err(Error::bad("请输入合集内的有效话号。"));
         }
@@ -123,6 +223,9 @@ pub(super) fn order(
             .iter()
             .position(|(key, _)| key == &item)
             .ok_or_else(|| Error::conflict("分话已变化，请刷新后重试。"))?;
+        if from.is_some_and(|n| n as usize != at + 1) {
+            return Err(Error::conflict("起始话号已变化，请重新同步。"));
+        }
         let entry = rows.remove(at);
         rows.insert(to as usize - 1, entry);
     }

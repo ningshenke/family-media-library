@@ -37,11 +37,15 @@ async function scan(groups,revision,options={}){
     const items=r.items.map(f=>{
       const n=Number(f.id.slice(5));
       const row=record(n);
+      if(n<=3 && options.sequence){
+        row.sequence={group:15,number:options.sequence[n-1],total:3,version:options.version};
+        row.groups=[15];
+      }
       if(n===1 && options.applied){row.groups=[id];row.hidden=true;}
       if(n===2 && options.missing)row.available=false;
       return row;
     });
-    const page={owner,revision,groupManagement:!!options.managed,groups:[],items};
+    const page={owner,revision,issueOrder:!!options.sequence,groupManagement:!!options.managed,groups:[],items};
     if(count===0)page.directory=groups;
     if(count===1 && options.stale)page.revision="other";
     r=await move("Page",{reply:page});
@@ -134,6 +138,42 @@ async function scan(groups,revision,options={}){
   assert.equal(db.pending.length,3);
   assert.equal(db.pending.find(e=>e.group).groupName,"明天");
   console.log("PASS restore hidden tag, staged rename and pending links on undo");
+  const collection={...existing,id:15,category:"folder",name:"山行",manual:true};
+  const source={sequence:[1,2,3],version:"original"};
+  db=original();
+  await move("Finish",await scan([collection],"old",source));
+  const originalList=structuredClone(db);
+  const tagLink={...link,group:3};
+  db.groups.push(existing);
+  await api.edit(owner,db.stamp,[tagLink,{...hide,tag:3}]);
+  await api.order(owner,db.stamp,15,[["copy-2",2,1]]);
+  assert.equal(db.pending.length,3);
+  assert(db.items[0].hidden && api.view(db).orders.has(15));
+  await api.order(owner,db.stamp,15,[]);
+  assert.equal(db.pending.length,2);
+  assert(db.items[0].hidden && !api.view(db).orders.has(15));
+  db=originalList;
+  const initialOrder=db.stamp;
+  const moves=[["copy-3",3,1],["copy-2",3,2]];
+  await assert.rejects(api.order(owner,initialOrder,15,[moves[0],["copy-2",2,1]]),/变化/);
+  await api.order(owner,initialOrder,15,moves);
+  await assert.rejects(api.order(owner,initialOrder,15,[]),/变化/);
+  await assert.rejects(scan([collection],"new"),/更新新地址/);
+  const changed=await scan([collection],"different",{sequence:[2,3,1],version:"other"});
+  assert(changed.rows[0].skip && changed.rows[0].detail.includes("暂停调序"));
+  const titled=[{...collection,name:"踏青"}];
+  const same=await scan(titled,"new",source);
+  assert(!same.rows[0].skip && same.changed);
+  const arranged=await move("Stage",{...same,names:{}});
+  assert.equal(JSON.stringify(arranged.changes),JSON.stringify([{sequence:15,version:source.version,moves}]));
+  const partial=await scan(titled,"incomplete",{sequence:[2,3,1],version:"other"});
+  await assert.rejects(move("Finish",{...partial,changes:arranged.changes}),/变化/);
+  assert(db.pending && db.attempted);
+  const done=await scan(titled,"applied",{sequence:[3,2,1],version:"done"});
+  assert.equal(done.matched,1);
+  await move("Finish",{...done,changes:arranged.changes});
+  assert(!db.pending && db.items[0].sequence.number===3);
+  console.log("PASS offline comic moves, stale tab, downgrade, rename, changed order and full readback");
   console.log("PASS group rename collision, stale removal, capability check and empty device");
   console.log("PASS 260 files, stale page, rename, unavailable copy, lost ack, readback, adoption, concurrent edit");
 })().catch(err=>{console.error(err);process.exitCode=1;});

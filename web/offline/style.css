@@ -547,3 +547,25 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
 #runPicker button { text-align:left; min-height:44px; margin:0; overflow-wrap:anywhere; }
 #runPicker [aria-current=true]:disabled { border-style:dashed; }
 html:has(#runPicker[open]) { overflow:hidden; }
+
+/* Absolute issue numbers remain meaningful when a device has just a few
+   downloads. Keep the preview visible with large text or in landscape. */
+#seriesDialog.orderEditor { width:min(450px,96vw); margin:auto; max-height:94dvh; overflow:auto; padding:18px; border-radius:18px; }
+#seriesDialog.orderEditor > * { flex:none; min-width:0; }
+.orderSeries,.orderPreview { display:grid; gap:4px; overflow-wrap:anywhere; }
+.orderSeries strong { font-size:18px; }
+#seriesDialog.orderEditor select { width:100%; padding:8px; color:inherit; }
+.orderNumber { display:flex; align-items:center; gap:8px; }
+#seriesDialog .orderNumber button { flex:none; min-width:52px; padding-inline:9px; }
+#seriesDialog .orderNumber input { flex:1; min-width:44px; width:0; text-align:center; font-size:18px; background:var(--series-bg); color:inherit; border:1px solid var(--series-line); padding:7px 2px; }
+.orderPreview { background:var(--series-bg); border:1px solid var(--series-line); border-inline-start:4px solid var(--selected); border-radius:12px; padding:10px 12px; }
+.orderControls { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+#seriesDialog .orderControls button { font-size:14px; padding-inline:10px; flex:1 1 auto; }
+#seriesDialog .orderControls .primary { flex-grow:2; }
+#books .seriesCard > .actions:has(> .editIssueOrder:nth-child(4)) { grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); }
+#books .seriesCard > .orderPending { font-weight:600; color:var(--action); margin:4px 0 0; }
+@media(max-width:375px),(max-height:500px) {
+  #seriesDialog.orderEditor { padding:13px; gap:8px; }
+  #seriesDialog .orderControls button { padding-inline:7px; }
+  .orderNumber { gap:6px; }
+}

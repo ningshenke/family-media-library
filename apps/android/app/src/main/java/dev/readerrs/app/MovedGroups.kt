@@ -18,7 +18,7 @@ internal class MovedGroups(private val room: MovedLibrary) {
         var revision: String? = null
         while (result.has("items")) {
             val request = JSONObject().put("items", result.getJSONArray("items")).put("revision", revision)
-            val query = "?visibility=1&availability=1&comics=1" + if (revision == null) "&directory=1&manage=1" else ""
+            val query = "?visibility=1&availability=1&comics=1&sequence=1" + if (revision == null) "&directory=1&manage=1" else ""
             val reply = room.organizer(request, query)
             revision = reply.getString("revision")
             result = room.source("groupPage", JSONObject().put("reply", reply))

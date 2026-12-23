@@ -27,6 +27,7 @@ pub struct Copies {
 #[derive(Deserialize)]
 pub struct Options {
     comics: Option<u8>,
+    sequence: Option<u8>,
     visibility: Option<u8>,
     directory: Option<u8>,
     manage: Option<u8>,
@@ -119,10 +120,14 @@ pub async fn get(
             }
             rows.push(result);
         }
+        if options.sequence == Some(1) {
+            super::comics::describe_order(&tx,uid,&mut rows)?;
+        }
         if options.comics == Some(1) {
             crate::comic_series::copies::describe(&tx, uid, &mut rows)?;
         }
         let mut result=json!({"owner":request.owner,"revision":revision,"groups":groups.into_values().collect::<Vec<_>>(),"items":rows});
+        if options.sequence==Some(1){result["issueOrder"]=json!(true);}
         // Only the first batch asks for destinations, including empty groups.
         // Never expose the titles, IDs or counts of other catalog items.
         if options.directory==Some(1) {
@@ -165,6 +170,11 @@ enum DeviceChange {
         group: i64,
         member: bool,
     },
+    Sequence {
+        sequence: i64,
+        version: String,
+        moves: Vec<(String, u32, u32)>,
+    },
     Rename {
         rename: i64,
         name: String,
@@ -192,7 +202,11 @@ pub async fn save(
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let uid = user(&tx, &key)?.id;
             super::begin_edit(&tx, uid, &batch.owner, &batch.revision)?;
-            if batch.changes.is_empty() || batch.changes.len() > 200 {
+            let count:usize=batch.changes.iter().map(|c| match c {
+                DeviceChange::Sequence { moves, .. } => moves.len().max(1),
+                _ => 1,
+            }).sum();
+            if batch.changes.is_empty() || count > 200 {
                 return Err(Error::bad("每次可同步 1 到 200 项整理设置。"));
             }
             let mut files = HashSet::new();
@@ -204,6 +218,7 @@ pub async fn save(
             let mut removed = HashSet::new();
             for change in &batch.changes {
                 let id = match change {
+                    DeviceChange::Sequence { sequence, .. } => *sequence,
                     DeviceChange::Rename { rename, .. } => *rename,
                     DeviceChange::Create { create, .. } => *create,
                     DeviceChange::Remove { remove } => {
@@ -213,7 +228,7 @@ pub async fn save(
                     _ => continue,
                 };
                 if !groups.insert(id) {
-                    return Err(Error::bad("同一分组只能新建、改名或移除一次。"));
+                    return Err(Error::bad("同一分组只能提交一次新建、改名、移除或调序。"));
                 }
             }
             for change in batch.changes {
@@ -233,6 +248,9 @@ pub async fn save(
                         )? == 0 {
                             return Err(Error::bad("分组名称或标识已被使用。"));
                         }
+                    }
+                    DeviceChange::Sequence {sequence,version,moves} => {
+                        super::comics::move_offline(&tx,uid,sequence,&version,moves)?;
                     }
                     DeviceChange::Rename { rename: group, name } => {
                         if super::comics::active(&tx, uid, group)? {
