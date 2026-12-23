@@ -94,7 +94,7 @@
     if(!change)read=new AbortController();
     const signal=change?undefined:read.signal;
     const request=async()=>{
-      const params=new URLSearchParams({space,page,order:$("orgOrder").value,kind:$("orgKind").value,q:$("orgQuery").value.trim()});
+      const params=new URLSearchParams({space,page,positions:true,order:$("orgOrder").value,kind:$("orgKind").value,q:$("orgQuery").value.trim()});
       if(group)params.set("group",group);
       // A PDF can switch between books and comics. Return the whole folder
       // in reading order, but keep the user's old filters if the write fails.
@@ -484,6 +484,10 @@
     foot.replaceChildren();
     const count=countSelected();
     foot.hidden=!count;
+    for(const button of items.querySelectorAll(".orgOpen")){
+      const active=button.closest(".orgCard").querySelector("input").checked;
+      button.setAttribute("aria-label",(count ? active?"取消选择 ":"选中 ":"打开 ")+button.dataset.title);
+    }
     const all=visible.length && visible.every(checked);
     $("orgSelect").textContent=all?"取消本页":"选中本页";
     $("orgSelect").disabled=!visible.length;
@@ -523,6 +527,88 @@
     else if(snapshot?data.individualHidden>individual:individual)
       foot.append(control("取消单独隐藏",()=>change("取消单独隐藏",{op:"hide",hidden:false,files})));
   }
+  function description(f){
+    const size=f.kind==="books"?f.amount+" 页":f.amount>=1048576
+      ?(f.amount/1048576).toFixed(1)+" MB":Math.ceil(f.amount/1024)+" KB";
+    return [kinds[f.type],f.format.split("/").pop().toUpperCase(),size].join(" · ");
+  }
+  function position(f){
+    const saved=f.resume;
+    if(!saved)return "";
+    if(f.kind==="books")return "读到第 "+(saved.displayPage+1)+" 页";
+    return "上次播放 "+clockTime(saved.positionMs)+(saved.durationMs?" / "+clockTime(saved.durationMs):"");
+  }
+  function details(f,subtitle,box){
+    edit("文件详情",box.checked?"取消选择":"选中此项",fields=>{
+      const facts=element("section","","orgFacts");
+      facts.append(element("small",description(f)),element("h3",f.title));
+      if(subtitle)facts.append(element("p",subtitle));
+      if(f.resume)facts.append(element("strong",position(f),"orgPosition"));
+      for(const category of Object.keys(categories)){
+        const matches=f.labels.filter(g=>g.category===category);
+        if(!matches.length)continue;
+        const row=element("div","","orgMemberships");
+        row.append(element("b",categories[category]));
+        for(const g of matches)row.append(element("span",g.name+(g.hidden?"（已隐藏）":"")));
+        facts.append(row);
+      }
+      if(f.omitted){
+        const causes=[f.hidden?"单独隐藏":"",f.reasons.length?"标签隐藏":""].filter(Boolean);
+        facts.append(element("p","隐藏原因为"+causes.join("和")+"。解除所有隐藏后即可打开。","orgCaution"));
+      }else{
+        facts.append(control(f.kind==="books"?"打开阅读":"打开播放",()=>{
+          editor.close();launch(f);
+        },"orgLaunch"));
+      }
+      fields.append(facts);
+      return ()=>{editor.close();box.click();};
+    });
+  }
+
+  // A hold changes the footer height. Its release can land on a different
+  // file or action, so consume the generated click at the dialog boundary.
+  function touchSelection(){
+    let press,held=false,touch=false;
+    function cancel(){
+      clearTimeout(press?.timer);
+      press=null;
+    }
+    dialog.addEventListener("pointerdown",e=>{
+      cancel();
+      held=false;
+      touch=e.pointerType==="touch";
+      const open=e.target.closest(".orgOpen");
+      if(!touch || !open || !e.isPrimary || pending)return;
+      const now=generation;
+      press={x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+        cancel();
+        if(pending || now!==generation || !dialog.open || editor.open || !open.isConnected)return;
+        held=true;
+        open.closest(".orgCard").querySelector("input").click();
+      },520)};
+    },true);
+    dialog.addEventListener("pointermove",e=>{
+      if(press && Math.hypot(e.clientX-press.x,e.clientY-press.y)>9)cancel();
+    },true);
+    for(const type of ["pointerup","pointercancel","lostpointercapture","close"])
+      dialog.addEventListener(type,cancel,true);
+    scroll.addEventListener("scroll",cancel,{passive:true});
+    window.addEventListener("blur",cancel);
+    window.addEventListener("resize",cancel);
+    items.addEventListener("contextmenu",e=>{
+      const open=e.target.closest(".orgOpen");
+      if(!open)return;
+      e.preventDefault();
+      if(!touch && !held)open.closest(".orgCard").querySelector(".orgMore").click();
+    });
+    dialog.addEventListener("click",e=>{
+      if(!held || !e.detail)return;
+      e.stopPropagation();e.preventDefault();
+      held=false;
+    },true);
+  }
+  touchSelection();
+
   function card(f){
     const card=element("div","","orgCard");
     card.dataset.kind=f.type;
@@ -540,8 +626,8 @@
     };
     const pick=element("label","","orgPick");
     pick.append(box);
-    const open=control("",()=>launch(f),"orgOpen");
-    open.setAttribute("aria-label","打开 "+f.title);
+    const open=control("",()=>countSelected()?box.click():launch(f),"orgOpen");
+    open.dataset.title=f.title;
     const art=element("span","","orgArt"),text=element("span","","orgText");
     art.append(room.icon(icons[f.type]),element("small",kinds[f.type]));
     if(f.type==="books"){
@@ -557,12 +643,17 @@
     if(subtitle || data.layout!=="details")
       text.append(element("small",subtitle || (data.layout==="grid"?f.format.split("/").pop().toUpperCase():kinds[f.type])));
     if(data.layout==="details"){
-      const size=f.kind==="books"?f.amount+" 页":f.amount>=1048576
-        ?(f.amount/1048576).toFixed(1)+" MB":Math.ceil(f.amount/1024)+" KB";
-      text.append(element("small",[kinds[f.type],f.format.split("/").pop().toUpperCase(),size].join(" · ")));
+      text.append(element("small",description(f)));
+      if(f.resume)text.append(element("small",position(f),"orgPosition"));
     }
     open.append(art,text);
-    card.append(open,pick);
+    const more=control("",()=>details(f,subtitle,box),"quiet orgMore","dots");
+    more.title="文件详情";
+    more.setAttribute("aria-label","文件详情 "+f.title);
+    more.setAttribute("aria-haspopup","dialog");
+    const summary=element("div","","orgSummary");
+    summary.append(open,more);
+    card.append(summary,pick);
     covers[f.kind].observe(art,f.kind==="audiobooks"?f.parent:f.id);
     if(f.labels.length || f.hidden){
       const labels=element("div","","orgLabels");

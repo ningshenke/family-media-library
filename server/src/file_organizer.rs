@@ -105,6 +105,7 @@ pub struct View {
     kind: String,
     q: String,
     order: String,
+    positions: bool,
 }
 
 impl View {
@@ -119,7 +120,8 @@ impl View {
             || self.q.chars().count() > 200
             || self.group.is_some() && !matches!(self.space.as_str(), "tag" | "folder")
             || self.page.is_none()
-                && (!self.space.is_empty()
+                && (self.positions
+                    || !self.space.is_empty()
                     || !self.kind.is_empty()
                     || !self.q.is_empty()
                     || !self.order.is_empty())
@@ -184,6 +186,37 @@ fn prepare_view(db: &Connection, uid: i64, view: &View) -> Result<()> {
 }
 
 type OnMatch<'a> = dyn FnMut(Item, usize, &rusqlite::Row<'_>) -> rusqlite::Result<()> + 'a;
+
+// Resolve only the visible page after filtering. Progress changes while listening
+// and must not invalidate a cross-page selection or affect its membership.
+fn resume_point(db: &Connection, uid: i64, kind: &str, id: &str) -> Result<Option<Value>> {
+    if kind == "books" {
+        let mut query = db.prepare_cached(
+            "SELECT coalesce((SELECT j.key FROM epub_layouts e, json_each(e.page_order) j
+                WHERE e.book=p.book AND j.value=p.page),p.page)
+             FROM progress p WHERE p.user_id=?1 AND p.book=?2 AND p.revision>0",
+        )?;
+        return Ok(query
+            .query_row(params![uid, id], |row| {
+                Ok(json!({"displayPage":row.get::<_, u32>(0)?}))
+            })
+            .optional()?);
+    }
+    // Audio progress belongs to an album. Show it on the saved chapter only.
+    let mut query = db.prepare_cached(if kind == "videos" {
+        "SELECT position_ms,duration_ms FROM video_progress
+         WHERE user_id=?1 AND video=?2 AND revision>0"
+    } else {
+        "SELECT p.position_ms,p.duration_ms FROM audio_chapters c
+         JOIN audio_progress p ON p.book=c.book AND p.chapter=c.id
+         WHERE p.user_id=?1 AND c.id=?2 AND p.revision>0"
+    })?;
+    Ok(query
+        .query_row(params![uid, id], |row| {
+            Ok(json!({"positionMs":row.get::<_, i64>(0)?, "durationMs":row.get::<_, i64>(1)?}))
+        })
+        .optional()?)
+}
 
 fn page_rows(
     db: &Connection,
@@ -307,6 +340,11 @@ fn page_rows(
         }
         if let Some(number) = r.get::<_, Option<u32>>(12)? {
             file["issue"] = json!(number);
+        }
+        if view.positions
+            && let Some(point) = resume_point(db, uid, &kind, &id)?
+        {
+            file["resume"] = point;
         }
         files.push(file);
     }

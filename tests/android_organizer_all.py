@@ -42,8 +42,30 @@ def exercise(root, args):
         def on_page(n):
             return any(f"第 {n} / 13 页" in node.get("text", "") for node in controls(adb))
 
-        for title in ("我的", "我的文件", "后一页"):
-            tap(title)
+        tap("我的")
+        tap("我的文件")
+
+        def first_button(prefix):
+            return next((node.get("bounds") for node in controls(adb)
+                         if node.get("class") == "android.widget.Button"
+                         and any(node.get(attr, "").startswith(prefix)
+                                 for attr in ("text", "content-desc"))), None)
+
+        def hold(bounds):
+            x, y, right, bottom = map(int, re.findall(r"\d+", bounds))
+            point = (str((x+right)//2), str((y+bottom)//2))
+            adb("shell", "input", "swipe", *point, *point, "780")
+
+        hold(wait_for(lambda: first_button("打开 "), "file cover"))
+        wait_for(lambda: first_button("取消 (1)"), "long press")
+        press(wait_for(lambda: first_button("选中 "), "next cover"))
+        tap("取消 (2)")
+        press(wait_for(lambda: first_button("文件详情 "), "file details"))
+        wait_for(lambda: first_button("选中此项"), "details open")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: first_button("打开 "), "back to files")
+        print("PASS Android long press, tap to extend selection, details and Back", flush=True)
+        tap("后一页")
         wait_for(lambda: on_page(2), "quick next")
         tap("前一页")
         wait_for(lambda: on_page(1), "quick previous")

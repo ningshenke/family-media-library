@@ -63,6 +63,16 @@
 .orgCard[data-kind=audiobooks] { --tone:#8c602a }
 .orgCard[data-kind=videos] { --tone:#365978 }
 #orgItems .orgOpen { min-width:0; width:100%; text-align:left; display:flex; flex-direction:column; padding:0; border:0; background:transparent; align-items:stretch; gap:10px }
+#orgItems .orgOpen { touch-action:manipulation; user-select:none; -webkit-touch-callout:none }
+#orgItems .orgOpen img { -webkit-user-drag:none; pointer-events:none }
+.orgSummary { position:relative }
+#orgItems .orgMore { position:absolute; bottom:0; right:0; width:40px; min-height:44px; padding:0; color:var(--muted) }
+#orgItems .orgMore svg { stroke-width:3; width:22px; height:22px }
+#orgItems.org-grid .orgText { padding-right:38px; min-height:44px }
+#orgItems.org-grid .orgText strong {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  line-height:1.4; white-space:normal; text-wrap:pretty
+}
 #orgItems .orgOpen:hover strong { color:var(--accent); text-decoration:underline }
 .orgArt {
   display:flex; align-items:center; justify-content:center; position:relative; isolation:isolate;
@@ -110,12 +120,13 @@
 #organizer .orgMove { min-height:40px; font-size:14px; font-weight:600; padding:6px 10px; }
 #organizer .orgPill svg { vertical-align:middle; width:14px; height:14px; margin-right:4px }
 #organizer .orgReason { color:var(--ink); border:1px dashed var(--muted); background:transparent }
-#orgItems:not(.org-grid) .orgCard { --side:42px; padding:10px 42px 10px 9px; border-bottom:1px solid var(--line); border-radius:5px }
+#orgItems:not(.org-grid) .orgCard { --side:42px; padding:10px 44px; border-bottom:1px solid var(--line); border-radius:5px }
 #orgItems:not(.org-grid) .orgOpen { align-items:center; justify-content:flex-start; flex-direction:row }
 #orgItems:not(.org-grid) .orgArt { width:var(--side); flex:none; border-radius:5px }
 #orgItems:not(.org-grid) .orgArt small { display:none }
 #orgItems:not(.org-grid) .orgLabels { margin-left:calc(var(--side) + 10px) }
-#orgItems:not(.org-grid) .orgPick { top:50%; transform:translateY(-50%) }
+#orgItems:not(.org-grid) .orgPick { left:0; right:auto; top:50%; transform:translateY(-50%) }
+#orgItems:not(.org-grid) .orgMore { right:-43px; bottom:auto; top:50%; transform:translateY(-50%) }
 #orgItems.org-details { gap:10px }
 #orgItems.org-details .orgCard { --side:76px; border:1px solid var(--line); background:var(--surface); padding-block:14px }
 #orgItems.org-details .orgText > * { white-space:normal }
@@ -131,6 +142,17 @@
 #orgGroup .orgPlay,#orgBatch .orgPlay { white-space:nowrap }
 #orgBatch .orgPlay { color:var(--accent); background:var(--soft) }
 #orgEdit { width:min(400px,94vw); padding:24px }
+#orgEdit:has(.orgFacts) { width:min(460px,94vw) }
+.orgFacts { display:grid; gap:10px; min-width:0 }
+.orgFacts small { color:var(--muted); font-size:13px }
+.orgFacts h3 { margin:0; line-height:1.45; font-size:20px; user-select:text }
+.orgFacts .orgPosition { border-radius:10px; background:var(--soft); padding:10px 12px }
+#orgItems .orgPosition,.orgFacts .orgPosition { color:var(--accent); font-variant-numeric:tabular-nums }
+.orgMemberships { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:14px }
+.orgMemberships b { flex-basis:100%; margin-top:4px }
+.orgMemberships span { background:var(--soft); border-radius:6px; padding:4px 9px }
+#orgEdit .orgLaunch { font-weight:650; margin-top:6px; color:var(--accent); min-height:44px }
+#orgEdit:has(.orgFacts) #orgForm > div:last-child { position:sticky; bottom:0; background:var(--surface); padding-block:4px }
 .orgPlayingName { display:block; overflow-wrap:anywhere }
 .orgVideoJump { display:flex; gap:10px; align-items:center; margin-top:10px }
 .orgVideoJump input { width:86px; min-width:0; padding-inline:8px; text-align:center }
