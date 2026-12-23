@@ -39,6 +39,9 @@ async function scan(groups,revision,options={}){
       const row=record(n);
       if(options.links?.[n-1])row.groups=options.links[n-1];
       if(options.rosters)row.rosterFile=true;
+      if(options.convert && n<=3){
+        row.groups=[15];row.convertSlots=[[15,n]];
+      }
       if(options.sequence?.[n-1]){
         row.sequence={group:15,number:options.sequence[n-1],total:3,version:options.version};
         row.groups=[15];
@@ -55,6 +58,7 @@ async function scan(groups,revision,options={}){
     });
     const page={owner,revision,folderMoves:!!options.folderMoves,issueOrder:!!options.sequence,groupManagement:!!options.managed,groups:[],items};
     if(options.rosters)page.issueRosters=true;
+    if(options.convert)page.issueConversion=true;
     if(options.creation)page.issueCreation=true;
     if(options.pair)page.issueTransfers=true;
     if(options.coverEdits)page.coverEdits=true;
@@ -214,6 +218,42 @@ async function scan(groups,revision,options={}){
   await move("Finish",{...completed,changes:stagedRoster.changes});
   assert(!db.pending && db.items.find(r=>r.id==="copy-4").sequence.number===3);
   console.log("PASS offline roster edits, order interlock, removed copies, downgrade and address change");
+  {
+    const meta={version:"b".repeat(64),key:"a".repeat(64),total:3,blocked:null};
+    const folder={...collection,manual:false,conversion:meta};
+    const series={...folder,manual:true,roster:meta};
+    const before={rosters:true,sequence:[],convert:true};
+    const after={...before,sequence:[1,2,3],version:meta.version};
+    db=original();
+    await move("Finish",await scan([folder],"initial",before));
+    await api.convert(owner,db.stamp,15);
+    assert.equal(api.remaining(db),199);
+    assert.equal(api.view(db).entry(file(2)).sequence.number,2);
+    assert.equal(api.view(db).labels.get(15).manual,true);
+    await assert.rejects(api.edit(owner,db.stamp,[{group:15,file:file(1),member:false}]),/转换/);
+    await assert.rejects(api.manage(owner,db.stamp,15,"remove"),/转换/);
+    await assert.rejects(api.order(owner,db.stamp,15,[]),/转换/);
+    await assert.rejects(scan([folder],"old",{...before,convert:false}),/更新新地址/);
+    const blocked=await scan([{...folder,conversion:{...meta,blocked:"assigned"}}],"changed",before);
+    assert(blocked.rows[0].skip);
+    const review=await scan([folder],"initial",before);
+    const staged=await move("Stage",{...review,names:{}});
+    assert.deepEqual(structuredClone(staged.changes),[{convert:15,enabled:true,version:meta.version}]);
+    const wrong=await scan([{...series,roster:{...meta,version:"d".repeat(64)}}],"wrong",after);
+    await assert.rejects(move("Finish",{...wrong,changes:staged.changes}),/变化/);
+    assert(db.pending && db.attempted);
+    const ready=await scan([series],"applied",after);
+    await move("Finish",{...ready,changes:staged.changes});
+    await api.convert(owner,db.stamp,15);
+    assert(!api.view(db).entry(file(1)).sequence && !api.view(db).labels.get(15).manual);
+    await api.convert(owner,db.stamp,15);
+    assert.equal(api.view(db).entry(file(1)).sequence.number,1);
+    await api.convert(owner,db.stamp,15);
+    const disable=await move("Stage",{...await scan([series],"applied",after),names:{}});
+    await move("Finish",{...await scan([folder],"back",before),changes:disable.changes});
+    assert(!db.pending && !db.groups[0].manual);
+    console.log("PASS folder conversion, overlap guards, downgrade, both directions and address recovery");
+  }
   {
     const opts={rosters:true,sequence:[],creation:true};
     const group=api.newId(),name="远游",chapters=["copy-2","copy-1"];

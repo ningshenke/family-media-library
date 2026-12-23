@@ -16,6 +16,8 @@ const movedGroups=(()=>{
     const pending=(prior.pending || []).filter(e=>!matches(e));
     if(pending.some(e=>e.cover) && !server.coverEdits)
       throw Error("请先更新新地址的服务端，再同步分组封面。");
+    if(pending.some(e=>e.convert) && !server.issueConversion)
+      throw Error("请先更新新地址的服务端，再同步合集转换。");
     if(pending.some(e=>e.create && e.append) && !server.issueCreation)
       throw Error("请先更新新地址的服务端，再同步新建漫画合集。");
     if(pending.some(e=>e.comic) && !server.issueTransfers)
@@ -65,7 +67,7 @@ const movedGroups=(()=>{
         continue;
       }
       const f=e.selected || e.file || e.anchor;
-      if(!f && (e.cover || e.remove || e.rename))continue;
+      if(!f && (e.convert || e.cover || e.remove || e.rename))continue;
       if(!f)retry();
       const key=f.kind+"/"+f.id;
       if(!keys.has(key)){refs.push(f);keys.add(key);}
@@ -126,8 +128,9 @@ const movedGroups=(()=>{
       for(const change of input.changes){
         // Roster and cross-collection requests only carry the original
         // versions and slots. Readback needs the journal's complete counts.
-        if(change.collection || change.roster || change.relocate){
-          const entry=prior.pending?.find(e=>change.collection?e.append && e.create===change.collection:
+        if(change.convert || change.collection || change.roster || change.relocate){
+          const entry=prior.pending?.find(e=>change.convert?e.convert===change.convert:
+            change.collection?e.append && e.create===change.collection:
             change.roster?e.append && e.sequence===change.roster:
             e.comic && e.transfer===change.relocate && e.into===change.into);
           if(!entry)retry();

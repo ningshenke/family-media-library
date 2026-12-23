@@ -151,6 +151,106 @@ pub(super) fn roster(db: &Connection, uid: i64, id: i64, name: &str) -> Result<s
     Ok(serde_json::json!({"version":version(&rows),"total":rows.len(),"key":key}))
 }
 
+// Match the complete order used by set(), including hidden books and
+// undownloaded titles. Send only the positions of requested copies.
+// The public comic descriptors install a visibility-filtered temporary
+// shared_locations view. Check availability against the original table
+// here so a hidden issue retains its slot without exposing its identity.
+pub(super) fn describe_conversions(
+    db: &Connection,
+    uid: i64,
+    reply: &mut serde_json::Value,
+) -> Result<()> {
+    use serde_json::json;
+    let invalid = || Error::bad("文件夹或本机文件目录不完整。");
+    let items = reply["items"].as_array().ok_or_else(invalid)?;
+    let indexes: std::collections::HashMap<String, usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r["kind"] == "books")
+        .map(|(i, r)| Ok((r["id"].as_str().ok_or_else(invalid)?.to_owned(), i)))
+        .collect::<Result<_>>()?;
+    let mut q=db.prepare(&format!(
+        "{} SELECT m.item, m.kind='books' AND coalesce(b.format IN ('pdf','cbz','comic-dir'),0)
+             AND EXISTS(SELECT 1 FROM main.shared_locations l WHERE l.book=m.item),
+             EXISTS(SELECT 1 FROM personal_issues i WHERE i.owner=m.owner AND i.item=m.item AND i.group_id<>m.group_id)
+         FROM organizer_members m LEFT JOIN catalog b ON b.id=m.item AND m.kind='books'
+         WHERE m.owner=?1 AND m.group_id=?2 ORDER BY b.title COLLATE file_number,m.item",
+         crate::metadata::CATALOG))?;
+    let mut slots = vec![Vec::new(); items.len()];
+    let field = if reply["directory"].is_array() {
+        "directory"
+    } else {
+        "groups"
+    };
+    for g in reply[field].as_array_mut().ok_or_else(invalid)? {
+        if g["category"] != "folder" {
+            continue;
+        }
+        let id = g["id"].as_i64().ok_or_else(invalid)?;
+        let name = g["name"].as_str().ok_or_else(invalid)?;
+        let mut rows = q.query([uid, id])?;
+        let mut order = Positions::new();
+        let mut blocked = if validate_title(name).is_err() {
+            Some("name")
+        } else {
+            None
+        };
+        while let Some(r) = rows.next()? {
+            let item: String = r.get(0)?;
+            let n = order.len() as i64 + 1;
+            if !r.get::<_, bool>(1)? {
+                blocked.get_or_insert("format");
+            } else if r.get::<_, bool>(2)? {
+                blocked.get_or_insert("assigned");
+            } else if let Some(index) = indexes.get(&item) {
+                slots[*index].push((id, n));
+            }
+            order.push((item, n));
+        }
+        if order.len() < 2 {
+            blocked.get_or_insert("few");
+        }
+        g["conversion"] = json!({"total":order.len(),"version":version(&order),"blocked":blocked,
+            "key":crate::auth::digest(format!("/个人合集 {id}/{name}").as_bytes())});
+    }
+    for (r, s) in reply["items"]
+        .as_array_mut()
+        .ok_or_else(invalid)?
+        .iter_mut()
+        .zip(slots)
+    {
+        if !s.is_empty() {
+            r["convertSlots"] = json!(s);
+        }
+    }
+    reply["issueConversion"] = json!(true);
+    Ok(())
+}
+
+pub(super) fn convert(
+    db: &Connection,
+    uid: i64,
+    id: i64,
+    enabled: bool,
+    expected: &str,
+) -> Result<()> {
+    let stale = || Error::conflict("文件夹成员、类型或话序已变化，请重新核对。");
+    if active(db, uid, id)? == enabled {
+        return Err(stale());
+    }
+    if !enabled && version(&ordered(db, uid, id)?) != expected {
+        return Err(stale());
+    }
+    set(db, uid, id, enabled)?;
+    // A catalog rename can change the natural order without changing this
+    // account's organizer revision. Reject it inside the same transaction.
+    if enabled && version(&ordered(db, uid, id)?) != expected {
+        return Err(stale());
+    }
+    Ok(())
+}
+
 pub(super) fn edit_roster(
     db: &Connection,
     uid: i64,

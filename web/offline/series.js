@@ -187,7 +187,7 @@ const offlineSeries=(()=>{
         continue;
       }
       const {number,total}=slot;
-      byId.set(book.id,{...(group.draft?{draftSeries:true}:{}),key:group.roster.key,title:group.name,total,distinct:total,number,order:number-1,
+      byId.set(book.id,{...(group.draft || group.converting?{draftSeries:true}:{}),key:group.roster.key,title:group.name,total,distinct:total,number,order:number-1,
         label:"第"+number+"话 · "+book.title,pages:book.navigation.count,unique:true,orderGap:true});
     }
     if(!(view.orders.size || view.rosters.size) || copyGroups.conflict(data))return;
@@ -224,7 +224,7 @@ const offlineSeries=(()=>{
         if(!pages || !group?.roster)continue;
         const label=series?.key===group.roster.key?series.label.replace(/^第\d+话/,"第"+number+"话"):
           "第"+number+"话 · "+book.title;
-        moved={...(group.draft?{draftSeries:true}:{}),key:group.roster.key,title:group.name,total:slot.total,distinct:slot.total,
+        moved={...(group.draft || group.converting?{draftSeries:true}:{}),key:group.roster.key,title:group.name,total:slot.total,distinct:slot.total,
           number,label,order:number-1,pages,unique:true};
       }else{
         if(!series)continue;
@@ -1196,6 +1196,10 @@ const offlineSeries=(()=>{
     const view=localGroups.view(),slot=view.entry(book)?.sequence;
     const group=view.labels.get(slot?.group);
     if(!group?.manual || view.choice==="hidden")return;
+    if(group.converting){
+      box.append(node("p","合集转换待同步 · 可在整理分组撤销","orderPending"));
+      return;
+    }
     if(view.rosters.has(group.id)){
       const action=group.draft?"新建合集":view.rosters.get(group.id).transfer?"跨合集移动":"分话增删";
       box.append(node("p",action+(view.orderable?"待同步 · 可在整理分组撤销":"待同步或核对"),"orderPending"));

@@ -33,6 +33,7 @@ pub struct Options {
     issue_keys: Option<u8>,
     sequence: Option<u8>,
     rosters: Option<u8>,
+    conversion: Option<u8>,
     transfers: Option<u8>,
     covers: Option<u8>,
     #[serde(rename = "coverEdits")]
@@ -75,6 +76,9 @@ pub async fn get(
 ) -> Result<Json<Value>> {
     let key = session(&h)?;
     store.work(move |db| {
+        if options.conversion==Some(1) {
+            db.create_collation("file_number", crate::comic::natural)?;
+        }
         let tx=db.transaction()?;
         let uid=user(&tx,&key)?.id;
         if preference_owner(&tx,uid)?!=request.owner{
@@ -167,7 +171,7 @@ pub async fn get(
         }
         if options.transfers==Some(1){result["folderMoves"]=json!(true);}
         // Only the first batch asks for destinations, including empty groups.
-        // Never expose the titles, IDs or counts of other catalog items.
+        // No titles or IDs of other items. Opt-in order previews include totals.
         if options.directory==Some(1) {
             let mut q=tx.prepare("SELECT g.id,g.name,g.category,g.hidden,c.group_id IS NOT NULL,
                 CASE WHEN p.group_id IS NULL THEN 'auto' WHEN p.item IS NULL THEN 'icon' ELSE 'pick' END
@@ -199,6 +203,9 @@ pub async fn get(
                 }
             }
             result["directory"]=json!(directory);
+        }
+        if options.conversion==Some(1) && options.rosters==Some(1) && options.sequence==Some(1) {
+            super::comics::describe_conversions(&tx, uid, &mut result)?;
         }
         Ok(Json(result))
     }).await
@@ -238,6 +245,11 @@ enum DeviceChange {
         into: i64,
         entries: Vec<Item>,
         name: Option<String>,
+    },
+    Convert {
+        convert: i64,
+        enabled: bool,
+        version: String,
     },
     NewSeries {
         collection: i64,
@@ -336,6 +348,13 @@ pub async fn save(
     let key = session(&h)?;
     store
         .work(move |db| {
+            if batch
+                .changes
+                .iter()
+                .any(|e| matches!(e, DeviceChange::Convert { .. }))
+            {
+                db.create_collation("file_number", crate::comic::natural)?;
+            }
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let uid = user(&tx, &key)?.id;
             super::begin_edit(&tx, uid, &batch.owner, &batch.revision)?;
@@ -366,6 +385,29 @@ pub async fn save(
             // regardless of wire order, including remove and re-create by ID.
             let mut groups = HashSet::new();
             let mut removed = HashSet::new();
+            let converting = batch.changes.iter().find_map(|e| {
+                if let DeviceChange::Convert { convert, .. } = e {
+                    Some(*convert)
+                } else {
+                    None
+                }
+            });
+            if let Some(id) = converting {
+                // An undownloaded issue can also belong to another folder.
+                // Keep the reviewed whole-folder transition independent.
+                if batch.changes.iter().any(|e| match e {
+                    DeviceChange::Convert { convert, .. } => id != *convert,
+                    DeviceChange::Transfer { transfer, into, .. } => id == *transfer || id == *into,
+                    DeviceChange::Membership { group, .. } => id == *group,
+                    DeviceChange::Sequence { .. }
+                    | DeviceChange::Roster { .. }
+                    | DeviceChange::Relocate { .. }
+                    | DeviceChange::NewSeries { .. } => true,
+                    _ => false,
+                }) {
+                    return Err(Error::bad("请单独同步本次合集转换。"));
+                }
+            }
             for change in &batch.changes {
                 let id = match change {
                     DeviceChange::Transfer {
@@ -431,6 +473,7 @@ pub async fn save(
                         }
                         *roster
                     }
+                    DeviceChange::Convert { convert, .. } => *convert,
                     DeviceChange::Sequence { sequence, .. } => *sequence,
                     DeviceChange::Rename { rename, .. } => *rename,
                     DeviceChange::Create { create, .. } => *create,
@@ -447,6 +490,13 @@ pub async fn save(
             let mut covers = BTreeMap::new();
             for change in batch.changes {
                 match change {
+                    DeviceChange::Convert {
+                        convert,
+                        enabled,
+                        version,
+                    } => {
+                        super::comics::convert(&tx, uid, convert, enabled, &version)?;
+                    }
                     DeviceChange::Cover {
                         cover,
                         mode,
