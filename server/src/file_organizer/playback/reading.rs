@@ -1,5 +1,6 @@
 //! A personal continuation point for an online reading list. Revalidate the
 //! ordered books, rather than trusting a row number or cached display names.
+pub(crate) mod named;
 use super::{super::OnMatch, Scope};
 use crate::{
     auth::{preference_owner, session, user},
@@ -128,6 +129,7 @@ impl Checkpoint {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::file_organizer) struct Download {
+    id: Option<String>,
     owner: String,
     revision: String,
 }
@@ -141,8 +143,14 @@ impl Download {
         uid: i64,
         each: &mut OnMatch<'_>,
     ) -> Result<Option<i64>> {
-        if self.owner != preference_owner(db, uid)? || state(db, uid)?["revision"] != self.revision
-        {
+        if self.owner != preference_owner(db, uid)? {
+            return Err(changed());
+        }
+        if let Some(id) = self.id {
+            named::downloads(db, uid, &id, &self.revision, each)?;
+            return Ok(None);
+        }
+        if state(db, uid)?["revision"] != self.revision {
             return Err(changed());
         }
         let mut mark = Checkpoint::load(db, uid)?;

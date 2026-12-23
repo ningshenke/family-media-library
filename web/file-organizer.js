@@ -433,8 +433,9 @@
     }else if(index){
       area.append(element("span",space==="tag"?"给不同类型的文件加上同一标签":"同一文件可以放进多个文件夹"),
         control("新建"+categories[space],()=>groupName(space),"primary","plus"));
-    }else if(space==="all" && data.readingRun?.saved){
-      area.append(control("上次连读",resumeReading,"orgResumeRun","library"));
+    }else if(space==="all"){
+      if(data.readingRun?.saved)area.append(control("上次连读",resumeReading,"orgResumeRun","library"));
+      if(data.readingLists)area.append(control("连读清单",namedDirectory,"orgNamedRuns","shelf"));
     }else if(space==="hidden"){
       area.append(element("span","单独隐藏和标签隐藏分别生效。点击标签可整体恢复。"));
       for(const g of data.groups.filter(g=>g.hidden))
@@ -515,7 +516,7 @@
     $("orgSelect").disabled=!visible.length;
     across.hidden=!visible.length || !data?.snapshot || data.total<=data.pageSize;
     across.textContent=snapshot && !selected.size?"取消全选":"全选结果";
-    const resume=$("orgGroup").querySelector(".orgResumeRun");
+    const resume=$("orgGroup").querySelector(".orgResumeRun,.orgNamedRuns");
     if(resume)$("orgGroup").hidden=!!count;
     const play=$("orgGroup").querySelector(".orgPlay");
     if(play)play.hidden=!!count;
@@ -1029,6 +1030,79 @@
   }
   // Offer a deliberate return. Do not reveal cached names or open a book
   // merely because another device has used a list.
+  const listPath="/me/organizer/reading/lists";
+  function changeList(title,label,description,operation,inputValue){
+    const turn=generation,account=token,owner=data.owner;
+    const valid=()=>turn===generation && account===token && dialog.open && editor.open;
+    edit(title,label,fields=>{
+      const name=inputValue!==undefined?nameField(fields,inputValue):null;
+      fields.append(element("p",description));
+      return ()=>{
+        if(!valid() || busy || saving)return;
+        action(async()=>{
+          saving=true;
+          $("orgSave").disabled=true;
+          $("orgCancel").disabled=true;
+          try{
+            const change=name?{...operation,name:name.value}:operation;
+            const saved=await api(listPath,"POST",{owner,change});
+            if(!valid())return;
+            editor.close();
+            note(saved.removed?"清单已移除。":"已保存「"+saved.name+"」，可在全部文件的连读清单里打开。");
+          }catch(error){
+            if(valid())$("orgError").textContent=error.message;
+          }finally{
+            $("orgCancel").disabled=false;
+            $("orgSave").disabled=false;
+            saving=false;
+          }
+        });
+      };
+    });
+  }
+  function saveNamed(change){
+    changeList("保存为连读清单","保存","保存当前顺序和起点。以后修改标签或文件夹时，清单里的书和顺序保持不变。",change,"");
+  }
+  function namedDirectory(){
+    if(busy || saving)return;
+    const turn=generation,account=token,owner=data.owner;
+    const valid=()=>turn===generation && account===token && dialog.open;
+    action(async()=>{
+      note("正在核对连读清单…");
+      let response;
+      try{response=await api(listPath);}
+      catch(error){if(valid())note(error.message);return;}
+      if(!valid() || response.owner!==owner)return;
+      note();
+      edit("连读清单","完成",fields=>{
+        const rows=element("div","","namedReadingRows");
+        if(!response.lists.length)rows.append(element("p","选中想读的书，点「连读」后选择「保存为清单」。也可在「上次连读」里保存。"));
+        for(const item of response.lists){
+          const {id,revision,name,total,start}=item;
+          const card=element("section","","namedReadingRow");
+          const open=control("",()=>{
+            if(!valid() || busy || saving || !total)return;
+            editor.close();
+            launch({kind:"books"},{named:{owner,id,revision},label:name,start});
+          },"quiet namedRead");
+          open.disabled=!total;
+          open.append(element("strong",name),element("span",total?
+            "第 "+(start+1)+" / "+total+" 项 · "+item.title:"暂无可见读物"));
+          const tools=element("div");
+          const rename=control("重命名",()=>changeList("重命名清单","保存",
+            "保留清单中的顺序和阅读位置。",{op:"rename",id,revision},name));
+          const remove=control("移除",()=>changeList("移除清单","确认移除",
+            "从本账号的所有设备移除「"+name+"」。保留书籍原件、下载副本、单本进度和笔记。",
+            {op:"remove",id,revision}));
+          tools.append(rename,remove);
+          card.append(open,tools);
+          rows.append(card);
+        }
+        fields.append(rows);
+        return ()=>editor.close();
+      });
+    });
+  }
   function resumeReading(){
     const turn=generation,account=token,owner=data.owner,revision=data.readingRun.revision;
     const valid=()=>turn===generation && account===token && dialog.open;
@@ -1071,8 +1145,9 @@
         }
         const line=element("strong",run.title,"orgRunTitle");
         const meta=element("p",run.label+" · 第 "+(run.start+1)+" / "+run.total+" 项");
-        fields.append(line,meta,element("p","将按上次的顺序继续，从这本书最近保存的位置打开。"),
-          control("清除记录",clear,"quiet orgForgetRun"));
+        fields.append(line,meta,element("p","将按上次的顺序继续，从这本书最近保存的位置打开。"));
+        if(data.readingLists)fields.append(control("保存为清单",()=>saveNamed({op:"save",revision}),"quiet orgNameRun"));
+        fields.append(control("清除记录",clear,"quiet orgForgetRun"));
         return ()=>{
           if(!valid() || busy)return;
           editor.close();
@@ -1123,6 +1198,12 @@
         first.setAttribute("role","status");
         summary.append(first,trigger);
         fields.append(type,line,summary,hint);
+        const saveList=control("保存为清单",()=>{
+          if(!valid() || busy || type.value!=="books" || !start.reportValidity() || $("orgSave").disabled)return;
+          cancel();
+          saveNamed({op:"create",scope,index:start.valueAsNumber-1});
+        },"quiet orgNameRun");
+        if(data.readingLists && plan.books)fields.append(saveList);
         let timer,request;
         const cancel=()=>{clearTimeout(timer);request?.abort();};
         editor.addEventListener("close",cancel,{once:true});
@@ -1164,6 +1245,7 @@
         type.onchange=()=>{
           cancel();
           const books=type.value==="books",spoken=type.value==="spoken",music=type.value==="music";
+          saveList.hidden=!books;
           line.hidden=start.disabled=music;
           start.required=!music;
           trigger.hidden=music || plan[type.value]<2;
@@ -1353,7 +1435,7 @@
     const point={kind:f.kind,session:token,space,group,page,program,pageSize:data.pageSize,
       filter:$("orgKind").value,order:$("orgOrder").value,query:$("orgQuery").value,scroll:$("orgScroll").scrollTop};
     if(program && f.kind==="books"){
-      point.runRevision=data.readingRun?.revision;
+      point.runRevision=program.named?.revision ?? data.readingRun?.revision;
       if(restored){
         const v=program.scope.view;
         Object.assign(point,{space:v.space,group:v.group,filter:v.kind,order:v.order,query:v.q,

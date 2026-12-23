@@ -12,8 +12,8 @@ def rollback(source, destination):
     copy = destination / "reader.sqlite3"
     if version == 70:
         return copy
-    if version != 71:
-        raise ValueError("Expected database schema 70 or 71")
+    if version not in (71, 72):
+        raise ValueError("Expected database schema 70 through 72")
     with closing(sqlite3.connect(copy)) as db:
         db.execute("SELECT owner,revision,checkpoint FROM reading_runs LIMIT 0")
         db.execute("PRAGMA user_version=70")

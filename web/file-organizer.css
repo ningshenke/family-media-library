@@ -329,3 +329,21 @@
   #orgEdit:has(.orgAssign) { padding:10px 14px }
   #orgEdit:has(.orgAssign) #orgForm > div:last-child { position:static }
 }
+
+#orgGroup .orgNamedRuns {
+  display:inline-flex; align-items:center; gap:6px; min-height:42px; color:var(--accent);
+  border:1px solid var(--line); background:var(--surface); padding-inline:10px;
+}
+#orgGroup .orgNamedRuns svg { width:18px; height:18px }
+#orgEdit:has(.namedReadingRows) #orgCancel { display:none }
+#orgEdit .orgNameRun { justify-self:start; color:var(--accent); font-weight:600 }
+.namedReadingRows { display:grid; gap:10px; min-width:0; max-height:56dvh; overflow:auto; overscroll-behavior:contain }
+.namedReadingRow { min-width:0; background:var(--soft); border:1px solid var(--line); border-radius:14px; padding:10px }
+#orgEdit .namedRead { display:grid; gap:6px; text-align:left; width:100%; padding:6px; background:none; border:0; overflow-wrap:anywhere }
+#orgEdit .namedRead strong { color:var(--accent); font-size:17px }
+#orgEdit .namedRead span { font-size:14px; color:var(--muted) }
+.namedReadingRow > div { display:flex; justify-content:flex-end; gap:8px }
+#orgEdit .namedReadingRow > div button { background:none; font-size:14px; padding-inline:8px }
+@media (max-width:380px) {
+  #orgGroup :is(.orgResumeRun,.orgNamedRuns) { padding-inline:8px; font-size:14px; gap:4px }
+}

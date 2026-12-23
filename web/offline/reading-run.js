@@ -6,17 +6,36 @@
 const readingList=(()=>{
   const path="/me/organizer/reading";
   const key=account=>"offlineReadingRun:"+account;
+  const names=account=>"offlineNamedRuns:"+account;
+  const recent=account=>readerDeviceSession.readPreference(key(account));
+  const saved=async account=>(await readerDeviceSession.readPreference(names(account))) || {rows:[]};
+  const load=async(account,id)=>id?(await saved(account)).rows.find(row=>row.id===id):recent(account);
+  async function shelfState(account){
+    const [last,sets]=await Promise.all([recent(account),saved(account)]);
+    const rows=last?.list || last?.replaced ? [last,...sets.rows] : sets.rows;
+    const row=rows.find(r=>r.id===sets.selected) || rows[0];
+    return {row,rows};
+  }
   const live=account=>account && owner===account && sameLogin();
-  const load=account=>readerDeviceSession.readPreference(key(account));
   let active=null,modal=null;
   const same=(a,b)=>a && b && a.items.length===b.items.length &&
     a.items.every(([id,pages],i)=>b.items[i][0]===id && b.items[i][1]===pages);
-  function change(account,prior,edit){
-    return readerDeviceSession.updatePreference(key(account),row=>{
-      if(!live(account) || row?.stamp!==prior?.stamp)
-        throw Error("本机连读记录已变化，请重新打开。");
-      return {...edit(row),owner:account,stamp:uid()};
+  function verify(account,row,prior){
+    if(!live(account) || row?.stamp!==prior?.stamp)
+      throw Error("本机连读记录已变化，请重新打开。");
+  }
+  async function change(account,prior,edit){
+    const update=row=>{
+      verify(account,row,prior);
+      return {...edit(row),owner:account,id:row?.id,name:row?.name,stamp:uid()};
+    };
+    if(!prior?.id)return readerDeviceSession.updatePreference(key(account),update);
+    const next=await readerDeviceSession.updatePreference(names(account),data=>{
+      const rows=data?.rows.slice() || [],i=rows.findIndex(row=>row.id===prior.id);
+      rows[i]=update(rows[i]);
+      return {...data,rows,stamp:uid()};
     });
+    return next.rows.find(row=>row.id===prior.id);
   }
   function downloaded(books,groups){
     const copies=new Map(books.map(b=>[b.id,b]));
@@ -29,45 +48,85 @@ const readingList=(()=>{
       return {book};
     };
   }
-  // Never rebase onto an edited selection. If only the current book differs
-  // and both devices moved, keep the two choices until the user decides.
+  // Compare each list only with its own revision. A new name or another
+  // list's position never redirects a queued write to the latest run.
+  async function merge(account,prior,remote){
+    const local=prior?.list;
+    if(!same(local,remote.list)){
+      if(!local && !remote.list && !remote.id)return prior;
+      if(!local && !remote.list && prior?.revision===remote.revision)return prior;
+      if(local)close();
+      if(remote.id && prior?.dirty && remote.list){
+        const book=local.items[local.start][0];
+        const start=remote.list.items.findIndex(([id])=>id===book);
+        if(start>=0 && start!==remote.list.start){
+          return {...remote,revision:prior.revision,cursor:uid(),dirty:true,
+            list:{...remote.list,start},peer:{revision:remote.revision,start:remote.list.start}};
+        }
+      }
+      return {...remote,cursor:uid(),replaced:!!prior?.dirty};
+    }
+    if(!prior.dirty || local.start===remote.list.start){
+      if(!prior.dirty && prior.revision===remote.revision)return prior;
+      if(local.start!==remote.list.start)close();
+      return {...remote,cursor:local.start===remote.list.start?prior.cursor:uid()};
+    }
+    if(prior.revision!==remote.revision){
+      if(prior.peer?.revision===remote.revision)return prior;
+      return {...prior,name:remote.name,peer:{revision:remote.revision,start:remote.list.start}};
+    }
+    const index=local.start,book=local.items[index][0];
+    const groups=copyGroups.view(await copyGroups.read(account));
+    const entry=groups.entry({id:book});
+    if(!live(account) || !entry || entry.hidden || entry.available===false)return prior;
+    const change={op:"advance",index,book},revision=prior.revision;
+    let result;
+    try{
+      result=remote.id?await call(path+"/lists","POST",{owner:account,change:{...change,id:remote.id,revision}}):
+        await call(path,"POST",{owner:account,revision,change});
+    }catch(e){
+      if(e.status===409)reconnect.request();
+      throw e;
+    }
+    return {...remote,list:local,cursor:prior.cursor,revision:result.revision};
+  }
+  async function syncNamed(account){
+    const before=await saved(account);
+    if(!live(account))return;
+    let data;
+    try{data=await call(path+"/lists?copies=true");}
+    catch(e){if(e.status===404 || e.status===405)return;throw e;}
+    if(!live(account) || data.owner!==account || !Array.isArray(data.lists))return;
+    const old=new Map(before.rows.map(row=>[row.id,row]));
+    const rows=[];
+    let changed=before.rows.length!==data.lists.length;
+    for(const remote of data.lists){
+      if(!live(account))return;
+      const prior=old.get(remote.id);
+      const next=await merge(account,prior,{...remote,owner:account});
+      if(next!==prior)changed=true;
+      rows.push(next===prior?prior:{...next,stamp:uid()});
+      old.delete(remote.id);
+    }
+    if(!changed || !live(account))return;
+    if(old.size)close();
+    await readerDeviceSession.updatePreference(names(account),current=>{
+      verify(account,current,before);
+      return {rows,selected:current?.selected,stamp:uid()};
+    });
+  }
   async function sync(account){
-    const prior=await load(account);
+    const prior=await recent(account);
     if(!live(account))return;
     let remote;
     try{remote=await call(path);}
     catch(e){if(e.status===404 || e.status===405)return prior;throw e;}
     if(!live(account) || remote.owner!==account)return;
-    const local=prior?.list;
-    if(!same(local,remote.list)){
-      if(!local && !remote.list)return;
-      close();
-      return change(account,prior,()=>({...remote,cursor:uid(),replaced:!!prior?.dirty}));
-    }
-    if(!prior.dirty || local.start===remote.list.start){
-      if(!prior.dirty && prior.revision===remote.revision)return prior;
-      if(local.start!==remote.list.start)close();
-      return change(account,prior,()=>({...remote,cursor:local.start===remote.list.start?prior.cursor:uid()}));
-    }
-    if(prior.revision!==remote.revision){
-      if(prior.peer?.revision===remote.revision)return prior;
-      return change(account,prior,row=>({...row,peer:{revision:remote.revision,start:remote.list.start}}));
-    }
-    const index=local.start,book=local.items[index][0];
-    // Do not publish a pending visit to an item hidden since it was read.
-    const groups=copyGroups.view(await copyGroups.read(account));
-    const entry=groups.entry({id:book});
-    if(!live(account) || !entry || entry.hidden || entry.available===false)return prior;
-    let result;
-    try{result=await call(path,"POST",{owner:account,revision:prior.revision,change:{op:"advance",index,book}});}
-    catch(e){
-      // A second client may have written between GET and POST. Never retry
-      // a write against a new revision without an explicit decision.
-      if(e.status===409)reconnect.request();
-      throw e;
-    }
-    if(!live(account))return;
-    return change(account,prior,row=>({list:row.list,cursor:row.cursor,revision:result.revision}));
+    const next=await merge(account,prior,remote);
+    if(next!==prior)await change(account,prior,()=>next);
+    await syncNamed(account);
+    const {rows}=await shelfState(account);
+    return {dirty:rows.some(r=>r.dirty),conflicts:rows.filter(r=>r.peer).length};
   }
   async function choose(row,mine){
     await change(row.owner,row,local=>({
@@ -86,16 +145,38 @@ const readingList=(()=>{
     fill.setAttribute("aria-haspopup","dialog");
     return fill;
   }
-  function render(row,books){
+  function render({row,rows},books){
     const box=$("savedRun");
     box.replaceChildren();
-    box.hidden=!row?.list && !row?.replaced;
+    box.hidden=!row;
     if(box.hidden)return;
+    if(rows.some(r=>r.id)){
+      const pick=node("select");
+      pick.id="runSelect";
+      pick.setAttribute("aria-label","选择连读清单");
+      for(const r of rows){
+        const status=r.peer?" · 核对位置":r.dirty?" · 待同步":"";
+        pick.add(new Option((r.name || "上次连读")+status,r.id || "",false,r===row));
+      }
+      pick.onchange=()=>run(async()=>{
+        const id=pick.value;
+        await readerDeviceSession.updatePreference(names(row.owner),current=>{
+          if(!live(row.owner) || !current || (id && !current.rows.some(r=>r.id===id)))
+            throw Error("连读清单已更新，请同步后重新选择。");
+          return {...current,selected:id || undefined};
+        });
+        await renderShelf();
+      });
+      box.append(pick);
+    }
     if(row.replaced){
       box.append(node("span","原列表已变化，保留每本书的阅读进度。"),
         button("知道了",async()=>{await change(row.owner,row,r=>({...r,replaced:false}));await renderShelf();}));
     }
-    if(!row.list)return;
+    if(!row.list){
+      if(row.id)box.append(node("small","清单中暂无可见读物。"));
+      return;
+    }
     const {items,start}=row.list;
     const find=downloaded(books,localGroups.view());
     const summary=node("div");
@@ -103,7 +184,7 @@ const readingList=(()=>{
       const {book,reason}=find(items[i]);
       return "第 "+(i+1)+" / "+items.length+" 项 · "+(book?.title || reason);
     };
-    const open=button("上次连读",()=>picker());
+    const open=button(row.id?"打开清单":"上次连读",()=>picker(undefined,row.id));
     open.setAttribute("aria-haspopup","dialog");
     const heading=node("div",null,"runHeading");
     heading.append(open,node("strong",describe(start)));
@@ -165,11 +246,11 @@ const readingList=(()=>{
     const [id]=row.list.items[index];
     if(attached() && active.cursor===row.cursor && current.id===id){close();return;}
     await bookNavigator.finish();
-    const [fresh,book,groups]=await Promise.all([load(account),one("books",account,id),copyGroups.read(account)]);
+    const [fresh,book,groups]=await Promise.all([load(account,row.id),one("books",account,id),copyGroups.read(account)]);
     if(!live(account))return;
     if(!fresh?.list || fresh.cursor!==row.cursor)throw Error("连读记录已更新，请重新打开列表。");
     if(!book || !downloaded([book],copyGroups.view(groups))(fresh.list.items[index]).book){
-      return picker(index);
+      return picker(index,row.id);
     }
     close();
     const previous=active;
@@ -199,10 +280,10 @@ const readingList=(()=>{
   function turn(step){
     if(neighbor(step))return visit(active,active.list.start+step);
   }
-  async function picker(focus){
+  async function picker(focus,listId=active?.id){
     close();
     const account=owner;
-    const [row,books,groups]=await Promise.all([load(account),list("books",account),copyGroups.read(account)]);
+    const [row,books,groups]=await Promise.all([load(account,listId),list("books",account),copyGroups.read(account)]);
     if(!live(account))return;
     if(!row?.list)throw Error("此连读列表已失效，请回到离线书房。");
     if($("readingSheet")?.open)$("readingSheet").close();
@@ -212,7 +293,7 @@ const readingList=(()=>{
     dialog.setAttribute("aria-label","连读列表");
     dialog.onclose=()=>{if(modal===dialog)modal=null;dialog.remove();};
     const heading=node("div",null,"runHeading");
-    heading.append(node("strong","连读列表"),button("关闭",close));
+    heading.append(node("strong",row.name || "连读列表"),button("关闭",close));
     const {items,start}=row.list;
     const info=node("p","第 "+(start+1)+" / "+items.length+" 项 · 只能打开本机完整下载的书");
     const rows=node("div",null,"runItems");
@@ -240,5 +321,5 @@ const readingList=(()=>{
     dialog.showModal();
     show(focus??start);
   }
-  return {sync,load,render,close,reset,attached,bind,neighbor,adjacent,controls,turn,picker};
+  return {sync,shelfState,render,close,reset,attached,bind,neighbor,adjacent,controls,turn,picker};
 })();

@@ -1189,3 +1189,9 @@ body:has(#groupDownload[open]) { overflow:hidden; }
 #groupDownload .batchRows label input { flex:none; margin:0; }
 #groupDownload .batchRows label:has(:disabled) { cursor:default; opacity:.62; }
 #groupDownload .batchRows label + small { max-width:44%; text-align:right; }
+
+#savedRun #runSelect {
+  width:100%; max-width:100%; min-width:0; min-height:44px; text-overflow:ellipsis;
+  margin:0 0 10px; padding:6px 10px; font-size:16px; font-weight:600;
+  background-color:var(--wash); color:var(--action); border:1px solid var(--line); border-radius:10px;
+}

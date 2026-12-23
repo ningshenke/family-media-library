@@ -298,6 +298,7 @@ impl Store {
             include_str!("listening_runs.sql"),
             include_str!("personal_comics.sql"),
             include_str!("reading_runs.sql"),
+            include_str!("reading_lists.sql"),
         ];
         if !(0..=MIGRATIONS.len() as i64).contains(&version) {
             return Err(Error::bad("数据库版本与服务不兼容，请核对备份与服务版本"));

@@ -36,7 +36,7 @@ const groupDownloads=(()=>{
     let offset=0,total,group=scope?.view.group;
     do{
       if(signal.aborted || !live(account))throw Error("请重新选择下载。");
-      const request=reading?{reading:{owner:account,revision},offset}:{scope,offset};
+      const request=reading?{reading:{owner:account,revision,id:reading.id},offset}:{scope,offset};
       let reply;
       try{reply=await call("/me/organizer/downloads","POST",request,signal);}
       catch(e){

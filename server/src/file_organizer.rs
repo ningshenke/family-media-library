@@ -466,6 +466,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
             response["individualHidden"] = json!(window.individually_hidden);
         }
         response["readingRun"] = playback::reading::state(db, uid)?;
+        response["readingLists"] = json!(true);
         response["manualComics"] = json!(true);
         response["groupDownloads"] = json!(true);
         response["groupEditLimit"] = json!(GROUP_EDIT_LIMIT);

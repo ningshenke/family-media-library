@@ -15,7 +15,11 @@ const readingList=(()=>{
     if(!p || p.entry?.item.index===index)return;
     const before=p.entry;
     const valid=()=>p===point() && p.entry===before;
-    const plan=await api("/me/organizer/playback","POST",{scope:p.program.scope,index});
+    const named=p.program.named;
+    const lists="/me/organizer/reading/lists";
+    const plan=named?await api(lists,"POST",{owner:named.owner,change:{
+      op:"resume",id:named.id,revision:p.runRevision,index
+    }}):await api("/me/organizer/playback","POST",{scope:p.program.scope,index});
     if(!valid())return;
     const item=plan.reading.find(b=>b.index===index);
     if(!item)throw Error("读物已移出列表，请返回我的文件。");
@@ -35,8 +39,10 @@ const readingList=(()=>{
         // Keep the old strip on screen if the target cannot be opened.
         await comicStrip.finishForSwitch();
         if(!valid())return false;
-        p.page=Math.floor(item.row/p.pageSize);
-        p.focus=item.id;
+        if(!named){
+          p.page=Math.floor(item.row/p.pageSize);
+          p.focus=item.id;
+        }
         p.entry=entry;
         return true;
       }
@@ -46,7 +52,9 @@ const readingList=(()=>{
     if(p!==point() || p.entry!==entry || p.runRevision==null)return;
     const request=new AbortController(),timer=setTimeout(()=>request.abort(),10000);
     try{
-      const result=await api("/me/organizer/reading","POST",{
+      const result=named?await api(lists,"POST",{owner:named.owner,change:{
+        op:"advance",id:named.id,revision:p.runRevision,index,book:item.id
+      }},request.signal):await api("/me/organizer/reading","POST",{
         owner:p.program.scope.owner,revision:p.runRevision,
         change:{op:"remember",scope:p.program.scope,index,book:item.id}
       },request.signal);

@@ -178,7 +178,7 @@ async function renderShelf() {
   const account=owner;
   const prior=await localGroups.snapshot(account);
   const [data,groupPlan,runState]=await Promise.all([
-    downloadShelf.load(account),groupDownloads.current(account),readingList.load(account)
+    downloadShelf.load(account),groupDownloads.current(account),readingList.shelfState(account)
   ]);
   const {books,jobs,media,batch,positions,notes,info,queued}=data;
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
@@ -979,7 +979,7 @@ async function synchronize(report="always") {
   if(!sameLogin() || account!==owner)return;
   const points=Array.from(media.points.values());
   if(account!==owner || !sameLogin() || (report==="shelf" && viewName!=="shelf"))return;
-  const count = Number(!!runState?.peer) + positions.concat(notes,points).filter((n) => n.conflict).length +
+  const count = (runState?.conflicts || 0) + positions.concat(notes,points).filter((n) => n.conflict).length +
     books.filter(b=>b.shelfDraft?.conflict).length+books.filter(b=>b.reviewState?.conflict).length;
   const pending = runState?.dirty || copyVisibility.pending() || media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
     books.some(b=>b.shelfDraft || b.reviewState?.dirty || b.pendingOpen || localBookmarks.pending(b).length);

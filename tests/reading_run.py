@@ -118,7 +118,7 @@ def exercise(root, args):
         assert saved["title"] == "小记47" and saved["total"] == 3
         assert not peer.call(route())["readingRun"]["saved"]
     if args.old_host:
-        assert schema(root) == 71
+        assert schema(root) == 72
         restored = root / "prior"
         rollback(root / "data/reader.sqlite3", restored / "data")
         with windows_host(restored, args.old_host) as (guest, _):
@@ -128,9 +128,9 @@ def exercise(root, args):
             assert "readingRun" not in client.call(page)
         with windows_host(restored, target) as (guest, _):
             client.base = guest.base
-            assert schema(restored) == 71
+            assert schema(restored) == 72
             assert client.call(endpoint, "POST", load) == saved
-        print("PASS 70 to 71, rollback copy on old server, upgrade preserving list and position", flush=True)
+        print("PASS 70 to 72, rollback copy on old server, upgrade preserving list and position", flush=True)
     with serve(root, target) as (guest, _):
         client.base = device.base = guest.base
         assert device.call(endpoint, "POST", load) == saved
