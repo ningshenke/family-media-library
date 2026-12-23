@@ -38,7 +38,8 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
       <label>本章进度 <span class="journeyRemaining"></span><output class="journeyChapterValue"></output>
         <input class="journeyChapterRange" aria-label="本章进度" type="range" min="0" max="100" step="0.1"></label>
     </div><div class="journeyLine"><label>全书进度 <output class="journeyValue"></output>
-    <input class="journeyRange" aria-label="全书进度" type="range" min="0" max="100" step="0.1"></label></div>
+    <input class="journeyRange" aria-label="全书进度" type="range" min="0" max="100" step="0.1"></label>
+    <small class="journeyEnd" hidden></small></div>
     <div class="journeySeek">
       <div class="journeyModes" role="group" aria-label="跳转方式">
         <button type="button" data-unit="page">页码</button>
@@ -93,29 +94,70 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
     lastY=scrollY;
     scheduleScrollSave();
   }});
-  function endVisible(edge){
-    const last=flow.lastPreviewPage();
-    return last!=null && !readable(last+1) && flow.nextScreen(edge)?.page===last+1;
+  function visibleEnd(edge){
+    if(!position || !map)return "";
+    const last=flow.lastPreviewPage() ?? position.page;
+    if(readable(last+1))return "";
+    if(last===position.page){
+      const row=readingLines(article).at(-1);
+      if(!row || row.bottom>edge || row.top<readingTop())return "";
+    }else if(flow.nextScreen(edge)?.page!==last+1)return "";
+    return map.partial || last<map.count-1?"下载":"全书";
   }
-  const screens=[];
+  const screens=[],breaks=new Map();
+  const article=document.getElementById("text");
+  const typesetting=()=>[innerWidth,article.clientWidth,article.dataset.face,flow.mode(),
+    document.documentElement.dataset.readingFocus,
+    ...["size","leading","tracking","indent","gap","inset"].map(key=>article.style.getPropertyValue("--book-"+key))].join("|");
+  const layoutKey=view=>[typesetting(),innerHeight,view.height].join("|");
+  const pageKey=()=>position.page+"/"+position.offset;
+  // When reconstructing a previous screen there can be room for the first
+  // line of the screen we just left (e.g. a paragraph starts after a gap).
+  // Keep that line for the return trip. Never persist device-sized breaks.
+  function reverseEdge(view){
+    if(!position || !breaks.size)return;
+    const cut=breaks.get(pageKey());
+    if(!cut || cut.layout!==layoutKey(view) ||
+       Math.abs(article.getBoundingClientRect().top-view.top-cut.top)>=1)return;
+    const block=cut.page===position.page?article:flow.previewPage(cut.page)?.block;
+    if(!block || block.textContent!==cut.text)return;
+    const rows=readingLines(block);
+    const row=rows[cut.index];
+    if(!row || row.top<=view.top || row.bottom>view.bottom)return;
+    // The returned screen must still show a complete line of its own.
+    if(!cut.index && (block===article || !readingLines(article).some(r=>r.top>=view.top && r.bottom<row.top)))return;
+    return row.top;
+  }
+  function rememberBreak(from,layout){
+    if(!position || position.page>from.page || (position.page===from.page && position.offset>=from.offset))return;
+    const key=pageKey();
+    breaks.delete(key);
+    breaks.set(key,{...from,layout,top:article.getBoundingClientRect().top-readingTop()});
+    if(breaks.size>64)breaks.delete(breaks.keys().next().value);
+    menu.trackLine();
+  }
   function readable(page){
     return page>=0 && (available ? available(page) : page<map.count);
   }
   // Remember actual screen starts so going back across a storage boundary
   // restores what the reader saw. Never put these in the explicit jump trail.
   async function screen(dir,signal,canContinue,turnAdjacent){
-    const article=document.getElementById("text");
     const expected=position;
     await finish();
     if(!position || position!==expected || signal?.aborted)return;
     let view=readingPageViewport();
     const articleTop=()=>article.getBoundingClientRect().top-readingTop();
     const from={page:position.page,offset:position.offset,top:articleTop()};
-    const typesetting=()=>[innerWidth,article.clientWidth,article.dataset.face,flow.mode(),
-      document.documentElement.dataset.readingFocus,
-      ...["size","leading","tracking","indent","gap"].map(key=>article.style.getPropertyValue("--book-"+key))].join("|");
     const style=typesetting();
-    const layout=[style,innerHeight,view.height].join("|");
+    const layout=layoutKey(view);
+    if(dir<0 && flow.mode()!=="scroll"){
+      from.index=readingLines(article).findIndex(row=>row.top>=view.top);
+      from.text=article.textContent;
+    }
+    if(dir>0){
+      const edge=reverseEdge(view);
+      if(edge!=null)view={...view,bottom:edge};
+    }
     const prior=screens.at(-1);
     if(prior && (prior.to!==position || prior.offset!==from.offset || prior.layout!==layout))screens.length=0;
     const next=dir>0 && flow.nextScreen(view.bottom);
@@ -155,7 +197,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
           shiftReadingSurface(article,articleTop()-restore.top);
           screens.pop();
           if(screens.length)screens.at(-1).to=position;
-        }
+        }else if(!restore && from.index>=0)rememberBreak(from,layoutKey(view));
         return;
       }
       if(!valid())return;
@@ -183,6 +225,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
         await checkpoint();
       }
     }
+    if(dir<0 && from.index>=0)rememberBreak(from,layoutKey(view));
     if(dir>0 && position && (position.page!==from.page || position.offset!==from.offset)){
       screens.push({from,to:position,offset:position.offset,layout});
       if(screens.length>64)screens.shift();
@@ -571,7 +614,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
       (i+offset/Math.max(1,length-1))/map.count;
   }
   function close(){
-    screens.length=0;
+    screens.length=0;breaks.clear();
     flow.reset();
     menu.reset();
     pending=null;clearTrail();
@@ -584,7 +627,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
     syncPaper();
   }
   function open(data,toc,includes=null){
-    screens.length=0;
+    screens.length=0;breaks.clear();
     flow.open();
     stopGesture();
     pending=null;clearTrail();
@@ -622,7 +665,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
     };
   }
   return {excerptSource,previewSelection:flow.selection,previewPage:flow.previewPage,refreshPreview:flow.refreshPreview,
-    open,update,close,target,fractionAt,checkpoint,finish,stopGesture,screen,fit:flow.fit,deferredHeading:flow.deferredHeading,typeset:flow.typeset,endVisible,
+    open,update,close,target,fractionAt,checkpoint,finish,stopGesture,screen,fit:flow.fit,deferredHeading:flow.deferredHeading,typeset:flow.typeset,visibleEnd,reverseEdge,
     startReading:menu.startReading,locateMatch:menu.locateMatch,decorate:menu.decorate};
 }
 
@@ -1377,11 +1420,14 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   el("openProgress").onclick=()=>display("progress");
   function edges(){
     if(!root.dataset.readingTheme)return;
-    const {top,bottom}=readingPageViewport();
+    const view=readingPageViewport(),{top}=view;
+    const bottom=bookNavigator.reverseEdge(view) ?? view.bottom;
     const rect=article.getBoundingClientRect();
     el("previousScreen").disabled=el("prev").disabled && rect.top>=top-2;
     const across=typeof readingList!=="undefined" && readingList.neighbor(1);
-    el("nextScreen").disabled=(!across && bookNavigator.endVisible(bottom)) || (el("next").disabled &&
+    const end=bookNavigator.visibleEnd(bottom);
+    showEnd(end);
+    el("nextScreen").disabled=(!across && !!end) || (el("next").disabled &&
       (rect.bottom<=bottom || !readingLines(article).some(line=>line.bottom>bottom)));
   }
   const chromeSize=new ResizeObserver(trackLine);
@@ -1439,6 +1485,27 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     event.preventDefault();
     stepChapter(i ? 1 : -1);
   });
+  // The position is a resume anchor. Reaching the last visible screen
+  // does not move it to the last character or change a manual reading mark.
+  const endHint=host.querySelector(".journeyEnd");
+  let currentProgress=null;
+  function showEnd(end){
+    if(!currentProgress || currentProgress.end===end)return;
+    const {title,label,partial,detail}=currentProgress;
+    currentProgress.end=end;
+    const jump=el("openProgress"),meter=jump.firstElementChild;
+    const hint=end==="全书"?"本屏已到全书末尾":end?"本屏已到下载范围末尾":"";
+    meter.textContent=end?"末屏":label;
+    meter.dataset.range=end || (partial?"下载":"全书");
+    jump.querySelector("small").textContent=hint || detail;
+    jump.title=title+" · "+(hint?hint+" · ":"")+(partial?"下载范围 ":"全书 ")+label+" · 点击跳转";
+    jump.setAttribute("aria-description",title+" · "+(hint?hint+" · ":"")+"调整阅读进度");
+    location.lastElementChild.textContent=hint || detail;
+    // A partial download can end a long way before the end of the book.
+    dock.classList.toggle("lastReadingScreen",end==="全书");
+    endHint.hidden=!end;
+    endHint.textContent=hint?hint+"。百分比表示续读位置。":"";
+  }
   function progress(page,offset,fraction,partial,span){
     preview(page,offset);
     const chapter=chapterAt(toc,page,offset);
@@ -1458,16 +1525,13 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const title=chapter?.title || "第 "+(page+1)+" 页";
     location.firstElementChild.textContent=title;
     location.title=title+" · 调整阅读进度";
-    location.lastElementChild.textContent=span ? "本章 "+Number(span.percent.toFixed(1))+"% · "+
+    const detail=span ? "本章 "+Number(span.percent.toFixed(1))+"% · "+
       (span.remaining?"剩约 "+span.remaining.toLocaleString("zh-CN")+" 字":"已到章末") :
       (partial?"下载范围 ":"全书 ")+label;
     const jump=el("openProgress");
-    jump.firstElementChild.textContent=label;
-    jump.firstElementChild.dataset.range=partial ? "下载" : "全书";
     jump.querySelector("strong").textContent=title.replace(/\s+/gu," ");
-    jump.querySelector("small").textContent=span ? location.lastElementChild.textContent : partial ? "下载范围" : "全书进度";
-    jump.title=title+" · "+(partial?"下载范围 ":"全书 ")+label+" · 点击跳转";
-    jump.setAttribute("aria-description",title+" · 调整阅读进度");
+    currentProgress={title,label,partial,detail};
+    showEnd("");
     el("openProgress").setAttribute("aria-label",(partial?"下载范围进度 ":"全书进度 ")+label);
     dock.querySelector("i").style.width=(percent||0)+"%";
     requestAnimationFrame(edges);
@@ -1521,7 +1585,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const rect=article.getBoundingClientRect();
     // Blank the fragment cut by the toolbar. It will appear in full on
     // the next screen. The overlay never takes part in text layout.
-    const edge=readingPageViewport().bottom;
+    const view=readingPageViewport(),edge=view.bottom;
     bookNavigator.fit(edge);
     const following=el("flowText");
     // A title can extend below the adjacent newline, or an emoji below
@@ -1529,8 +1593,9 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     // instead of binary-searching runs whose bottoms are not monotone.
     const surface=rect.bottom>edge ? article :
       following && !following.hidden && following.getBoundingClientRect().top<edge ? following : null;
-    const y=bookNavigator.deferredHeading(edge)?.top ??
-      (surface && readingLines(surface).find(row=>row.bottom>edge)?.top);
+    const cutoff=bookNavigator.reverseEdge(view) ?? edge;
+    const y=bookNavigator.deferredHeading(cutoff)?.top ??
+      (cutoff<edge ? cutoff : surface && readingLines(surface).find(row=>row.bottom>edge)?.top);
     const mask=y>readingTop() && y<edge?Math.ceil(edge-y+1)+"px":"0px";
     dock.style.setProperty("--partial-line",mask);
     article.style.setProperty("--partial-line",mask);
@@ -1592,6 +1657,9 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     el("focusTitle").textContent=el("focusBack").querySelector("span").textContent="";
     location.firstElementChild.textContent=location.lastElementChild.textContent=location.title="";
     el("openProgress").title="";
+    currentProgress=null;
+    dock.classList.remove("lastReadingScreen");
+    endHint.hidden=true;endHint.textContent="";
     el("openProgress").removeAttribute("aria-description");
     el("openProgress").removeAttribute("aria-label");
     for(const label of el("openProgress").children)label.textContent="";
