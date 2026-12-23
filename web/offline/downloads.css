@@ -1226,3 +1226,19 @@ html:has(#localRunEdit[open]) { overflow:hidden }
 .runComparison section { flex:1; min-width:0; padding:6px; background:var(--soft); border-radius:10px; font-size:14px }
 .runComparison ol { padding-left:22px; margin:6px 0 }
 .runComparison li { padding-bottom:3px }
+
+#savedRun .runDirectory { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px }
+#savedRun .runDirectory:last-child { margin-bottom:0 }
+#savedRun .runDirectory #runSelect { margin:0; width:auto; min-width:8em; flex:1; max-width:100% }
+#savedRun .runDirectory button { min-height:44px; margin:0; padding:6px 10px; font-size:15px; border-radius:10px }
+#savedRun .runDirectory .newRun { color:var(--action); background:var(--wash) }
+#savedRun .runAlert { margin:.45rem 0; padding:.65rem; background:var(--wash); border-radius:10px }
+#savedRun .runAlert p { margin:0; font-size:.94rem; line-height:1.55 }
+#savedRun .runAlert button { margin:6px 0 0; min-height:42px }
+#runFields .discardRun { white-space:normal; overflow-wrap:anywhere; max-width:100% }
+#runFields:has(.localRunChoices) { grid-template-rows:auto auto auto minmax(0,1fr); max-height:calc(95dvh - 170px); overflow:auto }
+#runFields .localRunChoices { min-height:88px }
+@media (max-width:380px) {
+  #savedRun .runDirectory #runSelect { flex-basis:100% }
+  #savedRun .runDirectory button { flex:1 }
+}

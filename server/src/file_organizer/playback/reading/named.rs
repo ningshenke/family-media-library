@@ -12,7 +12,7 @@ use axum::{
     extract::{Query, State},
     http::HeaderMap,
 };
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -74,8 +74,10 @@ enum Operation {
         order: Vec<usize>,
         added: Vec<String>,
         book: Option<String>,
+        name: Option<String>,
     },
     SaveCopy {
+        id: Option<String>,
         name: String,
         books: Vec<String>,
         book: String,
@@ -412,6 +414,7 @@ pub async fn directory(
             let mut reply = json!({"owner":preference_owner(&tx,uid)?,"lists":lists});
             if options.copies {
                 reply["offlineEdit"] = json!(true);
+                reply["offlineManage"] = json!(true);
             }
             Ok(Json(reply))
         })
@@ -430,9 +433,17 @@ fn unique<'a>(db: &Connection, uid: i64, name: &'a str, except: &str) -> Result<
     Ok(name)
 }
 
+fn rename(db: &Connection, uid: i64, id: &str, name: &str) -> Result<()> {
+    let name = unique(db, uid, name, id)?;
+    db.execute("UPDATE reading_lists SET name=?,revision=lower(hex(randomblob(16))) WHERE owner=? AND id=?",
+        params![name,uid,id])?;
+    Ok(())
+}
+
 fn insert(
     db: &Connection,
     uid: i64,
+    proposed: Option<String>,
     name: &str,
     books: Vec<String>,
     index: usize,
@@ -442,11 +453,26 @@ fn insert(
         return Err(changed());
     }
     let ids = serde_json::to_string(&books).map_err(Error::internal)?;
-    let id: String = db.query_row(
-        "INSERT INTO reading_lists(owner,name,books,position) VALUES(?,?,?,?) RETURNING id",
-        params![uid, name, ids, index as i64],
-        |r| r.get(0),
-    )?;
+    // An offline client allocates a random identity before its first send.
+    // A replay can never overwrite a newer version, even after a rename.
+    if proposed.as_ref().is_some_and(|id| {
+        id.len() != 32
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) {
+        return Err(Error::bad("清单编号无效。"));
+    }
+    let id: String = db
+        .query_row(
+            "INSERT INTO reading_lists(id,owner,name,books,position)
+         VALUES(coalesce(?, lower(hex(randomblob(16)))),?,?,?,?)
+         ON CONFLICT(id) DO NOTHING RETURNING id",
+            params![proposed, uid, name, ids, index as i64],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(stale)?;
     Ok(json!({"id":id,"name":name,"total":books.len()}))
 }
 
@@ -490,7 +516,7 @@ fn apply(db: &mut Connection, key: &str, req: Request) -> Result<Json<Value>> {
                     Ok(())
                 }),
             )?;
-            insert(&tx, uid, &name, books, mark.index)?
+            insert(&tx, uid, None, &name, books, mark.index)?
         }
         Operation::Create { name, scope, index } => {
             let mut books = Vec::new();
@@ -500,7 +526,7 @@ fn apply(db: &mut Connection, key: &str, req: Request) -> Result<Json<Value>> {
                 }
                 Ok(())
             })?;
-            insert(&tx, uid, &name, books, index)?
+            insert(&tx, uid, None, &name, books, index)?
         }
         Operation::Resume {
             id,
@@ -536,14 +562,36 @@ fn apply(db: &mut Connection, key: &str, req: Request) -> Result<Json<Value>> {
             order,
             added,
             book,
-        } => sync_order(&tx, uid, &id, load(&id, &revision)?, &order, added, book)?,
-        Operation::SaveCopy { name, books, book } => {
+            name,
+        } => {
+            let list = load(&id, &revision)?;
+            if let Some(name) = &name {
+                rename(&tx, uid, &id, name)?;
+            }
+            // Renaming an entirely hidden list must not clear its contents.
+            if name.is_some()
+                && list.books.is_empty()
+                && order.is_empty()
+                && added.is_empty()
+                && book.is_none()
+            {
+                List::load(&tx, uid, &id, None)?.offline(&id)
+            } else {
+                sync_order(&tx, uid, &id, list, &order, added, book)?
+            }
+        }
+        Operation::SaveCopy {
+            id,
+            name,
+            books,
+            book,
+        } => {
             let size = books.len();
             let index = books.iter().position(|id| *id == book).ok_or_else(stale)?;
             if books.iter().collect::<HashSet<_>>().len() != size {
                 return Err(stale());
             }
-            let created = insert(&tx, uid, &name, books, index)?;
+            let created = insert(&tx, uid, id, &name, books, index)?;
             let id = created["id"].as_str().ok_or_else(stale)?;
             let copy = List::load(&tx, uid, id, None)?;
             if copy.books.len() != size {
@@ -568,10 +616,8 @@ fn apply(db: &mut Connection, key: &str, req: Request) -> Result<Json<Value>> {
         } => append(&tx, uid, &id, &load(&id, &revision)?, *scope)?,
         Operation::Rename { id, revision, name } => {
             load(&id, &revision)?;
-            let name = unique(&tx, uid, &name, &id)?;
-            tx.execute("UPDATE reading_lists SET name=?,revision=lower(hex(randomblob(16))) WHERE owner=? AND id=?",
-                    params![name,uid,id])?;
-            json!({"id":id,"name":name})
+            rename(&tx, uid, &id, &name)?;
+            json!({"id":id,"name":name.trim()})
         }
         Operation::Remove { id, revision } => {
             load(&id, &revision)?;

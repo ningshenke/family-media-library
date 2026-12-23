@@ -47,6 +47,58 @@ def exercise(root, args):
         wait_for(lambda: shows("分组下载完成"), "download finished", 55)
         wait_for(lambda: shows("本机可读 3 本"), "three books plus one outside the list")
     enter_room(adb, origin, offline=True)
+    if args.manage:
+        def enter_name(name):
+            def locate():
+                return next((n.get("bounds") for n in controls(adb)
+                             if n.get("class") == "android.widget.EditText"
+                             and n.get("bounds") != "[0,0][0,0]"), None)
+
+            x, y, right, bottom = map(int, re.findall(r"\d+", wait_for(locate, "list name")))
+            adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+            adb("shell", "input", "keycombination", "113", "29")
+            adb("shell", "input", "text", name)
+            if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+                adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+        tap("管理")
+        tap("移除清单")
+        point("确认移除")
+        wait_for(lambda: shows("撤销移除"), "pending removal")
+        enter_room(adb, origin, offline=True)
+        tap("撤销移除")
+        wait_for(lambda: shows("本机可读 3 本"), "restored after restart")
+        tap("新建清单")
+        enter_name("Trip")
+        point("小记3")
+        point("小记1")
+        point("创建清单")
+        wait_for(lambda: shows("第 1 / 2 项 · 小记3"), "local create")
+        tap("管理")
+        enter_name("Travel")
+        tap("保存名称")
+        # Android exposes the select's accessible label, not its selected
+        # text. Verify the actual value in the editor and again on the server.
+        wait_for(lambda: shows("已在本机改名"), "rename saved")
+        tap("管理")
+        wait_for(lambda: shows("当前清单 · Travel"), "renamed")
+        tap("取消")
+        enter_room(adb, origin, offline=True)
+        wait_for(lambda: shows("第 1 / 2 项 · 小记3"), "preserved new list")
+        with windows_host(root, args.host, port=port) as (guest, _):
+            client.base = guest.base
+            point("同步")
+
+            def published():
+                rows = client.call(endpoint+"/lists?copies=true")["lists"]
+                return rows if len(rows) == 2 else None
+
+            created, original = wait_for(published, "published", 45)
+            assert created["name"] == "Travel" and original["name"] == "行囊"
+            assert [a[0] for a in created["list"]["items"]] == [files[i]["id"] for i in (2, 0)]
+            wait_for(lambda: not shows("等待同步") and shows("本机可读 2 本"), "synced")
+        print("PASS Android create, rename, remove, undo after restart, reconnect and exact order")
+        return
     tap("整理清单")
     drag_first_to_third(adb)
     wait_for(lambda: shows("第 3 / 3 项"), "third readable position")
@@ -75,6 +127,7 @@ def exercise(root, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manage", action="store_true")
     parser.add_argument("--host", type=Path, required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--serial", required=True)

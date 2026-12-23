@@ -85,11 +85,48 @@ const offlineListEdits=(()=>{
     return books.filter(b=>!included.has(b.id) && b.navigation?.count>0 &&
       find([b.id,b.navigation.count]).book).sort((a,b)=>a.title.localeCompare(b.title,"zh",{numeric:true}));
   }
+  function nameField(value=""){
+    const input=node("input");
+    input.type="text";input.value=value;input.required=true;
+    input.placeholder="清单名称";input.setAttribute("aria-label","清单名称");
+    return input;
+  }
+  function manage(row,actions){
+    sheet("管理清单","保存名称",(fields,save,error)=>{
+      const input=nameField(row.name);
+      const drop=control("移除清单",()=>{
+        if(!drop.dataset.confirm){
+          drop.dataset.confirm="1";
+          error.textContent=row.creating?"只移除本机草稿，下载和单本进度保留。":
+            "同步后会从此账号的所有设备移除整份清单，包括未下载和隐藏的条目。下载、单本进度和笔记保留。";
+          drop.textContent="确认移除「"+row.name+"」";
+          return;
+        }
+        if(busy)return;
+        removing=true;
+        input.disabled=true;save.disabled=false;
+        save.form.requestSubmit();
+        input.disabled=false;removing=false;
+      },"discardRun");
+      let removing=false;
+      function update(){
+        error.textContent="";delete drop.dataset.confirm;drop.textContent="移除清单";
+        save.disabled=!input.value.trim() || input.value.trim()===row.name;
+      }
+      fields.append(node("p","当前清单 · "+row.name),input,drop);
+      if(row.creating && row.attempted)fields.append(node("p","上次同步的结果还未确认。移除本机草稿后，若服务器已有这份清单，联网会重新显示。"));
+      input.oninput=update;update();
+      return ()=>removing?actions.remove(row):actions.rename(row,input.value);
+    });
+  }
   function add(row,books,commit){
-    sheet("从下载中加书","加入清单",(fields,save)=>{
+    const creating=!row.id;
+    sheet(creating?"新建连读清单":"从下载中加书",creating?"创建清单":"加入清单",(fields,save)=>{
+      const name=creating?nameField():null;
+      if(name)fields.append(name);
       const selected=new Map(),search=node("input"),rows=node("div",null,"localRunChoices");
       search.type="search";search.placeholder="查找本机可读的书";search.setAttribute("aria-label",search.placeholder);
-      fields.append(node("p","按勾选顺序加入「"+row.name+"」。仅列出清单外完整下载的读物。"),search,rows);
+      fields.append(node("p",creating?"按勾选顺序加入，只列出本机完整下载的读物。":"按勾选顺序加入「"+row.name+"」。仅列出清单外完整下载的读物。"),search,rows);
       function render(page=0){
         const q=search.value.trim().toLocaleLowerCase();
         const all=q?books.filter(b=>b.title.toLocaleLowerCase().includes(q)):books;
@@ -110,19 +147,21 @@ const offlineListEdits=(()=>{
         rows.scrollTop=0;
       }
       function update(){
-        save.disabled=!selected.size;
-        save.textContent=selected.size?"加入 "+selected.size+" 本":"加入清单";
+        save.disabled=!selected.size || (creating && !name.value.trim());
+        save.textContent=creating?"创建清单"+(selected.size?" · "+selected.size+" 本":""):
+          selected.size?"加入 "+selected.size+" 本":"加入清单";
       }
       search.oninput=()=>render();
       search.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
+      if(name)name.oninput=update;
       render();update();
-      return ()=>commit({start:row.list?.start || 0,items:[...(row.list?.items || []),...selected.values()]});
+      return ()=>commit({start:row.list?.start || 0,items:[...(row.list?.items || []),...selected.values()]},name?.value);
     });
   }
   function compare(row,find,resolve){
     const deleted=row.other.deleted;
     sheet("核对清单","另存本机清单",(fields,save,error,box)=>{
-      fields.append(node("p",deleted?"服务器上的清单已移除。本机整理仍可阅读，可以另存为新清单。":
+      fields.append(node("p",!row.list?"没有可见读物，无法另存。可以取消后先加书，或确认放弃本机改名。":deleted?"服务器上的清单已移除。本机整理仍可阅读，可以另存为新清单。":
         "清单或可见范围已变化。另存会保留服务器版本，现有的书和阅读记录不会重复。"));
       const sides=node("div",null,"runComparison");
       function side(label,list){
@@ -135,7 +174,7 @@ const offlineListEdits=(()=>{
         }
         part.append(entries);sides.append(part);
       }
-      side("本机",row.list);if(!deleted)side("服务器",row.other.list);
+      side("本机 · "+row.name,row.list);if(!deleted)side("服务器 · "+row.other.name,row.other.list);
       fields.append(sides);
       const name=node("input");name.maxLength=60;name.required=true;
       name.setAttribute("aria-label","新清单名称");name.value=row.name.slice(0,52)+"（本机）";
@@ -152,9 +191,11 @@ const offlineListEdits=(()=>{
           error.textContent="本机尚未同步的清单修改将被丢弃。单本进度和下载保留。";
         }
       },"discardRun");
-      fields.append(name,discard);
+      if(row.list)fields.append(name);
+      else save.hidden=true;
+      fields.append(discard);
       return ()=>resolve(useServer?null:name.value.trim());
     });
   }
-  return {arrange,add,available,compare,close};
+  return {arrange,add,available,manage,compare,close};
 })();

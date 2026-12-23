@@ -14,7 +14,7 @@ const readingList=(()=>{
     const [last,sets]=await Promise.all([recent(account),saved(account)]);
     const rows=last?.list || last?.replaced ? [last,...sets.rows] : sets.rows;
     const row=rows.find(r=>r.id===sets.selected) || rows[0];
-    return {row,rows};
+    return {row,rows,account,managed:sets.managed};
   }
   const live=account=>account && owner===account && sameLogin();
   let active=null,modal=null;
@@ -24,6 +24,7 @@ const readingList=(()=>{
     if(!live(account) || row?.stamp!==prior?.stamp)
       throw Error("本机连读记录已变化，请重新打开。");
   }
+  const management=offlineListManagement({names,live,verify,path:path+"/lists",same});
   async function change(account,prior,edit){
     const update=row=>{
       verify(account,row,prior);
@@ -97,21 +98,25 @@ const readingList=(()=>{
     if(!remote.editable)return prior;
     if(prior.revision!==remote.revision){
       // A reply may have been lost after a successful commit.
-      if(same(prior.list,remote.list))return merge(account,{...prior,draft:false,other:null},remote);
+      if(!prior.renamed || remote.name===prior.name){
+        if(!prior.list && !remote.list)return {...remote,cursor:prior.cursor};
+        if(same(prior.list,remote.list))return merge(account,{...prior,draft:false,other:null},remote);
+      }
       if(prior.other?.revision===remote.revision)return prior;
       return {...prior,other:remote};
     }
-    if(prior.other)return prior;
+    if(prior.other || prior.issue)return prior;
     const base=remote.list?.items || [],added=[];
     const indices=new Map(base.map(([id],i)=>[id,i]));
-    const order=prior.list.items.map(([id])=>indices.has(id)?indices.get(id):base.length+added.push(id)-1);
+    const order=(prior.list?.items || []).map(([id])=>indices.has(id)?indices.get(id):base.length+added.push(id)-1);
     const book=prior.pointDirty?prior.list.items[prior.list.start][0]:null;
     const request={op:"syncOrder",id:prior.id,revision:prior.revision,order,added,book};
+    if(prior.renamed)request.name=prior.name;
     try{
       const fresh=await load(account,prior.id);
       verify(account,fresh,prior);
       const row=await call(path+"/lists","POST",{owner:account,change:request});
-      if(row.id!==prior.id || !same(prior.list,row.list))throw Error("请重新同步连读清单。");
+      if(row.id!==prior.id || (prior.list || row.list) && !same(prior.list,row.list))throw Error("请重新同步连读清单。");
       return {...row,editable:true,owner:account,cursor:prior.cursor};
     }catch(e){
       if(e.status!==409)throw e;
@@ -119,13 +124,16 @@ const readingList=(()=>{
       // Keep the draft if an addition is no longer accessible.
       const data=await call(path+"/lists?copies=true");
       if(data.owner!==account)throw Error("账号已切换。");
-      return {...prior,other:data.lists.find(r=>r.id===prior.id) || {deleted:true}};
+      const fresh=data.lists.find(r=>r.id===prior.id);
+      if(prior.renamed && fresh?.revision===prior.revision)
+        return {...prior,issue:"同步失败，请检查同名清单或不可用的读物，修改后重试。"};
+      return {...prior,other:fresh || {deleted:true}};
     }
   }
   async function storeDraft(row,next){
     const account=row.owner;
     const changed=await change(account,row,old=>({
-      ...old,list:next,cursor:uid(),dirty:true,draft:true,
+      ...old,list:next,cursor:uid(),dirty:true,draft:true,issue:null,
       pointDirty:old.draft?old.pointDirty:!!old.dirty
     }));
     return async()=>{
@@ -164,7 +172,7 @@ const readingList=(()=>{
       const rows=sets.rows.filter(r=>r.id!==row.id && r.id!==created?.id);
       if(server)rows.unshift(clean(server));
       if(created)rows.unshift(clean(created));
-      return {rows,stamp:uid(),selected:created?.id || server?.id};
+      return {...sets,rows,stamp:uid(),selected:created?.id || server?.id};
     });
     return async()=>{
       if(!live(account))return;
@@ -180,26 +188,36 @@ const readingList=(()=>{
     if(!live(account) || data.owner!==account || !Array.isArray(data.lists))return;
     const old=new Map(before.rows.map(row=>[row.id,row]));
     const rows=[];
-    let changed=false;
+    const managed=data.offlineManage===true;
+    let changed=managed!==!!before.managed;
     for(const remote of data.lists){
       if(!live(account))return;
       const prior=old.get(remote.id);
       const entry={...remote,owner:account,editable:data.offlineEdit===true};
-      let next=prior?.draft?await reconcile(account,prior,entry):await merge(account,prior,entry);
-      if(next.editable!==entry.editable)next={...next,editable:entry.editable};
+      let next;
+      if(!managed && (prior?.renamed || prior?.creating || prior?.removing))next=prior;
+      else if(prior?.removing)next=await management.discard(account,prior,entry);
+      else if(prior?.creating)next=management.recovered(prior,entry);
+      else next=prior?.draft?await reconcile(account,prior,entry):await merge(account,prior,entry);
+      if(next && next.editable!==entry.editable)next={...next,editable:entry.editable};
       if(next!==prior)changed=true;
-      rows.push(next===prior?prior:{...next,stamp:uid()});
+      if(next)rows.push(next===prior?prior:{...next,stamp:uid()});
       old.delete(remote.id);
     }
-    for(const oldRow of old.values()){
-      if(!oldRow.draft || !oldRow.other?.deleted)changed=true;
-      if(oldRow.draft)rows.push(oldRow.other?.deleted?oldRow:{...oldRow,other:{deleted:true},stamp:uid()});
+    for(const prior of old.values()){
+      if(!live(account))return;
+      let next=null;
+      if(prior.creating)next=managed?await management.publish(account,prior,before):prior;
+      else if(prior.draft && !prior.removing)
+        next=prior.other?.deleted?prior:{...prior,other:{deleted:true}};
+      if(next!==prior)changed=true;
+      if(next)rows.push(next===prior?prior:{...next,stamp:uid()});
     }
     if(!changed || !live(account))return;
-    if(old.size)close();
+    if([...old.values()].some(r=>!r.creating && (!r.other?.deleted || r.removing)))close();
     await readerDeviceSession.updatePreference(names(account),current=>{
       verify(account,current,before);
-      return {rows,selected:current?.selected,stamp:uid()};
+      return {rows,managed,selected:current?.selected,stamp:uid()};
     });
   }
   async function sync(account){
@@ -213,7 +231,7 @@ const readingList=(()=>{
     if(next!==prior)await change(account,prior,()=>next);
     await syncNamed(account);
     const {rows}=await shelfState(account);
-    return {dirty:rows.some(r=>r.dirty),conflicts:rows.filter(r=>r.peer || r.other).length};
+    return {dirty:rows.some(r=>r.dirty || r.removing),conflicts:rows.filter(r=>r.peer || r.other || r.issue || r.cancelled).length};
   }
   async function choose(row,mine){
     await change(row.owner,row,local=>({
@@ -232,17 +250,20 @@ const readingList=(()=>{
     fill.setAttribute("aria-haspopup","dialog");
     return fill;
   }
-  function render({row,rows},books){
+  function render({row,rows,account,managed},books){
     const box=$("savedRun");
     box.replaceChildren();
-    box.hidden=!row;
+    const find=downloaded(books,localGroups.view());
+    const canCreate=managed && books.some(b=>b.navigation?.count>0 && find([b.id,b.navigation.count]).book);
+    box.hidden=!row && !canCreate;
     if(box.hidden)return;
+    const bar=node("div",null,"runDirectory");
     if(rows.some(r=>r.id)){
       const pick=node("select");
       pick.id="runSelect";
       pick.setAttribute("aria-label","选择连读清单");
       for(const r of rows){
-        const status=r.other?" · 核对清单":r.peer?" · 核对位置":r.dirty?" · 待同步":"";
+        const status=r.removing?" · 待移除":r.issue || r.cancelled?" · 需处理":r.other?" · 核对清单":r.peer?" · 核对位置":r.dirty?" · 待同步":"";
         pick.add(new Option((r.name || "上次连读")+status,r.id || "",false,r===row));
       }
       pick.onchange=()=>run(async()=>{
@@ -254,15 +275,40 @@ const readingList=(()=>{
         });
         await renderShelf();
       });
-      box.append(pick);
+      bar.append(pick);
     }
+    function tool(label,open){
+      const b=button(label,open);
+      b.setAttribute("aria-haspopup","dialog");bar.append(b);
+      return b;
+    }
+    function alert(message,label,action){
+      const note=node("div",null,"runAlert");
+      note.append(node("p",message),button(label,action));box.append(note);
+    }
+    if(canCreate)tool("新建清单",()=>offlineListEdits.add({},offlineListEdits.available(books,find,{}),
+      (list,name)=>management.create(account,list,name))).className="newRun";
+    if(managed && row?.id && !row.peer && !row.other && !row.removing)
+      tool("管理",()=>offlineListEdits.manage(row,management));
+    if(bar.childElementCount)box.append(bar);
+    if(!row)return;
+    if(!managed && (row.creating || row.renamed || row.removing))
+      box.append(node("small","请连接支持离线清单管理的服务端后同步。"));
+    if(row.removing && !managed)return;
+    if(row.removing){
+      alert("「"+row.name+"」将在联网同步后移除，下载和单本进度保留。","撤销移除",()=>management.restore(row));
+      return;
+    }
+    if(row.issue && managed)alert(row.issue,"重试同步",()=>management.retry(row));
+    if(row.cancelled)alert("清单已变化，已取消移除。请核对当前内容。","知道了",async()=>{
+      await change(account,row,r=>({...r,cancelled:false}));await renderShelf();
+    });
     if(row.replaced){
       box.append(node("span","原列表已变化，保留每本书的阅读进度。"),
         button("知道了",async()=>{await change(row.owner,row,r=>({...r,replaced:false}));await renderShelf();}));
     }
-    const find=downloaded(books,localGroups.view());
     function editButtons(parent,n){
-      if(!row.id || !row.editable || row.peer)return;
+      if(!row.id || !row.editable || row.peer || (!managed && (row.creating || row.renamed)))return;
       const write=next=>storeDraft(row,next);
       const tools=node("div",null,"runEditTools");
       if(n)tools.append(button("整理清单",()=>offlineListEdits.arrange(row,find,write)));
@@ -272,7 +318,8 @@ const readingList=(()=>{
       if(tools.childElementCount)parent.append(tools);
     }
     if(!row.list){
-      if(row.id)box.append(node("small","清单中暂无可见读物。"));
+      if(row.id)box.append(node("small","清单中暂无可见读物。"+(row.dirty?" · 等待同步":"")));
+      if(row.other)alert("服务器上的清单已变化。","核对清单",()=>offlineListEdits.compare(row,find,name=>resolveDraft(row,name)));
       editButtons(box,0);
       return;
     }
