@@ -1079,7 +1079,7 @@
       catch(error){if(valid() && editor.open)$("orgError").textContent=error.message;return;}
       if(!valid() || !editor.open)return;
       edit("整理连读清单","保存更改",fields=>{
-        const draft=readingList.arrange(fields,info,control);
+        const draft=mountReadingOrder(fields,info,control,element,$("orgSave"),$("orgError"),editor);
         return ()=>saveChanges(owner,valid,{op:"order",id,revision,order:draft()});
       });
     });

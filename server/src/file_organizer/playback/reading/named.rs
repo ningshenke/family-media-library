@@ -68,6 +68,18 @@ enum Operation {
         revision: String,
         order: Vec<usize>,
     },
+    SyncOrder {
+        id: String,
+        revision: String,
+        order: Vec<usize>,
+        added: Vec<String>,
+        book: Option<String>,
+    },
+    SaveCopy {
+        name: String,
+        books: Vec<String>,
+        book: String,
+    },
     Rename {
         id: String,
         revision: String,
@@ -169,6 +181,16 @@ impl List {
             books,
             anchor,
         })
+    }
+
+    fn offline(&self, id: &str) -> Value {
+        let items: Vec<_> = self.books.iter().map(|b| (&b.id, b.pages)).collect();
+        let list = if items.is_empty() {
+            Value::Null
+        } else {
+            json!({"items":items,"start":self.start})
+        };
+        json!({"id":id,"name":self.name,"revision":self.revision,"total":items.len(),"start":self.start,"list":list})
     }
 
     fn check(self, revision: &str) -> Result<Self> {
@@ -276,6 +298,54 @@ fn order_visible(
     Ok(json!({"name":list.name,"total":order.len(),"removedCount":removed}))
 }
 
+// An offline client knows the last visible sequence and its own downloaded
+// IDs only. Stage additions in the transaction, then re-project them through
+// exactly the same access and hiding rules as the online directory. Any
+// stale ID, invalid order or failed cursor check rolls back the entire edit.
+fn sync_order(
+    db: &Connection,
+    uid: i64,
+    id: &str,
+    mut list: List,
+    order: &[usize],
+    added: Vec<String>,
+    book: Option<String>,
+) -> Result<Value> {
+    if !added.is_empty() {
+        let mut all = originals(db, uid, id)?;
+        let before = list.books.len();
+        let after = before + added.len();
+        let mut seen: HashSet<_> = all.iter().collect();
+        if !added.iter().all(|key| seen.insert(key))
+            || order.iter().filter(|&&n| n >= before).count() != added.len()
+        {
+            return Err(stale());
+        }
+        all.extend(added);
+        persist(db, uid, id, &all, list.anchor as usize)?;
+        list = List::load(db, uid, id, None)?;
+        if list.books.len() != after {
+            return Err(stale());
+        }
+    }
+    order_visible(db, uid, id, &list, order)?;
+    let mut result = List::load(db, uid, id, None)?;
+    if let Some(book) = book {
+        let slot = result
+            .books
+            .iter()
+            .find(|b| b.id == book)
+            .ok_or_else(stale)?
+            .slot;
+        if slot != result.anchor {
+            db.execute("UPDATE reading_lists SET position=?,revision=lower(hex(randomblob(16))) WHERE owner=? AND id=?",
+                params![slot,uid,id])?;
+            result = List::load(db, uid, id, None)?;
+        }
+    }
+    Ok(result.offline(id))
+}
+
 fn append(db: &Connection, uid: i64, id: &str, list: &List, scope: Scope) -> Result<Value> {
     let mut books = originals(db, uid, id)?;
     let mut seen: HashSet<_> = books.iter().cloned().collect();
@@ -328,23 +398,22 @@ pub async fn directory(
             for row in stmt.query_map([uid], |r| r.get::<_, String>(0))? {
                 let id = row?;
                 let list = List::load(&tx, uid, &id, None)?;
-                let mut item = json!({"id":id,"name":list.name,"revision":list.revision,
-                "total":list.books.len(),"start":list.start});
                 if options.copies {
-                    let ids: Vec<_> = list.books.iter().map(|b| (&b.id, b.pages)).collect();
-                    item["list"] = if ids.is_empty() {
-                        Value::Null
-                    } else {
-                        json!({"items":ids,"start":list.start})
-                    };
-                } else if let Some(b) = list.books.get(list.start) {
+                    lists.push(list.offline(&id));
+                    continue;
+                }
+                let mut item = json!({"id":id,"name":list.name,"revision":list.revision,
+                    "total":list.books.len(),"start":list.start});
+                if let Some(b) = list.books.get(list.start) {
                     item["title"] = json!(b.title);
                 }
                 lists.push(item);
             }
-            Ok(Json(
-                json!({"owner":preference_owner(&tx,uid)?,"lists":lists}),
-            ))
+            let mut reply = json!({"owner":preference_owner(&tx,uid)?,"lists":lists});
+            if options.copies {
+                reply["offlineEdit"] = json!(true);
+            }
+            Ok(Json(reply))
         })
         .await
 }
@@ -460,6 +529,27 @@ fn apply(db: &mut Connection, key: &str, req: Request) -> Result<Json<Value>> {
                         params![selected.slot,uid,id])?;
                 json!({"revision":List::load(&tx,uid,&id,None)?.revision})
             }
+        }
+        Operation::SyncOrder {
+            id,
+            revision,
+            order,
+            added,
+            book,
+        } => sync_order(&tx, uid, &id, load(&id, &revision)?, &order, added, book)?,
+        Operation::SaveCopy { name, books, book } => {
+            let size = books.len();
+            let index = books.iter().position(|id| *id == book).ok_or_else(stale)?;
+            if books.iter().collect::<HashSet<_>>().len() != size {
+                return Err(stale());
+            }
+            let created = insert(&tx, uid, &name, books, index)?;
+            let id = created["id"].as_str().ok_or_else(stale)?;
+            let copy = List::load(&tx, uid, id, None)?;
+            if copy.books.len() != size {
+                return Err(stale());
+            }
+            copy.offline(id)
         }
         Operation::Inspect { id, revision } => {
             let list = load(&id, &revision)?;

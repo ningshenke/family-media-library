@@ -13,9 +13,7 @@ from offline_reading_run import endpoint, seed
 from windows_comic_upgrade import windows_host
 
 
-def exercise(root, args):
-    adb = install_emulator_apk(args)
-
+def stable_buttons(adb):
     def tap(label):
         # After sign-in the home navigation settles as the catalog arrives.
         # Target the button itself, never a surrounding View with the same text.
@@ -44,6 +42,29 @@ def exercise(root, args):
         x, y, right, bottom = map(int, re.findall(r"\d+", bounds))
         adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
 
+    return tap
+
+
+def drag_first_to_third(adb):
+    def grips():
+        nodes = controls(adb)
+        handles = [n.get("bounds") for n in nodes
+                   if "按上下键移动" in (n.get("text", "") + n.get("content-desc", ""))]
+        return handles if len(handles) >= 3 else None
+
+    def center(bounds):
+        x, y, right, bottom = map(int, re.findall(r"\d+", bounds))
+        return [str((x+right)//2), str((y+bottom)//2)]
+
+    bounds = wait_for(grips, "drag handles")
+    adb("shell", "input", "swipe", *center(bounds[0]), *center(bounds[2]), "650")
+
+
+def exercise(root, args):
+    adb = install_emulator_apk(args)
+
+    tap = stable_buttons(adb)
+
     login = dict(name="sample", password=secrets.token_hex(12))
     prepare(root)
     with windows_host(root, args.host, setup=True) as (guest, code):
@@ -59,18 +80,7 @@ def exercise(root, args):
         for label in ("我的", "我的文件", "连读清单", "整理"):
             tap(label)
 
-        def grips():
-            nodes = controls(adb)
-            handles = [n.get("bounds") for n in nodes
-                       if "按上下键移动" in (n.get("text", "") + n.get("content-desc", ""))]
-            return handles if len(handles) >= 3 else None
-
-        def center(bounds):
-            x, y, right, bottom = map(int, re.findall(r"\d+", bounds))
-            return [str((x+right)//2), str((y+bottom)//2)]
-
-        bounds = wait_for(grips, "drag handles")
-        adb("shell", "input", "swipe", *center(bounds[0]), *center(bounds[2]), "650")
+        drag_first_to_third(adb)
 
         def shows(text):
             return any(text in node.get("text", "") for node in controls(adb))

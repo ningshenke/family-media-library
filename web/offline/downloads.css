@@ -1195,3 +1195,34 @@ body:has(#groupDownload[open]) { overflow:hidden; }
   margin:0 0 10px; padding:6px 10px; font-size:16px; font-weight:600;
   background-color:var(--wash); color:var(--action); border:1px solid var(--line); border-radius:10px;
 }
+
+#localRunEdit {
+  --line:#d8e3de; --soft:#e5f1eb; --accent:#126958; --surface:#fff; --muted:#51675f;
+  width:min(480px,95vw); padding:16px; max-height:95dvh; overflow:auto;
+  border-radius:16px; border:1px solid var(--line); background:var(--surface); color:#203b33;
+}
+html[data-appearance=dark] #localRunEdit {
+  --line:#3c514b; --soft:#233d35; --accent:#91d6b9; --surface:#192723; --muted:#b3c9bf;
+  --danger:#ffa99d; color:#ecf8f2;
+}
+#localRunEdit::backdrop { background:#10241e66 }
+html:has(#localRunEdit[open]) { overflow:hidden }
+#localRunEdit h2 { font-size:20px; margin:0 0 10px }
+#localRunEdit p { font-size:14px; margin:0; color:var(--muted) }
+#localRunEdit #runError { margin:6px 0; color:var(--danger,#a4322c) }
+#localRunEdit :is(button,input) { border-radius:9px; margin:0; min-height:42px; border-color:var(--line); font-size:15px }
+#localRunEdit .saveRun { color:var(--surface); background:var(--accent); border-color:transparent; font-weight:600 }
+#runForm > div:last-child { display:flex; gap:8px; justify-content:flex-end; margin-top:10px }
+#runFields { display:grid; min-width:0; gap:10px; overflow-wrap:anywhere }
+#runFields > input { width:100%; min-width:0; font-size:16px }
+#runFields .discardRun { color:var(--danger,#a4322c); background:none; border:0; justify-self:start }
+.runEditTools { display:flex; flex-wrap:wrap; gap:8px; margin-top:.5rem }
+#savedRun .runEditTools button { flex:1; min-height:42px; margin:0; border-radius:10px; font-size:15px }
+.localRunChoices { max-height:45dvh; overflow:auto; overscroll-behavior:contain }
+.localRunChoices label { display:flex; align-items:center; gap:10px; padding:5px 2px; border-bottom:1px solid var(--line) }
+#localRunEdit .localRunChoices input { min-height:20px; width:20px; height:20px; flex:none; accent-color:var(--accent) }
+.localRunChoices label span { padding:6px 0; font-size:15px }
+.runComparison { display:flex; gap:8px; max-height:32dvh; overflow:auto; overscroll-behavior:contain }
+.runComparison section { flex:1; min-width:0; padding:6px; background:var(--soft); border-radius:10px; font-size:14px }
+.runComparison ol { padding-left:22px; margin:6px 0 }
+.runComparison li { padding-bottom:3px }

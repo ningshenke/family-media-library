@@ -91,6 +91,86 @@ const readingList=(()=>{
     }
     return {...remote,list:local,cursor:prior.cursor,revision:result.revision};
   }
+  // A pending edit is based on one server projection. Never interpret old
+  // ordinals against a newer projection, even if the book count matches.
+  async function reconcile(account,prior,remote){
+    if(!remote.editable)return prior;
+    if(prior.revision!==remote.revision){
+      // A reply may have been lost after a successful commit.
+      if(same(prior.list,remote.list))return merge(account,{...prior,draft:false,other:null},remote);
+      if(prior.other?.revision===remote.revision)return prior;
+      return {...prior,other:remote};
+    }
+    if(prior.other)return prior;
+    const base=remote.list?.items || [],added=[];
+    const indices=new Map(base.map(([id],i)=>[id,i]));
+    const order=prior.list.items.map(([id])=>indices.has(id)?indices.get(id):base.length+added.push(id)-1);
+    const book=prior.pointDirty?prior.list.items[prior.list.start][0]:null;
+    const request={op:"syncOrder",id:prior.id,revision:prior.revision,order,added,book};
+    try{
+      const fresh=await load(account,prior.id);
+      verify(account,fresh,prior);
+      const row=await call(path+"/lists","POST",{owner:account,change:request});
+      if(row.id!==prior.id || !same(prior.list,row.list))throw Error("请重新同步连读清单。");
+      return {...row,editable:true,owner:account,cursor:prior.cursor};
+    }catch(e){
+      if(e.status!==409)throw e;
+      // The server checks visibility again inside the write transaction.
+      // Keep the draft if an addition is no longer accessible.
+      const data=await call(path+"/lists?copies=true");
+      if(data.owner!==account)throw Error("账号已切换。");
+      return {...prior,other:data.lists.find(r=>r.id===prior.id) || {deleted:true}};
+    }
+  }
+  async function storeDraft(row,next){
+    const account=row.owner;
+    const changed=await change(account,row,old=>({
+      ...old,list:next,cursor:uid(),dirty:true,draft:true,
+      pointDirty:old.draft?old.pointDirty:!!old.dirty
+    }));
+    return async()=>{
+      if(!live(account))return;
+      await renderShelf();
+      tell(changed.other?"已保留本机修改，请核对清单。":"清单已保存到本机，联网后同步。");
+      if(!changed.other)reconnect.request(true);
+    };
+  }
+  async function resolveDraft(row,name){
+    const account=row.owner;
+    const current=await load(account,row.id);
+    verify(account,current,row);
+    if(name==="")throw Error("请填写新清单名称。");
+    const data=await call(path+"/lists?copies=true");
+    if(!live(account) || data.owner!==account || !data.offlineEdit)throw Error("请连接支持清单整理的服务端。");
+    const server=data.lists.find(r=>r.id===row.id);
+    if(server?.revision!==row.other.revision){
+      reconnect.request(true);
+      throw Error("服务器清单又有变化，请同步后重新核对。");
+    }
+    let created;
+    if(name){
+      const books=row.list.items.map(([id])=>id);
+      const change={op:"saveCopy",name,books,book:books[row.list.start]};
+      try{created=await call(path+"/lists","POST",{owner:account,change});}
+      catch(e){
+        if(e.status===409 && data.lists.some(r=>r.name===name))throw Error("已有同名清单，请更换名称。");
+        if(e.status===409)throw Error("部分书已隐藏或不可用，请恢复可见后重试。");
+        throw e;
+      }
+    }
+    await readerDeviceSession.updatePreference(names(account),sets=>{
+      verify(account,sets?.rows.find(r=>r.id===row.id),row);
+      const clean=r=>({...r,owner:account,editable:true,stamp:uid(),cursor:uid()});
+      const rows=sets.rows.filter(r=>r.id!==row.id && r.id!==created?.id);
+      if(server)rows.unshift(clean(server));
+      if(created)rows.unshift(clean(created));
+      return {rows,stamp:uid(),selected:created?.id || server?.id};
+    });
+    return async()=>{
+      if(!live(account))return;
+      await renderShelf();tell(created?"已另存「"+created.name+"」，服务器原清单保持不变。":"已放弃本机整理。");
+    };
+  }
   async function syncNamed(account){
     const before=await saved(account);
     if(!live(account))return;
@@ -100,14 +180,20 @@ const readingList=(()=>{
     if(!live(account) || data.owner!==account || !Array.isArray(data.lists))return;
     const old=new Map(before.rows.map(row=>[row.id,row]));
     const rows=[];
-    let changed=before.rows.length!==data.lists.length;
+    let changed=false;
     for(const remote of data.lists){
       if(!live(account))return;
       const prior=old.get(remote.id);
-      const next=await merge(account,prior,{...remote,owner:account});
+      const entry={...remote,owner:account,editable:data.offlineEdit===true};
+      let next=prior?.draft?await reconcile(account,prior,entry):await merge(account,prior,entry);
+      if(next.editable!==entry.editable)next={...next,editable:entry.editable};
       if(next!==prior)changed=true;
       rows.push(next===prior?prior:{...next,stamp:uid()});
       old.delete(remote.id);
+    }
+    for(const oldRow of old.values()){
+      if(!oldRow.draft || !oldRow.other?.deleted)changed=true;
+      if(oldRow.draft)rows.push(oldRow.other?.deleted?oldRow:{...oldRow,other:{deleted:true},stamp:uid()});
     }
     if(!changed || !live(account))return;
     if(old.size)close();
@@ -127,11 +213,11 @@ const readingList=(()=>{
     if(next!==prior)await change(account,prior,()=>next);
     await syncNamed(account);
     const {rows}=await shelfState(account);
-    return {dirty:rows.some(r=>r.dirty),conflicts:rows.filter(r=>r.peer).length};
+    return {dirty:rows.some(r=>r.dirty),conflicts:rows.filter(r=>r.peer || r.other).length};
   }
   async function choose(row,mine){
     await change(row.owner,row,local=>({
-      revision:local.peer.revision,dirty:mine,cursor:uid(),
+      revision:local.peer.revision,editable:local.editable,dirty:mine,cursor:uid(),
       list:{...local.list,start:mine?local.list.start:local.peer.start}
     }));
     await shelf();
@@ -156,7 +242,7 @@ const readingList=(()=>{
       pick.id="runSelect";
       pick.setAttribute("aria-label","选择连读清单");
       for(const r of rows){
-        const status=r.peer?" · 核对位置":r.dirty?" · 待同步":"";
+        const status=r.other?" · 核对清单":r.peer?" · 核对位置":r.dirty?" · 待同步":"";
         pick.add(new Option((r.name || "上次连读")+status,r.id || "",false,r===row));
       }
       pick.onchange=()=>run(async()=>{
@@ -174,12 +260,23 @@ const readingList=(()=>{
       box.append(node("span","原列表已变化，保留每本书的阅读进度。"),
         button("知道了",async()=>{await change(row.owner,row,r=>({...r,replaced:false}));await renderShelf();}));
     }
+    const find=downloaded(books,localGroups.view());
+    function editButtons(parent,n){
+      if(!row.id || !row.editable || row.peer)return;
+      const write=next=>storeDraft(row,next);
+      const tools=node("div",null,"runEditTools");
+      if(n)tools.append(button("整理清单",()=>offlineListEdits.arrange(row,find,write)));
+      const choices=offlineListEdits.available(books,find,row);
+      if(choices.length)tools.append(button("加书",()=>offlineListEdits.add(row,choices,write)));
+      for(const b of tools.children)b.setAttribute("aria-haspopup","dialog");
+      if(tools.childElementCount)parent.append(tools);
+    }
     if(!row.list){
       if(row.id)box.append(node("small","清单中暂无可见读物。"));
+      editButtons(box,0);
       return;
     }
     const {items,start}=row.list;
-    const find=downloaded(books,localGroups.view());
     const summary=node("div");
     const describe=i=>{
       const {book,reason}=find(items[i]);
@@ -197,12 +294,19 @@ const readingList=(()=>{
       const n=items.filter(item=>find(item).book).length;
       const footer=node("div",null,"runFooter");
       footer.append(node("small","本机可读 "+n+" 本"+(row.dirty?" · 等待同步":"")));
-      if(items.some(item=>find(item).missing))footer.append(fillButton(row));
+      if(!row.draft && items.some(item=>find(item).missing))footer.append(fillButton(row));
       summary.append(footer);
+      if(row.other){
+        summary.append(node("p",row.other.deleted?"服务器已移除清单，本机整理仍保留。":"两端清单有变化，已保留本机整理。"),
+          button("核对清单",()=>offlineListEdits.compare(row,find,name=>resolveDraft(row,name))));
+      }
+      if(row.draft && !row.editable)summary.append(node("small","服务端升级后可同步本机清单。"));
+      editButtons(summary,n);
     }
     box.append(summary);
   }
   function close(){
+    offlineListEdits.close();
     modal?.close();
     modal=null;
   }
@@ -260,7 +364,7 @@ const readingList=(()=>{
       await openBook(book,null,true,{kind:"copy",gen:book.gen,run:true});
       if(!live(account) || !attached())return;
       if(index!==fresh.list.start){
-        active=await change(account,fresh,local=>({...local,list:active.list,dirty:true,cursor:uid()}));
+        active=await change(account,fresh,local=>({...local,list:active.list,dirty:true,pointDirty:true,cursor:uid()}));
         if(navigator.onLine)reconnect.request();
       }
     }catch(e){
@@ -299,7 +403,7 @@ const readingList=(()=>{
     const info=node("p","第 "+(start+1)+" / "+items.length+" 项 · 只能打开本机完整下载的书");
     const rows=node("div",null,"runItems");
     dialog.append(heading,info,rows);
-    if(!row.peer && items.some(item=>find(item).missing))dialog.append(fillButton(row));
+    if(!row.peer && !row.draft && items.some(item=>find(item).missing))dialog.append(fillButton(row));
     let anchor;
     function show(index){
       const from=Math.floor(index/40)*40;

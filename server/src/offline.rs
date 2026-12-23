@@ -279,6 +279,17 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "group-downloads.js" => {
             crate::javascript(include_str!("../../web/offline/group-downloads.js")).into_response()
         }
+        "list-order.css" => (
+            [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+            include_str!("../../web/offline/list-order.css"),
+        )
+            .into_response(),
+        "list-order.js" => {
+            crate::javascript(include_str!("../../web/offline/list-order.js")).into_response()
+        }
+        "list-edits.js" => {
+            crate::javascript(include_str!("../../web/offline/list-edits.js")).into_response()
+        }
         "reading-run.js" => {
             crate::javascript(include_str!("../../web/offline/reading-run.js")).into_response()
         }
