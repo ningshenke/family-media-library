@@ -583,7 +583,7 @@ const downloadShelf=(()=>{
     mediaSets.close();
     offlinePlaylist.reset();
     $("shelf").classList.remove("oneComic");
-    summaries=[];totals=null;clearSpace();activeJobs.clear();category="all";flag="";
+    summaries=[];totals=null;clearSpace();tasks.reset();category="all";flag="";
     $("localFlags").hidden=true;
     for(const child of $("localFlags").children)child.textContent="";
     $("localQuery").value="";$("localOrder").value="recent";
@@ -777,7 +777,48 @@ const downloadShelf=(()=>{
     box.append(play,manage);
     return box;
   }
-  function mediaProgress(m){
+  function bookTask(job){
+    const hidden=localGroups.hidden(job);
+    const el = card(job.title),
+      running = transfers.has(job.id);
+    el.append(
+      node(
+        "p",
+        (running ? "下载中" : hidden ? "已隐藏，恢复显示后可继续" : job.failed ? "下载失败" : "等待继续") +
+          " · " +
+          job.cursor +
+          " / " +
+          job.plan.count +
+          " · " +
+          size(job.bytes) +
+          (job.assetCount
+            ? (comicFormat(job.format) ? " · 漫画图页 " : job.pdfSource ? " · 原件分段 " : " · 出版资源 ") + job.assetCursor + " / " + job.assetCount
+            : ""),
+      ),
+    );
+    if(!hidden && !running && job.failed && job.failure)el.append(node("p",job.failure));
+    const meter=node("progress");
+    meter.max=job.plan.count+(job.assetCount || 0);
+    meter.value=job.cursor+(job.assetCursor || 0);
+    meter.setAttribute("aria-label",job.title+" 下载进度");
+    el.append(meter);
+    const control = button(running ? "暂停" : "继续下载", () =>
+      running ? transfers.get(job.id)?.abort() : launchDownload(job),
+    );
+    control.disabled=hidden && !running;
+    actions(
+      el,
+      control,
+      button("放弃任务", async () => {
+        if (!confirm("放弃这次下载？之前完成的版本会保留。")) return;
+        transfers.get(job.id)?.abort();
+        await discardJob(owner, job.id, job.gen);
+        await renderShelf();
+      }),
+    );
+    return el;
+  }
+  function paintProgress(m){
     const task=activeJobs.get(m.key);
     if(!task || m.owner!==owner || task.generation!==m.generation)return;
     const running=offlineMedia.current()?.key===m.key;
@@ -786,46 +827,169 @@ const downloadShelf=(()=>{
       (!running && m.failed && m.failure?" · "+m.failure:"");
     if(m.size){task.meter.max=m.size;task.meter.value=m.bytes;}
   }
-  function jobs(media,bookJobs){
-    const queue=media.items.filter(m=>!ready(m) && localGroups.visible(m));
-    const host=$("mediaJobs");
-    activeJobs.clear();host.replaceChildren();
-    const waiting=queue.filter(m=>!m.unavailable && !localGroups.hidden(m)).sort(mediaStore.resumeOrder);
-    if(offlineMedia.busy()){
-      const pause=node("button","暂停影音队列");
-      pause.onclick=offlineMedia.pause;
-      host.append(pause);
-    }else if(waiting.length>1)host.append(button("继续全部影音任务",()=>offlineMedia.resume(waiting)));
-    for(const m of queue){
-      const row=card(m.title);
-      const label=node("p"),meter=node("progress");
-      meter.setAttribute("aria-label",m.title+" 下载进度");
-      activeJobs.set(m.key,{generation:m.generation,label,meter});
-      mediaProgress(m);row.append(label,meter);
-      if(localGroups.hidden(m))label.textContent="已隐藏 · 已保存 "+size(m.bytes)+"，恢复显示后可续传。";
-      else if(m.unavailable)label.textContent="原件暂不可用 · 已保存 "+size(m.bytes);
-      if(!offlineMedia.busy()){
-        const items=[];
-        if(!m.unavailable && !localGroups.hidden(m))items.push(button(m.failed?"重试下载":"继续下载",()=>offlineMedia.resume([m])));
-        items.push(button("管理影音",()=>offlineMedia.open()));
-        actions(row,...items);
-      }
-      host.append(row);
+  function mediaTask(m){
+    const row=card(m.title);
+    const label=node("p"),meter=node("progress");
+    meter.setAttribute("aria-label",m.title+" 下载进度");
+    activeJobs.set(m.key,{generation:m.generation,label,meter});
+    paintProgress(m);row.append(label,meter);
+    if(localGroups.hidden(m))label.textContent="已隐藏 · 已保存 "+size(m.bytes)+"，恢复显示后可续传。";
+    else if(m.unavailable)label.textContent="原件暂不可用 · 已保存 "+size(m.bytes);
+    if(!offlineMedia.busy()){
+      const items=[];
+      if(!m.unavailable && !localGroups.hidden(m))items.push(button(m.failed?"重试下载":"继续下载",()=>offlineMedia.resume([m])));
+      items.push(button("管理影音",()=>offlineMedia.open()));
+      actions(row,...items);
     }
-    const count=$("downloads").childElementCount+queue.length+Number(!$("seriesTask").hidden);
-    const area=$("taskArea");
-    if(area.hidden && count){
-      const collapsed=!!summaries.length && count>1;
-      $("taskRows").hidden=collapsed;
-      $("taskSwitch").setAttribute("aria-expanded",String(!collapsed));
-    }
-    area.hidden=!count && !offlineMedia.busy();
-    const failed=queue.filter(m=>m.failed && !localGroups.hidden(m) && !m.unavailable && m.key!==offlineMedia.current()?.key).length+
-      bookJobs.filter(j=>j.failed && localGroups.visible(j) && !localGroups.hidden(j) && !transfers.has(j.id)).length;
-    const active=offlineMedia.busy() || transfers.size>0;
-    $("taskSwitch").textContent="下载任务 · "+count+(failed?" · "+failed+" 项失败":count?active?" · 下载中":" · 等待继续":" · 正在整理");
-    $("taskSwitch").classList.toggle("hasFailure",failed>0);
+    return row;
   }
+  // Keep queue membership separate from the visible page. A filter can
+  // narrow a new resume request, but never change a transfer already running.
+  const tasks=(()=>{
+    const limit=24;
+    let rows=[],matches=[],page=0,scope="",playing=null;
+    const audio=new Map();
+    const visible=() => !$("taskRows").hidden;
+    const state=()=> $("taskState").value;
+    const kind=()=> $("taskKind").value;
+    const query=()=>fold($("taskQuery").value.trim());
+    function resetFilters(){
+      $("taskState").value=$("taskKind").value=$("taskQuery").value="";
+      page=0;
+    }
+    function clearRows(){
+      activeJobs.clear();
+      $("downloads").replaceChildren();
+      $("mediaJobs").replaceChildren();
+      $("taskQueue").replaceChildren();
+      $("taskQueue").hidden=true;
+      $("taskPage").replaceChildren();
+      $("taskResult").textContent="";
+    }
+    function reset(){
+      $("taskTools").hidden=true;
+      resetFilters();clearRows();audio.clear();
+      rows=[];matches=[];scope="";playing=null;
+    }
+    function status(row){
+      if(row.media?row.file.key===playing:transfers.has(row.file.id))return "running";
+      if(row.file.unavailable || row.hidden)return "unavailable";
+      return row.file.failed?"failed":"waiting";
+    }
+    function renderPage(index,top=0){
+      const last=Math.max(0,Math.ceil(matches.length/limit)-1);
+      page=Math.min(last,Math.max(0,index));
+      const books=$("downloads"),media=$("mediaJobs");
+      activeJobs.clear();
+      books.replaceChildren();media.replaceChildren();
+      for(const row of matches.slice(page*limit,(page+1)*limit)){
+        if(row.media)media.append(mediaTask(row.file));
+        else books.append(bookTask(row.file));
+      }
+      $("taskPage").value=String(page);
+      $("taskNext").disabled=page===last;
+      $("taskPrev").disabled=!page;
+      $("taskRows").scrollTop=top;
+    }
+    function draw(keep=false){
+      const top=keep?$("taskRows").scrollTop:0;
+      clearRows();
+      matches=[];
+      if(!visible()){
+        $("taskTools").hidden=true;
+        return;
+      }
+      const q=query(),filter=state(),type=kind(),narrow=!!(q || filter || type);
+      for(const row of rows){
+        if(type && row.kind!==type || filter && status(row)!==filter)continue;
+        if(q){
+          const f=row.file;
+          row.words??=fold([f.title,f.collection,f.detail,f.series?.title,f.series?.label,
+            f.series?.fileTitle,localGroups.names(f)].join(" "));
+          if(!row.words.includes(q))continue;
+        }
+        matches.push(row);
+      }
+      const count=matches.length,tools=$("taskTools");
+      tools.hidden=rows.length<=1 && !narrow;
+      $("taskPager").hidden=count<=limit;
+      if(count>limit){
+        for(let start=0;start<count;start+=limit){
+          const range=(start+1)+"–"+Math.min(count,start+limit)+" / "+count;
+          $("taskPage").add(new Option(range,String(start/limit)));
+        }
+      }else if(narrow){
+        $("taskResult").textContent=count?"匹配 "+count+" / "+rows.length+" 项":"没有匹配的单项下载";
+      }
+      const queue=$("taskQueue");
+      if(offlineMedia.busy()){
+        const pause=node("button","暂停影音队列");
+        pause.onclick=offlineMedia.pause;
+        queue.append(pause);
+      }else{
+        const waiting=matches.filter(r=>r.media && !r.hidden && !r.file.unavailable)
+          .map(r=>r.file).sort(mediaStore.resumeOrder);
+        if(waiting.length>1)queue.append(button(narrow?"继续匹配的 "+waiting.length+" 项影音":"继续全部影音任务",
+          ()=>offlineMedia.resume(waiting)));
+      }
+      queue.hidden=!queue.childElementCount;
+      renderPage(keep?page:0,top);
+    }
+    function bind(media,jobs,queued){
+      const next=localGroups.scope();
+      const keep=scope===next;
+      if(!keep)resetFilters();
+      scope=next;
+      playing=offlineMedia.current()?.key;
+      rows=[];audio.clear();
+      for(const file of jobs){
+        if(queued.has(file.id) || !localGroups.visible(file))continue;
+        rows.push({file,kind:bookKind(file),hidden:localGroups.hidden(file)});
+      }
+      for(const file of media.items){
+        if(ready(file) || !localGroups.visible(file))continue;
+        const row={file,kind:file.kind,hidden:localGroups.hidden(file),media:true};
+        rows.push(row);
+        audio.set(file.key,row);
+      }
+      const count=rows.length+Number(!$("seriesTask").hidden);
+      const area=$("taskArea"),toggle=$("taskSwitch");
+      if(area.hidden && count){
+        $("taskRows").hidden=!!summaries.length && count>1;
+        toggle.setAttribute("aria-expanded",String(visible()));
+      }
+      area.hidden=!count && !offlineMedia.busy();
+      if(!rows.length)resetFilters();
+      const failed=rows.filter(r=>status(r)==="failed").length;
+      const active=offlineMedia.busy() || transfers.size>0;
+      toggle.textContent="下载任务 · "+count+(failed?" · "+failed+" 项失败":count?active?" · 下载中":" · 等待继续":" · 正在整理");
+      toggle.classList.toggle("hasFailure",failed>0);
+      draw(keep);
+    }
+    function update(m){
+      const row=audio.get(m.key);
+      if(!row || m.owner!==owner || row.file.generation!==m.generation)return;
+      row.file=m;
+      const current=offlineMedia.current()?.key;
+      if(current!==playing){
+        playing=current;
+        if(state())draw(true);
+      }
+      paintProgress(m);
+    }
+    function init(){
+      $("taskSwitch").onclick=()=>{
+        $("taskRows").hidden=visible();
+        $("taskSwitch").setAttribute("aria-expanded",String(visible()));
+        draw(true);
+      };
+      $("taskState").onchange=$("taskKind").onchange=$("taskQuery").oninput=()=>draw();
+      $("taskPage").onchange=()=>renderPage(Number($("taskPage").value));
+      $("taskNext").onclick=()=>renderPage(page+1);
+      $("taskPrev").onclick=()=>renderPage(page-1);
+    }
+    return {init,reset,bind,update};
+  })();
   function filter(){
     const q=fold($("localQuery").value.trim()), order=$("localOrder").value;
     filterStatus();
@@ -980,7 +1144,7 @@ const downloadShelf=(()=>{
     $("manageSpace").disabled=false;
     $("libraryBar").hidden=!summaries.length && !localGroups.enabled();
     if(!summaries.length){category="all";$("localQuery").value="";}
-    jobs(media,bookJobs);
+    tasks.bind(media,bookJobs,queued);
     const single=summaries.length===1 && summaries[0].issues;
     const compact=!!single && !$("localQuery").value && !flag && category==="all";
     $("shelf").classList.toggle("oneComic",compact);
@@ -1313,10 +1477,7 @@ const downloadShelf=(()=>{
       filter();
     };
     $("localQuery").oninput=filter;$("localOrder").onchange=filter;
-    $("taskSwitch").onclick=()=>{
-      $("taskRows").hidden=!$("taskRows").hidden;
-      $("taskSwitch").setAttribute("aria-expanded",String(!$("taskRows").hidden));
-    };
+    tasks.init();
     downloadBudget.init();
     $("mediaManageSpace").onclick=$("manageSpace").onclick=()=>run(showSpace);
     $("closeSpace").onclick=()=>cleaning?stopCleaning():$("spaceDialog").close();
@@ -1346,5 +1507,5 @@ const downloadShelf=(()=>{
     };
     $("spaceRemove").onclick=()=>run(removeSelected);
   }
-  return {init,checkSpaceView,connect:views.connect,beforeRefresh:views.beforeRefresh,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
+  return {init,checkSpaceView,connect:views.connect,beforeRefresh:views.beforeRefresh,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress:tasks.update,reset,failure,duringTransfer};
 })();

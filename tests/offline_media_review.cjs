@@ -55,7 +55,13 @@ async page=>{
   };
   await concealed();await select("隐藏区");
   check((await $("mediaJobs").textContent()).includes("潮声"),"no paused task in hidden scope");
+  const query=$("taskQuery"),kind=$("taskKind"),stateFilter=$("taskState");
+  await stateFilter.selectOption("unavailable");await kind.selectOption("music");await query.fill("潮声");
+  check(await $("mediaJobs").locator(".card").count()===1 && !await $("taskQueue").isVisible() &&
+    !await $("mediaJobs").getByRole("button",{name:"继续下载"}).count(),"hidden task actionable");
   await select("全部可见");await concealed();
+  check(!await query.inputValue() && !await kind.inputValue() && !await stateFilter.inputValue(),
+    "leaked hidden search into normal view");
   await page.context().setOffline(false);await hide(false);await page.reload();await $("copyScope").waitFor();await idle();
   await select("路上");await press("mediaOpen");await row("潮声").waitFor();
   check(!await row("第一章").count(),"unrelated partial visible in folder");

@@ -43,6 +43,29 @@ body:has(#shelf:not([hidden])) #message:empty { display:none; }
 #taskSwitch::after { content:"＋"; float:right; color:var(--action); }
 #taskSwitch[aria-expanded="true"]::after { content:"－"; }
 #taskRows { padding-bottom:10px; }
+#taskTools:not([hidden]) { display:grid; gap:6px; padding-bottom:6px; }
+.taskFind,#taskPager:not([hidden]) { display:flex; align-items:center; gap:6px; }
+#taskQuery {
+  box-sizing:border-box; min-height:42px; min-width:0; width:0; flex:1;
+  font-size:16px; color:var(--ink); background:var(--surface);
+  border-radius:11px; border:1px solid var(--line); padding:6px 9px;
+}
+#taskQuery::placeholder { color:var(--hint); }
+#shelf #taskTools :is(button,select) { font-size:14px; min-width:0; width:auto; padding-inline:7px; }
+#shelf #taskPage { flex:1; text-align:center; font-variant-numeric:tabular-nums; }
+#taskResult:not(:empty) { font-size:13px; color:var(--hint); padding:3px 0; }
+#taskResult:empty { display:none; }
+#shelf #taskQueue button { background:var(--wash); color:var(--action); width:100%; margin:2px 0 7px; border:0; }
+@media(max-width:530px) {
+  #shelf #taskTools :is(button,select) { font-size:13px; padding-inline:5px; }
+  #shelf #taskRows { max-height:min(48dvh,380px); }
+  .taskFind { display:grid; grid-template-columns:1fr 1fr; }
+  #taskQuery { width:100%; grid-column:1/-1; }
+}
+@media(min-width:870px) {
+  #taskTools:not([hidden]) { grid-template-columns:minmax(0,1fr) auto; }
+  #taskResult { grid-column:1/-1; }
+}
 #taskRows .card { border-top:1px solid var(--line); padding-block:10px; }
 #taskRows .card h2 { font-size:16px; }
 #taskRows .card p { margin:5px 0; color:var(--hint); font-size:14px; }

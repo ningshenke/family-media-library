@@ -109,7 +109,29 @@
         <section id="savedRun" hidden aria-label="连读清单"></section>
         <section id="groupTask" aria-label="分组下载" hidden></section>
         <div id="taskArea" hidden>
-          <button id="taskSwitch" aria-expanded="true" aria-controls="taskRows"></button>
+          <button id="taskSwitch" aria-expanded="true" aria-controls="taskTools taskQueue taskRows"></button>
+          <div id="taskTools" hidden>
+            <div class="taskFind">
+              <input type="search" id="taskQuery" placeholder="搜索单项下载" aria-label="按名称、专辑或分组搜索单项下载" />
+              <select id="taskState" aria-label="按任务状态筛选">
+                <option value="">全部状态</option><option value="failed">下载失败</option>
+                <option value="running">下载中</option><option value="waiting">等待继续</option>
+                <option value="unavailable">暂不可用</option>
+              </select>
+              <select id="taskKind" aria-label="按下载类别筛选">
+                <option value="">全部类别</option><option value="book">书籍</option>
+                <option value="comic">漫画</option><option value="video">影片</option>
+                <option value="music">音乐</option><option value="audiobook">有声书</option>
+              </select>
+            </div>
+            <nav id="taskPager" aria-label="单项下载分页" hidden>
+              <button id="taskPrev">上一页</button>
+              <select id="taskPage" aria-label="跳到任务范围"></select>
+              <button id="taskNext">下一页</button>
+            </nav>
+            <div id="taskResult" role="status"></div>
+          </div>
+          <div id="taskQueue" hidden></div>
           <div id="taskRows">
             <div id="seriesTask" hidden></div>
             <div id="downloads"></div>

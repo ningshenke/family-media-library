@@ -181,60 +181,17 @@ async function renderShelf() {
     downloadShelf.load(account),groupDownloads.current(account),readingList.shelfState(account),
     seriesQueue.selections(account).catch(()=>new Map())
   ]);
-  const {books,jobs,media,batch,positions,notes,info,queued}=data;
+  const {books,jobs,media,batch,positions,notes,info}=data;
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   await localGroups.prepare(account,prior,books,media,jobs);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   downloadShelf.beforeRefresh();
   clearShelfCovers();
-  $("downloads").replaceChildren();
   $("books").replaceChildren();
   seriesQueue.render(batch);
   groupDownloads.render(groupPlan);
   readingList.render(runState,books);
   const cards=new Map();
-  for (const job of jobs) {
-    if (queued.has(job.id) || !localGroups.visible(job)) continue;
-    const hidden=localGroups.hidden(job);
-    const el = card(job.title),
-      running = transfers.has(job.id);
-    el.append(
-      node(
-        "p",
-        (running ? "下载中" : hidden ? "已隐藏，恢复显示后可继续" : job.failed ? "下载失败" : "等待继续") +
-          " · " +
-          job.cursor +
-          " / " +
-          job.plan.count +
-          " · " +
-          size(job.bytes) +
-          (job.assetCount
-            ? (comicFormat(job.format) ? " · 漫画图页 " : job.pdfSource ? " · 原件分段 " : " · 出版资源 ") + job.assetCursor + " / " + job.assetCount
-            : ""),
-      ),
-    );
-    if(!hidden && !running && job.failed && job.failure)el.append(node("p",job.failure));
-    const meter=node("progress");
-    meter.max=job.plan.count+(job.assetCount || 0);
-    meter.value=job.cursor+(job.assetCursor || 0);
-    meter.setAttribute("aria-label",job.title+" 下载进度");
-    el.append(meter);
-    const control = button(running ? "暂停" : "继续下载", () =>
-      running ? transfers.get(job.id)?.abort() : launchDownload(job),
-    );
-    control.disabled=hidden && !running;
-    actions(
-      el,
-      control,
-      button("放弃任务", async () => {
-        if (!confirm("放弃这次下载？之前完成的版本会保留。")) return;
-        transfers.get(job.id)?.abort();
-        await discardJob(owner, job.id, job.gen);
-        await renderShelf();
-      }),
-    );
-    $("downloads").append(el);
-  }
   const seriesContainers = offlineSeries.shelf(books,positions,notes,drafts);
   for (const book of books) {
     const el=card(book.title);
