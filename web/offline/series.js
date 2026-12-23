@@ -174,19 +174,49 @@ const offlineSeries=(()=>{
   // only known neighbours, and never bridge a hidden or undownloaded gap.
   function projectOrder(data,byId,downloads){
     const view=copyGroups.view(data);
-    if(!view.orders.size || copyGroups.conflict(data))return;
-    const rows=new Map();
+    if(!(view.orders.size || view.rosters.size) || copyGroups.conflict(data))return;
+    const rows=new Map(),detached=new Set(),appended=new Set();
+    for(const e of view.rosters.values()){
+      for(const [id] of e.detach)detached.add(id);
+      for(const id of e.append)appended.add(id);
+    }
     for(const book of downloads){
       const row=view.entry(book),slot=row?.sequence;
-      const change=slot && view.orders.get(slot.group);
+      if(!row || row.hidden)continue;
+      if(detached.has(book.id)){byId.set(book.id,null);continue;}
+      const roster=slot && view.rosters.get(slot.group);
+      const change=roster || (slot && view.orders.get(slot.group));
       const series=byId.get(book.id);
-      if(!series || !change || slot.version!==change.version)continue;
-      const number=copyGroups.shifted(slot.number,change.moves);
-      const label=series.label.replace(/^第\d+话/,"第"+number+"话");
-      const moved={...series,number,label,order:number-1};
+      if(!change || slot.version!==change.version){
+        // An appended chapter may have been a neighbour in an automatic series.
+        if(series && (appended.has(series.next) || appended.has(series.prev))){
+          const rest={...series};
+          if(appended.has(rest.prev))delete rest.prev;
+          if(appended.has(rest.next)){
+            delete rest.next;delete rest.nextUnique;delete rest.nextNumber;rest.orderGap=true;
+          }
+          byId.set(book.id,rest);
+        }
+        continue;
+      }
+      const number=roster?slot.number:copyGroups.shifted(slot.number,change.moves);
+      let moved;
+      if(roster){
+        const group=view.labels.get(slot.group);
+        const pages=book.navigation?.count || series?.pages;
+        if(!pages || !group?.roster)continue;
+        const label=series?.key===group.roster.key?series.label.replace(/^第\d+话/,"第"+number+"话"):
+          "第"+number+"话 · "+book.title;
+        moved={key:group.roster.key,title:group.name,total:slot.total,distinct:slot.total,
+          number,label,order:number-1,pages,unique:true};
+      }else{
+        if(!series)continue;
+        const label=series.label.replace(/^第\d+话/,"第"+number+"话");
+        moved={...series,number,label,order:number-1};
+      }
       delete moved.next;delete moved.prev;delete moved.nextUnique;delete moved.nextNumber;
       byId.set(book.id,moved);
-      if(!row.hidden)rows.set(slot.group+"/"+number,{id:book.id,moved,slot});
+      rows.set(slot.group+"/"+number,{id:book.id,moved,slot});
     }
     for(const {moved,slot} of rows.values()){
       const previous=rows.get(slot.group+"/"+(moved.number-1));
@@ -1148,7 +1178,12 @@ const offlineSeries=(()=>{
   function orderControl(items,book,controls,box){
     const view=localGroups.view(),slot=view.entry(book)?.sequence;
     const group=view.labels.get(slot?.group);
-    if(!group?.manual || slot.total<2 || view.choice==="hidden")return;
+    if(!group?.manual || view.choice==="hidden")return;
+    if(view.rosters.has(group.id)){
+      box.append(node("p",view.orderable?"分话增删待同步 · 可在整理分组撤销":"分话增删待同步或核对","orderPending"));
+      return;
+    }
+    if(slot.total<2)return;
     if(view.orders.has(group.id)){
       const text=view.orderable?"话序已保存在本机 · 可撤销":"话序待同步或核对";
       box.append(node("p",text,"orderPending"));

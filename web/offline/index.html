@@ -575,11 +575,22 @@
       <div id="memberTabs" role="group" aria-label="选择分组类型">
         <button data-kind="tag">标签</button>
         <button data-kind="folder">虚拟文件夹</button>
+        <button data-kind="comic" id="rosterTab" hidden>漫画合集</button>
       </div>
       <div class="memberDestination">
         <select id="memberGroup" aria-label="选择或新建分组"></select>
+        <button id="rosterUndo" hidden>撤销增删</button>
         <button id="memberManage" hidden>管理分组</button>
       </div>
+      <section id="rosterReview" hidden>
+        <strong id="rosterTitle"></strong>
+        <p id="rosterInfo"></p>
+        <div id="rosterRows" tabindex="0"></div>
+        <div class="visibilityFooter">
+          <button id="rosterBack">返回修改</button>
+          <button id="rosterApply" class="primary">确认保存</button>
+        </div>
+      </section>
       <section id="memberBatch" hidden>
         <div class="bulkHead">
           <button id="bulkBack">返回</button>

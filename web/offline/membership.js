@@ -16,7 +16,7 @@ const membershipEditor=(()=>{
   }
   function bind(data,view,files,conflict){
     const trigger=$("memberOpen");
-    trigger.hidden=!data?.editable || (!files.length && !data.batchUndo && !(data.managed && data.groups.some(g=>!g.manual))) || conflict;
+    trigger.hidden=!data?.editable || (!files.length && !data.batchUndo && !view.rosters.size && !(data.managed && data.groups.some(g=>!g.manual))) || conflict;
     trigger.disabled=!!data?.partial;
     trigger.onclick=()=>{
       if(!busy && !trigger.hidden && owner===data.owner && sameLogin())show(data,view,files);
@@ -421,7 +421,15 @@ const membershipEditor=(()=>{
     mode(false);
     const initial=view.labels.get(Number(view.choice));
     const order=files.slice().sort(byName);
-    const move=$("memberMove");
+    const move=$("memberMove"),undoRoster=$("rosterUndo");
+    const canRoster=data.issueRosters && !data.attempted && groups.some(g=>g.manual);
+    $("rosterTab").hidden=!canRoster;
+    let pickOrder=0;
+    const rosterChanges=()=>edits().sort((a,b)=>a.pick-b.pick).map(r=>({id:r.entry.file.id,member:r.checked}));
+    function checkRow(row,checked){
+      if(checked && !row.checked)row.pick=++pickOrder;
+      row.checked=checked;
+    }
     let kind,target,rows=[],shown=[],limit,exitMove,batch;
     const openBatch=$("memberBatchOpen");
     openBatch.hidden=!!data.attempted || !files.length && !data.batchUndo;
@@ -435,17 +443,23 @@ const membershipEditor=(()=>{
       const name=create.value.trim();
       const duplicate=!target && (groups.some(g=>g.category===kind && norm(g.name)===norm(name)) ||
         copyGroups.collides(data,{category:kind,name}));
-      openBatch.disabled=move.disabled=!!changes.length;
+      openBatch.disabled=move.disabled=undoRoster.disabled=!!changes.length;
       move.title=changes.length?"请先保存或撤销成员选择。":"";
       manage.disabled=!!changes.length;
       manage.title=manage.disabled?"请先保存或撤销成员选择。":"";
+      let rosterError="";
+      if(kind==="comic" && changes.length){
+        try{copyGroups.rosterPlan(data,target.id,rosterChanges());}
+        catch(e){rosterError=e.message;}
+      }
       const over=changes.length+Number(!target)>200;
       const outside=changes.length && changes.filter(r=>!r.match).length;
-      $("memberSummary").textContent=duplicate?"已有同名分组，请重新命名。":over?"每批最多 200 项，新建分组计一项。":
+      $("memberSummary").textContent=rosterError?rosterError:duplicate?"已有同名分组，请重新命名。":over?"每批最多 200 项，新建分组计一项。":
         changes.length?"加入 "+added+" · 移出 "+(changes.length-added)+(outside?" · 筛选外 "+outside:""):
         "已选 "+rows.filter(r=>r.checked).length+" 项";
       save.textContent=target?"保存更改":"新建并加入";
-      save.disabled=over || !changes.length || (!target && !name) || duplicate;
+      if(kind==="comic")save.textContent="核对分话";
+      save.disabled=!!rosterError || over || !changes.length || (!target && !name) || duplicate;
       all.disabled=!shown.length;
       all.textContent=shown.length && shown.every(r=>r.checked)?"取消全选":"全选结果";
     }
@@ -462,7 +476,10 @@ const membershipEditor=(()=>{
           badge.textContent=inside?(row.checked?"已加入":"将移出"):row.checked?"将加入":"";
           line.classList.toggle("leaving",inside && !row.checked);
         }
-        input.onchange=()=>{row.checked=input.checked;state();update();};
+        input.onchange=()=>{
+          checkRow(row,input.checked);
+          state();update();
+        };
         state();
         line.append(input,label,badge);lines.append(line);
       }
@@ -486,7 +503,8 @@ const membershipEditor=(()=>{
       target=groups.find(g=>g.id===Number(select.value));
       move.hidden=!data.folderMoves || kind!=="folder" || !target || !!target.removing || !!data.attempted ||
         (target.draft && !data.pending?.some(e=>e.transfer && e.into===target.id));
-      manage.hidden=!target || !data.managed || !!target.removing;
+      manage.hidden=kind==="comic" || !target || !data.managed || !!target.removing;
+      undoRoster.hidden=kind!=="comic" || !view.rosters.has(target?.id);
       box.classList.toggle("removing",!!target?.removing);
       const noun=kind==="tag"?"标签":"虚拟文件夹";
       create.hidden=!!target;create.value="";create.placeholder="新"+noun+"名称";
@@ -497,13 +515,29 @@ const membershipEditor=(()=>{
         save.disabled=false;save.textContent="撤销移除";
         return;
       }
-      $("memberHint").textContent=target?.hidden?"这是隐藏标签。加入后会隐藏，移出后可能恢复显示。":
+      const manual=kind==="comic";
+      box.classList.toggle("comicMembers",manual);
+      const waiting=manual && view.orders.has(target.id);
+      const locked=new Set();
+      if(manual)for(const [id,e] of view.rosters)if(id!==target.id){
+        for(const book of copyGroups.rosterIds(e))locked.add(book);
+      }
+      $("memberHint").textContent=manual?(waiting?"话序待同步。请先同步或撤销调序，再增删分话。":
+        "勾选按顺序追加，取消勾选移出并重排话号。保留原件和下载。"):target?.hidden?"这是隐藏标签。加入后会隐藏，移出后可能恢复显示。":
         (target?"勾选加入，取消勾选移出。":"输入名称，再勾选要加入的文件。")+
-        (kind==="folder"?"保留原件和其他分组。漫画合集请到「我的文件」调整。":"只影响本人账号。");
-      rows=order.map(entry=>{
+        (kind==="folder"?"保留原件和其他分组。"+(canRoster?"":"漫画合集请到「我的文件」调整。"):"只影响本人账号。");
+      const eligible=entry=>{
+        if(!manual)return true;
+        const row=view.entry(entry.file);
+        return !waiting && entry.file.kind==="books" && row?.rosterFile && !locked.has(row.id) &&
+          (!row.sequence || row.sequence.group===target.id);
+      };
+      rows=order.filter(eligible).map(entry=>{
         const inside=!!target && entry.groups.includes(target.id);
-        return {entry,inside,checked:inside,words:norm(entry.name+" "+entry.info)};
+        const n=manual && view.entry(entry.file).sequence?.number;
+        return {entry,inside,checked:inside,pick:0,n,words:norm(entry.name+" "+entry.info)};
       });
+      if(manual)rows.sort((a,b)=>(a.n || Infinity)-(b.n || Infinity));
       query.value="";filter.value=view.choice==="hidden"?"hidden":"visible";
       filter.querySelector('[value="inside"]').disabled=!target;
       search();
@@ -515,12 +549,13 @@ const membershipEditor=(()=>{
       if(!first && (next===kind || !leave()))return;
       kind=next;
       for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.kind===kind));
-      const options=groups.filter(g=>g.category===kind && !g.manual);
+      const manual=kind==="comic";
+      const options=groups.filter(g=>manual?g.manual:g.category===kind && !g.manual);
       const noun=kind==="tag"?"标签":"虚拟文件夹";
-      select.replaceChildren(new Option("＋ 新建"+noun,""));
+      select.replaceChildren(...(manual?[]:[new Option("＋ 新建"+noun,"")]));
       for(const g of options)select.add(new Option(g.name+(g.removing?" · 待移除":g.hidden?" · 已隐藏":""),String(g.id)));
-      if(first && initial && !initial.manual)select.value=String(initial.id);
-      else if(options.length)select.selectedIndex=1;
+      if(first && initial && options.some(g=>g.id===initial.id))select.value=String(initial.id);
+      else if(options.length)select.selectedIndex=manual?0:1;
       choose();
     }
     function ready(){
@@ -552,6 +587,7 @@ const membershipEditor=(()=>{
     back.onclick=()=>{mode(false);manage.focus();};
     box.oncancel=e=>{
       if(busy)e.preventDefault();
+      else if(!review.hidden){e.preventDefault();$("rosterBack").click();}
       else if(!$("memberBatch").hidden){e.preventDefault();$("bulkBack").click();}
       else if(!$("memberTransfer").hidden){e.preventDefault();$("transferBack").click();}
       else if(!admin.hidden){e.preventDefault();back.click();}
@@ -596,14 +632,15 @@ const membershipEditor=(()=>{
       const changes=edits(),name=target?.name || create.value.trim();
       const group=target?.id ?? copyGroups.newId();
       const outside=changes.filter(r=>!r.match).length;
-      if((outside || target?.hidden) && !confirm(["确认修改「"+name+"」的 "+changes.length+" 项？",
+      if(kind!=="comic" && (outside || target?.hidden) && !confirm(["确认修改「"+name+"」的 "+changes.length+" 项？",
         outside?"包含当前筛选外的 "+outside+" 项。":"",
         target?.hidden?"这个隐藏标签会改变文件的可见性。":""].filter(Boolean).join("\n")))return;
       const batch=changes.map(r=>({group,member:r.checked,file:r.entry.file,name:r.entry.name,
         groupName:name,category:kind}));
       if(!target)batch.unshift({create:group,name,category:kind,anchor:batch[0].file});
       try{
-        await copyGroups.edit(data.owner,data.stamp,batch);
+        if(kind==="comic")await copyGroups.roster(data.owner,data.stamp,group,rosterChanges());
+        else await copyGroups.edit(data.owner,data.stamp,batch);
       }catch(e){
         if(!valid())return;
         if(e.message.includes("已变化")){
@@ -623,11 +660,64 @@ const membershipEditor=(()=>{
     select.onchange=()=>{if(leave())choose();else select.value=target?String(target.id):"";};
     all.onclick=()=>{
       const check=!shown.every(r=>r.checked);
-      for(const row of shown)row.checked=check;
+      for(const row of shown)checkRow(row,check);
       draw();
     };
     more.onclick=()=>{limit+=60;draw();};
-    save.onclick=()=>run(commit);
+    undoRoster.onclick=()=>{
+      if(busy || !valid() || undoRoster.disabled || undoRoster.hidden || kind!=="comic")return;
+      preview(true);
+    };
+    const review=$("rosterReview"),applyRoster=$("rosterApply"),reviewRows=$("rosterRows");
+    function preview(undo){
+      const changes=edits();
+      const add=changes.filter(r=>r.checked).sort((a,b)=>a.pick-b.pick);
+      const remove=changes.filter(r=>!r.checked);
+      const original=new Set(view.rosters.get(target.id)?.detach.map(([id])=>id));
+      const outside=changes.filter(r=>!r.match).length;
+      $("rosterTitle").textContent=(undo?"撤销增删 · ":"核对分话 · ")+target.name;
+      $("rosterInfo").textContent=(undo?"撤销这套合集尚未同步的全部增删，恢复此前的顺序。":
+        "加入 "+add.length+" 话，移出 "+remove.length+" 话。"+(outside?"其中 "+outside+" 话在筛选范围外。":"")+
+        "其余分话依次重排。")+"保留下载、原件和进度。";
+      reviewRows.replaceChildren();
+      let rank=0;
+      for(const r of [...remove,...add]){
+        const action=!r.checked?"移出":original.has(r.entry.file.id)?"还原":"追加 "+(++rank);
+        const line=node("div");
+        line.append(node("small",action),node("span",r.entry.name));
+        reviewRows.append(line);
+      }
+      reviewRows.hidden=undo;
+      box.classList.add("reviewing");
+      review.hidden=false;
+      applyRoster.textContent=undo?"确认撤销":"确认保存";
+      applyRoster.onclick=()=>{
+        if(busy || !valid())return;
+        closeReview();
+        run(undo?revert:commit);
+      };
+      box.scrollTop=reviewRows.scrollTop=0;
+      $("rosterBack").focus();
+    }
+    function closeReview(){
+      box.classList.remove("reviewing");
+      review.hidden=true;
+      reviewRows.replaceChildren();
+      $("rosterTitle").textContent=$("rosterInfo").textContent="";
+      applyRoster.onclick=null;
+    }
+    $("rosterBack").onclick=()=>{closeReview();save.focus();};
+    async function revert(){
+      await copyGroups.roster(data.owner,data.stamp,target.id,null);
+      box.close();
+      if(!valid())return;
+      localGroups.defer();await renderShelf();
+      if(valid())tell("已撤销本机的合集成员更改。");
+    }
+    save.onclick=()=>{
+      if(busy || !valid() || save.disabled)return;
+      if(kind==="comic")preview(false);else run(commit);
+    };
     query.oninput=filter.onchange=search;
     create.oninput=update;
     $("memberClose").onclick=()=>{
@@ -636,16 +726,17 @@ const membershipEditor=(()=>{
     for(const b of tabs.children)b.onclick=()=>category(b.dataset.kind,false);
     box.onclose=()=>{
       if(box.open)return;
+      closeReview();$("rosterBack").onclick=null;
       batch?.dispose();openBatch.onclick=$("memberClose").onclick=null;
-      exitMove?.();move.onclick=null;move.hidden=true;
+      exitMove?.();move.onclick=undoRoster.onclick=null;move.hidden=undoRoster.hidden=true;
       mode(false);
-      box.classList.remove("removing");
+      box.classList.remove("removing","comicMembers");
       manage.onclick=rename.oninput=rename.onkeydown=back.onclick=drop.onclick=apply.onclick=box.oncancel=null;
       list.replaceChildren();select.replaceChildren();create.value=query.value="";
       select.onchange=query.oninput=create.oninput=filter.onchange=all.onclick=more.onclick=save.onclick=null;
       for(const b of tabs.children)b.onclick=null;
     };
-    category(initial?.category || "tag",true);
+    category(canRoster && initial?.manual?"comic":initial?.category || "tag",true);
     box.showModal();
   }
   return {bind,reset};

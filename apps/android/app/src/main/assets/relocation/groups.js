@@ -18,6 +18,8 @@ const movedGroups=(()=>{
       throw Error("请先更新新地址的服务端，再同步分组封面。");
     if(pending.some(e=>e.transfer) && !server.folderMoves)
       throw Error("请先更新新地址的服务端，再同步文件夹移动。");
+    if(pending.some(e=>e.append) && !server.issueRosters)
+      throw Error("请先更新新地址的服务端，再同步合集成员。");
     if(pending.some(e=>e.sequence) && !server.issueOrder)
       throw Error("请先更新新地址的服务端，再同步漫画话序。");
     if(pending.some(e=>e.remove || e.rename) && !server.managed)
@@ -53,7 +55,7 @@ const movedGroups=(()=>{
         continue;
       }
       if(e.sequence){
-        for(const [id] of e.moves)if(!keys.has("books/"+id)){
+        for(const id of e.append?copyGroups.rosterIds(e):e.moves.map(([id])=>id))if(!keys.has("books/"+id)){
           keys.add("books/"+id);refs.push({kind:"books",id});
         }
         continue;

@@ -939,6 +939,10 @@ body:has(:is(#visibilityDialog,#memberDialog)[open]) { overflow:hidden; }
   box-sizing:border-box; display:block; margin:8px 0 0; width:100%; min-height:44px; font-size:16px;
 }
 #memberTabs { grid-template-columns:repeat(2,1fr); }
+#memberTabs:has(#rosterTab:not([hidden])) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#memberDialog :is(#rosterTab,#rosterUndo)[hidden] { display:none; }
+#memberDialog #rosterUndo { background:var(--wash); color:var(--action); padding-inline:8px; flex:none; }
+#memberDialog #memberTabs button { font-size:14px; white-space:nowrap; }
 #memberDialog :is(select,input:not([type=checkbox])) { box-sizing:border-box; min-height:44px; width:100%; min-width:0; font-size:16px; }
 #memberDialog #memberScroll { min-height:65px; overflow:auto; overscroll-behavior:contain; }
 #memberDialog .memberSearch { display:grid; grid-template-columns:minmax(0,1fr) 7em; gap:8px; }
@@ -1477,4 +1481,25 @@ body:has(#copyGallery[open]) { overflow:hidden }
   #memberDialog.batching[open] { display:block; overflow:auto }
   #memberBatch:not([hidden]) { display:flex }
   #memberBatch #bulkScroll { flex:none; max-height:52dvh }
+}
+
+#memberDialog.reviewing > :not(.visibilityHead,#rosterReview),
+#memberDialog.reviewing #memberBatchOpen { display:none }
+#memberDialog.reviewing[open] { display:flex; flex-direction:column }
+#rosterReview:not([hidden]) { display:flex; flex-direction:column; gap:10px; min-height:0; overflow-wrap:anywhere }
+#rosterReview #rosterTitle { max-height:15dvh; overflow:auto }
+#rosterRows { overflow:auto; min-height:52px; overscroll-behavior:contain }
+#rosterRows > div { display:flex; gap:10px; align-items:baseline; padding:12px 4px; border-bottom:1px solid var(--line) }
+#memberDialog #rosterRows small { flex:none; min-width:4em; color:var(--action); font-weight:600 }
+#memberDialog #rosterApply { color:var(--base); background:var(--action); border:0 }
+@media (max-height:700px) {
+  #memberDialog.comicMembers[open]:not(.batching) { gap:4px; padding:8px 10px }
+  #memberDialog.comicMembers[open]:not(.batching) > * { margin-top:0 }
+  #memberDialog.comicMembers[open]:not(.batching) > .visibilityFooter {
+    position:sticky; bottom:-8px; background:var(--paper); padding:4px 0 8px;
+  }
+}
+@media (min-height:520px) and (max-height:700px) {
+  #memberDialog.comicMembers[open]:not(.batching) { display:flex; flex-direction:column }
+  #memberDialog.comicMembers #memberScroll { overflow:auto }
 }

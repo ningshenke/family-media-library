@@ -38,7 +38,8 @@ async function scan(groups,revision,options={}){
       const n=Number(f.id.slice(5));
       const row=record(n);
       if(options.links?.[n-1])row.groups=options.links[n-1];
-      if(n<=3 && options.sequence){
+      if(options.rosters)row.rosterFile=true;
+      if(options.sequence?.[n-1]){
         row.sequence={group:15,number:options.sequence[n-1],total:3,version:options.version};
         row.groups=[15];
       }
@@ -48,6 +49,7 @@ async function scan(groups,revision,options={}){
       return row;
     });
     const page={owner,revision,folderMoves:!!options.folderMoves,issueOrder:!!options.sequence,groupManagement:!!options.managed,groups:[],items};
+    if(options.rosters)page.issueRosters=true;
     if(options.coverEdits)page.coverEdits=true;
     if(count===0)page.directory=groups;
     if(count===1 && options.stale)page.revision="other";
@@ -177,6 +179,31 @@ async function scan(groups,revision,options={}){
   await move("Finish",{...done,changes:arranged.changes});
   assert(!db.pending && db.items[0].sequence.number===3);
   console.log("PASS offline comic moves, stale tab, downgrade, rename, changed order and full readback");
+  const rosterDir=version=>[{...collection,roster:{version,total:3,key:"a".repeat(64)}}];
+  const rosterSource={sequence:[1,2,3],version:"b".repeat(64),rosters:true};
+  const rosterTarget={sequence:[1,null,2,3],version:"c".repeat(64),rosters:true};
+  db=original();
+  await move("Finish",await scan(rosterDir(rosterSource.version),"old",rosterSource));
+  await api.roster(owner,db.stamp,15,[{id:"copy-2",member:false}]);
+  await api.roster(owner,db.stamp,15,[{id:"copy-4",member:true}]);
+  assert.equal(api.remaining(db),198);
+  assert.equal(api.view(db).entry(file(3)).sequence.number,2);
+  assert.equal(api.view(db).entry(file(4)).sequence.number,3);
+  assert.equal(api.view(db).entry(file(2)).sequence,null);
+  await assert.rejects(api.order(owner,db.stamp,15,moves),/同步/);
+  await assert.rejects(scan([collection],"old",source),/更新新地址/);
+  // Both edits must travel even when the corresponding downloads were removed.
+  db.items=db.items.filter(r=>r.id!=="copy-4" && r.id!=="copy-2");
+  const reviewed=await scan(rosterDir(rosterSource.version),"old",rosterSource);
+  assert(!reviewed.rows[0].skip);
+  const stagedRoster=await move("Stage",{...reviewed,names:{}});
+  assert.deepEqual(structuredClone(stagedRoster.changes),[{roster:15,version:rosterSource.version,
+    detach:[["copy-2",2]],append:["copy-4"]}]);
+  const completed=await scan(rosterDir(rosterTarget.version),"new",rosterTarget);
+  assert.equal(completed.matched,1);
+  await move("Finish",{...completed,changes:stagedRoster.changes});
+  assert(!db.pending && db.items.find(r=>r.id==="copy-4").sequence.number===3);
+  console.log("PASS offline roster edits, order interlock, removed copies, downgrade and address change");
   const src={...existing,category:"folder",id:10,name:"途中"};
   const dst={...src,id:11,name:"车上"};
   const library=[src,dst,existing];

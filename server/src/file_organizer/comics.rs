@@ -143,6 +143,63 @@ fn version(rows: &Positions) -> String {
     crate::auth::digest(&bytes)
 }
 
+/// Describe the whole sequence, even for an empty collection or when no
+/// chapter is on this device. Never enumerate other books to the client.
+pub(super) fn roster(db: &Connection, uid: i64, id: i64, name: &str) -> Result<serde_json::Value> {
+    let rows = ordered(db, uid, id)?;
+    let key = crate::auth::digest(format!("/个人合集 {id}/{name}").as_bytes());
+    Ok(serde_json::json!({"version":version(&rows),"total":rows.len(),"key":key}))
+}
+
+pub(super) fn edit_roster(
+    db: &Connection,
+    uid: i64,
+    id: i64,
+    expected: &str,
+    detach: Vec<(String, u32)>,
+    append: Vec<String>,
+) -> Result<()> {
+    if !active(db, uid, id)? || (detach.is_empty() && append.is_empty()) {
+        return Err(Error::bad("请选择手工漫画合集和分话。"));
+    }
+    let rows = ordered(db, uid, id)?;
+    if version(&rows) != expected {
+        return Err(Error::conflict("合集成员或话序已变化，请重新核对。"));
+    }
+    let book = |id| Item {
+        kind: "books".to_owned(),
+        id,
+    };
+    let mut removing = Vec::new();
+    let mut available = db.prepare("SELECT 1 FROM shared_locations WHERE book=?")?;
+    for (item, number) in detach {
+        if number == 0
+            || !available.exists([&item])?
+            || rows.get(number as usize - 1) != Some(&(item.clone(), i64::from(number)))
+        {
+            return Err(Error::conflict("原分话或话号已变化，请重新核对。"));
+        }
+        removing.push(book(item));
+    }
+    let mut adding = Vec::new();
+    let mut assigned = db.prepare("SELECT 1 FROM personal_issues WHERE owner=? AND item=?")?;
+    for item in append {
+        if assigned.exists(params![uid, item])? {
+            return Err(Error::conflict("分话已属于手工合集，请同步后重新选择。"));
+        }
+        adding.push(book(item));
+    }
+    // Remove once and compact ALL slots (including hidden chapters) before
+    // appending in the order chosen on the device. The caller owns the tx.
+    if !removing.is_empty() {
+        super::edit_files(db, uid, Some(id), false, &removing)?;
+    }
+    if !adding.is_empty() {
+        super::edit_files(db, uid, Some(id), true, &adding)?;
+    }
+    Ok(())
+}
+
 pub(super) fn describe_order(
     db: &Connection,
     uid: i64,

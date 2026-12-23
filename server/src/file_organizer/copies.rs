@@ -32,6 +32,7 @@ pub struct Options {
     #[serde(rename = "issueKeys")]
     issue_keys: Option<u8>,
     sequence: Option<u8>,
+    rosters: Option<u8>,
     transfers: Option<u8>,
     covers: Option<u8>,
     #[serde(rename = "coverEdits")]
@@ -100,6 +101,9 @@ pub async fn get(
         // Cover hints only refer to the caller's requested copies. Never
         // describe a hidden selection or send another member as a fallback.
         let mut archived=tx.prepare("SELECT 1 FROM archived_media WHERE kind=? AND item=?")?;
+        let mut eligible=tx.prepare("SELECT 1 FROM books b
+            WHERE b.id=? AND b.format IN ('pdf','cbz','comic-dir')
+            AND EXISTS(SELECT 1 FROM shared_locations l WHERE l.book=b.id)")?;
         let mut members=tx.prepare("SELECT g.id,g.category,g.name,g.hidden,
             CASE WHEN ?4 THEN EXISTS(SELECT 1 FROM organizer_covers c
                 WHERE c.owner=m.owner AND c.group_id=m.group_id AND c.kind=m.kind AND c.item=m.item)
@@ -128,6 +132,9 @@ pub async fn get(
                 ids.push(id);
             }
             let mut result=json!({"kind":i.kind,"id":i.id,"groups":ids,"hidden":omitted});
+            if options.rosters==Some(1) && i.kind=="books" {
+                result["rosterFile"]=json!(eligible.exists([&i.id])?);
+            }
             if options.visibility==Some(1){ result["individual"]=json!(individual); }
             if options.availability==Some(1) || (covers && !omitted) {
                 let available=super::can_organize(&tx,uid,i)?;
@@ -153,6 +160,7 @@ pub async fn get(
         if !guides.is_empty(){result["issueGuides"]=json!(guides);}
         if editable {result["coverEdits"]=json!(true);}
         if options.sequence==Some(1){result["issueOrder"]=json!(true);}
+        if options.rosters==Some(1) && options.sequence==Some(1){result["issueRosters"]=json!(true);}
         if options.transfers==Some(1){result["folderMoves"]=json!(true);}
         // Only the first batch asks for destinations, including empty groups.
         // Never expose the titles, IDs or counts of other catalog items.
@@ -177,7 +185,16 @@ pub async fn get(
                 Ok(group)
             })?;
             result["groupManagement"]=json!(true);
-            result["directory"]=json!(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+            let mut directory=rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            if options.rosters==Some(1) && options.sequence==Some(1){
+                for group in &mut directory {
+                    if group["manual"]==true {
+                        let id=group["id"].as_i64().ok_or_else(||Error::bad("合集编号无效。"))?;
+                        group["roster"]=super::comics::roster(&tx,uid,id,group["name"].as_str().unwrap_or_default())?;
+                    }
+                }
+            }
+            result["directory"]=json!(directory);
         }
         Ok(Json(result))
     }).await
@@ -217,6 +234,12 @@ enum DeviceChange {
         into: i64,
         entries: Vec<Item>,
         name: Option<String>,
+    },
+    Roster {
+        roster: i64,
+        version: String,
+        detach: Vec<(String, u32)>,
+        append: Vec<String>,
     },
     Sequence {
         sequence: i64,
@@ -303,6 +326,9 @@ pub async fn save(
                 .changes
                 .iter()
                 .map(|c| match c {
+                    DeviceChange::Roster { detach, append, .. } => {
+                        (detach.len() + append.len()).max(1)
+                    }
                     DeviceChange::Sequence { moves, .. } => moves.len().max(1),
                     DeviceChange::Transfer { entries, name, .. } => {
                         entries.len().max(1) + usize::from(name.is_some())
@@ -316,6 +342,7 @@ pub async fn save(
             let mut files = HashSet::new();
             let mut tags = HashSet::new();
             let mut links = HashSet::new();
+            let mut roster_files = HashSet::new();
             // One final identity change per group. Reject contradictory edits
             // regardless of wire order, including remove and re-create by ID.
             let mut groups = HashSet::new();
@@ -343,6 +370,19 @@ pub async fn save(
                             return Err(Error::bad("请合并同一文件在同一分组的更改。"));
                         }
                         continue;
+                    }
+                    DeviceChange::Roster {
+                        roster,
+                        detach,
+                        append,
+                        ..
+                    } => {
+                        for item in detach.iter().map(|(id, _)| id).chain(append) {
+                            if !roster_files.insert(item) {
+                                return Err(Error::bad("同一分话不能重复调整所属合集。"));
+                            }
+                        }
+                        *roster
                     }
                     DeviceChange::Sequence { sequence, .. } => *sequence,
                     DeviceChange::Rename { rename, .. } => *rename,
@@ -388,6 +428,14 @@ pub async fn save(
                             return Err(Error::bad("不能同时移动文件和移除相关文件夹。"));
                         }
                         transfer_files(&tx, uid, transfer, into, &entries, name.as_deref())?;
+                    }
+                    DeviceChange::Roster {
+                        roster,
+                        version,
+                        detach,
+                        append,
+                    } => {
+                        super::comics::edit_roster(&tx, uid, roster, &version, detach, append)?;
                     }
                     DeviceChange::Sequence {
                         sequence,
