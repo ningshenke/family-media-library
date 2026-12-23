@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 internal class ListeningError(val status: Int, message: String) : IOException(message)
-internal data class TrackEdit(val revision:Long,val current:String,val track:String,val op:String)
+internal data class TrackEdit(val revision:Long,val current:String,val track:String,val op:String,val target:String?=null)
 internal data class ListeningPoint(val chapter: String, val position: Long, val duration: Long, val finished: Boolean = false)
 
 internal class ListeningGrant private constructor(override val server: String, val control: String, private val stream: String,

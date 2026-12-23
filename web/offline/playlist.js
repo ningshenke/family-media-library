@@ -35,7 +35,7 @@ const offlinePlaylist=(()=>{
     const [data,current,point]=await Promise.all([copyGroups.read(account),
       mediaStore.item(account,item.key),mediaStore.point(account,mediaStore.work(item))]);
     const view=copyGroups.view(data,queue.group);
-    if(!view.labels.has(Number(queue.group)) || !eligible(account,view,current,point) ||
+    if((!queue.album && !view.labels.has(Number(queue.group))) || !eligible(account,view,current,point) ||
        !matches(current,item) || localGroups.scope()!==queue.group || owner!==account || !sameLogin())
       throw Error("这项下载已变化，请返回分组重新选择。");
   }
@@ -82,12 +82,12 @@ const offlinePlaylist=(()=>{
       const data=await copyGroups.read(account);
       if(!data || account!==owner || !sameLogin() || group!==localGroups.scope() || data.stamp!==localGroups.stamp())
         throw Error("本机分组已变化，请刷新后重试。");
-      show(account,copyGroups.view(data,group),media);
+      await show(account,copyGroups.view(data,group),media);
     });
     // An unrelated background refresh must not erase an in-progress search.
     if(currentList && (trigger.hidden || !currentList(account,group,media)))clear();
   }
-  function show(account,view,media){
+  async function show(account,view,media){
     const dialog=$("playlistDialog"),tabs=$("playlistKinds"),rows=$("playlistRows");
     const search=$("playlistSearch"),resume=$("playlistResume"),more=$("playlistMore");
     const group=view.choice,name=view.labels.get(Number(group))?.name;
@@ -95,6 +95,12 @@ const offlinePlaylist=(()=>{
     const options=Object.keys(kinds).map(kind=>({kind,tracks:collect(account,view,kind,media.items,media.points)}))
       .filter(list=>list.tracks.length>1);
     if(!options.length || !name)throw Error("没有可以连播的下载。");
+    const music=options.find(o=>o.kind==="music");
+    if(music){
+      music.player=await offlineMusic.open(music.tracks,group,true);
+      if(!sameLogin() || account!==owner || viewName!=="shelf" || group!==localGroups.scope() ||
+         view.stamp!==localGroups.stamp())throw Error("分组已变化，请重新打开。");
+    }
     currentList=(who,scope,latest)=>{
       const updated=localGroups.view();
       if(account!==who || scope!==group || updated.labels.get(Number(group))?.name!==name)return false;
@@ -109,10 +115,10 @@ const offlinePlaylist=(()=>{
     let active,entries,first,limit;
     function start(index){
       if(!dialog.open || owner!==account || !sameLogin() || localGroups.scope()!==group)return;
-      const {tracks}=active;
-      const queue={tracks,group,name,signature:signature(group,tracks)};
+      const queue={group,name,tracks:active.tracks,signature:signature(group,active.tracks)};
+      if(active.player)Object.assign(queue,{music:active.player},active.player.state());
       clear();
-      run(()=>offlineMedia.playSaved(tracks[index],queue));
+      run(()=>offlineMedia.playSaved(queue.tracks[index],queue));
     }
     function draw(){
       const key=text(search.value);
@@ -129,12 +135,12 @@ const offlinePlaylist=(()=>{
       rows.replaceChildren(list);
       more.hidden=results.length<=limit;
       $("playlistStatus").textContent=key?"找到 "+results.length+" 项，按原顺序连播":
-        "只播组内已下载且进度无冲突的文件。"+(active.kind==="video"?"缺集跳过，同集多版依次播放。":"按作品名称和曲目顺序播放。");
+        "只播组内已下载且进度无冲突的文件。"+(active.player?offlineMusic.modes[active.player.state().mode]+"，播放中可调序。":active.kind==="video"?"缺集跳过，同集多版依次播放。":"按作品名称和曲目顺序播放。");
     }
     function choose(list){
       active=list;
       for(const child of tabs.children)child.setAttribute("aria-pressed",String(child.dataset.kind===list.kind));
-      const {tracks}=list;
+      const {tracks}=list.player?.state() || list;
       first=recent(tracks,media.points);
       entries=tracks.map((m,index)=>{
         const p=media.points.get(mediaStore.work(m));

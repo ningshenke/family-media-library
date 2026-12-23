@@ -22,7 +22,7 @@ import java.text.Normalizer
 internal class ListeningQueue(
     private val host:Activity,
     private val player:Player,
-    private val grant:ListeningGrant
+    private val grant:ListeningSource
 ) : Player.Listener {
     private fun dp(x:Int)=(x*host.resources.displayMetrics.density+.5f).toInt()
     private val dark=host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK==Configuration.UI_MODE_NIGHT_YES
@@ -101,6 +101,32 @@ internal class ListeningQueue(
                     }
                 }
             }
+            if (grant is DownloadedAudio) {
+                box.getChildAt(0).setOnLongClickListener { view ->
+                    val now=player.currentMediaItem ?: return@setOnLongClickListener false
+                    val rev=ListeningService.queueVersion(grant) ?: return@setOnLongClickListener false
+                    !busy && view.startDragAndDrop(null,View.DragShadowBuilder(view),
+                        TrackEdit(rev,now.mediaId,item.mediaId,"move"),0)
+                }
+                box.setOnDragListener { view,event ->
+                    val edit=event.localState as? TrackEdit ?: return@setOnDragListener false
+                    when(event.action) {
+                        android.view.DragEvent.ACTION_DRAG_ENTERED -> view.alpha=.55f
+                        android.view.DragEvent.ACTION_DRAG_EXITED, android.view.DragEvent.ACTION_DRAG_ENDED -> view.alpha=1f
+                        android.view.DragEvent.ACTION_DROP -> {
+                            if(edit.track==item.mediaId || busy)return@setOnDragListener false
+                            busy=true
+                            anchor=edit.track
+                            ListeningService.edit(grant,edit.copy(target=item.mediaId)) { result ->
+                                busy=false
+                                message(result.exceptionOrNull()?.message ?: "已调整顺序")
+                                render()
+                            }
+                        }
+                    }
+                    true
+                }
+            }
             box.getChildAt(1).apply {
                 contentDescription="管理曲目 · "+item.mediaMetadata.title
                 setOnClickListener { options(item) }
@@ -154,11 +180,14 @@ internal class ListeningQueue(
             if(info.isFailure){ message(info.exceptionOrNull()?.message.orEmpty()); return@edit }
             message("")
             val actions=buildList {
-                if(at!=current && at!=current+1)add("next" to "下一首播放")
-                add(if(info.getOrThrow()) "unfavorite" to "取消收藏" else "favorite" to "收藏歌曲")
+                if(at!=current && (at!=current+1 || grant is DownloadedAudio && ListeningService.currentMode()=="one"))
+                    add("next" to "下一首播放")
+                if(grant is ListeningGrant)
+                    add(if(info.getOrThrow()) "unfavorite" to "取消收藏" else "favorite" to "收藏歌曲")
                 if(at>0)add("up" to "上移")
                 if(at+1<count)add("down" to "下移")
-                add("remove" to if(count==1)"移出队列并停止播放" else "移出队列")
+                if(grant is DownloadedAudio)add("reset" to "恢复原顺序")
+                else add("remove" to if(count==1)"移出队列并停止播放" else "移出队列")
             }
             menu=AlertDialog.Builder(host).setTitle(item.mediaMetadata.title)
                 .setItems(actions.map { it.second }.toTypedArray()) { _,index->
@@ -170,6 +199,7 @@ internal class ListeningQueue(
                         busy=false
                         if(!dialog.isShowing)return@completed
                         message(result.exceptionOrNull()?.message ?: when(op) {
+                            "reset" -> "已恢复原顺序"
                             "up" -> "已上移"
                             "down" -> "已下移"
                             "next" -> "已排到下一首"
@@ -189,6 +219,7 @@ internal class ListeningQueue(
     fun dismiss()=dialog.dismiss()
 
     fun show(onDismiss:()->Unit){
+        if(grant is DownloadedAudio)message("长按拖动调序，点 ••• 安排下一首。仅保存在本机。")
         dialog.setView(LinearLayout(host).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(15),0,dp(15),0)

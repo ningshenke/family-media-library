@@ -71,8 +71,15 @@ async page=>{
     await click(action(now,"关闭播放"));
     await visible.waitFor();check(await visible.locator("strong").textContent()==="第二章","lost filter");
     await click(action(visible,"管理下载 · 第二章"));
-    page.once("dialog",d=>d.dismiss());await click(action(visible,"移除下载"));
-    check(await saved.locator("li").count()===13,"removed without confirmation");
+    // The CLI takes over native dialogs before the page listener can dismiss them.
+    await page.evaluate(()=>{
+      const confirm=window.confirm;
+      window.confirm=prompt=>{window.confirm=confirm;window.dismissedDownload=prompt;return false;};
+    });
+    await click(action(visible,"移除下载"));await idle();
+    check(await page.evaluate(()=>window.dismissedDownload?.includes("第二章")),"no removal prompt");
+    check(await saved.locator("li").count()===13 &&
+      await page.evaluate(async()=>(await mediaStore.rows("items",owner)).length===13),"removed after cancel");
     await press("mediaBack");await video.waitFor();await idle();
     stage="from shelf";
     await click(video.locator(".setActions button").first());

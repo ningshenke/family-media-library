@@ -302,6 +302,60 @@ class ListeningService : MediaSessionService() {
         }
         queueRevision=plan.getLong("listRevision");applyMode(plan.getString("mode"))
     }
+    // Reorder the existing Media3 sources without replacing or seeking the playing item.
+    private fun applyLocalOrder(grant: DownloadedAudio, edit: TrackEdit, plan: org.json.JSONObject) {
+        val before = List(player.mediaItemCount) { player.getMediaItemAt(it) }
+        val byId = before.associateBy { it.mediaId }
+        val ids = plan.getJSONArray("order")
+        val next = List(ids.length()) { byId.getValue(ids.getString(it)) }
+        require(next.size == before.size && next.toSet().size == next.size)
+        if (before != next) {
+            if (edit.op in setOf("up", "down", "next", "move")) {
+                val from = before.indexOfFirst { it.mediaId == edit.track }
+                val to = next.indexOfFirst { it.mediaId == edit.track }
+                player.moveMediaItem(from, to)
+            } else {
+                // A shuffle can move thousands of songs. Replace the two ranges around
+                // the current item in bulk instead of sending one callback per song.
+                val at = player.currentMediaItemIndex
+                val target = next.indexOf(before[at])
+                val factory = ProgressiveMediaSource.Factory { grant.Source() }
+                if (at + 1 < before.size) player.removeMediaItems(at + 1, before.size)
+                if (at > 0) player.removeMediaItems(0, at)
+                if (target > 0) player.addMediaSources(0, next.take(target).map(factory::createMediaSource))
+                if (target + 1 < next.size) player.addMediaSources(next.drop(target + 1).map(factory::createMediaSource))
+            }
+        }
+        queueRevision++
+        applyMode(plan.getString("mode"))
+    }
+
+    private var localEdit: DownloadedAudio? = null
+    private fun editLocal(grant: DownloadedAudio, edit: TrackEdit, done: (Result<Boolean>) -> Unit) {
+        if (!grant.musicQueue || active !== grant || !ready || queueRevision != edit.revision ||
+            player.currentMediaItem?.mediaId != edit.current || localEdit === grant) {
+            done(Result.failure(ListeningError(409, "队列已变化或正在保存，请重新选择")))
+            return
+        }
+        if (edit.op == "inspect") {
+            done(Result.success(false))
+            return
+        }
+        localEdit = grant
+        network.execute {
+            val result = runCatching { grant.edit(edit) }
+            main.post {
+                if (localEdit === grant) localEdit = null
+                if (active !== grant || !ready) {
+                    done(Result.failure(ListeningError(409, "播放会话已结束")))
+                } else done(result.mapCatching {
+                    applyLocalOrder(grant, edit, it)
+                    false
+                })
+            }
+        }
+    }
+
     private fun editTrack(grant:ListeningGrant,edit:TrackEdit,done:(Result<Boolean>)->Unit) {
         fun invalid()=active!==grant || !ready || player.currentMediaItem?.mediaId!=edit.current ||
             queueRevision!=edit.revision
@@ -483,14 +537,29 @@ class ListeningService : MediaSessionService() {
         fun isStaged(request: String?) = request != null && staged?.first == request
         internal fun sourceFor(id:String?):ListeningSource? =
             instance?.takeIf { id!=null && it.ready && it.player.currentMediaItem?.mediaId==id }?.active
-        fun currentMode():String?=instance?.takeIf { (it.active as? ListeningGrant)?.queue==true && it.ready }?.mode
+        fun currentMode():String?=instance?.takeIf {
+            it.ready && ((it.active as? ListeningGrant)?.queue==true || (it.active as? DownloadedAudio)?.musicQueue==true)
+        }?.mode
         internal fun cover(id:String?)=instance?.artwork?.cover(id)
-        fun mode(value:String){instance?.updateQueue(value)}
-        internal fun queueVersion(grant:ListeningGrant):Long? =
+        fun mode(value:String){
+            val service=instance ?: return
+            val grant=service.active as? DownloadedAudio
+            if (grant==null) { service.updateQueue(value); return }
+            val id=service.player.currentMediaItem?.mediaId ?: return
+            service.editLocal(grant,TrackEdit(service.queueRevision,id,id,"mode",value)) { result ->
+                if (service.active === grant) status=result.exceptionOrNull()?.message.orEmpty()
+            }
+        }
+        internal fun queueVersion(grant:ListeningSource):Long? =
             instance?.takeIf { it.active===grant && it.ready }?.queueRevision
-        internal fun edit(grant:ListeningGrant,edit:TrackEdit,done:(Result<Boolean>)->Unit) {
-            instance?.editTrack(grant,edit,done)
-                ?: done(Result.failure(ListeningError(409,"播放会话已结束")))
+        internal fun edit(grant:ListeningSource,edit:TrackEdit,done:(Result<Boolean>)->Unit) {
+            val service = instance
+            when {
+                service == null -> done(Result.failure(ListeningError(409,"播放会话已结束")))
+                grant is DownloadedAudio -> service.editLocal(grant,edit,done)
+                grant is ListeningGrant -> service.editTrack(grant,edit,done)
+                else -> done(Result.failure(ListeningError(409,"无法编辑此队列")))
+            }
         }
         fun refreshQueue(origin:String){instance?.takeIf { it.active?.server==origin }?.updateQueue()}
         fun hasQueue() = staged != null || instance?.active != null

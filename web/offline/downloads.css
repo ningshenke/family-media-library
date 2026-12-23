@@ -1048,3 +1048,48 @@ body:has(:is(#visibilityDialog,#memberDialog)[open]) { overflow:hidden; }
 @media(forced-colors:active) {
   #shelf #localViews button[aria-pressed=true] { outline:2px solid Highlight; }
 }
+
+#mediaNow .mixControls { margin-top:8px; }
+#mediaNow .mixStop {
+  margin:0 0 0 auto; padding:0; min-width:44px; height:44px; align-self:flex-start;
+  background:none; color:var(--hint); font-size:22px; border:none;
+}
+#mediaNow .mixControls button:disabled { opacity:.48; cursor:default; }
+.mixControls > div, .mixDialog > div:not(.mixTracks), .mixRow > div {
+  display:flex; align-items:center; gap:8px; margin:6px 0;
+}
+.mixControls > div > *, .mixDialog h2, .mixDialog input { flex:1; min-width:0; }
+.mixControls :is(button,select) {
+  color:var(--action); background:var(--wash); border:none; border-radius:11px; font-size:14px;
+  padding:6px 10px; min-height:44px; margin:0;
+}
+.mixControls > div:last-of-type > button, .mixRow[aria-current=true] > div > button {
+  color:var(--base); background:var(--action);
+}
+.mixControls p { margin:0; }
+.mixControls > p:empty { display:none; }
+body:has(.mixDialog[open]) { overflow:hidden; }
+.mixDialog[open] {
+  display:flex; flex-direction:column; gap:8px; box-sizing:border-box;
+  width:min(94vw,34rem); max-height:90vh; max-height:90dvh; padding:12px 14px;
+  border:0; border-radius:20px; color:var(--ink); background:var(--surface);
+}
+.mixDialog::backdrop { background:#0a211f91; }
+.mixDialog h2 { font-size:18px; margin:0; }
+.mixDialog input { font-size:16px; padding:8px; min-height:44px; }
+.mixDialog small { color:var(--hint); font-size:13px; }
+.mixDialog [aria-label="关闭播放队列"] { width:44px; font-size:22px; background:none; }
+.mixTracks { overflow:auto; overscroll-behavior:contain; min-height:70px; }
+.mixTracks > button { width:100%; }
+.mixRow { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center;
+  padding:5px 0; border-radius:12px; border-bottom:1px solid var(--line); }
+.mixRow[aria-current=true] { background:var(--wash); }
+.mixRow > button { background:transparent; padding-inline:4px; }
+.mixRow > button:first-of-type { text-align:left; color:var(--ink); overflow-wrap:anywhere; }
+.mixRow > button > * { display:block; }
+.mixRow > div { grid-column:1/-1; justify-content:center; }
+.mixRow.moving { opacity:.55; }
+.mixRow.landing { outline:2px solid var(--action); outline-offset:-2px; }
+.mixGrip { font-size:13px; text-align:center; color:var(--hint); touch-action:none; cursor:grab; user-select:none; padding:9px 0; }
+.mixGrip::after { display:block; margin:3px auto 0; content:""; width:15px; height:3px; border-block:1px solid currentColor; }
+@media(max-height:400px){ .mixDialog[open] { display:block; overflow:auto; } }

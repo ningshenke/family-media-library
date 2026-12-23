@@ -4,16 +4,21 @@
 window.addEventListener("message",event=>{
   if(event.source || event.data!=="storage" || !event.ports[0])return;
   const port=event.ports[0];
-  let plan,expected,byId;
+  let plan,expected,byId,music;
   async function handle({op,scope,input}){
     if(!await readerDeviceSession.permitsDownload(scope.owner,scope.tag))throw Error("书房登录已更改");
     if(op==="plan"){
       plan=await mediaStore.audioPlan(scope);
       expected=plan.point;byId=new Map(plan.tracks.map(m=>[m.id,m]));
       const selected=plan.first;
+      if(selected.kind==="music" && !selected.library && scope.group!=="hidden"){
+        music=await offlineMusic.open(plan.tracks,scope.group || "",Boolean(scope.sequence));
+        plan.tracks=music.state().tracks;
+      }
       let ms=expected.chapter===selected.id?expected.positionMs:selected.positionMs||0;
       if(expected.chapter===selected.id && (expected.finished || (expected.durationMs>0 && ms>=expected.durationMs)))ms=0;
-      return {nas:Boolean(selected.library),title:selected.collection || selected.title,kind:selected.kind,
+      return {mode:music?.state().mode || "order",listRevision:music?0:-1,
+        nas:Boolean(selected.library),title:selected.collection || selected.title,kind:selected.kind,
         chapters:plan.tracks.map(m=>{
           const pos=plan.byWork?.get(mediaStore.work(m));
           const resumeMs=m.kind==="audiobook" && pos?.chapter===m.id && !mediaStore.finished(pos)?pos.positionMs:0;
@@ -23,6 +28,10 @@ window.addEventListener("message",event=>{
         playFrom:{chapter:selected.id,positionMs:ms},
         ratePercent:await readerDeviceSession.readPreference("audioRate:"+scope.owner+":"+scope.kind) || 100};
     }
+    if(op==="queue" && music){
+      const result=await music.edit(input);
+      return {mode:result.mode,order:result.tracks.map(m=>m.id)};
+    }
     const m=byId?.get(input.chapter);
     if(op==="rate"){
       await readerDeviceSession.writePreference("audioRate:"+scope.owner+":"+scope.kind,input.percent);return {};
@@ -31,7 +40,7 @@ window.addEventListener("message",event=>{
     if(op==="guide")return await mediaStore.guide(m) || {};
     if(op==="art")return {art:await mediaStore.artwork(m)};
     if(op==="read" || op==="check"){
-      if(plan.byWork && (op==="check" || !input.offset)){
+      if((plan.byWork || music) && (op==="check" || !input.offset)){
         const group=copyGroups.view(await copyGroups.read(scope.owner),scope.group);
         if(!group.visible(m))throw Error("分组已变化，请重新打开连播列表");
       }

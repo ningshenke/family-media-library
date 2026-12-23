@@ -55,6 +55,9 @@ def exercise(root, args):
         other = Client(guest.base, guest.call("/auth/login", "POST", login)["token"])
         tracks = {i["title"]: i["progress"] for i in other.call("/offline/media?kind=music")["items"]}
         assert tracks["早起"]["positionMs"] == 21000
+        assert "散步" not in tracks and "细雨" not in tracks
+        change(other, ROUTE, other.call(ROUTE), op="hide", hidden=False, files=[rows["散步"]])
+        tracks = {i["title"]: i["progress"] for i in other.call("/offline/media?kind=music")["items"]}
         assert tracks["散步"]["positionMs"] == tracks["散步"]["durationMs"] == 35000
         print("PASS scoped offline playback, manual and automatic changes, exclusions and second-client progress")
 

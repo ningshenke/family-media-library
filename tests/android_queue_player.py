@@ -24,7 +24,9 @@ def exercise(root, args):
     def tap(label, play_title=None):
         def find():
             for n in controls(adb):
-                if label in (n.get("text"), n.get("content-desc")):
+                # The home card includes the album and elapsed time in its accessible name.
+                if label in (n.get("text"), n.get("content-desc")) or (
+                        label.startswith("继续收听《") and (n.get("text") or "").startswith(label+" ")):
                     x, y, right, bottom = map(int, re.findall(r"\d+", n.get("bounds")))
                     if right > x and bottom > y:
                         return str((x+right)//2), str((y+bottom)//2)
@@ -62,7 +64,6 @@ def exercise(root, args):
 
         enter_room(adb, "http://10.0.2.2:"+str(urlsplit(guest.base).port))
         sign_in(adb, account)
-        tap("收听")
         tap("继续收听《潮声》")
         wait_for(lambda: active("潮声"), "playing")
         adb("shell", "cmd", "media_session", "dispatch", "pause")

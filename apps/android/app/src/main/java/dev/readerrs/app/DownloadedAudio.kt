@@ -19,6 +19,9 @@ internal class DownloadedAudio private constructor(override val server:String,sc
     private val firstGeneration=scope.getString("gen")
 
     val grouped = scope.has("sequence")
+    val musicQueue = scope.optString("kind") == "music" && !scope.optBoolean("nas") && scope.optString("group") != "hidden"
+    fun edit(edit: TrackEdit): JSONObject = bridge.request("queue", JSONObject()
+        .put("op", edit.op).put("current", edit.current).put("track", edit.track).put("target", edit.target))
     private val resumes = mutableMapOf<String, Long>()
     fun takeResume(id: String): Long? = resumes.remove(id)
     @Volatile private var albums: List<Pair<String, String>>? = null
@@ -32,7 +35,7 @@ internal class DownloadedAudio private constructor(override val server:String,sc
     }
 
     private val bridge=InstalledDownloadBridge(server,generation,scope,listOf("offline/sha256.js","offline/device-session.js",
-        "offline/store.js","offline/group-cache.js","offline/media-store.js","offline/playlist.js","offline/activity-meter.js","listening/download.js"))
+        "offline/store.js","offline/group-cache.js","offline/media-store.js","offline/playlist.js","offline/music-queue.js","offline/activity-meter.js","listening/download.js"))
     override var ratePercent=100
         private set
     var nas=false

@@ -241,7 +241,7 @@ class ListeningActivity : Activity() {
         val player=controller ?: return
         val current=player.currentMediaItem?.mediaId ?: return
         val grant=ListeningService.sourceFor(current) ?: return
-        if(grant is ListeningGrant && grant.editable) {
+        if((grant is ListeningGrant && grant.editable) || (grant is DownloadedAudio && grant.musicQueue)) {
             queueDialog=ListeningQueue(this,player,grant).also { it.show { favorite.reset() } }
             return
         }

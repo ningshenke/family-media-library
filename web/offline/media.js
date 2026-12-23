@@ -77,6 +77,7 @@ const offlineMedia=(()=>{
   function playerStop(save=true,keepScreen=null){
     const player=playing;
     if(!player)return;
+    player.mix?.querySelector("dialog")?.close();
     if(save)storePosition();
     lastSave.then(player.release,player.release);
     playing=null;
@@ -140,7 +141,7 @@ const offlineMedia=(()=>{
       await offlinePlaylist.verify(queue,m);
       if(viewName!=="media" || playing!==before || generation!==check || !live(m.owner))return;
     }
-    if(nativeFor(m) && (!queue || navigator.userAgent.includes("FamilyOfflinePlaylist/1")))
+    if(nativeFor(m) && !queue?.album && (!queue || navigator.userAgent.includes("FamilyOfflinePlaylist/1")))
       return background(m,queue);
     nativePort?.postMessage('{"type":"stop"}');
     const who=owner,ticket=++generation,previous=playing;
@@ -160,6 +161,15 @@ const offlineMedia=(()=>{
     if(data.m.generation!==m.generation || mediaStore.albumId(data.m)!==mediaStore.albumId(m) ||
       data.m.library!==m.library)throw Error("这份下载已更换，请重新选择。");
     m=data.m;
+    if(!queue && m.kind==="music" && !m.library && localGroups.scope()!=="hidden" && data.point && !data.point.conflict){
+      const group=localGroups.scope();
+      const tracks=(await mediaStore.rows("items",who)).filter(t=>mediaStore.sameAlbum(t,m) &&
+        localGroups.visible(t) && !t.unavailable && t.size>0 && t.bytes===t.size).sort(mediaStore.byTrack);
+      if(tracks.length){
+        const music=await offlineMusic.open(tracks,group,false);
+        queue={...music.state(),music,group,name:m.collection || "本机音乐",album:true};
+      }
+    }
     const index=queue?queue.tracks.findIndex(t=>offlinePlaylist.matches(m,t)):-1;
     if(queue && index<0)throw Error("这份下载已更换，请重新选择。");
     const {prev,next:following}=queue?{prev:queue.tracks[index-1],next:queue.tracks[index+1]}:
@@ -187,10 +197,12 @@ const offlineMedia=(()=>{
     el.onended=async()=>{
       if(playing!==p)return;
       await storePosition();
-      if(playing===p && !p.changed && following){
+      if(playing===p && !p.changed && (following || queue?.music)){
         try{
           if(queue){
-            if(live(who) && playing===p)await play(following,queue);
+            await queue.music?.settle();
+            const target=queue.music?offlineMusic.neighbor(queue.music.state(),m.id,1,true):following;
+            if(target && live(who) && playing===p)await play(target,queue);
             return;
           }
           const now=await mediaStore.rows("items",who);
@@ -262,12 +274,27 @@ const offlineMedia=(()=>{
       holder.append(...Object.values(panes));
       p.view=cinema.mount(screen,el,{title:[title,where].filter(Boolean).join(" · "),panes,profile:m.owner});
     }else{
-      now.replaceChildren(audioHeading(p),el,stop);
-      if(prev)now.append(control("上一首或章",()=>play(prev,queue)));
-      if(following)now.append(control("下一首或章",()=>play(following,queue)));
+      const heading=audioHeading(p);
+      now.replaceChildren(heading,el);
+      if(queue?.music){
+        stop.className="mixStop";stop.title="关闭播放";
+        stop.textContent="×";stop.setAttribute("aria-label","关闭播放");
+        heading.append(stop);
+        const livePlayer=()=>playing===p && live(who) && viewName==="media";
+        p.queue=queue;
+        p.mix=offlineQueueView(queue,m,async item=>{
+          if(!livePlayer())return;
+          try{await play(item,queue);}catch(e){if(livePlayer())status(e.message);}
+        },livePlayer);
+        now.append(p.mix);
+      }else{
+        now.append(stop);
+        if(prev)now.append(control(m.kind==="music"?"上一首":"上一章",()=>play(prev,queue)));
+        if(following)now.append(control(m.kind==="music"?"下一首":"下一章",()=>play(following,queue)));
+      }
       if(guide)now.append(audioGuide(el,guide));
     }
-    if(queue)now.prepend(node("p",queue.name+" · 分组连播 "+(index+1)+" / "+queue.tracks.length,"playlistIndex"));
+    if(queue && !queue.music)now.prepend(node("p",queue.name+" · 分组连播 "+(index+1)+" / "+queue.tracks.length,"playlistIndex"));
     if(!p.view?.full()){
       $("mediaBack").scrollIntoView({block:"start"});
       if(p.screen?.getBoundingClientRect().bottom>innerHeight)p.screen.scrollIntoView({block:"nearest"});
@@ -847,6 +874,15 @@ const offlineMedia=(()=>{
     if(!live(who) || viewName!=="media" || ticket!==requestId)return;
     await localGroups.prepare(who,prior,null,{items:all});
     if(!live(who) || viewName!=="media" || ticket!==requestId)return;
+    if(playing?.queue){
+      const q=playing.queue,latest=new Map(all.map(m=>[m.key,m]));
+      if(q.group!==localGroups.scope() || q.tracks.some(m=>{
+        const row=latest.get(m.key);
+        return !row || row.unavailable || !localGroups.visible(row) || !offlinePlaylist.matches(m,row);
+      })){
+        playerStop();status("队列中的下载或分组已变化，请重新选择。");
+      }
+    }
     const rows=all.filter(localGroups.visible);
     const bytes=rows.reduce((total,m)=>total+m.bytes+(m.artBytes||0),0);
     const recent=last && rows.find(m=>!m.unavailable && nativeFor(m) && m.key===last.key && m.generation===last.generation);

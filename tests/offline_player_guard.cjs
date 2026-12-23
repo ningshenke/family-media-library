@@ -39,6 +39,10 @@ async page=>{
   // Open and select before the other window acquires playback. The
   // subsequent sync clears dirty flags but does not close the player.
   await open();await item.check();await playAndPause();
+  const modes=page.locator("#mediaNow .mixControls select");
+  await modes.selectOption("all");
+  await page.waitForFunction(()=>!document.querySelector("#mediaNow .mixControls select").disabled);
+  check(await page.locator("#mediaNow audio").evaluate(el=>el.paused),"changed mode restarted playback");
   await tab.bringToFront();await approve();await click(tab,"#spaceRemove");
   check(await count()===3,"stale clean-up removed a paused playlist item");
   await open();
@@ -54,7 +58,9 @@ async page=>{
   await click(page,"#mediaSync");
   await page.waitForFunction(async()=> (await mediaStore.rows("points",owner)).every(p=>!p.dirty));
   await open();check(await item.isEnabled(),"stale lock after close");await click(tab,"#closeSpace");
-  await playAndPause(false);await page.close();
+  await playAndPause(false);
+  check(await modes.inputValue()==="all","lost offline album loop setting");
+  await page.close();
   // Closing a page can leave one last playback checkpoint. It must stay
   // protected independently of the browser releasing the playback locks.
   await tab.waitForFunction(async()=>!(await navigator.locks.query()).held.some(l=>l.name.startsWith("offline-player/")));

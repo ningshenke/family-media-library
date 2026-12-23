@@ -28,7 +28,8 @@ def exercise(root, args):
         admin.call("/videos/" + first + "/progress", "PUT",
                    dict(positionMs=7000, durationMs=48000, revision=0))
         with browser_session(guest.base, root, login["password"]) as run:
-            assert "hubOK" in run(Path(__file__).with_name("media_hub_browser.cjs"))
+            result = run(Path(__file__).with_name("media_hub_browser.cjs"))
+            assert "hubOK" in result.split("### Ran Playwright code")[0], "media hub did not finish"
         print("PASS cross-kind selection, cold offline resume, variants, management and mobile layout")
 
 
