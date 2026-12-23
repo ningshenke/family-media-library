@@ -93,10 +93,10 @@ def test(root, args):
         client.base = guest.base
         assert client.call(ENDPOINT) == before
     with closing(sqlite3.connect(db_path)) as con:
-        assert con.execute("PRAGMA user_version").fetchone() == (70,)
+        assert con.execute("PRAGMA user_version").fetchone() == (71,)
         assert con.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
         assert con.execute("PRAGMA foreign_key_check").fetchone() is None
-    print("PASS 64 -> 70, copy to 64, read and restore to 70 with layouts intact")
+    print("PASS 64 -> 71, copy to 64, read and restore to 71 with layouts intact")
 
 
 if __name__ == "__main__":

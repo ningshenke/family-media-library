@@ -50,7 +50,7 @@ def exercise(root, args):
         schema(root, 69)
     with windows_host(root, args.host) as (guest, _):
         a.base = b.base = guest.base
-        schema(root, 70)
+        schema(root, 71)
         before = a.call(saved)
         data = a.call(route())
         assert data["manualComics"]
@@ -131,9 +131,9 @@ def exercise(root, args):
         assert a.call(saved)["imageY"] == 3200
     with windows_host(copy, args.host) as (guest, _):
         a.base = guest.base
-        schema(copy, 70)
+        schema(copy, 71)
         assert [f["id"] for f in a.call(view)["files"]] == order
-    print("PASS 69 -> 70, old server on rollback copy, second upgrade",flush=True)
+    print("PASS 69 -> 71, old server on rollback copy, second upgrade",flush=True)
     with windows_host(root, args.host) as (guest, _):
         a.base = guest.base
         edit("comicFolder", enabled=False)

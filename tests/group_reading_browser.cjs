@@ -128,6 +128,12 @@ async page=>{
     await now("小记3");
     await press("#orgReading header button");await press("#back");
     check(await $(".orgCard").count()===2,"stale tag on return");
+    await press('[data-space="all"]');
+    await press(".orgResumeRun");
+    check((await $("#orgFields").innerText()).includes("已变化") &&
+      !(await $("#orgFields").innerText()).includes("小记"),"exposed stale list");
+    await press("#orgSave");await press("#orgSave");
+    check(!await $(".orgResumeRun").count(),"could not forget stale list");
     check(!errors.length,errors.join(","));
     return {readingListOK:true};
   }catch(e){

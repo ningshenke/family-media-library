@@ -41,6 +41,22 @@ const readingList=(()=>{
         return true;
       }
     });
+    // Only checkpoint an opened work. Previews, stale clicks and a failed
+    // open must never displace the last successful continuation point.
+    if(p!==point() || p.entry!==entry || p.runRevision==null)return;
+    const request=new AbortController(),timer=setTimeout(()=>request.abort(),10000);
+    try{
+      const result=await api("/me/organizer/reading","POST",{
+        owner:p.program.scope.owner,revision:p.runRevision,
+        change:{op:"remember",scope:p.program.scope,index,book:item.id}
+      },request.signal);
+      p.runRevision=result.revision;
+    }catch(error){
+      if(p!==point())return;
+      if(error.status===409)p.runRevision=null;
+      notice(error.status===409?"另一处的连读记录或文件已变化，本次连读不再更新列表。":
+        "未能保存连读列表。请稍后从我的文件重新开始连读。",true);
+    }finally{clearTimeout(timer);}
   }
   function neighbor(dir){
     const entry=current();

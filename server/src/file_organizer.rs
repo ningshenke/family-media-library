@@ -96,7 +96,7 @@ pub(crate) fn settings(db: &Connection, uid: i64) -> Result<(String, String)> {
 // hidden rows. A numbered request only includes files in the current view.
 const PAGE_SIZE: usize = 48;
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct View {
     page: Option<u32>,
@@ -465,6 +465,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
             response["readable"] = json!(window.readable);
             response["individualHidden"] = json!(window.individually_hidden);
         }
+        response["readingRun"] = playback::reading::state(db, uid)?;
         response["manualComics"] = json!(true);
         response["groupDownloads"] = json!(true);
         response["groupEditLimit"] = json!(GROUP_EDIT_LIMIT);
@@ -671,7 +672,7 @@ impl Targets {
     }
 }
 
-#[derive(Deserialize, Eq, PartialEq, Hash)]
+#[derive(Deserialize, serde::Serialize, Eq, PartialEq, Hash)]
 #[serde(deny_unknown_fields)]
 struct Item {
     kind: String,

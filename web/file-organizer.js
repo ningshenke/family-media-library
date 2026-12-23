@@ -433,6 +433,8 @@
     }else if(index){
       area.append(element("span",space==="tag"?"给不同类型的文件加上同一标签":"同一文件可以放进多个文件夹"),
         control("新建"+categories[space],()=>groupName(space),"primary","plus"));
+    }else if(space==="all" && data.readingRun?.saved){
+      area.append(control("上次连读",resumeReading,"orgResumeRun","library"));
     }else if(space==="hidden"){
       area.append(element("span","单独隐藏和标签隐藏分别生效。点击标签可整体恢复。"));
       for(const g of data.groups.filter(g=>g.hidden))
@@ -513,6 +515,8 @@
     $("orgSelect").disabled=!visible.length;
     across.hidden=!visible.length || !data?.snapshot || data.total<=data.pageSize;
     across.textContent=snapshot && !selected.size?"取消全选":"全选结果";
+    const resume=$("orgGroup").querySelector(".orgResumeRun");
+    if(resume)$("orgGroup").hidden=!!count;
     const play=$("orgGroup").querySelector(".orgPlay");
     if(play)play.hidden=!!count;
     const download=$("orgGroup").querySelector(".orgDownload");
@@ -1023,6 +1027,61 @@
       location.assign("/offline/?selection="+nonce);
     }catch{note("浏览器无法传递下载选择，请检查站点存储设置。");}
   }
+  // Offer a deliberate return. Do not reveal cached names or open a book
+  // merely because another device has used a list.
+  function resumeReading(){
+    const turn=generation,account=token,owner=data.owner,revision=data.readingRun.revision;
+    const valid=()=>turn===generation && account===token && dialog.open;
+    const request=op=>api("/me/organizer/reading","POST",{owner,revision,change:{op}});
+    function clear(){
+      edit("清除上次连读","确认清除",fields=>{
+        fields.append(element("p","同一账号的设备都将移除这个连读入口。各本书的阅读进度、书签和分组会保留。"));
+        return ()=>{
+          if(!valid() || busy)return;
+          action(async()=>{
+            $("orgSave").disabled=true;
+            saving=true;
+            try{
+              const status=await request("forget");
+              if(!valid())return;
+              data.readingRun=status;
+              editor.close();
+              renderGroups(null,false);
+              note("已清除上次连读，单本进度已保留。");
+            }catch(error){
+              if(valid())$("orgError").textContent=error.message;
+            }finally{
+              if(valid())saving=false;
+            }
+          });
+        };
+      });
+    }
+    action(async()=>{
+      note("正在核对连读列表…");
+      let run;
+      try{run=await request("resume");}
+      catch(error){if(valid())note(error.message);return;}
+      if(!valid())return;
+      note();
+      edit("上次连读",run?"接着读":"清除记录",fields=>{
+        if(!run){
+          fields.append(element("p","读物、分组或顺序已变化。请重新选择连读范围，或清除这条记录。"));
+          return clear;
+        }
+        const line=element("strong",run.title,"orgRunTitle");
+        const meta=element("p",run.label+" · 第 "+(run.start+1)+" / "+run.total+" 项");
+        fields.append(line,meta,element("p","将按上次的顺序继续，从这本书最近保存的位置打开。"),
+          control("清除记录",clear,"quiet orgForgetRun"));
+        return ()=>{
+          if(!valid() || busy)return;
+          editor.close();
+          launch({kind:"books"},{scope:run.scope,label:run.label,start:run.start},run);
+        };
+      });
+    });
+  }
+
   function playback(){
     const turn=generation,account=token,picked=countSelected(),scope=selectionScope();
     const label=groups.get(group)?.name || "所选文件";
@@ -1277,7 +1336,7 @@
       if(point?.session===token && user)show(point);
     }
   };
-  function launch(f,program=null){
+  function launch(f,program=null,restored=null){
     if(f.omitted){note("请先取消单独隐藏或恢复相应标签。");return;}
     if(busy || pending)return;
     if(f.kind==="music" || f.kind==="audiobooks"){
@@ -1293,6 +1352,14 @@
     }
     const point={kind:f.kind,session:token,space,group,page,program,pageSize:data.pageSize,
       filter:$("orgKind").value,order:$("orgOrder").value,query:$("orgQuery").value,scroll:$("orgScroll").scrollTop};
+    if(program && f.kind==="books"){
+      point.runRevision=data.readingRun?.revision;
+      if(restored){
+        const v=program.scope.view;
+        Object.assign(point,{space:v.space,group:v.group,filter:v.kind,order:v.order,query:v.q,
+          page:Math.floor(restored.row/data.pageSize),scroll:0});
+      }
+    }
     readingFile=true;
     dialog.close();
     action(async()=>{

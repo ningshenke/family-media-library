@@ -36,6 +36,13 @@
 #orgGroup { padding-top:12px; flex-wrap:wrap; max-height:20dvh; overflow:auto }
 #orgGroup > span,#orgGroup .orgBack { margin-right:auto; text-align:left; font-weight:500 }
 #orgGroup .orgBack { font-size:16px; color:var(--accent); overflow-wrap:anywhere; max-width:100% }
+#orgGroup .orgResumeRun {
+  display:inline-flex; align-items:center; gap:8px; min-height:42px;
+  background:var(--tint); color:var(--accent); font-weight:650
+}
+#orgGroup .orgResumeRun svg { width:19px; height:19px }
+#orgEdit .orgRunTitle { font-size:18px; overflow-wrap:anywhere }
+#orgEdit .orgForgetRun { justify-self:start; font-size:14px }
 #orgTools { padding-top:16px }
 :is(#orgTools,#orgDirectory) label,#orgViews { display:flex; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; color:var(--muted) }
 :is(#orgTools,#orgDirectory) label { margin:0; flex:1; min-width:0; gap:7px; padding-inline:12px }

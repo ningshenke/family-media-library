@@ -152,8 +152,8 @@ def exercise(root, args):
         admin.base = guest.base
         assert admin.call(ROUTE) == change_data
         with closing(sqlite3.connect(copy / "data/reader.sqlite3")) as db:
-            assert db.execute("PRAGMA user_version").fetchone() == (70,)
-    print("PASS organizer data after opening the rollback copy on 0.255.20 and upgrading to schema 70")
+            assert db.execute("PRAGMA user_version").fetchone() == (71,)
+    print("PASS organizer data after opening the rollback copy on 0.255.20 and upgrading to schema 71")
 
 
 if __name__ == "__main__":

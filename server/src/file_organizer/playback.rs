@@ -1,5 +1,6 @@
 //! Preview an ordered file selection without starting a player or changing a
 //! queue. Rebuild the same selection at queue commit and at every video change.
+pub(crate) mod reading;
 pub(crate) mod starts;
 use super::{Item, View, group_type, page_rows, prepare_view};
 use crate::{
@@ -12,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Scope {
     view: View,
@@ -56,6 +57,15 @@ impl Scope {
         uid: i64,
         each: &mut super::OnMatch<'_>,
     ) -> Result<()> {
+        if self.scan(db, uid, each)? != self.snapshot {
+            return Err(Error::conflict(
+                "分组或筛选结果已变化，请返回我的文件重新选择。",
+            ));
+        }
+        Ok(())
+    }
+
+    fn scan(&self, db: &Connection, uid: i64, each: &mut super::OnMatch<'_>) -> Result<String> {
         let view = &self.view;
         view.validate()?;
         if self.owner != preference_owner(db, uid)? {
@@ -78,7 +88,7 @@ impl Scope {
             return Err(Error::bad("请重新选择分组。"));
         }
         let length = self.items.len();
-        let mut wanted: HashSet<_> = self.items.into_iter().collect();
+        let mut wanted: HashSet<_> = self.items.iter().collect();
         if length != wanted.len() {
             return Err(Error::bad("选择中有重复文件。"));
         }
@@ -95,12 +105,12 @@ impl Scope {
                 each(item, row, r)
             }),
         )?;
-        if self.snapshot != window.snapshot || !wanted.is_empty() {
+        if !wanted.is_empty() {
             return Err(Error::conflict(
                 "分组或筛选结果已变化，请返回我的文件重新选择。",
             ));
         }
-        Ok(())
+        Ok(window.snapshot)
     }
 
     fn program(self, db: &Connection, uid: i64, index: usize) -> Result<Program> {

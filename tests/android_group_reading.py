@@ -7,7 +7,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from android_comic_release import controls, sign_in, wait_for
-from android_session import enter_room, install_emulator_apk
+from android_session import enter_room, install_emulator_apk, tap_control
 from group_reading import prepare, setup
 from windows_comic_upgrade import windows_host
 
@@ -53,7 +53,23 @@ def exercise(root, args):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: any(n.get("text") == "按组连读" for n in controls(adb)), "return to tag")
         assert client.call("/books/"+ids["小记3"])["revision"] == 0
-        print("PASS Android tag reading, volume keys, untouched third book and system Back")
+        print("PASS Android tag reading, volume keys, untouched third book and system Back", flush=True)
+        # Cold launch with no WebView history. Only the server knows the list.
+        enter_room(adb, origin)
+        for label in ("我的", "我的文件"):
+            tap(label)
+        # The scroll view can expose a combined name starting with the
+        # first button's label. Tap the button itself, not the grid center.
+        tap_control(adb, "text", "上次连读", button=True)
+        wait_for(lambda: any("第 2 / 3 项" in n.get("text", "") for n in controls(adb)), "list preview")
+        tap_control(adb, "text", "接着读", button=True)
+        wait_for(lambda: showing(2), "restart on second book")
+        adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+        wait_for(lambda: showing(1), "previous book after cold launch")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: any(n.get("text") == "按组连读" for n in controls(adb)), "original tag")
+        assert client.call("/books/"+ids["小记3"])["revision"] == 0
+        print("PASS cold launch, saved reading list, adjacent item and original tag")
 
 
 if __name__ == "__main__":
