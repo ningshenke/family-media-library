@@ -14,6 +14,8 @@ const movedGroups=(()=>{
   function describe(prior,server){
     const matches=satisfies(server);
     const pending=(prior.pending || []).filter(e=>!matches(e));
+    if(pending.some(e=>e.cover) && !server.coverEdits)
+      throw Error("请先更新新地址的服务端，再同步分组封面。");
     if(pending.some(e=>e.transfer) && !server.folderMoves)
       throw Error("请先更新新地址的服务端，再同步文件夹移动。");
     if(pending.some(e=>e.sequence) && !server.issueOrder)
@@ -24,7 +26,7 @@ const movedGroups=(()=>{
     const valid=copyGroups.applicable(data);
     const rows=pending.map(e=>({
       name:(e.tag?"标签 · ":"")+e.name,
-      detail:copyGroups.compare(data,e),
+      detail:copyGroups.compare(data,e,valid),
       skip:!valid(e),
       rename:(e.create || e.rename) && valid(e) && copyGroups.collides(data,e)?String(e.create || e.rename):"",
     }));
@@ -56,8 +58,8 @@ const movedGroups=(()=>{
         }
         continue;
       }
-      const f=e.file || e.anchor;
-      if(!f && (e.remove || e.rename))continue;
+      const f=e.selected || e.file || e.anchor;
+      if(!f && (e.cover || e.remove || e.rename))continue;
       if(!f)retry();
       const key=f.kind+"/"+f.id;
       if(!keys.has(key)){refs.push(f);keys.add(key);}
@@ -101,7 +103,7 @@ const movedGroups=(()=>{
     // until an independent read confirms the write.
     const staged=await copyGroups.update(account,info.stamp,live=>{
       for(const e of live.pending){
-        if(names.has(e.create || e.rename || e.tag))e.name=names.get(e.create || e.rename || e.tag);
+        if(names.has(e.cover || e.create || e.rename || e.tag))e.name=names.get(e.cover || e.create || e.rename || e.tag);
         if(names.has(e.group))e.groupName=names.get(e.group);
       }
       return copyGroups.project({...live,attempted:true});

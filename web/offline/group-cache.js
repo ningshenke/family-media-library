@@ -124,21 +124,64 @@ const copyGroups=(()=>{
         pending.push(entry);
         if(size(pending)>200)throw Error("待同步的整理设置超过 200 项，请减少选择或先同步。");
       }
+      return localProjection({...data,base:data.revision,pending});
+    });
+  }
+  // A remote pick outside this device's inventory has a mode but no ID.
+  // Only an exact membership match acknowledges our pick after a lost PUT.
+  function coverState(files,groups,e){
+    const g=groups.get(e.cover);
+    if(!g || (!g.draft && !g.coverMode))return undefined;
+    if(e.mode!=="pick")return (g.coverMode || "auto")===e.mode;
+    const row=files.get(id(e.selected));
+    if(!row || row.hidden || row.available===false || !row.groups.includes(e.cover) ||
+       !Array.isArray(row.coverFor))return undefined;
+    return g.coverMode==="pick" && row.coverFor.includes(e.cover);
+  }
+  function cover(account,expected,group,mode,selected){
+    return update(account,expected,data=>{
+      if(!data.coverEdits || conflict(data) || data.partial || data.attempted)
+        throw Error("请先同步并核对分组设置。");
+      const pending=(data.pending || []).filter(e=>e.cover!==group);
+      const g=view(data).labels.get(group);
+      if(!g || !["undo","auto","icon","pick"].includes(mode))throw Error("请重新选择分组。");
+      if(mode!=="undo"){
+        const e={cover:group,name:g.name,mode};
+        if(mode==="pick"){
+          if(!selected)throw Error("请选择组内可见的下载。");
+          e.selected={kind:selected.kind,id:selected.id};
+        }
+        const matches=baseline(data)(e);
+        if(matches===undefined)throw Error("文件或分组已变化，请重新选择。");
+        if(!matches)pending.push(e);
+      }
+      if(size(pending)>200)throw Error("最多暂存 200 项整理设置，请先同步。");
       return project({...data,base:data.revision,pending});
     });
   }
-  const target=e=>e.transfer?"move/"+e.key:e.sequence?"sequence/"+e.sequence:e.rename?"rename/"+e.rename:e.remove?"remove/"+e.remove:e.create?"new/"+e.create:e.group?"member/"+e.group+"/"+id(e.file):
+  // A later, explicit local hide or move takes precedence over an unsent
+  // pick. Never prune a remote conflict: the user must review it first.
+  function localProjection(data){
+    project(data);
+    if(!data.attempted && !conflict(data) && data.pending.some(e=>e.cover)){
+      const current=baseline(data);
+      data.pending=data.pending.filter(e=>!e.cover || current(e)!==undefined);
+    }
+    return data;
+  }
+  const target=e=>e.cover?"cover/"+e.cover:e.transfer?"move/"+e.key:e.sequence?"sequence/"+e.sequence:e.rename?"rename/"+e.rename:e.remove?"remove/"+e.remove:e.create?"new/"+e.create:e.group?"member/"+e.group+"/"+id(e.file):
     e.file?id(e.file):"tag/"+e.tag;
-  const desired=e=>e.transfer || e.sequence?true:e.rename?e.name:e.remove?false:e.create?true:e.group?e.member:e.hidden;
+  const desired=e=>e.cover || e.transfer || e.sequence?true:e.rename?e.name:e.remove?false:e.create?true:e.group?e.member:e.hidden;
   const manages=e=>!!(e.rename || e.remove);
-  const destination=e=>e.sequence || e.create || e.rename || e.remove || e.group || e.tag;
-  const organizing=data=>data?.pending?.some(e=>e.transfer || e.sequence || e.group || e.create || manages(e));
+  const destination=e=>e.cover || e.sequence || e.create || e.rename || e.remove || e.group || e.tag;
+  const organizing=data=>data?.pending?.some(e=>e.cover || e.transfer || e.sequence || e.group || e.create || manages(e));
   function baseline(data,creates=[]){
     const files=new Map(data.items.map(r=>[id(r),r]));
     const groups=new Map(data.groups.map(g=>[g.id,g]));
     for(const e of creates)if(e.create && !groups.has(e.create))
       groups.set(e.create,{category:e.category,draft:true,hidden:false});
     return e=>{
+      if(e.cover)return coverState(files,groups,e);
       if(e.transfer)return transferState(files,groups,e);
       if(e.sequence)return orderState(files,e);
       if(manages(e)){
@@ -165,7 +208,7 @@ const copyGroups=(()=>{
       if(r.serverGroups){r.groups=r.serverGroups;delete r.serverGroups;}
     }
     for(const e of data.pending || []){
-      if(e.sequence)continue;
+      if(e.sequence || e.cover)continue;
       if(e.transfer){
         // During conflict review show the actual server folders. A stale
         // projection must not make a source disappear on this device.
@@ -211,7 +254,8 @@ const copyGroups=(()=>{
     const [hi,lo]=crypto.getRandomValues(new Uint32Array(2));
     return -(2**52+(hi&0xfffff)*2**32+lo);
   }
-  function wire({file,tag,hidden,group,member,create,category,name,rename,remove,sequence,version,moves,transfer,into,entries}){
+  function wire({cover,mode,selected,file,tag,hidden,group,member,create,category,name,rename,remove,sequence,version,moves,transfer,into,entries}){
+    if(cover)return {cover,mode,...(selected?{selected}:{})};
     if(transfer)return {transfer,into,entries,...(create?{name}:{})};
     if(sequence)return {sequence,version,moves};
     if(rename)return {rename,name};
@@ -247,7 +291,7 @@ const copyGroups=(()=>{
         else pending.set(k,e);
       }
       if(size([...pending.values()])>200)throw Error("最多暂存 200 项整理设置，请先同步。");
-      return project({...data,base:data.revision,pending:[...pending.values()]});
+      return localProjection({...data,base:data.revision,pending:[...pending.values()]});
     });
   }
   const size=pending=>pending.reduce((n,e)=>n+(e.transfer?e.entries.length+Number(!!e.create):Math.max(1,e.moves?.length || e.saved?.length || 0)),0);
@@ -281,22 +325,37 @@ const copyGroups=(()=>{
         for(const e of prior)if(!e.rename)pending.push(e.group?{...e,groupName:name}:{...e,name});
       }else throw Error("本机分组已变化，请重新选择。");
       if(size(pending)>200)throw Error("最多暂存 200 项整理设置，请先同步。");
-      return project({...data,base:data.revision,pending});
+      return localProjection({...data,base:data.revision,pending});
     });
   }
   const unavailable=(data,e)=>e.file && data.items.some(r=>
     r.id===e.file.id && r.kind===e.file.kind && r.available===false);
   function applicable(data){
     const current=baseline(data);
-    return e=>!(e.remove && conflict(data)) && !unavailable(data,e) && current(e)!==undefined;
+    const valid=e=>!(e.remove && conflict(data)) && !unavailable(data,e) && current(e)!==undefined;
+    // Review shows the server's folders, but covers are written after the
+    // transfers that survive review. Test those final memberships separately.
+    if(!conflict(data) || !data.pending.some(e=>e.cover))return valid;
+    const pending=data.pending.filter(e=>!e.cover && valid(e));
+    const planned=project({...data,items:data.items.map(r=>({...r})),pending,
+      base:data.revision,rejected:false});
+    const final=baseline(planned);
+    return e=>e.cover?final(e)!==undefined:valid(e);
   }
   const norm=s=>s.normalize("NFKC").toLocaleLowerCase().trim();
   function collides(data,e){
     return data.groups.some(g=>!g.draft && g.id!==e.rename && g.category===e.category && norm(g.name)===norm(e.name));
   }
-  function compare(data,e){
+  function compare(data,e,valid=applicable(data)){
     if(unavailable(data,e))return "文件已不可用，无法更新这项设置。";
     const group=data.groups.find(g=>g.id===destination(e));
+    if(e.cover){
+      const labels={auto:"自动选取",icon:"仅图标",pick:"指定文件"};
+      if(!valid(e))return group?"指定的封面文件已隐藏、失效或移出该组。":"原分组已移除，无法设置封面。";
+      if(!group)return "新文件夹封面 · "+labels[e.mode];
+      return "本机封面 · "+labels[e.mode]+"，服务器 · "+labels[group.coverMode || "auto"]+
+        (group.name!==e.name?"，已改名为「"+group.name+"」":"")+"。";
+    }
     if(e.transfer){
       const label=g=>data.groups.find(r=>r.id===g)?.name;
       const detail="从「"+(label(e.transfer) || e.sourceName)+"」移到「"+(label(e.into) || e.name)+"」 · "+e.entries.length+" 项。";
@@ -385,7 +444,10 @@ const copyGroups=(()=>{
     };
     const orders=new Map((data?.pending || []).filter(e=>e.sequence).map(e=>[e.sequence,e]));
     const orderable=data?.issueOrder && !data.partial && !conflict(data) && !data.attempted;
-    return {visible,choice,labels,entry,individual,orders,orderable,revision:data?.revision,stamp:data?.stamp};
+    const covers=new Map();
+    if(!conflict(data))for(const e of data?.pending || [])if(e.cover)covers.set(e.cover,e);
+    const canCover=!!data?.coverEdits && !conflict(data) && !data.partial && !data.attempted;
+    return {visible,choice,labels,entry,individual,orders,orderable,covers,canCover,revision:data?.revision,stamp:data?.stamp};
   }
   function sameFiles(data,refs){
     return data?.items.length===refs.length && refs.every((r,n)=>id(r)===id(data.items[n]));
@@ -395,20 +457,20 @@ const copyGroups=(()=>{
     // Retain just its identity until the batch is settled.
     const known=new Set(refs.map(id));
     for(const e of prior?.pending || []){
-      const files=e.transfer?e.entries:e.sequence?e.moves.map(([id])=>({id,kind:"books"})):[e.file || e.anchor];
+      const files=e.transfer?e.entries:e.sequence?e.moves.map(([id])=>({id,kind:"books"})):[e.selected || e.file || e.anchor];
       for(const file of files)if(file && !known.has(id(file))){refs.push(file);known.add(id(file));}
     }
   }
   async function snapshot(account,send,refs,check){
     const groups=new Map(),items=[];
-    let revision,directory,managed=false,issueOrder=true,folderMoves=true;
+    let revision,directory,managed=false,issueOrder=true,folderMoves=true,coverEdits=true;
     for(let i=0;i<Math.max(1,refs.length);i+=256){
       const batch=refs.slice(i,i+256);
       const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
       let next;
       try{
         // Older services ignore this query and keep returning plain groups.
-        const path="/me/organizer/copies?visibility=1&sequence=1&transfers=1&covers=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
+        const path="/me/organizer/copies?visibility=1&sequence=1&transfers=1&covers=1&coverEdits=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
         next=await send(path,"POST",{owner:account,items:batch,revision},abort.signal);
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
@@ -417,6 +479,7 @@ const copyGroups=(()=>{
           !Array.isArray(item.groups)))throw Error("下载分组已变更，请重新同步。");
       if(next.issueOrder!==true)issueOrder=false;
       if(next.folderMoves!==true)folderMoves=false;
+      if(next.coverEdits!==true)coverEdits=false;
       if(i===0 && Array.isArray(next.directory)){
         if(next.directory.some(g=>!Number.isSafeInteger(g.id) || !g.id || typeof g.name!=="string" ||
           !["tag","folder"].includes(g.category) || typeof g.hidden!=="boolean" || typeof g.manual!=="boolean"))
@@ -432,11 +495,14 @@ const copyGroups=(()=>{
       const known=new Set(directory.map(g=>g.id));
       if(items.some(r=>r.groups.some(g=>!known.has(g))))throw Error("分组目录不完整，请重新同步。");
     }
-    return {owner:account,revision,items,managed,issueOrder,folderMoves,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
+    coverEdits=coverEdits && !!directory && directory.every(g=>["auto","pick","icon"].includes(g.coverMode) &&
+      g.iconOnly===(g.coverMode==="icon"));
+    return {owner:account,revision,items,managed,issueOrder,folderMoves,coverEdits,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
   }
   function reconcile(result,prior){
     const {revision,items}=result;
     if(prior?.pending?.length){
+      if(prior.pending.some(e=>e.cover) && !result.coverEdits)throw Error("请升级服务器再同步分组封面。");
       if(prior.pending.some(e=>e.transfer) && !result.folderMoves)throw Error("请升级服务器再同步文件夹移动。");
       if(prior.pending.some(e=>e.sequence) && !result.issueOrder)throw Error("请升级服务器再同步话序。");
       if((prior.pending.some(manages) && !result.managed) || (organizing(prior) && !result.editable) || items.some(r=>typeof r.individual!=="boolean") ||
@@ -456,7 +522,7 @@ const copyGroups=(()=>{
     // A slow response cannot replace a newer edit, even across tabs.
     const saved=await readerDeviceSession.updatePreference(key(account),live=>
       (live?.stamp===prior?.stamp)?result:live);
-    if(saved===result && (prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.issueOrder!==result.issueOrder || prior?.folderMoves!==result.folderMoves || prior?.partial || prior?.rejected ||
+    if(saved===result && (prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.issueOrder!==result.issueOrder || prior?.folderMoves!==result.folderMoves || prior?.coverEdits!==result.coverEdits || prior?.partial || prior?.rejected ||
       prior?.pending?.length!==result.pending?.length || !sameFiles(prior,refs))){
       announce(result.stamp);
     }
@@ -469,10 +535,11 @@ const copyGroups=(()=>{
     // With a pending destructive edit, read the directory first. This
     // catches a server downgrade or a changed revision before issuing a PUT.
     // A concurrent edit after this check is still rejected by the write.
-    if(prior?.pending?.some(e=>e.sequence || e.transfer) && !conflict(prior) && (force || !prior.attempted)){
+    if(prior?.pending?.some(e=>e.sequence || e.transfer || e.cover) && !conflict(prior) && (force || !prior.attempted)){
       const probe=[];
       retainPending(probe,prior);
       const latest=await snapshot(account,send,probe,true);
+      if(!latest.coverEdits && prior.pending.some(e=>e.cover))throw Error("请升级服务器再同步分组封面。");
       if(!latest.folderMoves && prior.pending.some(e=>e.transfer))throw Error("请升级服务器再同步文件夹移动。");
       if(!latest.issueOrder && prior.pending.some(e=>e.sequence))throw Error("请升级服务器再同步话序。");
       if(latest.revision!==prior.base)return save(account,send,refs,prior);
@@ -542,7 +609,7 @@ const copyGroups=(()=>{
     if(!row.hidden)await holdPending(account,[row]);
     return {hidden:row.hidden,revision:state.revision};
   }
-  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,manage,transfer,order,shifted,resolve,conflict,newId,organizing,
+  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,manage,cover,transfer,order,shifted,resolve,conflict,newId,organizing,
     applicable,collides,compare,choices,wire,snapshot,update,project,baseline,desired,
     remaining:data=>Math.max(0,200-size(data.pending || []))};
 })();

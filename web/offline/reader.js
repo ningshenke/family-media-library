@@ -1284,7 +1284,7 @@ const reconnect = (() => {
   async function retry(){
     timer=null;
     if(!pending || running || document.hidden || !owner || !sameLogin())return;
-    if(busy || syncing || $("seriesDialog").matches("[open].orderEditor") || $("localRunEdit")?.open || $("memberDialog").open || $("visibilityDialog").open){schedule(500);return;}
+    if(busy || syncing || $("seriesDialog").matches("[open].orderEditor") || $("localRunEdit")?.open || $("memberDialog").open || $("visibilityDialog").open || $("copyCoverDialog").open){schedule(500);return;}
     const account=owner;
     pending=false;
     running=true;

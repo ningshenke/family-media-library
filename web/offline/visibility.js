@@ -105,9 +105,20 @@ const copyVisibility=(()=>{
       rows=entries.map(e=>{
         const line=node(conflict?"div":"label",null,"visibilityRow"),title=node("span");
         const name=e.tag?"标签 · "+e.name:e.name;
-        const info=conflict?copyGroups.compare(data,e):
+        const info=conflict?copyGroups.compare(data,e,applicable):
           e.tag?"本机 "+e.count+" 项 · 也影响未下载和以后加入的文件":e.info;
         title.append(node("strong",name),node("small",info));
+        if(conflict && e.cover){
+          const label=ref=>{
+            const item=ref && files.find(f=>!f.hidden && f.file.kind===ref.kind && f.file.id===ref.id);
+            return item?"「"+item.name+"」":"（不在可见下载中）";
+          };
+          if(e.selected)title.append(node("small","本机指定"+label(e.selected)));
+          if(data.groups.some(g=>g.id===e.cover && g.coverMode==="pick")){
+            const pick=data.items.find(r=>r.coverFor?.includes(e.cover));
+            title.append(node("small","服务器指定"+label(pick)));
+          }
+        }
         let checkbox,rename;
         if(conflict && !applicable(e))title.append(node("small","此项无法提交，将跳过。"));
         if(conflict && (e.create || e.rename) && applicable(e) && copyGroups.collides(data,e)){

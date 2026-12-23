@@ -30,6 +30,8 @@ pub struct Options {
     sequence: Option<u8>,
     transfers: Option<u8>,
     covers: Option<u8>,
+    #[serde(rename = "coverEdits")]
+    cover_edits: Option<u8>,
     visibility: Option<u8>,
     directory: Option<u8>,
     manage: Option<u8>,
@@ -90,6 +92,7 @@ pub async fn get(
         let mut rows=Vec::new();
         let mut hidden=tx.prepare("SELECT 1 FROM organizer_hidden WHERE owner=? AND kind=? AND item=?")?;
         let covers=options.covers==Some(1);
+        let editable=covers && options.cover_edits==Some(1);
         // Cover hints only refer to the caller's requested copies. Never
         // describe a hidden selection or send another member as a fallback.
         let mut archived=tx.prepare("SELECT 1 FROM archived_media WHERE kind=? AND item=?")?;
@@ -143,15 +146,16 @@ pub async fn get(
             crate::comic_series::copies::describe(&tx, uid, &mut rows)?;
         }
         let mut result=json!({"owner":request.owner,"revision":revision,"groups":groups.into_values().collect::<Vec<_>>(),"items":rows});
+        if editable {result["coverEdits"]=json!(true);}
         if options.sequence==Some(1){result["issueOrder"]=json!(true);}
         if options.transfers==Some(1){result["folderMoves"]=json!(true);}
         // Only the first batch asks for destinations, including empty groups.
         // Never expose the titles, IDs or counts of other catalog items.
         if options.directory==Some(1) {
             let mut q=tx.prepare("SELECT g.id,g.name,g.category,g.hidden,c.group_id IS NOT NULL,
-                EXISTS(SELECT 1 FROM organizer_covers p
-                    WHERE p.owner=g.owner AND p.group_id=g.id AND p.item IS NULL)
+                CASE WHEN p.group_id IS NULL THEN 'auto' WHEN p.item IS NULL THEN 'icon' ELSE 'pick' END
                 FROM organizer_groups g LEFT JOIN personal_comics c ON c.owner=g.owner AND c.group_id=g.id
+                LEFT JOIN organizer_covers p ON p.owner=g.owner AND p.group_id=g.id
                 WHERE g.owner=? ORDER BY g.id")?;
             let rows=q.query_map([uid],|r|{
                 let mut group=json!({
@@ -159,7 +163,12 @@ pub async fn get(
                     "category":r.get::<_,String>(2)?,"hidden":r.get::<_,bool>(3)?,
                     "manual":r.get::<_,bool>(4)?
                 });
-                if covers {group["iconOnly"]=json!(r.get::<_,bool>(5)?);}
+                if covers {
+                    let mode=r.get::<_,String>(5)?;
+                    group["iconOnly"]=json!(mode=="icon");
+                    // A nonlocal or hidden choice is only a mode. No ID or label.
+                    if editable {group["coverMode"]=json!(mode);}
+                }
                 Ok(group)
             })?;
             result["groupManagement"]=json!(true);
@@ -180,6 +189,11 @@ pub struct Batch {
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum DeviceChange {
+    Cover {
+        cover: i64,
+        mode: super::covers::Mode,
+        selected: Option<Item>,
+    },
     File {
         file: Item,
         hidden: bool,
@@ -338,8 +352,20 @@ pub async fn save(
                     return Err(Error::bad("同一分组只能提交一次新建、改名、移除或调序。"));
                 }
             }
+            let mut covers = BTreeMap::new();
             for change in batch.changes {
                 match change {
+                    DeviceChange::Cover {
+                        cover,
+                        mode,
+                        selected,
+                    } => {
+                        if removed.contains(&cover)
+                            || covers.insert(cover, (mode, selected)).is_some()
+                        {
+                            return Err(Error::bad("不能重复更改封面或同时移除该分组。"));
+                        }
+                    }
                     DeviceChange::Create {
                         create,
                         category,
@@ -426,6 +452,12 @@ pub async fn save(
                         super::apply(&tx, uid, &super::View::default(), change)?;
                     }
                 }
+            }
+            // Resolve the final membership and visibility, including folders
+            // created offline, regardless of input order. One failure aborts
+            // the whole transaction, including the organizer revision.
+            for (group, (mode, selected)) in covers {
+                super::covers::set(&tx, uid, group, mode, selected)?;
             }
             let (revision, _) = settings(&tx, uid)?;
             tx.commit()?;

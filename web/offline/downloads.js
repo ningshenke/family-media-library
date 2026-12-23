@@ -7,19 +7,23 @@
 // The directory only references complete, visible copies in this inventory.
 // It owns no image store: removing a download removes its art as well.
 const copyGallery=(()=>{
-  const urls=new Set();
-  let groups=[],kind="",connected,choose,current="";
+  const urls=new Map();
+  let groups=[],kind="",connected,choose,current="",editable=false,editing=false,stamp;
   const panel=()=>$("copyGallery");
   const tiles=()=>$("copyTiles");
   const normalized=value=>value.trim().normalize("NFKC").toLocaleLowerCase();
   const types={folder:"虚拟文件夹",tag:"标签"};
-  function clear(){
-    for(const el of tiles().querySelectorAll(".copyFace"))observer.unobserve(el);
-    tiles().replaceChildren();
-    for(const url of urls)URL.revokeObjectURL(url);
-    urls.clear();
+  function release(root){
+    for(const el of root.querySelectorAll(".copyFace")){
+      observer.unobserve(el);
+      if(urls.has(el)){URL.revokeObjectURL(urls.get(el));urls.delete(el);}
+    }
+    root.replaceChildren();
   }
+  function clear(){release(tiles());}
   function reset(){
+    sheet().close();stopEditing();
+    editable=editing=false;stamp=null;
     panel().close();clear();
     $("copyBrowse").onclick=null;
     groups=[];kind=current="";connected=choose=null;
@@ -45,18 +49,13 @@ const copyGallery=(()=>{
       const file=target.file;
       if(file.cover?.blob){
         const url=URL.createObjectURL(file.cover.blob);
-        urls.add(url);show(url);
+        urls.set(target,url);show(url);
       }else if(file.artBytes){
         mediaStore.artwork(file).then(data=>{if(data)show("data:image/jpeg;base64,"+data);}).catch(()=>{});
       }
     }
   },{rootMargin:"100px"});
-  function tile(entry){
-    const {group,count,file,manual}=entry;
-    const card=node("button",null,"copyTile");
-    card.onclick=()=>open(String(group.id));
-    card.setAttribute("aria-label",group.name+" · "+types[group.category]+" · "+count+" 项");
-    if(current===String(group.id))card.setAttribute("aria-current","true");
+  function art(group,file){
     const face=node("span",null,"copyFace");
     face.setAttribute("aria-hidden","true");
     face.dataset.tone=Math.abs(group.id)%5;
@@ -68,9 +67,109 @@ const copyGallery=(()=>{
       face.file=file;
       if(file.cover?.blob || file.artBytes)observer.observe(face);
     }else face.append(downloadShelf.icon(group.category==="folder"?"folder":"bookmark"));
+    return face;
+  }
+  let editingGroup;
+  const sheet=()=>$("copyCoverDialog");
+  const choices=()=>$("copyCoverFiles");
+  const matches=(row,ref)=>row.kind===ref?.kind && row.id===ref.id;
+  function stopEditing(){
+    editingGroup=null;
+    release(choices());
+    $("copyCoverTitle").textContent=$("copyCoverHint").textContent=$("copyCoverFind").value="";
+    $("copyCoverFind").oninput=$("copyCoverSave").onclick=$("copyCoverUndo").onclick=null;
+    for(const b of $("copyCoverModes").children)b.onclick=null;
+  }
+  function editCover({group,members,edit}){
+    if(!connected?.() || !editable || busy || viewName!=="shelf")return;
+    editingGroup={group,members};
+    const account=owner,expected=stamp,live=connected;
+    const find=$("copyCoverFind"),save=$("copyCoverSave"),undo=$("copyCoverUndo"),hint=$("copyCoverHint");
+    const initial=edit?.mode || group.coverMode || "auto";
+    const pick=members.find(({row})=>edit?matches(row,edit.selected):row.coverFor.includes(group.id));
+    let mode=initial,selected=pick;
+    $("copyCoverTitle").textContent=group.name+" · 封面";
+    undo.hidden=!edit;
+    find.value="";
+    const type={books:"书籍",videos:"影视",audiobooks:"有声书",music:"音乐"};
+    function update(){
+      const picking=mode==="pick";
+      save.disabled=mode===initial && (!picking || pick===selected) || picking && !selected;
+      const missing=initial==="pick" && !pick && !selected;
+      hint.textContent=mode==="icon"?"只显示分组图标，不展示文件封面。":
+        mode==="auto"?"按本机可见下载自动选取。各设备可能显示不同的封面。":
+        (missing?"原指定文件不在可见下载中。":"")+
+        (selected?"已选「"+selected.title+"」。同步前隐藏或移出该文件会取消指定。":"请选择组内已下载的文件。");
+    }
+    function list(){
+      release(choices());choices().scrollTop=0;
+      if(mode!=="pick")return;
+      const query=normalized(find.value);
+      const hits=members.filter(m=>!query || normalized(m.title+" "+(m.file.collection || "")).includes(query));
+      if(!hits.length)choices().append(node("p",query?"没有匹配的文件":"本机暂无可用的组内下载"));
+      let offset=0;
+      function more(){
+        for(const item of hits.slice(offset,offset+40)){
+          const {file,row,title}=item;
+          const card=node("button",null,"copyChoice"),label=node("span",null,"copyName");
+          label.append(node("strong",title),node("small",[row.kind==="books" && (file.series || comicFormat(file.format))?"漫画":type[row.kind],
+            file.collection].filter(Boolean).join(" · ")));
+          card.append(art(group,file),label);
+          card.setAttribute("aria-pressed",selected===item);
+          card.onclick=()=>{
+            choices().querySelector('[aria-pressed=true]')?.setAttribute("aria-pressed","false");
+            selected=item;card.setAttribute("aria-pressed","true");update();
+          };
+          choices().append(card);
+        }
+        offset+=40;
+        if(offset<hits.length){
+          const next=node("button","显示更多 · 余 "+(hits.length-offset)+" 项");
+          next.onclick=()=>{next.remove();more();};choices().append(next);
+        }
+      }
+      more();
+    }
+    function drawEditor(){
+      for(const b of $("copyCoverModes").children)b.setAttribute("aria-pressed",b.dataset.mode===mode);
+      find.hidden=choices().hidden=mode!=="pick";
+      update();list();
+    }
+    async function submit(value){
+      if(!live() || !sheet().open)return;
+      try{
+        await copyGroups.cover(account,expected,group.id,value,selected?.row);
+      }catch(err){
+        if(live())hint.textContent=err.name==="QuotaExceededError"?"本机空间不足，请先腾出空间。":err.message;
+        return;
+      }
+      if(!live())return;
+      sheet().close();
+      localGroups.defer();
+      await renderShelf();
+      if(!live())return;
+      const pending=copyVisibility.pending();
+      $("copyTally").textContent=value==="undo"?"已撤销封面更改":groups.some(g=>g.group.id===group.id && g.edit)?"已保存 · 待同步":"已恢复原封面";
+      if(pending)reconnect.request(navigator.onLine);
+    }
+    for(const b of $("copyCoverModes").children)b.onclick=()=>{mode=b.dataset.mode;drawEditor();};
+    find.oninput=list;
+    $("copyCoverClose").onclick=()=>sheet().close();
+    sheet().onclose=()=>{if(!sheet().open)stopEditing();};
+    save.onclick=()=>run(()=>submit(mode));
+    undo.onclick=()=>run(()=>submit("undo"));
+    sheet().showModal();drawEditor();
+  }
+  function tile(entry){
+    const {group,count,file,manual,edit}=entry;
+    const card=node("button",null,"copyTile");
+    card.onclick=()=>editing?editCover(entry):open(String(group.id));
+    const pending=edit?" · 待同步":"";
+    card.setAttribute("aria-label",group.name+" · "+types[group.category]+" · "+count+" 项"+pending+(editing?" · 设置封面":""));
+    if(current===String(group.id))card.setAttribute("aria-current","true");
     const label=node("span",null,"copyName");
-    label.append(node("strong",group.name),node("small",(manual?"漫画合集":types[group.category])+" · "+count+" 项"));
-    card.append(face,label);
+    label.append(node("strong",group.name),node("small",(manual?"漫画合集":types[group.category])+" · "+count+" 项"+pending));
+    card.append(art(group,file),label);
     return card;
   }
   function draw(){
@@ -79,7 +178,10 @@ const copyGallery=(()=>{
     for(const tab of $("copyCategories").children)tab.setAttribute("aria-pressed",kind===tab.dataset.kind);
     const query=normalized($("copyFind").value);
     const hits=groups.filter(({group:g})=>(!kind || g.category===kind) && normalized(g.name).includes(query));
-    $("copyTally").textContent=hits.length+" 个分组";
+    $("copyEditMode").hidden=!editable;
+    $("copyEditMode").textContent=editing?"完成":"设置封面";
+    $("copyEditMode").setAttribute("aria-pressed",editing);
+    $("copyTally").textContent=editing?"选择要修改的分组":hits.length+" 个分组";
     if(!hits.length)tiles().append(node("p",query?"没有匹配的分组":"本机暂无这一类分组"));
     else for(const item of hits)tiles().append(tile(item));
     tiles().scrollTop=0;
@@ -90,45 +192,65 @@ const copyGallery=(()=>{
     choose(id);
   }
   function bind(view,counts,books,files,live,select){
+    const previous=stamp;
     connected=live;choose=select;current=view.choice;
+    editable=view.canCover;stamp=view.stamp;
+    if(!editable)editing=false;
     const index=new Map();
     for(const [id,count] of counts){
       const group=view.labels.get(id);
-      if(group && !group.hidden)index.set(id,{group,count,manual:group.manual});
+      if(group && !group.hidden)index.set(id,{group,count,manual:group.manual,members:[],edit:view.covers.get(id)});
     }
     function offer(file){
       if(file.unavailable || file.library)return;
       const row=view.entry(file);
       // No opt-in metadata on old servers. Keep the group browsable
       // with an icon until a full sync confirms its cover preferences.
-      if(!row || row.hidden || !Array.isArray(row.coverFor))return;
+      if(!row || row.hidden || row.available===false || !Array.isArray(row.coverFor))return;
+      const episode=row.kind==="videos" && file.series?mediaSets.label(file):file.series?.label;
+      const title=episode?[file.series.title || file.title,episode].join(" · "):file.title;
+      const member={file,row,title};
       for(const id of row.groups){
         const target=index.get(id);
-        if(!target || (target.group.iconOnly!==false && !target.group.draft))continue;
+        if(!target)continue;
+        target.members.push(member);
+        if(target.edit?target.edit.mode==="icon":target.group.iconOnly!==false && !target.group.draft)continue;
+        const picked=target.edit?matches(row,target.edit.selected):row.coverFor.includes(id);
         const slot=row.sequence?.group===id ? row.sequence:null;
         const position=slot ? file.series?.number ?? slot.number : 0;
-        const priority=row.coverFor.includes(id)?0:slot?1:file.artBytes || file.cover?.blob?2:3;
+        const priority=picked?0:slot?1:file.artBytes || file.cover?.blob?2:3;
         const rank=[priority,position,file.title || "",row.kind,row.id];
         if(!target.rank || earlier(rank,target.rank))Object.assign(target,{file,rank});
       }
     }
     for(const b of books)offer(b);
     for(const m of files)if(m.size>0 && m.bytes===m.size)offer(m);
+    // A background reconnect may have started before the sheet opened.
+    // Keep an unsaved choice through a failed retry and unrelated redraws.
+    const next=editingGroup && index.get(editingGroup.group.id);
+    const interrupted=sheet().open && (!editable || previous!==stamp || !next ||
+      next.members.length!==editingGroup.members.length ||
+      next.members.some((m,i)=>!matches(m.row,editingGroup.members[i].row)));
+    if(interrupted){sheet().close();stopEditing();}
     groups=[...index.values()].sort((a,b)=>a.group.name.localeCompare(b.group.name,"zh-CN",{numeric:true}));
     $("copyScopeLabel").hidden=groups.length>0;
     $("copyBrowse").hidden=!groups.length;
     $("copyBrowse").onclick=()=>{
       if(!live() || busy || !groups.length || viewName!=="shelf")return;
-      kind="";$("copyFind").value="";
+      editing=false;kind="";$("copyFind").value="";
       panel().showModal();draw();
     };
+    $("copyEditMode").onclick=()=>{if(editable){editing=!editing;draw();}};
     $("copyGalleryClose").onclick=()=>panel().close();
     panel().onclose=()=>{if(!panel().open)clear();};
     $("copyShowAll").onclick=()=>open("");
     $("copyFind").oninput=draw;
     for(const tab of $("copyCategories").children)tab.onclick=()=>{kind=tab.dataset.kind;draw();};
     if(panel().open){
+      const top=tiles().scrollTop;
       if(groups.length)draw();else panel().close();
+      tiles().scrollTop=top;
+      if(interrupted)$("copyTally").textContent="分组已更新，请重新选择";
     }
   }
   function earlier(a,b){

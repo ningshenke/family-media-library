@@ -528,9 +528,29 @@
         </form>
       </dialog>
     </main>
+    <!-- Keep the top sheet first for Android clients that close the first open dialog on Back. -->
+    <dialog id="copyCoverDialog" aria-labelledby="copyCoverTitle">
+      <div class="visibilityHead">
+        <h2 id="copyCoverTitle"></h2>
+        <button id="copyCoverClose" aria-label="关闭封面设置" autofocus>×</button>
+      </div>
+      <div id="copyCoverModes" role="group" aria-label="封面样式">
+        <button data-mode="auto">自动选取</button>
+        <button data-mode="pick">指定文件</button>
+        <button data-mode="icon">仅图标</button>
+      </div>
+      <input id="copyCoverFind" type="search" placeholder="查找组内下载" aria-label="查找组内下载" />
+      <div id="copyCoverFiles" role="group" aria-label="选择封面文件"></div>
+      <p id="copyCoverHint" role="status"></p>
+      <div class="visibilityFooter">
+        <button id="copyCoverUndo">撤销更改</button>
+        <button id="copyCoverSave">保存封面</button>
+      </div>
+    </dialog>
     <dialog id="copyGallery" aria-labelledby="copyGalleryTitle">
       <div class="visibilityHead">
         <h2 id="copyGalleryTitle">本机分组</h2>
+        <button id="copyEditMode" aria-pressed="false" hidden>设置封面</button>
         <button id="copyGalleryClose" aria-label="关闭分组浏览" autofocus>×</button>
       </div>
       <div id="copyCategories" role="group" aria-label="分组类型">

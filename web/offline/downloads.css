@@ -1354,3 +1354,52 @@ body:has(#copyGallery[open]) { overflow:hidden }
   #copyShowAll { font-size:14px; padding-inline:6px }
   #copyTally { font-size:12px }
 }
+
+/* The picker shares thumbnails only with the visible downloads on this device. */
+#copyGallery .visibilityHead { gap:4px }
+#copyGalleryTitle { font-size:18px; line-height:1.3; margin:0 auto 0 0 }
+#copyEditMode,#copyCoverUndo,#copyCoverFiles button {
+  background:var(--surface); color:var(--action); border:1px solid var(--line); padding:6px 10px
+}
+#copyEditMode { font-size:14px; white-space:nowrap }
+#copyEditMode[aria-pressed=true],#copyCoverSave { color:var(--base); background:var(--action); border:0 }
+#copyCoverDialog {
+  width:min(94vw,520px); max-height:94dvh; padding:14px; overflow:auto;
+  border:1px solid var(--line); border-radius:18px; color:var(--ink); background:var(--paper)
+}
+#copyCoverDialog[open] { display:flex; flex-direction:column; gap:10px }
+#copyCoverDialog::backdrop { background:#0c1c19aa }
+#copyCoverDialog > :not(#copyCoverFiles) { flex:none }
+#copyCoverDialog button { min-height:44px; border-radius:11px; font-size:15px }
+#copyCoverClose { border:0; padding:0; flex:none; width:42px; color:var(--hint); background:none; font-size:24px!important }
+#copyCoverTitle { font-size:18px; margin:0; overflow-wrap:anywhere; max-height:3em; overflow:auto }
+#copyCoverModes { display:grid; grid-template-columns:repeat(3,1fr); padding:3px; background:var(--wash); border-radius:13px }
+#copyCoverModes button { padding:0; background:none; color:var(--hint); border:0 }
+#copyCoverModes [aria-pressed=true] { background:var(--surface); color:var(--action); box-shadow:0 1px 4px #05232014 }
+#copyCoverFind { width:100%; min-height:42px; font-size:16px; border-radius:10px; color:var(--ink); background:var(--surface) }
+#copyCoverFiles { min-height:86px; overflow:auto; overscroll-behavior:contain; padding:2px }
+#copyCoverFiles button { width:100% }
+#copyCoverFiles .copyChoice {
+  display:flex; align-items:center; gap:14px; margin:0 0 6px; padding:10px;
+  text-align:left; color:var(--ink); white-space:normal
+}
+#copyCoverFiles [aria-pressed=true] { border-color:var(--action); background:var(--wash) }
+#copyCoverFiles [aria-pressed=true]::after { content:"✓"; margin-left:auto; font-size:20px; color:var(--action) }
+#copyCoverFiles .copyFace { width:45px; box-shadow:1px 2px 4px #081b1817 }
+#copyCoverFiles .copyFace span { display:none }
+#copyCoverFiles .copyName { gap:3px }
+#copyCoverHint,#copyCoverFiles p { font-size:14px; color:var(--hint); line-height:1.45; margin:0; overflow-wrap:anywhere }
+#copyCoverHint { max-height:4.5em; overflow:auto }
+@media(max-height:480px) and (min-width:521px) {
+  #copyGallery[open] { grid-template-columns:minmax(202px,30%) 1fr }
+  #copyCoverDialog[open] {
+    display:grid; width:min(96vw,740px); padding:10px; gap:8px 14px;
+    grid-template-columns:minmax(220px,42%) minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto
+  }
+  #copyCoverDialog:not(:has(#copyCoverFiles[hidden])) { height:94dvh }
+  #copyCoverDialog:has(#copyCoverFiles[hidden]) { display:flex; width:min(94vw,520px) }
+  #copyCoverDialog :is(.visibilityHead,#copyCoverModes,#copyCoverHint,.visibilityFooter) { grid-column:1 }
+  #copyCoverFind { grid-area:1/2 }
+  #copyCoverFiles { grid-area:2/2/5/3 }
+  #copyCoverHint { max-height:100% }
+}
