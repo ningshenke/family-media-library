@@ -194,12 +194,13 @@ async function renderShelf() {
   downloadShelf.render(data,drafts,runState);
 }
 
-function shelfBookCard(book,info) {
+function shelfBookCard(book,info,urls=null) {
   const el=card(book.title);
   const {pos,protection,pending,conflicts}=info;
   if (book.cover?.blob) {
     const url=URL.createObjectURL(book.cover.blob);
     shelfCoverUrls.add(url);
+    urls?.push(url);
     const img=document.createElement("img");
     img.className="offlineCover";
     img.loading="lazy";

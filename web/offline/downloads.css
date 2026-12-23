@@ -173,6 +173,25 @@ body:has(#shelf:not([hidden])) #message:empty { display:none; }
   float:left; width:52px; height:72px; object-fit:cover; margin:0 12px 8px 0; border-radius:6px;
 }
 .seriesCard details .card > .actions { clear:both; }
+.issueTools,.issuePager:not([hidden]) {
+  display:grid; align-items:center; gap:7px; margin:10px 0; scroll-margin-block-start:12px;
+}
+.issueTools { grid-template-columns:minmax(0,1fr) minmax(94px,auto); }
+.issueTools > span,.issueCaption { font-size:13px; color:var(--hint); font-weight:500; }
+.issueCaption { display:block; margin-bottom:3px; }
+.issuePager { grid-template-columns:auto minmax(0,1fr) auto; }
+#books :is(.issueTools,.issuePager) :is(select,input,button) {
+  box-sizing:border-box; min-width:0; min-height:42px; padding:6px; margin:0; font-size:14px; text-align:center;
+}
+#books .issueTools .issueQuery {
+  width:100%; border-radius:10px; border:1px solid var(--line); text-align:left;
+  padding-inline:9px; background:var(--surface); color:var(--ink); font-size:16px;
+}
+.issueQuery::placeholder { color:var(--hint); }
+#books .issueTools select { max-width:115px; }
+#books .issuePager :disabled { opacity:.46; }
+#spaceDialog.issueSpace :is(#spaceScope,#spaceType,#budgetEdit,[data-state=partial]) { display:none; }
+#spaceDialog.issueSpace #spaceSummary { overflow-wrap:anywhere; }
 #localEmpty { text-align:center; padding:42px 14px; color:var(--hint); }
 #shelf #localEmpty svg { width:42px; height:42px; color:var(--action); }
 #localEmpty strong { display:block; font-size:17px; color:var(--ink); margin:12px 0; }

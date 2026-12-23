@@ -353,10 +353,10 @@ function bookProtection(book,pos,notes,job) {
   if (pos?.kept || notes.some(n=>n.localOnly)) return "有本机保留记录";
   return "";
 }
-function eraseBook(snapshot,discardLocal=false) {
-  return bookUse.exclusive(snapshot,()=>eraseUnlocked(snapshot,discardLocal));
+function eraseBook(snapshot,discardLocal=false,verify=null) {
+  return bookUse.exclusive(snapshot,()=>eraseUnlocked(snapshot,discardLocal,verify));
 }
-async function eraseUnlocked(snapshot,discardLocal) {
+async function eraseUnlocked(snapshot,discardLocal,verify) {
   const {owner:account,id,gen}=snapshot;
   return transaction(
     ["books", "pages", "assets", "positions", "jobs", "notes"],
@@ -370,6 +370,7 @@ async function eraseUnlocked(snapshot,discardLocal) {
         read(s.notes.getAll(prefix(...key))),read(s.jobs.get(key))
       ]);
       if (account!==owner || !sameLogin() || live?.gen!==gen) return false;
+      if(verify && !verify(live,pos))return false;
       const reason=bookProtection(live,pos,notes,job);
       if (reason && !(discardLocal && reason==="有本机保留记录" && live.notesEpoch===snapshot.notesEpoch &&
           JSON.stringify(pos?.kept)===JSON.stringify(discardLocal.kept))) return false;

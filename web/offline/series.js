@@ -1306,7 +1306,7 @@ const offlineSeries=(()=>{
       details.append(button("补充下载",()=>choose(book.id,book.series?.key)));
       details.open=conflict;
       box.append(details);
-      return box;
+      return {box,states};
     };
   }
   let neighbours;
