@@ -278,6 +278,7 @@ const localGroups=(()=>{
   function recheck(){connected=force=true;}
   function defer(){connected=force=false;}
   function apply(data,all,bookRows,files){
+    downloadShelf.checkSpaceView(data);
     const select=$("copyScope"),previous=active.choice;
     const full=copyGroups.view(data);
     const counts=new Map();
@@ -588,7 +589,7 @@ const downloadShelf=(()=>{
     $("localQuery").value="";$("localOrder").value="recent";
     $("spaceDialog").close();$("spaceQuery").value="";
     $("taskRows").hidden=false;$("taskSwitch").setAttribute("aria-expanded","true");
-    for(const id of ["spaceList","spaceSummary","spaceInfo","spaceSelected","spaceType","mediaJobs","localTypes","localEmpty","taskSwitch"])
+    for(const id of ["spaceList","spaceSummary","spaceInfo","spaceSelected","spaceType","spaceScope","mediaJobs","localTypes","localEmpty","taskSwitch"])
       $(id).replaceChildren();
     $("libraryBar").hidden=$("taskArea").hidden=$("localEmpty").hidden=true;
     $("manageSpace").disabled=true;
@@ -1017,7 +1018,69 @@ const downloadShelf=(()=>{
     const key=lockName(account,item?"media":"book/"+job.id);
     return navigator.locks.request(key,{ifAvailable:true},lock=>lock?remove():false);
   }
-  let state="all";
+  let state="all",hiddenScope=false;
+  // A copy can belong to several groups. Index its memberships once, but
+  // count its bytes only once in the inventory and the removal selection.
+  function spaceGroups(view,records,initial){
+    const select=$("spaceScope"),buckets=new Map();
+    function add(key,row){
+      if(!buckets.has(key))buckets.set(key,{count:0,bytes:0});
+      const b=buckets.get(key);
+      b.count++;b.bytes+=row.bytes;
+    }
+    for(const r of records){
+      const entry=view.entry(r.book || r.job || r.item);
+      r.concealed=!!entry?.hidden;
+      r.groups=(entry?.groups || []).filter(id=>view.labels.has(id));
+      add(r.concealed?"hidden":"",r);
+      if(r.concealed)continue;
+      if(!r.groups.length)add("none",r);
+      for(const id of r.groups)add(id,r);
+    }
+    function option(key,title){
+      const {count,bytes}=buckets.get(key) || {count:0,bytes:0};
+      return new Option(title+" · "+count+" 项 · "+size(bytes),String(key));
+    }
+    select.replaceChildren(option("","全部可见"));
+    for(const [category,label] of [["folder","虚拟文件夹"],["tag","标签"]]){
+      const section=document.createElement("optgroup");
+      section.label=label;
+      const groups=[...view.labels.values()].filter(g=>g.category===category && buckets.has(g.id));
+      groups.sort((a,b)=>a.name.localeCompare(b.name,"zh-CN",{numeric:true}));
+      for(const group of groups)section.append(option(group.id,group.name));
+      if(section.childElementCount)select.append(section);
+    }
+    if(buckets.has("none") && select.options.length>1)select.add(option("none","未分组"));
+    if(buckets.has("hidden"))select.add(option("hidden","隐藏区"));
+    select.hidden=select.options.length<=1;
+    if([...select.options].some(o=>o.value===initial))select.value=initial;
+    select.onchange=()=>{
+      if(state==="selected")state="all";
+      // Never carry a hidden selection or query into ordinary browsing,
+      // even via the cross-group "selected" tab.
+      if(hiddenScope!==(select.value==="hidden")){
+        hiddenScope=!hiddenScope;
+        $("spaceQuery").value="";
+        for(const r of snapshot)r.input.checked=false;
+      }
+      spaceFilter();
+    };
+    hiddenScope=select.value==="hidden";
+  }
+  function inScope(r,scope){
+    if(scope==="hidden")return r.concealed;
+    if(r.concealed)return false;
+    if(scope==="none")return !r.groups.length;
+    return !scope || r.groups.includes(Number(scope));
+  }
+  function checkSpaceView(data){
+    const dialog=$("spaceDialog");
+    if(!dialog.open || data!==undefined && data?.stamp===totals?.stamp)return true;
+    $("budgetDialog").close();
+    dialog.close();
+    tell("本机分组已变化或无法读取，请重新打开空间管理。",true);
+    return false;
+  }
   function selectable(){
     // Bulk selection in the default view must not abandon resumable tasks.
     return snapshot.filter(r=>!r.line.hidden && !r.reason && (!r.partial || state==="partial" || state==="selected"));
@@ -1026,6 +1089,7 @@ const downloadShelf=(()=>{
     const selected=snapshot.filter(r=>r.input.checked);
     const hidden=selected.filter(r=>r.line.hidden).length;
     const incomplete=selected.filter(r=>r.partial).length;
+    const shared=selected.filter(r=>!r.partial && r.groups.length>1).length;
     $("spaceSelected").textContent="已选 "+selected.length+" 项 · "+size(releaseSize(selected));
     $("spaceRemove").disabled=!selected.length || cleaning;
     const items=selectable();
@@ -1033,6 +1097,8 @@ const downloadShelf=(()=>{
     $("spaceToggle").textContent=items.length && items.every(r=>r.input.checked)?"取消本组选择":"全选本组";
     const note=hidden?hidden+" 项在筛选范围外，点「已选」查看。":
       incomplete?"将放弃 "+incomplete+" 项未完成任务，保留已完成的旧版。":
+      shared?shared+" 项属于多个分组。移除后各组都将失去本机副本。":
+      hiddenScope?"这里只移除隐藏的本机下载，保留服务器原件和隐藏设置。":
       state==="protected"?"先同步、核对进度或暂停下载，再重新打开空间管理。":
       state==="partial"?"移除后将放弃未完成的任务，已下载的旧版会保留。":
       state==="all" && snapshot.some(r=>r.partial)?"全选会跳过未完成任务，点「未完成」可单独清理。":
@@ -1040,19 +1106,20 @@ const downloadShelf=(()=>{
     $("spaceInfo").textContent=(totals?.error?"影音存储读取失败。":"")+note;
   }
   function spaceFilter(resetScroll=true){
-    const type=$("spaceType").value,q=fold($("spaceQuery").value.trim());
+    const scope=$("spaceScope").value,type=$("spaceType").value,q=fold($("spaceQuery").value.trim());
     let count=0;
     for(const r of snapshot){
       const matches=state==="all" || (state==="partial" && r.partial) ||
         (state==="protected" && r.reason) || (state==="selected" && r.input.checked);
-      r.line.hidden=!matches || (type!=="all" && r.kind!==type) || (q && !r.words.includes(q));
+      r.line.hidden=!matches || !inScope(r,scope) || (type!=="all" && r.kind!==type) || (q && !r.words.includes(q));
       if(!r.line.hidden)count++;
     }
     for(const b of $("spaceState").children)b.setAttribute("aria-pressed",String(state===b.dataset.state));
     $("spaceList").hidden=!count;
     const empty=$("spaceEmpty");
     empty.hidden=!!count;
-    empty.textContent=count?"":!snapshot.length?"本机没有下载":type!=="all" || q?"没有符合条件的文件":
+    empty.textContent=count?"":!snapshot.length?"本机没有下载":
+      !scope && snapshot.every(r=>r.concealed)?"本机下载都在隐藏区，可切换分组查看。":type!=="all" || q?"没有符合条件的文件":
       state==="selected"?"还没有选中文件":state==="partial"?"没有未完成的任务":"没有受保护的文件";
     if(resetScroll)$("spaceList").scrollTop=0;
     selection();
@@ -1071,10 +1138,15 @@ const downloadShelf=(()=>{
     const counted=downloadBudget.used(data.books,data.jobs,data.media.items);
     const capacity=await downloadBudget.summary(account,counted,data.media.error);
     if(!valid())return;
-    totals=summary;
+    const groups=await localGroups.snapshot(account);
+    if(!valid())return;
+    if(groups===undefined)throw Error("无法读取本机分组，请重新打开空间管理。");
+    const view=copyGroups.view(groups);
+    totals={...summary,stamp:view.stamp};
+    spaceGroups(view,records,localGroups.scope());
     const dialog=$("spaceDialog"),box=$("spaceSummary");
     state="all";$("spaceQuery").value="";
-    box.replaceChildren(node("strong",size(totals.used)+" 下载内容"),
+    box.replaceChildren(node("strong",size(totals.used)+($("spaceScope").hidden?" 下载内容":" 本机合计（含所有分组）")),
       node("span",(totals.partial?"含未完成下载 "+size(totals.partial):"当前账号")+" · "+capacity));
     const track=node("div",null,"usageTrack"),legend=node("div",null,"usageLegend");
     $("spaceType").replaceChildren(new Option("全部类别","all"));
@@ -1099,23 +1171,31 @@ const downloadShelf=(()=>{
         r.item && mediaSets.label(r.item),r.reason].filter(Boolean);
       const title=node("strong",r.title);
       if(r.partial)title.prepend(node("span","未完成","partialLabel"));
-      detail.append(title,node("small",extra.join(" · ")));
+      const caption=node("small",extra.join(" · "));
+      if(r.groups.length>1)caption.append(node("span"," · "+r.groups.length+" 个分组","spaceShared"));
+      detail.append(title,caption);
       line.append(input,detail,node("span",size(r.bytes)));list.append(line);
-      const words=fold([r.title,r.item?.series?.fileTitle,r.item?.detail,...extra].join(" "));
+      const labels=r.groups.map(id=>view.labels.get(id).name);
+      const words=fold([r.title,r.item?.series?.fileTitle,r.item?.detail,...extra,...labels].join(" "));
       return {...r,line,input,words};
     });
     spaceFilter();
     dialog.showModal();
   }
   async function removeSelected(){
-    const rows=snapshot.filter(r=>r.input.checked && !r.reason);
+    const rows=snapshot.filter(r=>r.input.checked && !r.reason && r.concealed===hiddenScope);
     const account=owner,dialog=$("spaceDialog");
     if(!rows.length || cleaning || !account || !sameLogin() || totals?.account!==account)return;
     const unfinished=rows.filter(r=>r.partial).length;
     const hidden=rows.filter(r=>r.line.hidden).length;
-    const warning=(hidden?"其中 "+hidden+" 项不在当前筛选范围内。":"")+
+    const shared=rows.filter(r=>!r.partial && r.groups.length>1).length;
+    const warning=(hiddenScope?"所选下载位于隐藏区。":"")+
+      (shared?shared+" 项属于多个分组，移除后所有分组都将失去这些本机副本。":"")+
+      (hidden?"其中 "+hidden+" 项不在当前筛选范围内。":"")+
       (unfinished?"将放弃 "+unfinished+" 项未完成任务，已接收的分片无法恢复。已完成的旧版会保留。":"");
     if(!confirm("从这台设备移除所选 "+rows.length+" 项下载（"+size(releaseSize(rows))+"）？"+warning+"服务器原件会保留。"))return;
+    const current=await localGroups.snapshot(account);
+    if(!dialog.open || !sameLogin() || owner!==account || !checkSpaceView(current))return;
     cleaning=true;selection();
     const removed=[];
     try{
@@ -1165,12 +1245,18 @@ const downloadShelf=(()=>{
     $("mediaManageSpace").onclick=$("manageSpace").onclick=()=>run(showSpace);
     $("closeSpace").onclick=()=>$("spaceDialog").close();
     $("spaceDialog").onclose=()=>{
-      if(!$("spaceDialog").open){snapshot=[];$("spaceQuery").value="";$("spaceList").replaceChildren();}
+      if(!$("spaceDialog").open){
+        snapshot=[];$("spaceQuery").value="";$("spaceList").replaceChildren();
+        $("spaceScope").replaceChildren();$("spaceScope").onchange=null;
+      }
     };
     $("spaceType").onchange=$("spaceQuery").oninput=()=>spaceFilter();
     for(const b of $("spaceState").children)b.onclick=()=>{
       state=b.dataset.state;
-      if(state==="selected"){$("spaceQuery").value="";$("spaceType").value="all";}
+      if(state==="selected"){
+        $("spaceQuery").value="";$("spaceType").value="all";
+        $("spaceScope").value=hiddenScope?"hidden":"";
+      }
       spaceFilter();
     };
     $("spaceToggle").onclick=()=>{
@@ -1181,5 +1267,5 @@ const downloadShelf=(()=>{
     };
     $("spaceRemove").onclick=()=>run(removeSelected);
   }
-  return {init,connect:views.connect,beforeRefresh:views.beforeRefresh,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
+  return {init,checkSpaceView,connect:views.connect,beforeRefresh:views.beforeRefresh,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress,reset,failure,duringTransfer};
 })();

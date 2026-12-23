@@ -735,9 +735,10 @@
       <div id="spaceSummary"></div>
       <button id="budgetEdit" aria-haspopup="dialog">下载上限</button>
       <div class="spaceFind">
-        <input type="search" id="spaceQuery" aria-label="搜索本机文件和任务" placeholder="搜索名称、剧集或专辑" />
+        <input type="search" id="spaceQuery" aria-label="搜索本机文件和任务" placeholder="搜索文件、分组或专辑" />
         <select id="spaceType" aria-label="按类别查看占用"></select>
       </div>
+      <select id="spaceScope" aria-label="按标签或虚拟文件夹查看下载占用" hidden></select>
       <div class="spaceFilter">
         <div id="spaceState" role="group" aria-label="按下载状态筛选">
           <button data-state="all">全部</button><button data-state="partial">未完成</button>

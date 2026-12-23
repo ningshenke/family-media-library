@@ -171,7 +171,64 @@ async page=>{
       "details controls not restored");
     await view("grid");
     await press("manageSpace");await id("spaceDialog").waitFor();
-    check(await id("spaceList").locator("label").count()===8,"space omitted hidden copies");
+    stage="space by group with the server offline";
+    const scopeBox=id("spaceScope"),spaceRows=id("spaceList").locator("label:visible");
+    const pickSpace=async prefix=>{
+      const value=await scopeBox.evaluate((el,p)=>[...el.options].find(o=>o.text.startsWith(p))?.value,prefix);
+      check(value!==undefined,"missing space group "+prefix);
+      await scopeBox.selectOption(value);
+    };
+    const checked=id("spaceList").locator("input:checked");
+    check(await scopeBox.inputValue()===await scope.inputValue() && await spaceRows.count()===2,"current folder");
+    check(await spaceRows.filter({hasText:"林间手记"}).locator("input").isDisabled(),"pending reading progress");
+    await press("spaceToggle");
+    check(await checked.count()===1 && (await id("spaceInfo").innerText()).includes("多个分组"),"shared file");
+    await pickSpace("出游");
+    check(await spaceRows.count()===2 && await checked.count()===1,"same movie selected twice");
+    await press("spaceToggle");
+    await pickSpace("随身");
+    check(await spaceRows.count()===3 && !await spaceRows.filter({hasText:"第二章"}).count(),"hidden folder member");
+    await click(id("spaceState").locator('[data-state="selected"]'));
+    check(await spaceRows.count()===2 && await checked.count()===2,"review selection across overlapping groups");
+    await page.evaluate(()=>{const ask=window.confirm;window.confirm=q=>{window.confirm=ask;window.promptText=q;return false;};});
+    await press("spaceRemove");await idle();
+    check((await page.evaluate(()=>window.promptText)).includes("所有分组") && await checked.count()===2,"shared warning");
+    await pickSpace("全部可见");
+    check(await spaceRows.count()===5 && !(await scopeBox.textContent()).includes("归档"),"visible count");
+    await id("spaceQuery").fill("山间小路");
+    check(!await spaceRows.count(),"hidden title in search");
+    await id("spaceQuery").fill("随身");
+    check(await spaceRows.count()===3,"search by folder");
+    await pickSpace("隐藏区");
+    check(!await checked.count() && !await id("spaceQuery").inputValue() && await spaceRows.count()===3,"hidden area");
+    await press("spaceToggle");
+    check(await checked.count()>0,"cannot manage hidden downloads");
+    await pickSpace("全部可见");
+    check(!await checked.count() && await id("spaceRemove").isDisabled(),"hidden selection escaped");
+    await press("spaceToggle");
+    check(!await id("spaceList").locator("label[hidden] input:checked").count(),"bulk picked hidden files");
+    for(const [width,height] of [[320,568],[844,390],[390,844]]){
+      await page.setViewportSize({width,height});
+      check(await id("spaceDialog").evaluate(el=>{
+        const box=selector=>el.querySelector(selector).getBoundingClientRect();
+        return el.scrollWidth<=el.clientWidth+1 && box("#spaceList").height>=76 &&
+          box("#spaceList").bottom<=box(".spaceEnd").top && box("#spaceRemove").bottom<=innerHeight;
+      }),"space list or actions clipped "+width);
+    }
+    stage="stale selection after another organizer write";
+    // A second writer can commit without a storage event reaching this tab.
+    await page.evaluate(async()=>{
+      const data=await copyGroups.read(owner);
+      await copyGroups.update(owner,data.stamp,row=>row);
+      const ask=window.confirm;
+      window.confirm=()=>{window.confirm=ask;return true;};
+    });
+    await press("spaceRemove");await idle();
+    check(!await id("spaceDialog").isVisible() && (await id("message").innerText()).includes("重新打开空间管理"),
+      "stale removal was accepted");
+    await press("manageSpace");await id("spaceDialog").waitFor();
+    await pickSpace("全部可见");
+    check(await spaceRows.count()===5 && !await checked.count(),"removed a file after a group change");
     await page.keyboard.press("Escape");
     stage="reconnect";
     await page.context().setOffline(false);
@@ -418,10 +475,21 @@ async page=>{
       const other=data.groups.find(g=>g.name==="散步日");
       return other && song.groups.includes(Number(stable)) && !song.groups.includes(other.id);
     },draftId),"merged into the other device's new group");
+    stage="remove one local copy from overlapping tags";
+    await press("manageSpace");await id("spaceDialog").waitFor();
+    await pickSpace("河边散步");
+    check(await spaceRows.count()===1,"tag usage");
+    await press("spaceToggle");
+    await page.evaluate(()=>{const ask=window.confirm;window.confirm=q=>{window.confirm=ask;return q.includes("所有分组");};});
+    await press("spaceRemove");await idle();
+    check(!await id("spaceDialog").isVisible() && !await local("潮声").count(),"remove shared download");
+    await select("全部可见");
+    check(!await local("潮声").count() && await local("林间手记").count()===1,"overlap or extra removal");
     stage="sign out after visibility sync";
     await press("signOut");await idle();
     check(!await scope.locator("option").count() && !await shown.count(),"sign out");
     await page.goto(base+"/");await login("second");
+    check(!await scopeBox.locator("option").count(),"space groups survived account switch");
     check(!await shown.count() && !await scope.isVisible() && !(await scope.textContent()).includes("随身"),"other account");
     check(await choice("details").getAttribute("aria-pressed")==="true","other account inherited layout");
     check(!errors.length,errors.join(","));

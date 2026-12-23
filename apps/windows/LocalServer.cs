@@ -74,16 +74,35 @@ internal sealed class LocalServer
         return null;
     }
 
-    private string PdfRuntime()
+    // A desktop release need not change PDF.js. Publish only a complete
+    // extraction and let other launches use it across application upgrades.
+    private static string PdfRuntime(string root, string archive)
     {
-        string root = Path.Combine(Profile, "Runtime");
-        string destination = Path.Combine(root, "pdf-0.255.99");
+        string key;
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        using (var zip = File.OpenRead(archive))
+            key = BitConverter.ToString(sha.ComputeHash(zip)).Replace("-", "");
+        string destination = Path.Combine(root, "pdf-sha256-" + key);
         if (Directory.Exists(destination)) return destination;
-        Directory.CreateDirectory(root);
-        string staging = Path.Combine(root, Guid.NewGuid().ToString("N"));
-        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(Bin, "pdf-runtime.zip"), staging);
-        Directory.Move(staging, destination);
-        return destination;
+        using (var gate = new Mutex(false, "Local\\FamilyLibraryPdf-" + key))
+        {
+            try
+            {
+                if (!gate.WaitOne(TimeSpan.FromSeconds(30)))
+                    throw new IOException("PDF 组件正在准备中，请稍后重试。");
+            }
+            catch (AbandonedMutexException) { /* previous launch was interrupted */ }
+            try
+            {
+                if (Directory.Exists(destination)) return destination;
+                Directory.CreateDirectory(root);
+                string staging = Path.Combine(root, Guid.NewGuid().ToString("N"));
+                System.IO.Compression.ZipFile.ExtractToDirectory(archive, staging);
+                Directory.Move(staging, destination);
+                return destination;
+            }
+            finally { gate.ReleaseMutex(); }
+        }
     }
 
     private ProcessStartInfo Command(string command)
@@ -97,7 +116,7 @@ internal sealed class LocalServer
         vars["HOST"]="127.0.0.1"; vars["PORT"]="5890"; vars["FAMILY_DESKTOP_INSTANCE"]=Id; vars["FAMILY_VOLUME_MARKER"]=Marker;
         vars.Remove("FAMILY_DESKTOP_LAN");
         if(Lan!=null) vars["FAMILY_DESKTOP_LAN"]=Lan.ToString();
-        vars["READER_RS_NODE"]=Path.Combine(Bin,"node.exe"); vars["READER_RS_PDF_DIR"]=PdfRuntime();
+        vars["READER_RS_NODE"]=Path.Combine(Bin,"node.exe"); vars["READER_RS_PDF_DIR"]=PdfRuntime(Path.Combine(Profile,"Runtime"),Path.Combine(Bin,"pdf-runtime.zip"));
         return info;
     }
 

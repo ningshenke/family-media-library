@@ -76,6 +76,8 @@ async page=>{
   const space=page.locator("#spaceDialog");
   await space.waitFor();
   check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.querySelector("#spaceDialog").scrollWidth<=innerWidth),"horizontal overflow");
+  check(await space.locator("#spaceScope option[value=hidden]").count()===1 &&
+    !await space.locator("#spaceList label:visible").filter({hasText:"枫桥"}).count(),"hidden book during quota failure");
   await click("spaceToggle");
   check(await space.locator("label:has(.partialLabel) input:checked").count()===0,"bulk selection included pending transfers");
   await click("spaceToggle");

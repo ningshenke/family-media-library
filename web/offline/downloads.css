@@ -625,6 +625,12 @@ body:has(#mediaNow .cinema) #message { font-size:14px; margin:4px 0 8px; min-hei
   color:var(--ink); border:1px solid var(--line); background:var(--surface); font-size:16px;
 }
 #spaceQuery::placeholder { color:var(--hint); }
+#spaceDialog #spaceScope {
+  width:100%; min-width:0; max-width:100%; flex:none; min-height:44px;
+  text-overflow:ellipsis; font-weight:550; color:var(--action); background-color:var(--wash);
+}
+#spaceDialog #spaceScope[hidden],#spaceList label[hidden] { display:none; }
+#spaceList .spaceShared { color:var(--action); white-space:nowrap; }
 #spaceDialog .spaceFilter { flex-wrap:wrap; gap:4px; }
 #spaceState { display:flex; gap:2px; align-items:center; }
 #spaceDialog #spaceState button,#spaceDialog #spaceToggle {
@@ -1216,10 +1222,26 @@ body:has(#groupDownload[open]) { overflow:hidden; }
 #budgetPlan { font-weight:600; color:var(--action); }
 #budgetDialog .spaceEnd { display:flex; gap:10px; justify-content:flex-end; }
 #budgetSave { flex:1; }
-@media(max-height:640px) {
-  #spaceDialog[open] { display:block; }
-  #spaceDialog > * + * { margin-top:9px; }
-  #spaceList { overflow:visible; }
+/* Keep the list and the selection visible together on a short phone.
+   Below this height, e.g. with the keyboard up, use the scrolling sheet. */
+@media(min-width:640px) and (min-height:300px) and (max-height:640px) {
+  #spaceDialog[open] {
+    display:grid; width:min(96vw,960px); height:94dvh; max-height:94dvh;
+    padding:10px 14px; gap:5px 18px;
+    grid-template-columns:minmax(0,4fr) minmax(0,5fr);
+    grid-template-rows:auto auto auto auto minmax(44px,1fr) auto auto;
+  }
+  #spaceDialog > * { min-width:0; margin:0; }
+  #spaceDialog .spaceHead { grid-area:1/1; position:static; }
+  #spaceSummary { grid-area:2/1; }
+  #spaceDialog #budgetEdit { grid-area:3/1; }
+  #spaceDialog .spaceFind { grid-area:4/1; }
+  #spaceDialog #spaceScope { grid-area:5/1; align-self:start; }
+  #spaceDialog .spaceFilter { grid-area:1/2; }
+  #spaceDialog #spaceState button,#spaceDialog #spaceToggle { font-size:13px; padding-inline:5px; }
+  #spaceDialog #spaceList,#spaceEmpty { grid-area:2/2/6; overflow-y:auto; }
+  #spaceDialog #spaceInfo { grid-area:6/2; }
+  #spaceDialog .spaceEnd { grid-area:7/2; position:static; padding:0; }
 }
 
 #savedRun .runFooter { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
