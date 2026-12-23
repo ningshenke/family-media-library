@@ -16,7 +16,17 @@
 #organizer :is(header,nav,footer) { background:var(--surface); margin:0 }
 #organizer header { padding-block:20px 12px }
 #organizer h2,#orgEdit h2 { font-size:21px; margin:0 0 3px; letter-spacing:.03em }
-#organizer header div { min-width:0; margin-right:auto }
+#orgHeading, #organizer #orgTop { min-width:0; margin-right:auto }
+#organizer #orgTop { padding-inline:0; font-weight:650; color:var(--accent) }
+#orgQuick { display:flex; align-items:center; border-radius:12px; background:var(--soft); margin-right:8px }
+#organizer #orgQuick button {
+  min-width:40px; min-height:40px; padding:0 5px; background:transparent; border:0; color:var(--accent)
+}
+#organizer #orgQuick button:enabled:hover { background:var(--tint) }
+#organizer #orgNumber { min-width:54px; font-size:14px; font-weight:650; font-variant-numeric:tabular-nums }
+#orgFilters { flex:none; min-width:0 }
+#orgDirectory { display:flex; gap:12px; align-items:center; padding:14px var(--pad) 0 }
+#orgDirectory small { flex:none; font-variant-numeric:tabular-nums }
 #organizer header button { flex:none; white-space:nowrap }
 #organizer small,#orgStrip,#orgGroup,#orgEdit p { color:var(--muted); font-size:13px }
 #organizer nav { gap:24px; border-bottom:1px solid var(--line) }
@@ -27,9 +37,9 @@
 #orgGroup > span,#orgGroup .orgBack { margin-right:auto; text-align:left; font-weight:500 }
 #orgGroup .orgBack { font-size:16px; color:var(--accent); overflow-wrap:anywhere; max-width:100% }
 #orgTools { padding-top:16px }
-#orgTools label,#orgViews { display:flex; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; color:var(--muted) }
-#orgTools label { margin:0; flex:1; min-width:0; gap:7px; padding-inline:12px }
-#orgTools input { min-width:0; width:100%; border:0; padding:0; background:transparent }
+:is(#orgTools,#orgDirectory) label,#orgViews { display:flex; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; color:var(--muted) }
+:is(#orgTools,#orgDirectory) label { margin:0; flex:1; min-width:0; gap:7px; padding-inline:12px }
+:is(#orgTools,#orgDirectory) input { min-width:0; width:100%; border:0; padding:0; background:transparent }
 #orgTools select { height:40px; padding:0 10px }
 #orgViews button { border:0; background:transparent; color:var(--muted) }
 #orgViews button[aria-pressed=true] { background:var(--solid,var(--accent)); color:white }
@@ -38,6 +48,8 @@
 #orgStrip button { flex:none; white-space:nowrap }
 #organizer #orgAll { background:var(--soft); color:var(--accent); font-weight:600 }
 #orgStrip button, #orgBatch button.quiet { color:var(--accent) }
+#orgScroll > #orgFilters { margin:0 calc(-1 * var(--pad)) 5px }
+#orgScroll > #orgFilters #orgGroup { overflow:visible; max-height:none }
 #orgScroll { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; padding:5px var(--pad) 24px; scrollbar-gutter:stable }
 #orgItems { display:grid; line-height:1.45; grid-template-columns:minmax(0,1fr) }
 #orgItems.org-grid { grid-template-columns:repeat(auto-fill,minmax(146px,1fr)); gap:24px 18px; align-items:start }
@@ -62,7 +74,7 @@
 .org-grid .orgSpine {
   display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
   color:#fffcf1; font:600 21px/1.55 var(--serif); letter-spacing:.08em;
-  padding-inline:20px; text-wrap:balance; overflow-wrap:anywhere
+  padding-inline:20px; text-wrap:pretty; overflow-wrap:anywhere
 }
 #orgItems.org-grid [data-kind=books] .orgArt {
   background:linear-gradient(90deg,#0003,transparent 4%,#fff3 5%,transparent 6%),
@@ -76,7 +88,21 @@
 .orgText strong,.orgText small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .orgText strong { font-size:15px }
 #organizer .orgPick { margin:0; justify-content:center; position:absolute; display:grid; place-items:center; top:0; right:0; width:44px; height:44px; cursor:pointer }
-#orgItems input[type=checkbox] { margin:0; min-height:0; width:20px; height:20px; accent-color:var(--accent); cursor:pointer; box-shadow:0 1px 5px #15282b40 }
+#orgItems input[type=checkbox] {
+  margin:0; min-height:0; width:22px; height:22px; cursor:pointer; accent-color:var(--accent)
+}
+@media (forced-colors:none) {
+  #orgItems .orgPick input {
+    appearance:none; display:grid; place-items:center; border-radius:50%; padding:0;
+    background:var(--surface); border:1.5px solid var(--muted)
+  }
+  #orgItems.org-grid .orgPick input { background:#08171452; border:2px solid #fff; box-shadow:0 1px 4px #13273166 }
+  #orgItems .orgPick input:checked { background:var(--solid,var(--accent)); border-color:white; box-shadow:0 0 0 1px var(--accent) }
+  #orgItems .orgPick input:checked::before {
+    content:""; width:10px; height:5px; border:solid white; border-width:0 0 2px 2px; transform:translateY(-1px) rotate(-45deg)
+  }
+  #orgItems .orgPick input:focus-visible { outline:3px solid var(--accent); outline-offset:3px; box-shadow:0 0 0 3px white }
+}
 .orgCard:has(input:checked) { background:var(--soft); outline:2px solid var(--accent); outline-offset:-2px }
 .org-grid .orgCard:has(input:checked) { outline-offset:2px }
 .orgLabels { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
@@ -100,6 +126,7 @@
 #organizer[aria-busy=true] #orgItems { opacity:.65 }
 #organizer footer { border-top:1px solid var(--line); padding-block:10px; flex-wrap:wrap; box-shadow:0 -6px 20px #0c242408 }
 #orgBatch button:first-child { margin-right:auto }
+#orgMessage { overflow:auto; max-height:18dvh; overflow-wrap:anywhere }
 #orgMessage:not(:empty) { padding:8px var(--pad); color:var(--accent); font-size:14px }
 #orgGroup .orgPlay,#orgBatch .orgPlay { white-space:nowrap }
 #orgBatch .orgPlay { color:var(--accent); background:var(--soft) }
@@ -127,8 +154,18 @@
   #orgScroll { scrollbar-gutter:auto }
 }
 @media(max-width:560px) {
-  #organizer header { padding-block:12px 4px }
-  #organizer h2 { font-size:19px }
+  #organizer header { padding:8px 10px 4px 16px; gap:4px }
+  #organizer header small { display:none }
+  #organizer h2 { font-size:18px; margin:0; line-height:1.3 }
+  #organizer header button { padding-inline:6px; min-width:40px; min-height:40px }
+  #organizer #orgTop { font-size:15px; gap:2px }
+  #orgQuick { margin-right:2px }
+  #orgQuick button svg { width:18px; height:18px }
+  #orgQuick #orgNumber { max-width:25vw; white-space:normal; overflow-wrap:anywhere; line-height:1.2 }
+  #organizer #orgBatch { gap:4px; padding:6px 10px; max-height:32dvh; overflow:auto }
+  #organizer #orgBatch button { flex:1 1 28%; min-width:max-content; padding-inline:5px; font-size:14px; min-height:40px; margin:0 }
+  #orgGroup > span { text-wrap:balance }
+  #organizer .orgSpine { font-size:clamp(17px,5vw,20px); padding-inline:14px }
   #orgItems.org-grid { grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:18px 14px }
   #orgTools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; padding-top:10px; gap:6px }
   #orgTools select { min-width:0; width:100%; padding-inline:5px; font-size:14px }
@@ -138,9 +175,16 @@
   #orgViews button { width:clamp(36px,11.5vw,46px); padding-inline:0 }
   #organizer nav { gap:0; justify-content:space-between }
   #orgTabs button:last-child { margin:0 }
-  #orgGroup,#orgBatch { gap:4px }
-  #orgGroup button,#orgBatch button { padding-inline:7px; font-size:13px }
+  #orgGroup { gap:4px }
+  #orgGroup button { padding-inline:7px; font-size:13px }
   #orgGroup span { font-size:12px; flex:1; min-width:120px }
+}
+@media(max-width:360px) {
+  #organizer header { padding-inline:10px 6px; gap:2px }
+  #organizer h2 { font-size:16px; letter-spacing:0 }
+  #organizer #orgTop { font-size:14px }
+  #organizer header button { font-size:14px; padding-inline:4px }
+  #organizer #orgQuick button { padding-inline:2px }
 }
 @media(max-height:500px) {
   #organizer header { padding-block:3px }
@@ -148,6 +192,7 @@
   #orgTools { padding-top:4px }
   #orgGroup { padding-top:4px }
   #organizer footer { padding-block:4px; gap:4px }
+  #organizer #orgBatch { max-height:30dvh; overflow:auto }
   #organizer #orgBatch button { font-size:13px; padding-inline:6px }
   #organizer #orgStrip { padding-block:0 }
 }

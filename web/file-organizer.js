@@ -26,6 +26,34 @@
     btn.onclick=()=>{if(!pending)run();};
     return btn;
   }
+  // Keep the same form nodes (and the current query) through rotation.
+  // Small screens scroll filters away with the files. The page switcher,
+  // tabs and selection actions remain reachable at either end of the list.
+  const scroll=$("orgScroll"),filters=$("orgFilters");
+  const compact=matchMedia("(max-width:900px), (max-height:600px)");
+  function topLink(){
+    const away=dialog.open && compact.matches && scroll.scrollTop>48;
+    $("orgHeading").hidden=away;
+    $("orgTop").hidden=!away;
+  }
+  function placeFilters(){
+    const focus=filters.contains(document.activeElement)?document.activeElement:null;
+    const y=scroll.scrollTop;
+    const prior=items.getBoundingClientRect().top;
+    if(compact.matches)scroll.prepend(filters);
+    else scroll.before(filters);
+    if(y>0)scroll.scrollTop=y+items.getBoundingClientRect().top-prior;
+    if(focus)focus.focus({preventScroll:true});
+    topLink();
+  }
+  compact.addEventListener("change",placeFilters);
+  placeFilters();
+  scroll.addEventListener("scroll",topLink,{passive:true});
+  $("orgTop").onclick=()=>{
+    scroll.scrollTop=0;
+    $("orgTabs").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+    topLink();
+  };
   function accept(next){
     data=next;
     groups=new Map(data.groups.map(g=>[g.id,g]));
@@ -53,6 +81,7 @@
     if(saving || !dialog.open)return;
     clearTimeout(timer);
     read?.abort();
+    const skipFilters=top && preserve && scroll.scrollTop>48;
     const now=++generation;
     pending=true;
     saving=!!change;
@@ -60,7 +89,7 @@
     $("orgFields").inert=saving;
     $("orgError").textContent="";
     $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=saving;
-    $("orgScroll").inert=$("orgBatch").inert=true;
+    items.inert=$("orgPages").inert=$("orgBatch").inert=true;
     note(change?"正在保存…":"正在载入…");
     if(!change)read=new AbortController();
     const signal=change?undefined:read.signal;
@@ -92,13 +121,16 @@
         after?.();
         editor.close();
         render(top);
+        if(skipFilters && compact.matches && visible.length){
+          scroll.scrollTop=items.getBoundingClientRect().top-scroll.getBoundingClientRect().top-5;
+        }
         if(restore && restore.group===group && restore.page===page){
           const i=restore.focus ? visible.findIndex(f=>f.kind===restore.kind && f.id===restore.focus) : -1;
           if(i<0)$("orgScroll").scrollTop=restore.scroll;
           else{
             const button=items.children[i].querySelector(".orgOpen");
             // An inert list cannot receive focus when returning from playback.
-            $("orgScroll").inert=false;
+            items.inert=false;
             button.scrollIntoView({block:"center"});
             button.focus({preventScroll:true});
           }
@@ -114,6 +146,7 @@
           clearArt();
           clearSelection();visible=[];
           items.replaceChildren();$("orgPages").replaceChildren();
+          $("orgQuick").hidden=$("orgDirectory").hidden=true;
           $("orgCount").textContent="";
           batch();
         }
@@ -124,7 +157,7 @@
           pending=saving=false;
           $("orgFields").inert=false;
           $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=false;
-          $("orgScroll").inert=$("orgBatch").inert=false;
+          items.inert=$("orgPages").inert=$("orgBatch").inert=false;
           dialog.removeAttribute("aria-busy");
         }
       }
@@ -159,7 +192,7 @@
     edit((g?"重命名":"新建")+categories[category],"保存",fields=>{
       const name=nameField(fields,g?.name);
       return ()=>update(g ? {op:"rename",group:g.id,name:name.value} :
-        {op:"create",category,name:name.value});
+        {op:"create",category,name:name.value},()=>{$("orgFind").value="";});
     });
   }
   function remove(g){
@@ -359,6 +392,7 @@
     // A new tab supersedes pending reads, including the initial list.
     // update() aborts the old request and ignores late responses.
     if(saving || !dialog.open)return;
+    if(space!==next)$("orgFind").value="";
     space=next;group=id;page=0;
     clearSelection();$("orgQuery").value=$("orgKind").value="";
     update(null,null,{top:true});
@@ -388,15 +422,30 @@
     area.hidden=!area.childElementCount;
   }
   function groupCards(){
+    items.replaceChildren();
+    const find=$("orgFind");
+    const normalize=s=>s.trim().normalize("NFKC").toLowerCase();
+    const query=normalize(find.value);
     const list=data.groups.filter(g=>g.category===space);
-    for(const g of list){
+    const hits=query?list.filter(g=>normalize(g.name).includes(query)):list;
+    find.placeholder="查找"+categories[space];
+    find.setAttribute("aria-label",find.placeholder);
+    $("orgMatches").textContent=query?hits.length+" / "+list.length:"共 "+list.length+" 个";
+    for(const g of hits){
       const count=g.count;
       const tile=control("",()=>changeSpace(space,g.id),"orgFolder",space==="folder"?"folder":"bookmark");
       tile.append(element("strong",g.name),element("small",g.hidden?"已隐藏":manual(g)?"漫画合集 · "+count+" 话":count+" 项"));
       items.append(tile);
     }
     if(!list.length)empty("尚无"+categories[space],"在全部文件中勾选一项或多项即可添加。");
+    else if(!hits.length)empty("没有匹配的"+categories[space],"换个关键词，或清空搜索查看全部。");
   }
+  $("orgFind").oninput=()=>{
+    if(data && !pending && !group && categories[space]){
+      groupCards();
+      scroll.scrollTop=0;
+    }
+  };
   function empty(title,hint){
     const box=element("div","","orgEmpty");
     box.append(room.icon("folder"),element("strong",title),element("span",hint));
@@ -481,7 +530,14 @@
     box.type="checkbox";
     box.checked=checked(f);
     box.setAttribute("aria-label","选择 "+f.title);
-    box.onchange=()=>choose([f],box.checked);
+    box.onchange=()=>{
+      choose([f],box.checked);
+      // The first selected file can be immediately above the new footer.
+      // Keep the touched control visible without losing the current row.
+      if(!box.checked || !box.isConnected)return;
+      const overlap=pick.getBoundingClientRect().bottom-scroll.getBoundingClientRect().bottom;
+      if(overlap>0)scroll.scrollTop+=Math.ceil(overlap);
+    };
     const pick=element("label","","orgPick");
     pick.append(box);
     const open=control("",()=>launch(f),"orgOpen");
@@ -541,6 +597,8 @@
     renderGroups(current,index);
     for(const b of $("orgTabs").children)b.setAttribute("aria-pressed",b.dataset.space===space);
     for(const b of $("orgViews").children)b.setAttribute("aria-pressed",b.dataset.layout===data.layout);
+    $("orgDirectory").hidden=!index;
+    $("orgQuick").hidden=index || data.total<=data.pageSize;
     $("orgStrip").hidden=$("orgTools").hidden=index;
     if(top)$("orgScroll").scrollTop=0;
     if(index){
@@ -565,6 +623,29 @@
           page=to;
           update(null,null,{top:true,preserve:true});
         }
+      };
+      const number=$("orgNumber");
+      $("orgPrev").disabled=page===0;
+      $("orgNext").disabled=page+1===count;
+      $("orgPrev").onclick=()=>go(page-1);
+      $("orgNext").onclick=()=>go(page+1);
+      number.textContent=(page+1)+(count>=1000?"/":" / ")+count;
+      number.setAttribute("aria-label","第 "+(page+1)+" 页，共 "+count+" 页，跳页");
+      number.onclick=()=>{
+        if(pending)return;
+        edit("跳到指定页","跳转",fields=>{
+          const input=element("input","");
+          input.type="number";input.inputMode="numeric";input.required=true;
+          input.min=1;input.max=count;input.value=page+1;
+          input.setAttribute("aria-label","页码");
+          fields.append(element("p","共 "+count+" 页 · "+data.total+" 项"),input);
+          return ()=>{
+            const to=input.valueAsNumber-1;
+            editor.close();
+            go(to);
+          };
+        });
+        $("orgFields").querySelector("input").select();
       };
       const before=control("上一页",()=>go(page-1),"");
       const next=control("下一页",()=>go(page+1),"");
@@ -958,6 +1039,7 @@
     $("orgKind").value=point?.filter || "";
     $("orgOrder").value=point?.order || "series";
     $("orgQuery").value=point?.query || "";
+    $("orgQuick").hidden=$("orgDirectory").hidden=true;
     $("orgTools").hidden=$("orgStrip").hidden=true;
     dialog.showModal();
     update(null,null,{restore:point,message});
@@ -980,12 +1062,14 @@
     $("orgFields").inert=false;
     clearTimeout(timer);read?.abort();
     $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=false;
-    $("orgScroll").inert=$("orgBatch").inert=false;
+    items.inert=$("orgPages").inert=$("orgBatch").inert=false;
     dialog.removeAttribute("aria-busy");
     clearArt();clearSelection();visible=[];groups=data=null;
     for(const id of ["orgGroup","orgItems","orgPages","orgBatch","orgFields"])$(id).replaceChildren();
     $("orgBatch").hidden=true;
-    $("orgQuery").value="";
+    $("orgFind").value=$("orgQuery").value="";
+    scroll.scrollTop=0;
+    topLink();
     if(dirty && !readingFile && user && token)action(refreshRoom);
   };
   for(const b of $("orgTabs").children)b.onclick=()=>changeSpace(b.dataset.space);

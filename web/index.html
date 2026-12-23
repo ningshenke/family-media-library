@@ -217,7 +217,13 @@
       </div>
       <dialog id="organizer" aria-labelledby="orgTitle">
         <header>
-          <div><h2 id="orgTitle">我的文件</h2><small>个人整理 · 不移动原件</small></div>
+          <div id="orgHeading"><h2 id="orgTitle">我的文件</h2><small>个人整理 · 不移动原件</small></div>
+          <button id="orgTop" class="quiet" data-icon="up" aria-label="回到顶部，查看筛选" hidden>回顶部</button>
+          <div id="orgQuick" role="group" aria-label="快速翻页" hidden>
+            <button id="orgPrev" data-icon="left" aria-label="前一页" title="前一页"></button>
+            <button id="orgNumber" title="跳到指定页"></button>
+            <button id="orgNext" data-icon="right" aria-label="后一页" title="后一页"></button>
+          </div>
           <button id="orgRefresh" class="quiet">刷新</button>
           <button id="orgClose" data-icon="close" aria-label="关闭我的文件" class="quiet" autofocus></button>
         </header>
@@ -227,29 +233,35 @@
           <button data-space="folder">虚拟文件夹</button>
           <button data-space="hidden">隐藏区</button>
         </nav>
-        <div id="orgGroup"></div>
-        <div id="orgTools">
-          <label data-icon="search"><input type="search" maxlength="200" id="orgQuery" placeholder="搜索文件、标签或文件夹" aria-label="搜索我的文件"></label>
-          <select id="orgKind" aria-label="文件类型">
-            <option value="">全部类型</option><option value="books">书籍</option>
-            <option value="comics">漫画</option><option value="videos">影视</option>
-            <option value="music">音乐</option><option value="audiobooks">有声书</option>
-          </select>
-          <select id="orgOrder" aria-label="文件排序">
-            <option value="series">按系列</option>
-            <option value="title">名称升序</option>
-            <option value="reverse">名称降序</option>
-          </select>
-          <div role="group" aria-label="显示方式" id="orgViews">
-            <button data-layout="grid" data-icon="grid" aria-label="封面网格" title="封面网格"></button>
-            <button data-layout="list" data-icon="list" aria-label="列表" title="列表"></button>
-            <button data-layout="details" data-icon="details" aria-label="详细信息" title="详细信息"></button>
+        <div id="orgFilters">
+          <div id="orgGroup"></div>
+          <div id="orgDirectory" hidden>
+            <label data-icon="search"><input id="orgFind" type="search" maxlength="60" autocomplete="off" aria-label="查找分组"></label>
+            <small id="orgMatches" role="status"></small>
           </div>
-        </div>
-        <div id="orgStrip">
-          <span id="orgCount"></span>
-          <button id="orgSelect" class="quiet">选中本页</button>
-          <button id="orgAll" class="quiet" hidden>全选结果</button>
+          <div id="orgTools">
+            <label data-icon="search"><input type="search" maxlength="200" id="orgQuery" placeholder="搜索文件、标签或文件夹" aria-label="搜索我的文件"></label>
+            <select id="orgKind" aria-label="文件类型">
+              <option value="">全部类型</option><option value="books">书籍</option>
+              <option value="comics">漫画</option><option value="videos">影视</option>
+              <option value="music">音乐</option><option value="audiobooks">有声书</option>
+            </select>
+            <select id="orgOrder" aria-label="文件排序">
+              <option value="series">按系列</option>
+              <option value="title">名称升序</option>
+              <option value="reverse">名称降序</option>
+            </select>
+            <div role="group" aria-label="显示方式" id="orgViews">
+              <button data-layout="grid" data-icon="grid" aria-label="封面网格" title="封面网格"></button>
+              <button data-layout="list" data-icon="list" aria-label="列表" title="列表"></button>
+              <button data-layout="details" data-icon="details" aria-label="详细信息" title="详细信息"></button>
+            </div>
+          </div>
+          <div id="orgStrip">
+            <span id="orgCount" aria-live="polite" aria-atomic="true"></span>
+            <button id="orgSelect" class="quiet">选中本页</button>
+            <button id="orgAll" class="quiet" hidden>全选结果</button>
+          </div>
         </div>
         <div id="orgScroll"><div id="orgItems"></div><div id="orgPages"></div></div>
         <div id="orgMessage" role="status"></div>

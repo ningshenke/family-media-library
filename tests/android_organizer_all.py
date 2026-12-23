@@ -39,8 +39,17 @@ def exercise(root, args):
         enter_room(adb, origin)
         sign_in(adb, login)
         wait_for(lambda: any("合成藏书" in n.get("text", "") for n in controls(adb)), "loaded library")
-        for title in ("我的", "我的文件", "全选结果", "加标签"):
+        def on_page(n):
+            return any(f"第 {n} / 13 页" in node.get("text", "") for node in controls(adb))
+
+        for title in ("我的", "我的文件", "后一页"):
             tap(title)
+        wait_for(lambda: on_page(2), "quick next")
+        tap("前一页")
+        wait_for(lambda: on_page(1), "quick previous")
+        print("PASS Android quick paging across 13 pages", flush=True)
+        tap("全选结果")
+        tap("加标签")
         wait_for(lambda: any("621 项" in n.get("text", "") for n in controls(adb)), "all matches")
 
         def field():
@@ -64,6 +73,10 @@ def exercise(root, args):
         folders = client.call(route(space="folder"))["groups"]
         assert next(g for g in folders if g["name"] == "Trips")["count"] == count
         tap("标签")
+        press(wait_for(field, "find tag"))
+        adb("shell", "input", "text", "week")
+        wait_for(lambda: any("1 / 1" in n.get("text", "") for n in controls(adb)), "tag match")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap(f"Weekends {count} 项")
         tap("隐藏标签")
         wait_for(lambda: not client.call(route())["total"], "hidden files")
