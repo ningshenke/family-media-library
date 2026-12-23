@@ -225,7 +225,9 @@
     update({op:"hideTag",group:g.id,hidden:!g.hidden});
   }
   function changeSpace(next,id=null){
-    if(pending || !data)return;
+    // A new tab supersedes pending reads, including the initial list.
+    // update() aborts the old request and ignores late responses.
+    if(saving || !dialog.open)return;
     space=next;group=id;page=0;
     clearSelection();$("orgQuery").value=$("orgKind").value="";
     update(null,null,{top:true});

@@ -283,7 +283,7 @@ const seriesQueue = (() => {
       }
     } catch(e) {
       if (active===s) failure=s.ctrl.signal.aborted ? "已暂停，可以继续。" :
-        e.name==="QuotaExceededError" ? "设备空间不足，腾出空间后可继续。" : "下载中断 · "+e.message;
+        e.issue?e.message:e.name==="QuotaExceededError" ? "设备空间不足，腾出空间后可继续。" : "下载中断 · "+e.message;
     } finally {
       if (active===s) {
         active=null;

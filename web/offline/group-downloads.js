@@ -45,8 +45,8 @@ const groupDownloads=(()=>{
     }while(offset!==null);
     if(rows.length!==total || !total)throw Error("没有可下载的文件。");
     await copyGroups.holdPending(account,rows);
-    const [books,files,jobs,estimate,existing]=await Promise.all([list("books",account),mediaStore.rows("items",account),
-      list("jobs",account),navigator.storage?.estimate?.().catch(()=>null),current(account)]);
+    const [books,files,jobs,space,rule,existing]=await Promise.all([list("books",account),mediaStore.rows("items",account),
+      list("jobs",account),downloadBudget.free(true),downloadBudget.current(account),current(account)]);
     if(!live(account) || signal.aborted)throw Error("下载预览已关闭。");
     if(existing)throw Error("还有一批文件未下载完成。请先继续或结束这批任务，再回到我的文件选择。");
     const shelf=new Map(books.map(b=>[b.id,b])),local=new Map(files.map(m=>[m.key,m]));
@@ -68,9 +68,10 @@ const groupDownloads=(()=>{
       }
       items.push(m);
     }
-    const available=estimate?.quota>0?Math.max(0,estimate.quota-estimate.usage):null;
+    const room=downloadBudget.left(rule?.limit,downloadBudget.used(books,jobs,files));
+    const available=space.available==null?room:room==null?space.available:Math.min(room,space.available);
     const signature=sha256(JSON.stringify(items));
-    return {account,items,completed,held,available,signature};
+    return {account,items,completed,held,available,room,signature};
   }
   function show(plan,scope,ctrl){
     const dialog=$("groupDownload"),form=node("div"),close=node("button","×");
@@ -106,10 +107,11 @@ const groupDownloads=(()=>{
         if(bytes>0)known+=bytes;else unknown++;
       }
       summary.textContent="待下载 "+rows.length+" 项"+(known?" · 约 "+size(known):"");
+      const byLimit=plan.room!=null && plan.room===plan.available;
       approx.textContent=[unknown && unknown+" 项大小未知",partial && partial+" 项可接续",plan.completed && "已下载 "+plan.completed+" 项",
-        plan.held && "已暂缓 "+plan.held+" 项",plan.available!=null && "本机可用约 "+size(plan.available)].filter(Boolean).join(" · ");
+        plan.held && "已暂缓 "+plan.held+" 项",plan.available!=null && (byLimit?"上限还剩 ":"本机可用约 ")+(plan.available?size(plan.available):"0 B")].filter(Boolean).join(" · ");
       const low=plan.available!==null && plan.available<known;
-      hint.textContent=(conflicts?conflicts+" 本书已有不同范围的下载任务，将暂缓处理。":"")+(low?"预计空间可能不足。":"")+"按原件和已保存分片估算，排版、封面和转码会改变占用。书籍按整本下载，已有完整副本保留。";
+      hint.textContent=(conflicts?conflicts+" 本书已有不同范围的下载任务，将暂缓处理。":"")+(low?"预计空间不足，可减少选择或"+(byLimit?"在空间管理调整上限。":"腾出空间。"):"")+"按原件和已保存分片估算，排版、封面和转码会改变占用。书籍按整本下载，已有完整副本保留。";
       hint.classList.toggle("batchAlert",low || conflicts>0);
       start.disabled=!rows.length || rows.length===conflicts;
       if(compatible)compatible.disabled=!filters.get("videos").checked;
@@ -299,7 +301,8 @@ const groupDownloads=(()=>{
   const reasons={
     hidden:"已隐藏 · 恢复显示后再试",moved:"已移出分组 · 重新加入后再试",
     missing:"文件不可用 · 请检查原件和权限",range:"另有不同范围的任务 · 请先处理单本下载",
-    busy:"已有单独任务 · 请先处理原任务",space:"本机空间不足 · 请清理后重试",
+    limit:"上次超出下载上限 · 调整上限或腾出空间后可重试",
+    busy:"已有单独任务 · 请先处理原任务",space:"上次可用空间不足 · 腾出空间后可重试",
     network:"传输中断 · 请联网重试",failed:"上次未完成 · 可单独重试"
   };
   const issue=(message,code)=>Object.assign(Error(message),{issue:code});
@@ -341,9 +344,9 @@ const groupDownloads=(()=>{
         verify(s);
         if(e.status===401)throw e;
         const code=cause(e);
-        stop=code==="space" || code==="network";
+        stop=code==="space" || code==="network" || code==="limit";
         rest.splice(s.single || stop?index:rest.length,0,{...m,issue:code});
-        last=reasons[code];
+        last=(code==="limit" || code==="space") && e.issue?e.message:reasons[code];
       }
       verify(s);
       const next=rest.length?{...plan,items:rest,done,failed:failures(rest)}:null;
@@ -355,7 +358,7 @@ const groupDownloads=(()=>{
       s.plan=saved;
       if(active!==s)return;
       if(stop || s.single){
-        feedback=(last || "此项已下载")+"。还有 "+saved.items.length+" 项待处理。";
+        feedback=(last || "此项已下载").replace(/。$/,"")+"。还有 "+saved.items.length+" 项待处理。";
         return;
       }
       render(saved);

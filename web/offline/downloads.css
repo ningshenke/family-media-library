@@ -1148,3 +1148,31 @@ body:has(#groupDownload[open]) { overflow:hidden; }
   .batchManage { max-height:none; }
   .batchPending { overflow:visible; }
 }
+
+#spaceDialog #budgetEdit {
+  color:var(--action); background:var(--wash); padding:7px 12px; min-height:40px;
+  white-space:normal; border:none; border-radius:11px; font-size:14px; text-align:left;
+}
+#budgetDialog {
+  width:min(92vw,430px); padding:18px; border:0; border-radius:18px; max-height:92dvh;
+  background:var(--surface); color:var(--ink); font:15px/1.5 system-ui,sans-serif;
+}
+#budgetDialog::backdrop { background:#0a211f99; }
+#budgetDialog :is(input,select,button) {
+  box-sizing:border-box; min-width:0; max-width:100%; min-height:44px; border-radius:11px; padding:7px 10px;
+  font-size:16px; border:1px solid var(--line); background:var(--surface); color:var(--ink);
+}
+#budgetDialog button { border:none; color:var(--action); background:var(--wash); }
+#budgetDialog button.primary { background:var(--action); color:var(--base); }
+#budgetDialog :disabled { opacity:.55; }
+#budgetDialog label { display:block; font-weight:600; }
+#budgetNow,#budgetDialog p { color:var(--hint); margin:14px 0; font-size:14px; }
+.budgetFields { display:grid; grid-template-columns:1fr 6rem; gap:10px; margin:8px 0; }
+#budgetPlan { font-weight:600; color:var(--action); }
+#budgetDialog .spaceEnd { display:flex; gap:10px; justify-content:flex-end; }
+#budgetSave { flex:1; }
+@media(max-height:640px) {
+  #spaceDialog[open] { display:block; }
+  #spaceDialog > * + * { margin-top:9px; }
+  #spaceList { overflow:visible; }
+}

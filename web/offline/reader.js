@@ -331,7 +331,7 @@ function launchDownload(job) {
       if(owner!==job.owner || !sameLogin())return;
       tell(
         ctrl.signal.aborted ? "下载已暂停。" : e instanceof HiddenDownload ? e.message :
-          e.name==="QuotaExceededError" ? "本机空间不足，请打开空间管理，腾出空间后继续下载。" : "下载未完成：" + e.message,
+          e.issue?e.message:e.name==="QuotaExceededError" ? "本机空间不足，请打开空间管理，腾出空间后继续下载。" : "下载未完成：" + e.message,
         !ctrl.signal.aborted && !(e instanceof HiddenDownload),
       );
     })
@@ -389,7 +389,10 @@ async function downloadBook(initial, signal, review) {
     review=check;
   }
   if (initial.movedDownload && initial.cursor) await bookTransfer.verifyDestination(initial,signal);
-  if (initial.pdfSource) await preparePdfRuntime(signal);
+  if (initial.pdfSource) {
+    await downloadBudget.check(initial.owner,Math.max(0,initial.pdfSource.length-(initial.assetBytes||0)));
+    await preparePdfRuntime(signal);
+  }
   for (;;) {
     if (signal.aborted || !sameLogin() || owner !== initial.owner)
       throw Error("下载已暂停。");
@@ -447,7 +450,11 @@ async function downloadBook(initial, signal, review) {
     }
     const pages=await verifiedPages(job,numbers,cached,signal);
     if (signal.aborted) throw Error("下载已暂停。");
-    if(!await stagePages(job,pages))throw Error("下载任务已变化，请重新打开。");
+    const received=pages.reduce((total,page)=>total+page.bytes,0);
+    if(!await downloadBudget.store(job.owner,received,()=>{
+      if(signal.aborted)throw Error("下载已暂停。");
+      return stagePages(job,pages);
+    }))throw Error("下载任务已变化，请重新打开。");
     if(job.cursor+count<job.plan.count || job.assetCount)await checkpoint?.(true);
     await seriesQueue.progress(job,job.assetCursor);
   }

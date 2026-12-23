@@ -45,6 +45,7 @@
     <script src="/offline/media-store.js" defer></script>
     <script src="/offline/media-sets.js" defer></script>
     <script src="/offline/playlist.js" defer></script>
+    <script src="/offline/download-budget.js" defer></script>
     <script src="/offline/group-downloads.js" defer></script>
     <script src="/offline/music-queue.js" defer></script>
     <script src="/offline/audio-guide.js" defer></script>
@@ -570,9 +571,26 @@
         <button id="visibilitySave" class="primary">隐藏所选</button>
       </div>
     </dialog>
+    <dialog id="budgetDialog" aria-labelledby="budgetTitle">
+      <form id="budgetForm">
+        <div class="spaceHead"><h2 id="budgetTitle">下载上限</h2>
+          <button id="budgetBack" type="button">取消</button></div>
+        <div id="budgetNow"></div>
+        <label for="budgetAmount">本机当前账号的下载上限</label>
+        <div class="budgetFields">
+          <input type="number" id="budgetAmount" min="1" step="1" inputmode="numeric" required />
+          <select id="budgetUnit" aria-label="上限单位"><option>GiB</option><option>MiB</option></select>
+        </div>
+        <div id="budgetPlan" role="status"></div>
+        <p>计入正文、书内资源和影音，含未完成的分片。封面、索引和附加资料另占空间。调低上限只会暂停后续写入，已有下载会保留。</p>
+        <div class="spaceEnd"><button type="button" id="budgetOff">取消上限</button>
+          <button class="primary" id="budgetSave">保存上限</button></div>
+      </form>
+    </dialog>
     <dialog id="spaceDialog" aria-labelledby="spaceTitle">
       <div class="spaceHead"><h2 id="spaceTitle">空间管理</h2><button id="closeSpace">关闭</button></div>
       <div id="spaceSummary"></div>
+      <button id="budgetEdit" aria-haspopup="dialog">下载上限</button>
       <div class="spaceFind">
         <input type="search" id="spaceQuery" aria-label="搜索本机文件和任务" placeholder="搜索名称、剧集或专辑" />
         <select id="spaceType" aria-label="按类别查看占用"></select>

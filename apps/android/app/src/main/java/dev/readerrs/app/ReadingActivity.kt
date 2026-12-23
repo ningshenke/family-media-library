@@ -218,7 +218,19 @@ class ReadingActivity : Activity() {
                 if(raw.length>1024)return
                 val command=runCatching{org.json.JSONObject(raw)}.getOrNull() ?: return
                 when(command.optString("type")){
-                    "ready"->port.postMessage(android.webkit.WebMessage("""{"type":"available","usage":true}"""))
+                    "ready"->port.postMessage(android.webkit.WebMessage("""{"type":"available","usage":true,"storage":true}"""))
+                    // The channel is bound to the configured offline page above.
+                    // Expose a rounded free byte count, never file paths or volume IDs.
+                    "storage"->{
+                        val request=command.optInt("request",0)
+                        if(request<=0)return
+                        val unit=1024L*1024L
+                        // Count currently available blocks without assuming other caches are reclaimable.
+                        val free=runCatching { android.os.StatFs(filesDir.absolutePath).availableBytes }.getOrDefault(-1L)
+                        val reply=org.json.JSONObject().put("type","storage").put("request",request)
+                            .put("free",if(free>=0)free/unit*unit else -1L)
+                        port.postMessage(android.webkit.WebMessage(reply.toString()))
+                    }
                     "usage"->{
                         val request=command.optInt("request",0)
                         if(request<=0)return
@@ -293,7 +305,7 @@ class ReadingActivity : Activity() {
                     "/offline/text-tools.css", "/offline/film-picker.css", "/offline/book-picker.css", "/offline/notebook.css", "/offline/downloads.css", "/offline/bookplate.css", "/offline/cinema.css", "/offline/listening.css" -> url.lastPathSegment!! to "text/css"
                     "/offline/excerpt.js", "/offline/text-tools.js", "/offline/reading-presets.js", "/offline/book-picker.js", "/offline/group-cache.js", "/offline/membership.js", "/offline/visibility.js", "/offline/downloads.js", "/offline/comic-strip.js", "/offline/cinema.js", "/offline/media-time.js",
                     "/offline/film-picker.js", "/offline/media-sets.js" -> url.lastPathSegment!! to "text/javascript"
-                    "/offline/bookplate.js", "/offline/series-jackets.js", "/offline/series-queue.js", "/offline/series-previews.js", "/offline/series.js", "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/playlist.js", "/offline/group-downloads.js", "/offline/music-queue.js", "/offline/book-transfer.js", "/offline/narration.js", "/offline/text-flow.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/note-list.js", "/offline/note-export.js", "/offline/title-picker.js", "/offline/local-restore.js", "/offline/local-notebook.js", "/offline/reviews.js", "/offline/bookmarks.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
+                    "/offline/bookplate.js", "/offline/series-jackets.js", "/offline/series-queue.js", "/offline/series-previews.js", "/offline/series.js", "/offline/audio-guide.js", "/offline/media.js", "/offline/media-store.js", "/offline/playlist.js", "/offline/download-budget.js", "/offline/group-downloads.js", "/offline/music-queue.js", "/offline/book-transfer.js", "/offline/narration.js", "/offline/text-flow.js", "/offline/navigator.js", "/offline/reading-gestures.js", "/offline/pdf.js", "/offline/pdf-reader.js", "/offline/pdf-layout.js", "/offline/comic.js", "/offline/pdf-figures.js", "/offline/edition-layout.js", "/offline/edition-text.js", "/offline/edition.js", "/offline/publication.js", "/offline/text-projection.js", "/offline/chapter-location.js", "/offline/text-finder.js", "/offline/download-search.js", "/offline/note-list.js", "/offline/note-export.js", "/offline/title-picker.js", "/offline/local-restore.js", "/offline/local-notebook.js", "/offline/reviews.js", "/offline/bookmarks.js", "/offline/mark-control.js", "/offline/activity-meter.js", "/offline/device-session.js", "/offline/store.js", "/offline/reader.js", "/offline/sync.js", "/offline/sha256.js" ->
                         url.lastPathSegment!! to "text/javascript"
                     else -> {
                         if (!pdfRuntimePath.matches(path)) return null

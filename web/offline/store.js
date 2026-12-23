@@ -430,7 +430,10 @@ async function saveLocalNote(owner, id, item, change) {
   });
 }
 
-async function stageAsset(job, i, bytes, checksum, type) {
+function stageAsset(job, i, bytes, checksum, type) {
+  return downloadBudget.store(job.owner,bytes.length,()=>saveAsset(job,i,bytes,checksum,type));
+}
+async function saveAsset(job, i, bytes, checksum, type) {
   const key = [job.owner, job.id, job.gen];
   return transaction(["jobs", "assets"], "readwrite", async (s) => {
     const live = await read(s.jobs.get(key.slice(0, 2)));

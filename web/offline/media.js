@@ -444,6 +444,7 @@ const offlineMedia=(()=>{
     if(!etag || !Number.isSafeInteger(size) || size<=0 || !/^(audio|video)\//.test(type))throw Error("媒体大小或格式无效。");
     let row=await mediaStore.begin(m,{etag,size,type,pictureLabel});
     downloadShelf.mediaProgress(row);
+    await downloadBudget.check(who,size-row.bytes);
     let nextReview=performance.now()+5000;
     while(row.bytes<size){
       const end=Math.min(row.bytes+2*1024*1024,size)-1;
@@ -459,7 +460,10 @@ const offlineMedia=(()=>{
         await review();
         nextReview=performance.now()+5000;
       }
-      row=await mediaStore.append(row,data);
+      row=await downloadBudget.store(who,data.size,()=>{
+        check();
+        return mediaStore.append(row,data);
+      });
       task.progress?.(row.bytes,row.size);
       downloadShelf.mediaProgress(row);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
@@ -584,7 +588,7 @@ const offlineMedia=(()=>{
       }
     }catch(e){
       if(e.name==="QuotaExceededError"){
-        space=scheduled?"本机空间不足。"+(task.guideFull?"当前文件已可播放。":"影音下载已暂停，已保存的分片可继续使用。")+
+        space=e.issue?e.message+" 已保存的分片可以继续使用。":scheduled?"本机空间不足。"+(task.guideFull?"当前文件已可播放。":"影音下载已暂停，已保存的分片可继续使用。")+
           (pending.length?"后续 "+pending.length+" 项暂缓下载。":"")+"请打开空间管理，腾出空间后重试。":
           "本机空间不足，无法保存本次队列。请先腾出空间，再重试。";
       }else {failed++;reason=downloadShelf.failure(e);}
@@ -951,6 +955,7 @@ const offlineMedia=(()=>{
       nativePort?.close();nativePort=e.ports[0];
       nativePort.onmessage=event=>{
         const reply=JSON.parse(event.data);
+        if(downloadBudget.receive(reply,nativePort))return;
         if(reply.type==="usage"){
           usageProbes.get(reply.request)?.(Array.isArray(reply.anchors)?reply.anchors:null);
           return;

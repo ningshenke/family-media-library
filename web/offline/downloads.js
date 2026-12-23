@@ -294,6 +294,7 @@ const downloadShelf=(()=>{
   const compare=(a,b)=>a.title.localeCompare(b.title,"zh-CN",{numeric:true});
   const sum=items=>items.reduce((total,m)=>total+m.bytes,0);
   function failure(e){
+    if(e.issue==="limit" || e.issue==="space")return e.message;
     if(e.name==="QuotaExceededError")return "本机空间不足，请清理后重试";
     if(e.name==="TypeError" || e.status===0)return "连接中断，请检查网络后重试";
     if(e.status===403 || e.status===401)return "访问受限，请重新登录并核对权限";
@@ -312,6 +313,7 @@ const downloadShelf=(()=>{
   }
   function reset(){
     views.reset();
+    downloadBudget.reset();
     localGroups.reset();
     visibleArt.disconnect();
     mediaSets.close();
@@ -803,11 +805,14 @@ const downloadShelf=(()=>{
       offlineMedia.protectedAudio(account,records.map(r=>r.item)),bookUse.reasons(account,data.books)
     ]);
     if(!valid())return;
+    const counted=downloadBudget.used(data.books,data.jobs,data.media.items);
+    const capacity=await downloadBudget.summary(account,counted,data.media.error);
+    if(!valid())return;
     totals=summary;
     const dialog=$("spaceDialog"),box=$("spaceSummary");
     state="all";$("spaceQuery").value="";
     box.replaceChildren(node("strong",size(totals.used)+" 下载内容"),
-      node("span",(totals.partial?"含未完成下载 "+size(totals.partial):"当前账号")+totals.available));
+      node("span",(totals.partial?"含未完成下载 "+size(totals.partial):"当前账号")+" · "+capacity));
     const track=node("div",null,"usageTrack"),legend=node("div",null,"usageLegend");
     $("spaceType").replaceChildren(new Option("全部类别","all"));
     for(const [kind,label] of Object.entries(names)){
@@ -893,6 +898,7 @@ const downloadShelf=(()=>{
       $("taskRows").hidden=!$("taskRows").hidden;
       $("taskSwitch").setAttribute("aria-expanded",String(!$("taskRows").hidden));
     };
+    downloadBudget.init();
     $("mediaManageSpace").onclick=$("manageSpace").onclick=()=>run(showSpace);
     $("closeSpace").onclick=()=>$("spaceDialog").close();
     $("spaceDialog").onclose=()=>{
