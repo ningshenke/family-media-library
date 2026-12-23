@@ -468,6 +468,7 @@ const offlineMedia=(()=>{
       downloadShelf.mediaProgress(row);
       if(live(who))status("「"+m.title+"」 "+Math.floor(100*row.bytes/size)+"% · "+mb(row.bytes)+" / "+mb(size));
     }
+    await videoArt(row,signal);
     if(!row.subtitle && !(row.kind==="video" && pictureLabel)){
       try{await refreshGuide(row,signal,url);}catch(e){
         if(e.name==="QuotaExceededError"){
@@ -479,6 +480,24 @@ const offlineMedia=(()=>{
         }
         if((row.library||row.kind==="video") && e.name!=="AbortError")task.guides.push(row.title);
       }
+    }
+  }
+  // The poster belongs to the catalog video, even when the local payload
+  // is a compatible encode with a different ETag. Guard both identities.
+  async function videoArt(row,signal){
+    if(row.kind!=="video" || row.library || signal?.aborted || !live(row.owner))return;
+    const stop=new AbortController(),abort=()=>stop.abort();
+    const timeout=setTimeout(abort,5000);
+    signal?.addEventListener("abort",abort,{once:true});
+    try{
+      const image=await call("/offline/media/videos/"+encodeURIComponent(row.id)+"/art","GET",undefined,stop.signal);
+      if(!stop.signal.aborted && live(row.owner) && image?.video===row.id && image.art)
+        await mediaStore.artwork(row,{etag:row.etag,art:image.art});
+    }catch{
+      // Optional companion. Retain a playable copy on old servers or a full device.
+    }finally{
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort",abort);
     }
   }
   async function refreshGuide(row,signal,url){
@@ -787,7 +806,7 @@ const offlineMedia=(()=>{
     actions.append(node("span",[m.detail,mb(m.bytes),m.compatible?"兼容影片":""].filter(Boolean).join(" · ")));
     if(!m.unavailable && !m.subtitle && !m.pictureLabel && done && navigator.onLine)
       actions.append(control(m.library||m.kind==="video"?"更新播放资料":"更新歌词与章节",async()=>{
-        await refreshGuide(m);if(live(who))status("已更新「"+m.title+"」的本机播放资料。");
+        await videoArt(m);await refreshGuide(m);if(live(who))status("已更新「"+m.title+"」的本机播放资料。");
       }));
     actions.append(control("移除下载",async()=>{
       if(!confirm("从这台设备移除「"+m.title+"」的下载？待同步进度会保留。"))return;

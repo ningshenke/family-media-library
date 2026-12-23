@@ -1281,3 +1281,76 @@ html:has(#localRunEdit[open]) { overflow:hidden }
   #savedRun .runDirectory #runSelect { flex-basis:100% }
   #savedRun .runDirectory button { flex:1 }
 }
+
+/* Browse the same visible copies as the scope selector, with local artwork. */
+#copyBrowse {
+  padding:0 10px; min-height:42px; border:1px solid var(--line); color:var(--action);
+  font-size:15px; font-weight:650; white-space:nowrap; border-radius:10px; background:var(--wash)
+}
+body:has(#copyGallery[open]) { overflow:hidden }
+#copyGallery {
+  width:min(96vw,780px); height:min(90dvh,744px); max-height:96dvh; border:1px solid var(--line);
+  border-radius:19px; padding:16px 19px; overflow:hidden; background:var(--paper); color:var(--ink)
+}
+#copyGallery[open] { display:flex; flex-direction:column; gap:12px }
+#copyGallery::backdrop { background:#0e231f99 }
+#copyGallery button { min-height:42px; border-radius:11px }
+#copyGalleryClose { width:44px; font-size:24px; color:var(--hint); background:none; border:0; padding:0 }
+#copyCategories { display:grid; grid-template-columns:repeat(3,1fr); padding:3px; background:var(--wash); border-radius:13px }
+#copyCategories button { padding:3px; background:none; color:var(--hint); border:0 }
+#copyCategories [aria-pressed=true] { background:var(--surface); color:var(--action); font-weight:650; box-shadow:0 1px 4px #05232014 }
+#copyFind { font-size:16px; min-height:43px; width:100%; border-radius:12px; background:var(--surface); color:var(--ink) }
+#copyTiles {
+  flex:1; min-height:0; display:grid; align-content:start; grid-auto-rows:max-content;
+  grid-template-columns:repeat(auto-fill,minmax(min(205px,100%),1fr));
+  gap:12px; padding:2px 2px 15px; overflow:auto; overscroll-behavior:contain
+}
+#copyTiles > p { grid-column:1/-1; text-align:center; color:var(--hint) }
+#copyTiles .copyTile {
+  min-height:min-content; display:flex; gap:15px; align-items:center; min-width:0; text-align:left; font-weight:500;
+  padding:15px 13px; background:var(--surface); border:1px solid var(--line); color:var(--ink); white-space:normal
+}
+#copyTiles .copyTile:is([aria-current],:hover,:focus-visible) { border-color:var(--action); background:var(--wash) }
+.copyFace {
+  --tone:#225e56; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  border-radius:7px; flex:none; width:62px; aspect-ratio:4/5; overflow:hidden; color:#fff;
+  background:linear-gradient(140deg,#fff1,transparent 55%,#0002),var(--tone);
+  box-shadow:3px -2px 0 color-mix(in srgb,var(--tone) 55%,white),6px -4px 0 color-mix(in srgb,var(--tone) 20%,white)
+}
+.copyFace[data-tone="1"] { --tone:#3b557d }
+.copyFace[data-tone="2"] { --tone:#98533d }
+.copyFace[data-tone="3"] { --tone:#745677 }
+.copyFace[data-tone="4"] { --tone:#826126 }
+.copyFace svg { width:27px; height:27px; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; fill:none }
+.copyFace span {
+  margin:5px 5px 0; line-height:1.32; font-size:12px; font-weight:600; text-align:center; word-break:break-all;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden
+}
+.copyFace:has(img) > :not(img) { display:none }
+.copyFace img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
+.copyName { display:grid; max-width:100%; min-width:0; gap:5px; line-height:1.4; overflow-wrap:anywhere }
+.copyName strong { font-size:16px }
+.copyName small,#copyTally { font-size:13px; font-weight:400; color:var(--hint) }
+.copyGalleryFoot { display:flex; align-items:center; justify-content:space-between; border-top:1px solid var(--line); padding-top:8px }
+#copyShowAll { background:var(--action); color:var(--base); border:0 }
+@media(max-width:520px){
+  #copyGallery { padding:10px 12px; height:94dvh }
+  #copyTiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+  #copyTiles .copyTile { flex-direction:column; align-items:start; gap:10px; padding:16px 12px 12px }
+  .copyName strong { font-size:15px }
+  #copyFilter .copyPick { gap:5px }
+  #copyScope { padding-inline:5px }
+  #copyBrowse,#playlistOpen { padding-inline:7px; font-size:14px }
+}
+@media(max-height:480px) and (min-width:521px){
+  #copyGallery[open] {
+    display:grid; padding:6px 14px; height:96dvh; gap:6px 14px;
+    grid-template-columns:minmax(158px,30%) 1fr; grid-template-rows:auto auto minmax(0,1fr) auto
+  }
+  #copyFind { grid-area:2/1 }
+  #copyCategories { grid-area:3/1; grid-template-columns:1fr; align-content:start; overflow:auto }
+  #copyTiles { grid-area:1/2/5/3; padding-block:8px }
+  .copyGalleryFoot { grid-area:4/1; padding-top:4px; gap:6px }
+  #copyShowAll { font-size:14px; padding-inline:6px }
+  #copyTally { font-size:12px }
+}

@@ -365,6 +365,7 @@ pub fn router(store: db::Store) -> Router {
         .route("/api/v1/offline/media/audio-progress",put(audiobooks::save_download))
         .route("/api/v1/offline/media/audio/{id}",get(audiobooks::download))
         .route("/api/v1/offline/media/audio/{id}/guide",get(audiobooks::download_guide))
+        .route("/api/v1/offline/media/videos/{id}/art",get(video_poster::download_art))
         .route("/api/v1/offline/media/audio/{id}/art",get(audiobooks::download_art))
         .route("/api/v1/offline/media",get(offline_media::catalog))
         .route("/api/v1/offline/identity", get(offline::identity))

@@ -238,6 +238,24 @@ pub async fn get(
     headers: HeaderMap,
     Query(sample): Query<Sample>,
 ) -> Result<Response> {
+    render(store, id, headers, sample, false).await
+}
+
+pub async fn download_art(
+    State(store): State<Store>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    render(store, id, headers, Sample::default(), true).await
+}
+
+async fn render(
+    store: Store,
+    id: String,
+    headers: HeaderMap,
+    sample: Sample,
+    offline: bool,
+) -> Result<Response> {
     let key = session(&headers)?;
     let root = store.videos.clone();
     let video = id.clone();
@@ -320,6 +338,28 @@ pub async fn get(
     desktop_volume()?;
     if !source.current() {
         return Ok((StatusCode::NO_CONTENT, private).into_response());
+    }
+    if offline {
+        let art = if let Some((_, bytes)) = image {
+            let permit = store
+                .cover_work
+                .acquire_owned()
+                .await
+                .map_err(Error::internal)?;
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                crate::media_art::compact_jpeg(&bytes)
+            })
+            .await
+            .map_err(Error::internal)?
+        } else {
+            None
+        };
+        return Ok((
+            private,
+            axum::Json(serde_json::json!({"video":id,"art":art})),
+        )
+            .into_response());
     }
     let metadata = [
         ("x-poster-work", movie.work),

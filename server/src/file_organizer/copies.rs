@@ -29,6 +29,7 @@ pub struct Options {
     comics: Option<u8>,
     sequence: Option<u8>,
     transfers: Option<u8>,
+    covers: Option<u8>,
     visibility: Option<u8>,
     directory: Option<u8>,
     manage: Option<u8>,
@@ -88,15 +89,23 @@ pub async fn get(
         let mut groups=BTreeMap::new();
         let mut rows=Vec::new();
         let mut hidden=tx.prepare("SELECT 1 FROM organizer_hidden WHERE owner=? AND kind=? AND item=?")?;
-        let mut members=tx.prepare("SELECT g.id,g.category,g.name,g.hidden FROM organizer_members m
+        let covers=options.covers==Some(1);
+        // Cover hints only refer to the caller's requested copies. Never
+        // describe a hidden selection or send another member as a fallback.
+        let mut archived=tx.prepare("SELECT 1 FROM archived_media WHERE kind=? AND item=?")?;
+        let mut members=tx.prepare("SELECT g.id,g.category,g.name,g.hidden,
+            CASE WHEN ?4 THEN EXISTS(SELECT 1 FROM organizer_covers c
+                WHERE c.owner=m.owner AND c.group_id=m.group_id AND c.kind=m.kind AND c.item=m.item)
+            ELSE 0 END FROM organizer_members m
             JOIN organizer_groups g ON g.owner=m.owner AND g.id=m.group_id
-            WHERE m.owner=? AND m.kind=? AND m.item=? ORDER BY g.id")?;
+            WHERE m.owner=?1 AND m.kind=?2 AND m.item=?3 ORDER BY g.id")?;
         for i in &request.items{
             let args=params![uid,i.kind,i.id];
             let individual=hidden.exists(args)?;
             let mut omitted=individual;
             let mut ids=Vec::new();
-            let mut links=members.query(args)?;
+            let mut picked=Vec::new();
+            let mut links=members.query(params![uid,i.kind,i.id,covers])?;
             while let Some(row)=links.next()?{
                 let id:i64=row.get(0)?;
                 let category:String=row.get(1)?;
@@ -108,15 +117,21 @@ pub async fn get(
                     if options.visibility==Some(1){ group["hidden"]=json!(masked); }
                     group
                 });
+                if row.get::<_,bool>(4)? {picked.push(id);}
                 ids.push(id);
             }
             let mut result=json!({"kind":i.kind,"id":i.id,"groups":ids,"hidden":omitted});
             if options.visibility==Some(1){ result["individual"]=json!(individual); }
-            if options.availability==Some(1) {
+            if options.availability==Some(1) || (covers && !omitted) {
                 let available=super::can_organize(&tx,uid,i)?;
-                result["available"]=json!(available);
-                if available && !omitted && options.titles==Some(1) {
-                    result["title"]=json!(queue_title(&tx,i)?);
+                if covers && !omitted && available && !archived.exists(params![i.kind,i.id])? {
+                    result["coverFor"]=json!(picked);
+                }
+                if options.availability==Some(1) {
+                    result["available"]=json!(available);
+                    if available && !omitted && options.titles==Some(1) {
+                        result["title"]=json!(queue_title(&tx,i)?);
+                    }
                 }
             }
             rows.push(result);
@@ -133,14 +148,20 @@ pub async fn get(
         // Only the first batch asks for destinations, including empty groups.
         // Never expose the titles, IDs or counts of other catalog items.
         if options.directory==Some(1) {
-            let mut q=tx.prepare("SELECT g.id,g.name,g.category,g.hidden,c.group_id IS NOT NULL
+            let mut q=tx.prepare("SELECT g.id,g.name,g.category,g.hidden,c.group_id IS NOT NULL,
+                EXISTS(SELECT 1 FROM organizer_covers p
+                    WHERE p.owner=g.owner AND p.group_id=g.id AND p.item IS NULL)
                 FROM organizer_groups g LEFT JOIN personal_comics c ON c.owner=g.owner AND c.group_id=g.id
                 WHERE g.owner=? ORDER BY g.id")?;
-            let rows=q.query_map([uid],|r|Ok(json!({
-                "id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,
-                "category":r.get::<_,String>(2)?,"hidden":r.get::<_,bool>(3)?,
-                "manual":r.get::<_,bool>(4)?
-            })))?;
+            let rows=q.query_map([uid],|r|{
+                let mut group=json!({
+                    "id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,
+                    "category":r.get::<_,String>(2)?,"hidden":r.get::<_,bool>(3)?,
+                    "manual":r.get::<_,bool>(4)?
+                });
+                if covers {group["iconOnly"]=json!(r.get::<_,bool>(5)?);}
+                Ok(group)
+            })?;
             result["groupManagement"]=json!(true);
             result["directory"]=json!(rows.collect::<rusqlite::Result<Vec<_>>>()?);
         }

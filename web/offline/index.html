@@ -120,7 +120,9 @@
         <div id="libraryBar" hidden>
           <div id="copyFilter" hidden>
             <div class="copyPick">
-              <label>本机分组<select id="copyScope" aria-label="按标签或虚拟文件夹浏览下载"></select></label>
+              <button id="copyBrowse" aria-haspopup="dialog" aria-controls="copyGallery" title="浏览分组封面" hidden>本机分组</button>
+              <span id="copyScopeLabel">本机分组</span>
+              <label><select id="copyScope" aria-label="按标签或虚拟文件夹浏览下载"></select></label>
               <button id="playlistOpen" aria-haspopup="dialog" aria-controls="playlistDialog" hidden>分组连播</button>
             </div>
             <small id="copyScopeTip"></small>
@@ -526,6 +528,23 @@
         </form>
       </dialog>
     </main>
+    <dialog id="copyGallery" aria-labelledby="copyGalleryTitle">
+      <div class="visibilityHead">
+        <h2 id="copyGalleryTitle">本机分组</h2>
+        <button id="copyGalleryClose" aria-label="关闭分组浏览" autofocus>×</button>
+      </div>
+      <div id="copyCategories" role="group" aria-label="分组类型">
+        <button data-kind="">全部</button>
+        <button data-kind="folder">虚拟文件夹</button>
+        <button data-kind="tag">标签</button>
+      </div>
+      <input type="search" id="copyFind" placeholder="查找本机分组" aria-label="查找本机分组" />
+      <div id="copyTiles"></div>
+      <div class="copyGalleryFoot">
+        <span id="copyTally" role="status"></span>
+        <button id="copyShowAll">全部可见文件</button>
+      </div>
+    </dialog>
     <dialog id="memberDialog" aria-labelledby="memberTitle">
       <div class="visibilityHead">
         <h2 id="memberTitle">整理分组</h2>

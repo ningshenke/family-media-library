@@ -4,6 +4,140 @@
 // the original book and media handlers, including when the server is down.
 // Apply the member's choices before folding chapters into an album or comic.
 // Space management and conflict protection still receive the complete inventory.
+// The directory only references complete, visible copies in this inventory.
+// It owns no image store: removing a download removes its art as well.
+const copyGallery=(()=>{
+  const urls=new Set();
+  let groups=[],kind="",connected,choose,current="";
+  const panel=()=>$("copyGallery");
+  const tiles=()=>$("copyTiles");
+  const normalized=value=>value.trim().normalize("NFKC").toLocaleLowerCase();
+  const types={folder:"虚拟文件夹",tag:"标签"};
+  function clear(){
+    for(const el of tiles().querySelectorAll(".copyFace"))observer.unobserve(el);
+    tiles().replaceChildren();
+    for(const url of urls)URL.revokeObjectURL(url);
+    urls.clear();
+  }
+  function reset(){
+    panel().close();clear();
+    $("copyBrowse").onclick=null;
+    groups=[];kind=current="";connected=choose=null;
+    $("copyFind").value="";
+    $("copyTally").textContent="";
+    $("copyScopeLabel").hidden=false;
+    $("copyBrowse").hidden=true;
+  }
+  function valid(el){
+    return el.isConnected && panel().open && connected?.() && viewName==="shelf";
+  }
+  const observer=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting || !valid(target))continue;
+      observer.unobserve(target);
+      const show=url=>{
+        if(!valid(target))return;
+        const image=new Image();
+        image.alt="";
+        image.onload=()=>{if(valid(target))target.append(image);};
+        image.src=url;
+      };
+      const file=target.file;
+      if(file.cover?.blob){
+        const url=URL.createObjectURL(file.cover.blob);
+        urls.add(url);show(url);
+      }else if(file.artBytes){
+        mediaStore.artwork(file).then(data=>{if(data)show("data:image/jpeg;base64,"+data);}).catch(()=>{});
+      }
+    }
+  },{rootMargin:"100px"});
+  function tile(entry){
+    const {group,count,file,manual}=entry;
+    const card=node("button",null,"copyTile");
+    card.onclick=()=>open(String(group.id));
+    card.setAttribute("aria-label",group.name+" · "+types[group.category]+" · "+count+" 项");
+    if(current===String(group.id))card.setAttribute("aria-current","true");
+    const face=node("span",null,"copyFace");
+    face.setAttribute("aria-hidden","true");
+    face.dataset.tone=Math.abs(group.id)%5;
+    if(file){
+      const type=["music","audiobook","video"].includes(file.kind)?file.kind:
+        file.series || comicFormat(file.format)?"comic":"book";
+      face.append(downloadShelf.icon(type),
+        node("span",file.title));
+      face.file=file;
+      if(file.cover?.blob || file.artBytes)observer.observe(face);
+    }else face.append(downloadShelf.icon(group.category==="folder"?"folder":"bookmark"));
+    const label=node("span",null,"copyName");
+    label.append(node("strong",group.name),node("small",(manual?"漫画合集":types[group.category])+" · "+count+" 项"));
+    card.append(face,label);
+    return card;
+  }
+  function draw(){
+    clear();
+    if(!connected?.())return;
+    for(const tab of $("copyCategories").children)tab.setAttribute("aria-pressed",kind===tab.dataset.kind);
+    const query=normalized($("copyFind").value);
+    const hits=groups.filter(({group:g})=>(!kind || g.category===kind) && normalized(g.name).includes(query));
+    $("copyTally").textContent=hits.length+" 个分组";
+    if(!hits.length)tiles().append(node("p",query?"没有匹配的分组":"本机暂无这一类分组"));
+    else for(const item of hits)tiles().append(tile(item));
+    tiles().scrollTop=0;
+  }
+  function open(id){
+    if(!connected?.() || busy || viewName!=="shelf")return;
+    panel().close();
+    choose(id);
+  }
+  function bind(view,counts,books,files,live,select){
+    connected=live;choose=select;current=view.choice;
+    const index=new Map();
+    for(const [id,count] of counts){
+      const group=view.labels.get(id);
+      if(group && !group.hidden)index.set(id,{group,count,manual:group.manual});
+    }
+    function offer(file){
+      if(file.unavailable || file.library)return;
+      const row=view.entry(file);
+      // No opt-in metadata on old servers. Keep the group browsable
+      // with an icon until a full sync confirms its cover preferences.
+      if(!row || row.hidden || !Array.isArray(row.coverFor))return;
+      for(const id of row.groups){
+        const target=index.get(id);
+        if(!target || (target.group.iconOnly!==false && !target.group.draft))continue;
+        const slot=row.sequence?.group===id ? row.sequence:null;
+        const position=slot ? file.series?.number ?? slot.number : 0;
+        const priority=row.coverFor.includes(id)?0:slot?1:file.artBytes || file.cover?.blob?2:3;
+        const rank=[priority,position,file.title || "",row.kind,row.id];
+        if(!target.rank || earlier(rank,target.rank))Object.assign(target,{file,rank});
+      }
+    }
+    for(const b of books)offer(b);
+    for(const m of files)if(m.size>0 && m.bytes===m.size)offer(m);
+    groups=[...index.values()].sort((a,b)=>a.group.name.localeCompare(b.group.name,"zh-CN",{numeric:true}));
+    $("copyScopeLabel").hidden=groups.length>0;
+    $("copyBrowse").hidden=!groups.length;
+    $("copyBrowse").onclick=()=>{
+      if(!live() || busy || !groups.length || viewName!=="shelf")return;
+      kind="";$("copyFind").value="";
+      panel().showModal();draw();
+    };
+    $("copyGalleryClose").onclick=()=>panel().close();
+    panel().onclose=()=>{if(!panel().open)clear();};
+    $("copyShowAll").onclick=()=>open("");
+    $("copyFind").oninput=draw;
+    for(const tab of $("copyCategories").children)tab.onclick=()=>{kind=tab.dataset.kind;draw();};
+    if(panel().open){
+      if(groups.length)draw();else panel().close();
+    }
+  }
+  function earlier(a,b){
+    return (a[0]-b[0] || a[1]-b[1] || a[2].localeCompare(b[2],"zh-CN",{numeric:true}) ||
+      a[3].localeCompare(b[3]) || a[4].localeCompare(b[4]))<0;
+  }
+  return {bind,reset};
+})();
+
 const localGroups=(()=>{
   let account=null,connected=false,force=false,active=copyGroups.view(null),request=0;
   const live=who=>who===owner && who===account && sameLogin();
@@ -11,6 +145,7 @@ const localGroups=(()=>{
     request++;account=null;connected=force=false;active=copyGroups.view(null);
     $("copyFilter").hidden=true;$("copyScope").replaceChildren();
     $("copyWarning").hidden=true;
+    copyGallery.reset();
     copyVisibility.reset();
   }
   function connect(identity){
@@ -20,7 +155,7 @@ const localGroups=(()=>{
   }
   function recheck(){connected=force=true;}
   function defer(){connected=force=false;}
-  function apply(data,all){
+  function apply(data,all,bookRows,files){
     const select=$("copyScope"),previous=active.choice;
     const full=copyGroups.view(data);
     const counts=new Map();
@@ -51,6 +186,11 @@ const localGroups=(()=>{
       active=copyGroups.view(data,select.value);
       downloadShelf.changeScope();
     };
+    const who=account;
+    if(bookRows)copyGallery.bind(full,counts,bookRows,files,()=>live(who),id=>{
+      select.value=id;
+      if(select.value===id)select.onchange();
+    });else copyGallery.reset();
   }
   // Capture the write guard before either inventory is read. A stale list
   // must not become authoritative just because it finished loading last.
@@ -103,7 +243,7 @@ const localGroups=(()=>{
     }
     if(warning || connected)$("copyWarning").hidden=!warning;
     const all=[...books,...files];
-    apply(data,all);
+    apply(data,all,bookRows,files);
     if(bookRows)copyVisibility.bind(data,active,all);
   }
   function names(item){
@@ -120,6 +260,7 @@ const downloadShelf=(()=>{
   const names={all:"全部",book:"书籍",comic:"漫画",video:"影片",music:"音乐",audiobook:"有声书"};
   const paths={
     note:"M16 4H5v16h14v-8M10 14l1-4 8-8 3 3-8 8Z",
+    folder:"M3 19V5h7l2 3h9v11H3Z",
     bookmark:"M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5Z",
     highlight:"M3 20h9M5 16l5 2 11-11-5-5L5 13v3ZM13 5l5 5",
     sliders:"M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",

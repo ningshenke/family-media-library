@@ -145,7 +145,11 @@ fn player_jpeg(source: crate::audio_guide::Source, cache: &Cache) -> Option<Stri
     let file = checked_path(&source.root, relative, source.size, source.stamp)?;
     let (_, data) = poster(&source.root, &file, Artwork::Album)
         .or_else(|| cache.get(&source.file, &source.id, source.size, source.stamp))?;
-    let image = image::load_from_memory(&data).ok()?;
+    compact_jpeg(&data)
+}
+
+pub(crate) fn compact_jpeg(data: &[u8]) -> Option<String> {
+    let image = image::load_from_memory(data).ok()?;
     let mut encoded = Vec::new();
     // Bound both the Android media-session payload and the optional offline copy.
     for (edge, quality) in [(440, 86), (320, 74)] {
