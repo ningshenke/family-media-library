@@ -527,3 +527,23 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
 .reviewButtons button { min-height:44px; font-size:15px; }
 #copyReviewCancel { margin-right:auto; }
 #copyReviewSave { background:var(--action,#196151); color:white; border:0; }
+
+#savedRun {
+  margin:1rem 0; padding:.85rem 1rem; border:1px solid var(--edge,#b8c9be);
+  border-radius:1rem; background:var(--surface,#fff); overflow-wrap:anywhere;
+}
+#savedRun small { display:block; margin:.35rem 0 0; opacity:.84; }
+.runHeading { display:flex; align-items:center; justify-content:space-between; gap:.7rem; }
+.runHeading strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.runHeading button { flex:none; min-height:44px; }
+#savedRun .runHeading { justify-content:flex-start; }
+#savedRun .runHeading button,#runPicker [aria-current=true]:enabled {
+  background:#1f644e; color:white; border-color:transparent;
+}
+#runPicker { color:var(--ink,#263931); background:var(--surface,#fff); border-radius:1.1rem; }
+#runPicker::backdrop { background:#11262066; }
+#runPicker p { font-size:.9rem; margin:.65rem 0; }
+#runPicker .runItems { display:grid; gap:.35rem; max-height:55vh; max-height:55dvh; overflow:auto; overscroll-behavior:contain; }
+#runPicker button { text-align:left; min-height:44px; margin:0; overflow-wrap:anywhere; }
+#runPicker [aria-current=true]:disabled { border-style:dashed; }
+html:has(#runPicker[open]) { overflow:hidden; }

@@ -73,6 +73,7 @@
     <script src="/offline/reviews.js" defer></script>
     <script src="/offline/local-restore.js" defer></script>
     <script src="/offline/local-notebook.js" defer></script>
+    <script src="/offline/reading-run.js" defer></script>
     <script src="/offline/reader.js" defer></script>
     <script src="/offline/narration.js" defer></script>
     <link rel="stylesheet" href="/offline/text-tools.css" />
@@ -100,6 +101,7 @@
           <button id="localNotes" data-symbol="note" aria-label="离线笔记" disabled>笔记</button>
           <button id="sync" data-symbol="sync" aria-label="同步进度与笔记" title="同步进度、笔记、分组和漫画封面">同步</button>
         </div>
+        <section id="savedRun" hidden aria-label="上次连读"></section>
         <section id="groupTask" aria-label="分组下载" hidden></section>
         <div id="taskArea" hidden>
           <button id="taskSwitch" aria-expanded="true" aria-controls="taskRows"></button>

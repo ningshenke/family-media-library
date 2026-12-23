@@ -27,6 +27,10 @@ enum Operation {
         book: String,
         index: usize,
     },
+    Advance {
+        book: String,
+        index: usize,
+    },
     Resume,
     Forget,
 }
@@ -55,7 +59,24 @@ fn changed() -> Error {
 }
 
 impl Checkpoint {
-    fn resolve(&mut self, db: &Connection, uid: i64, restoring: bool) -> Result<Value> {
+    fn load(db: &Connection, uid: i64) -> Result<Self> {
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT checkpoint FROM reading_runs WHERE owner=?",
+                [uid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(crate::metadata::decode(raw.ok_or_else(changed)?)?)
+    }
+    fn resolve(
+        &mut self,
+        db: &Connection,
+        uid: i64,
+        restoring: bool,
+        mut copies: Option<&mut Vec<(String, i64)>>,
+    ) -> Result<Value> {
         let mut count = 0;
         let mut selected = None;
         let mut digest = Sha256::new();
@@ -65,6 +86,9 @@ impl Checkpoint {
                 digest.update(item.id.as_bytes());
                 if count == self.index && item.id == self.book {
                     selected = Some((r.get::<_, String>(2)?, row));
+                }
+                if let Some(items) = &mut copies {
+                    items.push((item.id, r.get(6)?));
                 }
                 count += 1;
             }
@@ -101,6 +125,32 @@ impl Checkpoint {
     }
 }
 
+// An offline copy needs identities and lengths to distinguish an excerpt
+// from a whole book. Never cache the originating query, titles or paths.
+pub async fn offline(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            let info = state(&tx, uid)?;
+            let mut list = Value::Null;
+            if info["saved"] == true {
+                let mut mark = Checkpoint::load(&tx, uid)?;
+                let mut items = Vec::new();
+                match mark.resolve(&tx, uid, true, Some(&mut items)) {
+                    Ok(_) => list = json!({"items":items,"start":mark.index}),
+                    Err(e) if e.0.is_client_error() => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(Json(
+                json!({"owner":preference_owner(&tx,uid)?,"revision":info["revision"],"list":list}),
+            ))
+        })
+        .await
+}
+
 pub async fn handle(
     State(store): State<Store>,
     headers: HeaderMap,
@@ -118,11 +168,8 @@ pub async fn handle(
         }
         let data = match request.change {
             Operation::Resume => {
-                let raw: Option<String> = tx.query_row(
-                    "SELECT checkpoint FROM reading_runs WHERE owner=?",[uid],|r|r.get(0)
-                ).optional()?.flatten();
-                let mut mark: Checkpoint = crate::metadata::decode(raw.ok_or_else(changed)?)?;
-                return match mark.resolve(&tx, uid, true) {
+                let mut mark=Checkpoint::load(&tx,uid)?;
+                return match mark.resolve(&tx, uid, true, None) {
                     Ok(result) => Ok(Json(result)),
                     // Never return stale file or group details, including IDs
                     // and search terms, if this list can no longer be used.
@@ -130,10 +177,17 @@ pub async fn handle(
                     Err(e) => Err(e),
                 };
             }
+            Operation::Advance {book,index} => {
+                let mut mark=Checkpoint::load(&tx,uid)?;
+                mark.book=book;
+                mark.index=index;
+                mark.resolve(&tx,uid,true,None)?;
+                Some(serde_json::to_string(&mark).map_err(Error::internal)?)
+            }
             Operation::Forget => None,
             Operation::Remember {scope,book,index} => {
                 let mut mark = Checkpoint {scope:*scope, book,index,order:String::new()};
-                mark.resolve(&tx, uid, false)?;
+                mark.resolve(&tx, uid, false,None)?;
                 Some(serde_json::to_string(&mark).map_err(Error::internal)?)
             }
         };

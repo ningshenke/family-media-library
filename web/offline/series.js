@@ -938,6 +938,7 @@ const offlineSeries=(()=>{
     neighbours=null;
     const series=!!book?.series;
     $("reader").classList.toggle("seriesReader",series);
+    $("seriesChapters").textContent="离线选话";
     $("seriesChapters").hidden=!series;
     $("seriesTools").hidden=!series && !comicFormat(book?.format);
     $("back").textContent=series ? "← 书房" : "← 离线书房";
@@ -963,7 +964,7 @@ const offlineSeries=(()=>{
     comicPage.position({
       book,page,first:book.plan.first,last:book.plan.first+book.plan.count-1,
       go:n=>run(()=>turnPage(n)),
-      adjacent:book.series && (step=>{
+      adjacent:readingList.adjacent() || book.series && (step=>{
         const other=neighbours?.get(step);
         if (!other) return;
         return {label:other.series.label,select:()=>run(async()=>{
@@ -978,6 +979,7 @@ const offlineSeries=(()=>{
   }
   function turnControls(book,index) {
     const first=index===0, last=index===book.plan.count-1;
+    if(readingList.controls(first,last))return;
     const full=book.series && book.plan.first===0 && book.plan.count===book.series.pages;
     const prev=first && full && book.series.prev;
     const next=last && full && book.series.next;
@@ -1014,7 +1016,7 @@ const offlineSeries=(()=>{
     await comicStrip.open(chapters[index].book,group ? {group,index} : null,null,start);
   }
   document.getElementById("seriesCatalog").onclick=()=>run(()=>choose());
-  document.getElementById("seriesChapters").onclick=()=>run(()=>show(current,openBook,activePage.number));
+  document.getElementById("seriesChapters").onclick=()=>run(()=>readingList.attached()?readingList.picker():show(current,openBook,activePage.number));
   return {shelf,choose,groups,bind,reconcile,refresh,reset,nearby,clearQuick,reader,position,turnControls,cross,strip,show,close};
 })();
 

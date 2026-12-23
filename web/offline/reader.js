@@ -77,6 +77,7 @@ function panel(name) {
   viewName = name;
   activityMeter.setBook(name==="reader" ? current?.id : null);
   if (name !== "reader") {
+    readingList.reset();
     releaseReading?.();
     releaseReading=null;
     comicPage.set("");
@@ -93,6 +94,8 @@ function panel(name) {
 }
 function lockShelf() {
   reconnect.reset();
+  $("savedRun").replaceChildren();
+  $("savedRun").hidden=true;
   ++shelfRequest;
   downloadShelf.reset();
   localNotebook.reset();
@@ -174,7 +177,9 @@ async function renderShelf() {
   const request = ++shelfRequest;
   const account=owner;
   const prior=await localGroups.snapshot(account);
-  const [data,groupPlan]=await Promise.all([downloadShelf.load(account),groupDownloads.current(account)]);
+  const [data,groupPlan,runState]=await Promise.all([
+    downloadShelf.load(account),groupDownloads.current(account),readingList.load(account)
+  ]);
   const {books,jobs,media,batch,positions,notes,info,queued}=data;
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   await localGroups.prepare(account,prior,books,media,jobs);
@@ -185,6 +190,7 @@ async function renderShelf() {
   $("books").replaceChildren();
   seriesQueue.render(batch);
   groupDownloads.render(groupPlan);
+  readingList.render(runState,books);
   const cards=new Map();
   for (const job of jobs) {
     if (queued.has(job.id) || !localGroups.visible(job)) continue;
@@ -490,6 +496,7 @@ async function showDownloadedBook(book,edge,paged,entry,release) {
       throw Error("目录或阅读位置已变化，请重新选章。");
     }
   }
+  if(!entry?.run)readingList.reset();
   current=download;
   const inside = includesPage(current.plan, pos.page);
   if (!entryNote && !paged && !edge && inside && pos.imageY != null && stripSource.supports(current))
@@ -525,6 +532,7 @@ async function showDownloadedBook(book,edge,paged,entry,release) {
       current.toc.map(ch=>includesPage(current.plan,ch.page)?ch:{...ch,page:numberAt(current.plan,0),offset:0}),
       page=>includesPage(current.plan,page));
   } else bookNavigator.close();
+  readingList.bind();
   if(entryNote){
     const item=entryNote.raw;
     if(offlinePdf?.pdf?.reflow)offlinePdf.showPdfQuote=true;
@@ -631,7 +639,10 @@ async function turnPage(number, offset = 0, target, toolsOnly=false, signal) {
 }
 function move(step,signal) {
   const i = indexOfPage(current.plan, activePage.number) + step;
-  if (i < 0 || i >= current.plan.count) return offlineSeries.cross(current,step);
+  if (i < 0 || i >= current.plan.count) {
+    if(readingList.attached())return !signal && readingList.turn(step);
+    return offlineSeries.cross(current,step);
+  }
   const page = numberAt(current.plan, i);
   if(signal)return turnPage(page,0,null,false,signal);
   if (offlineHit && page >= offlineHit.start.page && page <= offlineHit.end.page) {
@@ -938,8 +949,15 @@ async function synchronize(report="always") {
   await bookNavigator.finish();
   await comicStrip.checkpoint();
   activityMeter.sample(true);await activityMeter.flush(true);
+  let runState;
   try {
+    // A failed book must not leave a superseded list visible, and an
+    // optional list endpoint must never prevent ordinary progress sync.
+    let runError;
+    try{runState=await readingList.sync(account);}catch(e){runError=e;}
+    if(!sameLogin() || owner!==account)return;
     await syncAll();
+    if(runError)throw runError;
   } catch(e) {
     if(owner===account && temporaryConnectionError(e))reconnect.request();
     if(sameLogin() && owner===account && viewName==="shelf")await renderShelf();
@@ -961,9 +979,9 @@ async function synchronize(report="always") {
   if(!sameLogin() || account!==owner)return;
   const points=Array.from(media.points.values());
   if(account!==owner || !sameLogin() || (report==="shelf" && viewName!=="shelf"))return;
-  const count = positions.concat(notes,points).filter((n) => n.conflict).length +
+  const count = Number(!!runState?.peer) + positions.concat(notes,points).filter((n) => n.conflict).length +
     books.filter(b=>b.shelfDraft?.conflict).length+books.filter(b=>b.reviewState?.conflict).length;
-  const pending = copyVisibility.pending() || media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
+  const pending = runState?.dirty || copyVisibility.pending() || media.error || points.some(p=>p.dirty) || positions.some(p=>p.dirty) || notes.some(n=>n.dirty && !n.localOnly) ||
     books.some(b=>b.shelfDraft || b.reviewState?.dirty || b.pendingOpen || localBookmarks.pending(b).length);
   tell(count ? "有 " + count + " 项在另一端也发生了变化，请处理冲突。" :
     pending ? "本机仍有变更等待同步。" : "已与服务器同步。");
@@ -1061,6 +1079,11 @@ async function start() {
     } else
       boot =
         "此 HTTP 地址须保持标签页打开。断网重开可使用 Android 离线书房，或通过 HTTPS、电脑 localhost 打开。";
+  }
+  // Deep links (including a group download) skip the full shelf sync.
+  if(id.online && (requested || location.search)) {
+    try{await readingList.sync(id.owner);}
+    catch(e){if(!sameLogin() || owner!==id.owner)throw e;reconnect.request();}
   }
   await shelf();
   if (id.online && tabOnlyPdf() && (await list("books",owner)).some(b=>b.pdfSource)) {
@@ -1306,7 +1329,7 @@ async function followGroups(){
 window.addEventListener("pageshow",e=>{if(e.persisted)followGroups();});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)followGroups();});
 window.addEventListener("storage", (event) => {
-  if(event.key===copyGroups.notification)followGroups();
+  if(event.key===copyGroups.notification){readingList.close();followGroups();}
   if (
     event.key === "reader.session" ||
     (event.key === identityKey && !event.newValue)
