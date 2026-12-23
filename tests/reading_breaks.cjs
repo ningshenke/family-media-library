@@ -117,6 +117,10 @@ async page=>{
   await cycle(...landscape);await cycle(...portrait);
   await cycle(320,548,34,1.55,"sans",2,.8,.1);
   await cycle(393,827,29,1.55,"sans",2,.4,.05);
+  // A reverse turn can land in the middle of the next chapter's title.
+  // Check the first title row survives on the screen immediately before it.
+  const wrapped=[412,900,28,2.2,"serif",2,.8,.05];
+  await cycle(...wrapped);
   await ending(pages.length,"全书");
   await jump(1);await click("#toggleTools");await click("#downloadBook");await click("#pickByPage");
   await $("#first").fill("1");await $("#last").fill("12");await click("#download");
@@ -124,6 +128,7 @@ async page=>{
   await page.context().setOffline(true);offline=true;
   try{
     await reopen();await cycle(...landscape);await cycle(...portrait);
+    await cycle(...wrapped);
     await ending(12,"下载");
   }finally{await page.context().setOffline(false);}
   check(!errors.length,errors.join(" / "));

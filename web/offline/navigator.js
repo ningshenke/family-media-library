@@ -154,13 +154,11 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
       from.index=readingLines(article).findIndex(row=>row.top>=view.top);
       from.text=article.textContent;
     }
-    if(dir>0){
-      const edge=reverseEdge(view);
-      if(edge!=null)view={...view,bottom:edge};
-    }
+    const cut=dir>0?reverseEdge(view):undefined;
+    if(cut!=null)view={...view,bottom:cut};
     const prior=screens.at(-1);
     if(prior && (prior.to!==position || prior.offset!==from.offset || prior.layout!==layout))screens.length=0;
-    const next=dir>0 && flow.nextScreen(view.bottom);
+    const next=dir>0 && flow.nextScreen(view.bottom,cut!=null);
     readingGestures.hideTools();
     if(dir<0){
       // Browser bars can slide while a previous page or its annotations
@@ -197,7 +195,14 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
           shiftReadingSurface(article,articleTop()-restore.top);
           screens.pop();
           if(screens.length)screens.at(-1).to=position;
-        }else if(!restore && from.index>=0)rememberBreak(from,layoutKey(view));
+        }else if(!restore && from.index>=0){
+          // A chapter opening may leave room for the header. Keep it
+          // unless it would push an unread line under the bottom dock.
+          const inset=articleTop();
+          if(!previous.offset && inset>0 && inset+previous.needed>view.height)
+            shiftReadingSurface(article,inset);
+          rememberBreak(from,layoutKey(view));
+        }
         return;
       }
       if(!valid())return;
@@ -396,6 +401,9 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
             if(position!==expected)return;
             expected.offset=next;
             display(page,next,length);
+            // On a slow save the scroll frame may already have painted
+            // using the old anchor. Reapply its successor's line boundary.
+            if(breaks.size)menu.trackLine();
           }
         }finally{expected.writing=null;}
       })();
@@ -1421,11 +1429,12 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   function edges(){
     if(!root.dataset.readingTheme)return;
     const view=readingPageViewport(),{top}=view;
-    const bottom=bookNavigator.reverseEdge(view) ?? view.bottom;
+    const cut=bookNavigator.reverseEdge(view);
+    const bottom=cut ?? view.bottom;
     const rect=article.getBoundingClientRect();
     el("previousScreen").disabled=el("prev").disabled && rect.top>=top-2;
     const across=typeof readingList!=="undefined" && readingList.neighbor(1);
-    const end=bookNavigator.visibleEnd(bottom);
+    const end=cut==null?bookNavigator.visibleEnd(bottom):"";
     showEnd(end);
     el("nextScreen").disabled=(!across && !!end) || (el("next").disabled &&
       (rect.bottom<=bottom || !readingLines(article).some(line=>line.bottom>bottom)));
@@ -1593,9 +1602,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     // instead of binary-searching runs whose bottoms are not monotone.
     const surface=rect.bottom>edge ? article :
       following && !following.hidden && following.getBoundingClientRect().top<edge ? following : null;
-    const cutoff=bookNavigator.reverseEdge(view) ?? edge;
-    const y=bookNavigator.deferredHeading(cutoff)?.top ??
-      (cutoff<edge ? cutoff : surface && readingLines(surface).find(row=>row.bottom>edge)?.top);
+    const y=bookNavigator.reverseEdge(view) ?? bookNavigator.deferredHeading(edge)?.top ??
+      (surface && readingLines(surface).find(row=>row.bottom>edge)?.top);
     const mask=y>readingTop() && y<edge?Math.ceil(edge-y+1)+"px":"0px";
     dock.style.setProperty("--partial-line",mask);
     article.style.setProperty("--partial-line",mask);

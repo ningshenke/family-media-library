@@ -323,7 +323,7 @@ function mountTextFlow({run,go,peek,neighbor,finish,continued,layout}){
     // With a full screen of earlier lines in this article, the ordinary
     // intra-page turn can use its actual DOM without fetching more text.
     if(last && last.bottom-Math.round(bounds.top)>height)return null;
-    let best=last?{page:current.page,offset:0,raw:current.raw}:null;
+    let best=last?{page:current.page,offset:0,raw:current.raw,needed:last.bottom-bounds.top}:null;
     for(let back=1;back<textScreenPages;back++){
       const page=current.page-back;
       if(page<0 || !current.continues(page))break;
@@ -365,7 +365,7 @@ function mountTextFlow({run,go,peek,neighbor,finish,continued,layout}){
           prefix.setEnd(line.startContainer,line.startOffset);
           offset=projection.source(Array.from(prefix.toString()).length);
         }
-        best={page,offset,raw};
+        best={page,offset,raw,needed:bottom-rect.top};
         if(i)break;
         carry=bottom-rect.top;
       }finally{probe.remove();}
@@ -410,8 +410,10 @@ function mountTextFlow({run,go,peek,neighbor,finish,continued,layout}){
     return null;
   }
 
-  function nextScreen(edge){
-    const deferred=deferredHeading(edge);
+  function nextScreen(edge,exactBreak=false){
+    // A reconstructed break can fall inside a wrapped heading. Moving the
+    // entire title to the next screen would hide lines before that break.
+    const deferred=!exactBreak && deferredHeading(edge);
     if(deferred)return deferred;
     const item=after.item,preview=after.preview;
     if(item?.phase!=="ready" || preview.hidden || preview.getBoundingClientRect().top>=edge)return null;
