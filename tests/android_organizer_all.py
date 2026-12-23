@@ -1,9 +1,12 @@
 """Organize a complete search result using the signed APK in an isolated emulator."""
 import argparse
+from contextlib import closing
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import tempfile
+import time
 from urllib.parse import urlsplit
 
 from android_comic_release import controls, sign_in, wait_for
@@ -33,6 +36,9 @@ def exercise(root, args):
         client = Client(guest.base, guest.call("/auth/setup", "POST", dict(login, code=code))["token"])
         client.call("/users", "POST", dict(name="other", password=secrets.token_hex(12)))
     books, comics = seed(root, 380, 241)
+    with closing(sqlite3.connect(root / "data/reader.sqlite3")) as db, db:
+        db.executemany("INSERT INTO pages(book,number,heading,body) VALUES(?,?,NULL,?)",
+                       ((books[0][0], page, "山间来信。" * 50) for page in range(10)))
     with windows_host(root, args.host) as (guest, _):
         client.base = guest.base
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
@@ -59,9 +65,28 @@ def exercise(root, args):
         hold(wait_for(lambda: first_button("打开 "), "file cover"))
         wait_for(lambda: first_button("取消 (1)"), "long press")
         press(wait_for(lambda: first_button("选中 "), "next cover"))
+        tap("刷新")
         tap("取消 (2)")
         press(wait_for(lambda: first_button("文件详情 "), "file details"))
         wait_for(lambda: first_button("选中此项"), "details open")
+
+        def at_page(page):
+            return any(f"读到第 {page} 页" in n.get("text", "") for n in controls(adb))
+
+        wait_for(lambda: at_page(2), "initial reading point")
+        revision = 1
+        for delay, target in [(0, 7), (3, 9)]:
+            adb("shell", "input", "keyevent", "KEYCODE_HOME")
+            time.sleep(delay)
+            revision = client.call("/books/" + books[0][0] + "/progress", "PUT",
+                                   dict(page=target-1, offset=0, revision=revision))["revision"]
+            adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+                "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n",
+                "dev.readerrs.app/.MainActivity")
+            start = time.monotonic()
+            wait_for(lambda: at_page(target), "remote progress on return", seconds=12)
+            print("PASS Android foreground page", target, "observed after",
+                  round(time.monotonic()-start, 1), "s", flush=True)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: first_button("打开 "), "back to files")
         print("PASS Android long press, tap to extend selection, details and Back", flush=True)

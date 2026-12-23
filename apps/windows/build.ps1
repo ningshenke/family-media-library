@@ -1,6 +1,6 @@
 param(
     [string]$ToolCache = (Join-Path $PSScriptRoot '../../.runtime/windows-tools'),
-    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.255.71'),
+    [string]$OutDir = (Join-Path $PSScriptRoot '../../.runtime/releases/0.255.72'),
     [string]$CargoTargetDir = (Join-Path $PSScriptRoot '../../.runtime/win-native-target')
 )
 $ErrorActionPreference = 'Stop'
@@ -64,7 +64,7 @@ if ($LASTEXITCODE) { throw 'Desktop compilation failed' }
 $obj = Join-Path $ToolCache 'family-desktop.wixobj'
 & (Join-Path $wix 'candle.exe') -nologo "-dPayload=$payload" -out $obj (Join-Path $PSScriptRoot 'installer.wxs')
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.255.71-windows-x64.msi'
+$msi = Join-Path $OutDir 'FamilyMediaLibrary-0.255.72-windows-x64.msi'
 & (Join-Path $wix 'light.exe') -nologo -spdb -out $msi $obj
 if ($LASTEXITCODE) { throw 'MSI linking failed' }
 Get-FileHash -LiteralPath $msi

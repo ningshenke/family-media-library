@@ -218,6 +218,56 @@ fn resume_point(db: &Connection, uid: i64, kind: &str, id: &str) -> Result<Optio
         .optional()?)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Positions {
+    owner: String,
+    revision: String,
+    hidden: bool,
+    items: Vec<Item>,
+}
+
+// A foreground check must not sort the library, fetch covers or touch the
+// selection. Resolve one page in a single read transaction, in request order.
+// Reject the entire check if any file left this member's visible/hidden space.
+pub async fn positions(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    Json(request): Json<Positions>,
+) -> Result<Json<Vec<Option<Value>>>> {
+    let key = session(&headers)?;
+    store
+        .work(move |db| {
+            let tx = db.transaction()?;
+            let uid = user(&tx, &key)?.id;
+            if preference_owner(&tx, uid)? != request.owner
+                || settings(&tx, uid)?.0 != request.revision
+            {
+                return Err(Error::conflict("账号或分组已变化，请刷新。"));
+            }
+            let mut seen = std::collections::HashSet::new();
+            if request.items.is_empty()
+                || request.items.len() > PAGE_SIZE
+                || request.items.iter().any(|item| !seen.insert(item))
+            {
+                return Err(Error::bad("请提供一页不重复的文件。"));
+            }
+            let mut hidden =
+                tx.prepare("SELECT 1 FROM organizer_omitted WHERE owner=? AND kind=? AND item=?")?;
+            let mut points = Vec::with_capacity(request.items.len());
+            for item in &request.items {
+                if !can_organize(&tx, uid, item)?
+                    || hidden.exists(params![uid, item.kind, item.id])? != request.hidden
+                {
+                    return Err(Error::conflict("文件范围已变化，请刷新。"));
+                }
+                points.push(resume_point(&tx, uid, &item.kind, &item.id)?);
+            }
+            Ok(Json(points))
+        })
+        .await
+}
+
 fn page_rows(
     db: &Connection,
     uid: i64,

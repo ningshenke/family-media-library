@@ -146,7 +146,8 @@
 .orgFacts { display:grid; gap:10px; min-width:0 }
 .orgFacts small { color:var(--muted); font-size:13px }
 .orgFacts h3 { margin:0; line-height:1.45; font-size:20px; user-select:text }
-.orgFacts .orgPosition { border-radius:10px; background:var(--soft); padding:10px 12px }
+.orgPoint:empty { display:none }
+.orgFacts .orgPosition { display:block; border-radius:10px; background:var(--soft); padding:10px 12px }
 #orgItems .orgPosition,.orgFacts .orgPosition { color:var(--accent); font-variant-numeric:tabular-nums }
 .orgMemberships { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:14px }
 .orgMemberships b { flex-basis:100%; margin-top:4px }

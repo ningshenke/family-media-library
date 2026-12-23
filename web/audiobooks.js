@@ -31,7 +31,14 @@ const listening = (() => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     if (channel !== port || !message) return;
-    if (message.type === "foreground") { signedIn(); nativeCommand("state"); refreshHomeMedia(); return; }
+    if (message.type === "foreground") {
+      signedIn();
+      nativeCommand("state");
+      refreshHomeMedia();
+      // A short trip to the launcher may not change WebView visibility.
+      window.fileOrganizer?.wakePositions?.();
+      return;
+    }
     if (message.type === "mini" && message.generation===generation && nativePlayer && user && token) {
       nativeState(message.state);
       return;

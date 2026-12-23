@@ -43,6 +43,15 @@ async page=>{
   await waitSong("潮声");await press("#audioClose");
   check(await $("#organizer").isVisible(),"lost folder after music");
   await $("#orgKind").selectOption("music");await idle();
+  await press('[data-layout="details"]');
+  const current=$(".orgCard").filter({hasText:"潮声"});
+  await current.locator(".orgPosition").filter({hasText:"正在播放"}).waitFor();
+  check(await $(".orgText .orgPosition").filter({hasText:"正在播放"}).count()===1,"wrong live track");
+  await current.locator(".orgMore").click();
+  await $("#audioSurface audio").evaluate(a=>{a.pause();a.currentTime=3.2;});
+  await $(".orgFacts .orgPosition").filter({hasText:"已暂停 0:03"}).waitFor();
+  await press("#orgCancel");
+  check((await current.locator(".orgPosition").innerText()).includes("已暂停 0:03"),"stale live row");
   await press(".orgPick input");await press("#orgBatch .orgPlay");
   check(await $("#orgFields option").count()===1 && (await $("#orgFields select").innerText()).includes("1 首"),
     "selected entire list");

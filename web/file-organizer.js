@@ -77,8 +77,9 @@
     // reveal many files even when its current page contains no visible cards.
     return (change.op==="membership" || change.op==="remove") && groups.get(change.group)?.hidden;
   }
-  function update(change,after,{top=false,delay=0,preserve=false,restore,message=""}={}){
+  function update(change,after,{top=false,delay=0,preserve=false,restore,refresh=false,message=""}={}){
     if(saving || !dialog.open)return;
+    stopPositions();
     clearTimeout(timer);
     read?.abort();
     const skipFilters=top && preserve && scroll.scrollTop>48;
@@ -109,7 +110,8 @@
         if(now!==generation || !dialog.open)return;
         if(!Number.isInteger(next.page))throw Error("请更新家庭库服务后重新打开我的文件。");
         const conflict=!change && data && (data.owner!==next.owner || data.revision!==next.revision);
-        const changed=snapshot && snapshot!==next.snapshot;
+        const changed=(preserve || change?.op==="layout") && data?.snapshot!==next.snapshot;
+        const scrollBefore=scroll.scrollTop;
         const cleared=(conflict || changed) && (preserve || change?.op==="layout") && countSelected();
         if(conflict || changesVisibility(change))dirty=true;
         if(regroup){
@@ -121,6 +123,7 @@
         after?.();
         editor.close();
         render(top);
+        if(refresh && !changed && !conflict)scroll.scrollTop=scrollBefore;
         if(skipFilters && compact.matches && visible.length){
           scroll.scrollTop=items.getBoundingClientRect().top-scroll.getBoundingClientRect().top-5;
         }
@@ -142,7 +145,7 @@
         }
       }catch(e){
         if(now!==generation)return;
-        if(!change){
+        if(!change && !refresh){
           clearArt();
           clearSelection();visible=[];
           items.replaceChildren();$("orgPages").replaceChildren();
@@ -150,7 +153,7 @@
           $("orgCount").textContent="";
           batch();
         }
-        note(e.message);
+        note(refresh?"刷新失败，已保留列表和勾选。"+e.message:e.message);
         if(editor.open)$("orgError").textContent=e.message;
       }finally{
         if(now===generation){
@@ -159,6 +162,7 @@
           $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=false;
           items.inert=$("orgPages").inert=$("orgBatch").inert=false;
           dialog.removeAttribute("aria-busy");
+          planPositions();
         }
       }
     };
@@ -532,7 +536,96 @@
       ?(f.amount/1048576).toFixed(1)+" MB":Math.ceil(f.amount/1024)+" KB";
     return [kinds[f.type],f.format.split("/").pop().toUpperCase(),size].join(" · ");
   }
+  // Only the open details sheet or an actual details list needs fresh
+  // positions. Leave filters, focus, covers and the selection DOM untouched.
+  let inspected=null,playing=null,pointTimer,pointRequest;
+  const offlineHint="进度暂未更新，连接恢复后会自动重试。";
+  function stopPositions(){
+    clearTimeout(pointTimer);
+    pointRequest?.abort();
+    pointRequest=null;
+  }
+  function showingPositions(){
+    return dialog.open && !pending && !document.hidden && visible.length &&
+      (editor.open ? inspected?.place.isConnected : data.layout==="details");
+  }
+  function planPositions(delay=20000){
+    clearTimeout(pointTimer);
+    if(!pointRequest && showingPositions())pointTimer=setTimeout(syncPositions,delay);
+  }
+  function positionHint(failed){
+    const place=editor.open?$("orgError"):$("orgMessage");
+    if(!place.textContent || place.textContent===offlineHint)
+      place.textContent=failed?offlineHint:"";
+  }
+  async function syncPositions(){
+    if(!showingPositions() || pointRequest)return;
+    const controller=pointRequest=new AbortController(),session=token;
+    const timeout=setTimeout(()=>controller.abort(),8000);
+    const active=()=>pointRequest===controller && session===token && showingPositions();
+    try{
+      const points=await api("/me/organizer/positions","POST",{
+        owner:data.owner,revision:data.revision,hidden:space==="hidden",items:visible.map(ref)
+      },controller.signal);
+      if(!active() || points.length!==visible.length)return;
+      for(const [i,f] of visible.entries())f.resume=points[i];
+      paintPositions();
+      positionHint(false);
+    }catch(error){
+      if(!active())return;
+      if(error.status===409){
+        // A file disappeared or a different device changed the organization.
+        // Never close an assignment draft to refresh a background list.
+        if(editor.open)editor.close();
+        update(null,()=>{dirty=true;},{refresh:true,preserve:true,message:"文件或分组已变化，已重新载入。"});
+      }else if(error.status!==401)positionHint(true);
+    }finally{
+      clearTimeout(timeout);
+      if(pointRequest===controller){
+        pointRequest=null;
+        planPositions();
+      }
+    }
+  }
+  function wakePositions(){
+    if(!showingPositions())return;
+    // Do not accept a response sampled before the background transition.
+    stopPositions();
+    planPositions(120);
+  }
+  document.addEventListener("visibilitychange",()=>document.hidden?stopPositions():wakePositions());
+  window.addEventListener("focus",wakePositions);
+  window.addEventListener("online",wakePositions);
+  window.addEventListener("pageshow",wakePositions);
+  window.addEventListener("pagehide",stopPositions);
+
+  function setPosition(host,f,tag){
+    const text=position(f),node=host.querySelector(".orgPosition");
+    if(!text)node?.remove();
+    else if(!node)host.append(element(tag,text,"orgPosition"));
+    else if(node.textContent!==text)node.textContent=text;
+  }
+  function paintPositions(){
+    if(!dialog.open || pending || !data)return;
+    if(data.layout==="details"){
+      const lines=items.querySelectorAll(".orgText");
+      lines.forEach((line,i)=>setPosition(line,visible[i],"small"));
+    }
+    if(editor.open && inspected?.place.isConnected)setPosition(inspected.place,inspected.file,"strong");
+  }
+  function playerChanged(state){
+    const prior=playing;
+    playing=state && state.chapter && !state.failed && state.duration>0 ? {
+      kind:state.music?"music":"audiobooks",id:state.chapter,work:state.work,
+      time:(state.playing?"本机正在播放 ":"本机已暂停 ")+clockTime(state.position)+" / "+clockTime(state.duration)
+    } : null;
+    const changed=prior?.id!==playing?.id || prior?.work!==playing?.work;
+    if(dialog.open && (changed || prior?.time!==playing?.time) &&
+       visible.some(f=>f.id===playing?.id || f.id===prior?.id))paintPositions();
+    if(changed && prior)planPositions(750);
+  }
   function position(f){
+    if(playing && f.id===playing.id && f.kind===playing.kind && f.parent===playing.work)return playing.time;
     const saved=f.resume;
     if(!saved)return "";
     if(f.kind==="books")return "读到第 "+(saved.displayPage+1)+" 页";
@@ -543,7 +636,10 @@
       const facts=element("section","","orgFacts");
       facts.append(element("small",description(f)),element("h3",f.title));
       if(subtitle)facts.append(element("p",subtitle));
-      if(f.resume)facts.append(element("strong",position(f),"orgPosition"));
+      const place=element("div","","orgPoint");
+      inspected={file:f,place};
+      setPosition(place,f,"strong");
+      facts.append(place);
       for(const category of Object.keys(categories)){
         const matches=f.labels.filter(g=>g.category===category);
         if(!matches.length)continue;
@@ -563,6 +659,7 @@
       fields.append(facts);
       return ()=>{editor.close();box.click();};
     });
+    planPositions(0);
   }
 
   // A hold changes the footer height. Its release can land on a different
@@ -644,7 +741,7 @@
       text.append(element("small",subtitle || (data.layout==="grid"?f.format.split("/").pop().toUpperCase():kinds[f.type])));
     if(data.layout==="details"){
       text.append(element("small",description(f)));
-      if(f.resume)text.append(element("small",position(f),"orgPosition"));
+      setPosition(text,f,"small");
     }
     open.append(art,text);
     const more=control("",()=>details(f,subtitle,box),"quiet orgMore","dots");
@@ -693,6 +790,7 @@
     $("orgStrip").hidden=$("orgTools").hidden=index;
     if(top)$("orgScroll").scrollTop=0;
     if(index){
+      visible=[];
       items.className="orgFolders";
       groupCards();batch();return;
     }
@@ -1063,7 +1161,7 @@
   let origin=null;
   const returning=kind=>origin?.kind===kind && origin.session===token;
   window.fileOrganizer={
-    returning,playAt,
+    returning,playAt,playerChanged,wakePositions,
     readingList:()=>returning("books") && origin.program ? origin : null,
     forget(){origin=null;},
     async back(){
@@ -1144,11 +1242,20 @@
     if(leavePicker){e.preventDefault();leavePicker();}
     else if(saving)e.preventDefault();
   };
-  editor.onclose=()=>{if(!editor.open)leavePicker?.();};
+  editor.onclose=()=>{
+    if(editor.open)return;
+    inspected=null;
+    leavePicker?.();
+    planPositions();
+  };
   $("orgCancel").onclick=()=>{if(leavePicker)leavePicker();else if(!pending)editor.close();};
   $("orgClose").onclick=()=>{if(!saving)dialog.close();};
-  $("orgRefresh").onclick=()=>update(null,()=>{dirty=true;});
+  $("orgRefresh").onclick=()=>{
+    if(!pending)update(null,()=>{dirty=true;},{preserve:true,refresh:true});
+  };
   dialog.onclose=()=>{
+    stopPositions();
+    inspected=null;
     generation++;pending=saving=false;
     $("orgFields").inert=false;
     clearTimeout(timer);read?.abort();

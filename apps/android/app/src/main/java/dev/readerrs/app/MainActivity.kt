@@ -57,6 +57,12 @@ open class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The first open can come from an installer or an explicit intent.
+        // A later launcher tap may then add a second entry above ReadingActivity.
+        if (!isTaskRoot && intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            finish()
+            return
+        }
         val preferences = getSharedPreferences("server", MODE_PRIVATE)
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.rgb(253, 251, 245))

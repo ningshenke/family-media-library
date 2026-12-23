@@ -84,6 +84,7 @@ const nowPlaying = (() => {
     $("miniQueue").hidden=!state || !!state.failed || !!(state.native && !state.catalog);
     if(state)control("miniQueue",state.music?"打开播放队列":"打开章节目录",false);
     soundLibrary.playback(state);
+    window.fileOrganizer?.playerChanged?.(state);
     familySearch.playback(state);
     if (!state) {
       minimize();
