@@ -46,12 +46,47 @@ function issueBatchSpace(files,{available,allowance}){
   return {text:info.join(" · "),low};
 }
 
-function issueBatch({panel,here,guide,items,missed,grid,back,close}){
+// Keep only issue numbers and opaque identities. The current visible
+// directory supplies every label when a member returns to this device.
+function issueSelection(guide,items,draft){
+  const visible=new Set(items.map(b=>b.series.number));
+  const fingerprints=new Map();
+  guide.numbers.forEach((number,i)=>{
+    if(!visible.has(number))return;
+    if(!guide.bindings)fingerprints.set(number,guide.version);
+    else{
+      const prev=fingerprints.get(number);
+      // Fixed length bindings; compare the entire set for a duplicate issue.
+      fingerprints.set(number,(prev || "")+guide.bindings[i]);
+    }
+  });
+  const selected=new Set(),versions=new Map();
+  let removed=0;
+  for(const [number,identity,pick] of draft?.rows || []){
+    if(!visible.has(number) || fingerprints.get(number)!==identity){removed++;continue;}
+    selected.add(number);
+    if(pick!==false)versions.set(number,pick);
+  }
+  const anchor=selected.has(draft?.anchor)?draft.anchor:selected.values().next().value;
+  function snapshot(choices,anchor){
+    const rows=[];
+    for(const n of selected){
+      const id=choices.get(n);
+      const pick=id===undefined?(versions.has(n)?versions.get(n):false):id?sha256(guide.key+":"+id):id;
+      rows.push([n,fingerprints.get(n),pick]);
+    }
+    return {rows,anchor};
+  }
+  return {selected,versions,removed,anchor,snapshot};
+}
+
+function issueBatch({panel,here,guide,items,missed,grid,back,close,draft,changedDraft}){
   const account=here.owner,key=guide.key;
   const root=node("div",null,"issueBatchBody");
   panel.classList.add("issueBatch");
   panel.append(root);
-  const selected=new Set(),choices=new Map();
+  const state=issueSelection(guide,items,draft);
+  const {selected,versions}=state,choices=new Map();
   const live=()=>root.isConnected && panel.open && owner===account && sameLogin();
   const info=node("p",null,"batchFeedback");
   info.setAttribute("role","status");
@@ -59,8 +94,36 @@ function issueBatch({panel,here,guide,items,missed,grid,back,close}){
   const title=header.querySelector("h2");
   const count=node("strong",null,"batchCount");
   header.lastElementChild.before(count);
-  let anchor;
-  const scope=missed?"漏读":"未下载";
+  let anchor=state.anchor;
+  const scope=missed?"漏读":"未下载",source=missed?"missed":"missing";
+  const bar=node("div",null,"batchDraft");
+  const status=node("span");
+  status.setAttribute("role","status");
+  const clear=button("清空选择",()=>{
+    selected.clear();versions.clear();choices.clear();anchor=undefined;
+    selectIssues();
+    return persist();
+  });
+  bar.append(status,clear);
+  let saving=Promise.resolve(),seq=0;
+  const stamp=()=>draft?.stamp;
+  function report(message){
+    status.textContent=message;
+    clear.hidden=!selected.size && !draft;
+  }
+  function persist(){
+    const value=state.snapshot(choices,anchor);
+    const edit=++seq;
+    report("正在保存…");
+    saving=saving.then(async()=>{
+      draft=await seriesQueue.saveDraft(account,key,source,stamp(),value);
+      if(account===owner && sameLogin())changedDraft(key,source,!!draft);
+      if(edit===seq)report(draft?"已存本机 · 保留 30 天":"选择已清空");
+    }).catch(e=>{
+      if(edit===seq)report(e.name==="QuotaExceededError"?"本机空间不足，选择未保存":e.message || "选择未保存");
+    });
+    return saving;
+  }
 
   function selectIssues(){
     title.textContent="补下载 · "+scope;
@@ -80,15 +143,18 @@ function issueBatch({panel,here,guide,items,missed,grid,back,close}){
       const hits=items.filter(b=>b.series.number>=start && b.series.number<=end);
       if(!hits.length){info.textContent="这个范围没有可补下载的分话。";return;}
       for(const b of hits)selected.add(b.series.number);
-      anchor=hits[0].id;
-      showGroup(anchor);
+      anchor=hits[0].series.number;
+      showGroup(hits[0].id);
       update();
       info.textContent="范围内可补 "+hits.length+" 话，已加入选择。";
+      return persist();
     });
     const all=button("全选",()=>{
-      if(selected.size===items.length)selected.clear();
-      else for(const b of items)selected.add(b.series.number);
+      if(selected.size===items.length){
+        selected.clear();versions.clear();choices.clear();anchor=undefined;
+      }else for(const b of items)selected.add(b.series.number);
       update();
+      return persist();
     });
     tools.append(first,node("span","至"),last,chooseRange,all);
     const go=button("核对所选",()=>review());
@@ -111,17 +177,19 @@ function issueBatch({panel,here,guide,items,missed,grid,back,close}){
       const n=b.series.number;
       const tile=button(b.series.label,()=>{
         if(!selected.delete(n))selected.add(n);
-        anchor=b.id;
+        else {choices.delete(n);versions.delete(n);}
+        anchor=n;
         update();
+        return persist();
       });
       tile.dataset.number=n;
       tile.dataset.note=b.copies>1?"多份":b.flag==="f"?"已读":b.flag==="n"?"未读":"在读";
       tile.append(node("small"));
       mark(tile,n);
-      if(b.id===anchor)tile.dataset.anchor="";
+      if(n===anchor)tile.dataset.anchor="";
       return tile;
-    },anchor);
-    root.replaceChildren(tools,section,info,footer);
+    },items.find(b=>b.series.number===anchor)?.id);
+    root.replaceChildren(tools,section,info,bar,footer);
     update();
   }
 
@@ -151,10 +219,17 @@ function issueBatch({panel,here,guide,items,missed,grid,back,close}){
     for(const el of controls)el.disabled=true;
     info.textContent="正在核对目录和空间…";
     try{
+      await saving;
+      if(!live())return;
       const result=await fetchSelection();
       if(!result || !live())return;
       const {rows,changed,downloaded,space}=result;
       for(const {number,options,manual} of rows){
+        if(!choices.has(number) && versions.has(number)){
+          const hash=versions.get(number);
+          const file=hash && options.find(c=>sha256(key+":"+c.id)===hash);
+          choices.set(number,hash===null?null:file?.id || "");
+        }
         const pick=choices.get(number);
         if(pick===null || options.some(c=>c.id===pick))continue;
         if(pick!==undefined || manual)choices.set(number,"");
@@ -167,7 +242,8 @@ function issueBatch({panel,here,guide,items,missed,grid,back,close}){
          ready.every((c,i)=>c.id===previous[i].id && c.series.number===previous[i].series.number &&
           c.format===previous[i].format && c.pages===previous[i].pages && c.bytes===previous[i].bytes)){
         if(!live())return;
-        await seriesQueue.start(null,ready);
+        await seriesQueue.start(null,ready,{key,scope:source,stamp:stamp()});
+        if(owner===account && sameLogin())changedDraft(key,source,false);
         if(live()){close();await shelf();}
         return;
       }
@@ -212,7 +288,9 @@ function issueBatch({panel,here,guide,items,missed,grid,back,close}){
           select.value=choices.get(r.number) ?? "skip";
           select.onchange=()=>{
             choices.set(r.number,select.value==="skip"?null:select.value);
+            anchor=r.number;
             update();
+            persist();
           };
           label.append(node("span","第 "+r.number+" 话"),select);
           content.append(label);
@@ -231,7 +309,7 @@ function issueBatch({panel,here,guide,items,missed,grid,back,close}){
           if(control?.isConnected){control.focus({preventScroll:true});control.scrollIntoView({block:"nearest"});}
         });
       }
-      root.replaceChildren(note,listBox,info,footer);
+      root.replaceChildren(note,listBox,info,bar,footer);
       render(unresolved()[0]?.number);update();
     }catch(e){
       if(live())info.textContent=temporaryConnectionError(e)?"联网后再核对，已保留选择。":e.message;
@@ -240,5 +318,10 @@ function issueBatch({panel,here,guide,items,missed,grid,back,close}){
     }
   }
   selectIssues();
+  if(draft){
+    const until=new Date(draft.updated+30*86400000);
+    report("已恢复 "+selected.size+" 话 · "+(until.getMonth()+1)+" 月 "+until.getDate()+" 日到期");
+    if(state.removed)info.textContent=state.removed+" 话已变化或不在此范围，已略过。";
+  }else report("勾选后自动保存到本机 30 天");
   panel.showModal();
 }

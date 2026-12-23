@@ -551,7 +551,7 @@ const offlineSeries=(()=>{
     const cover=items.length>issues.length && !compact ? " · 含封面" : "";
     return title+versions+cover;
   }
-  async function show(book,select=openBook,livePage,initialFilter="all"){
+  async function show(book,select=openBook,livePage,initialFilter="all",resume=false){
     const account=owner;
     if(!book?.series || account!==book.owner || !sameLogin())return;
     const [books,positions,notes]=await Promise.all(
@@ -661,13 +661,17 @@ const offlineSeries=(()=>{
     });
     preview.className="directoryPreview";
     preview.setAttribute("aria-label","分话预览");
-    const batch=button("批量补",()=>{
+    async function openBatch(){
       const missing=filter==="missed"?summary.missedItems.filter(b=>b.remote):summary.remote;
       if(!missing.length || reader || !sameLogin() || owner!==account)return;
+      const key=here.series.key;
+      const draft=await seriesQueue.selectDraft(account,key,filter);
+      if(!sameLogin() || owner!==account || !panel.open || !bar.isConnected)return;
       frame("补下载");
-      issueBatch({panel,here,guide:view.issueGuides.get(here.series.key),items:missing,missed:filter==="missed",
-        grid,back:()=>show(here,select,null,filter),close});
-    });
+      issueBatch({panel,here,guide:view.issueGuides.get(key),items:missing,missed:filter==="missed",
+        grid,back:()=>show(here,select,null,filter),close,draft,changedDraft});
+    }
+    const batch=button("批量补",openBatch);
     batch.className="issueBatchOpen";
     batch.setAttribute("aria-label","批量补下载");
     bar.append(caption,locate,preview,batch,order);
@@ -837,6 +841,7 @@ const offlineSeries=(()=>{
     draw(filter==="all"?here:null);
     panel.showModal();
     panel.scrollTop=0;
+    if(resume && filter===initialFilter)await openBatch();
   }
   function stripPart(b){
     return {...b,firstPage:b.plan.first,pages:b.plan.first+b.plan.count};
@@ -1161,7 +1166,12 @@ const offlineSeries=(()=>{
   // Read copies in other folders count, but never show files outside
   // the active filter. Hidden downloads have their own isolated scope.
   const inScope=(b,view)=>view.choice==="hidden"?view.visible(b):!view.entry(b)?.hidden;
-  function shelf(books,positions,notes) {
+  function changedDraft(key,scope,saved){
+    for(const el of document.querySelectorAll("#books .resumeIssueBatch")){
+      if(el.dataset.series===key && el.dataset.scope===scope)el.hidden=!saved;
+    }
+  }
+  function shelf(books,positions,notes,drafts) {
     const view=localGroups.view();
     const states=localStates(books.filter(b=>b.series),positions,notes);
     const rows=new Map(), containers=new Map();
@@ -1179,12 +1189,27 @@ const offlineSeries=(()=>{
       const box=card(book.series.title);
       box.classList.add("seriesCard");
       const info=node("p","已下载 "+issueCount(items,book.series));
-      const {missed}=localIssueSummary(full,states,view);
+      const {missed,remote}=localIssueSummary(full,states,view);
       if(missed.size){
         const find=button("漏读 "+missed.size+" 话",()=>show(book,openBook,null,"missed"));
         find.className="localMissed";
         find.setAttribute("aria-haspopup","dialog");
         info.append(" ",find);
+      }
+      if(remote.length){
+        for(const scope of ["missed","missing"]){
+          const eligible=scope==="missed"?remote.filter(b=>missed.has(b.series.number)):remote;
+          if(!eligible.length)continue;
+          const key=book.series.key,draft=drafts?.get(key+"/"+scope);
+          const resume=button(scope==="missed"?"续选漏读":"续选未下载",
+            ()=>show(book,openBook,null,scope,true));
+          resume.dataset.series=key;
+          resume.dataset.scope=scope;
+          resume.className="resumeIssueBatch";
+          resume.setAttribute("aria-haspopup","dialog");
+          resume.hidden=!draft || !issueSelection(view.issueGuides.get(key),eligible,draft).selected.size;
+          info.append(resume);
+        }
       }
       box.append(info);
       const {point:pos,inside,page}=states.get(book.id);

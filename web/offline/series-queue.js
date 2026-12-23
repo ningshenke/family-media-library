@@ -20,13 +20,56 @@ const seriesQueue = (() => {
   const current=account=>transaction(["plans"],"readonly",s=>read(s.plans.get(account)),database());
   const owns=(plan,id)=>plan?.items[plan.index]?.id===id;
   const complete=comicCopyComplete;
-  function save(previous,next) {
+  // String keys are reserved for live queues. Array keys let us consume a
+  // selection and create its queue in one transaction without a DB upgrade.
+  const draftKey=(account,key,scope)=>[account,"issueSelection",key,scope];
+  const expired=d=>d && (!Number.isFinite(d.updated) || Date.now()-d.updated>=30*86400000);
+  function checkDraft(account,record,expected){
+    if(account!==owner || !sameLogin())throw Error("已切换账号，请重新打开书房。");
+    if(record?.stamp!==expected || expired(record))
+      throw Error("选择已过期或在其他窗口更新，请关闭后重开。");
+  }
+  function selections(account){
+    return transaction(["plans"],"readwrite",async ({plans})=>{
+      const entries=await read(plans.getAll(prefix(account,"issueSelection")));
+      const found=new Map();
+      for(const row of entries){
+        if(expired(row))await read(plans.delete(row.owner));
+        else found.set(row.owner[2]+"/"+row.owner[3],row);
+      }
+      return found;
+    },database());
+  }
+  function selectDraft(account,key,scope){
+    return transaction(["plans"],"readwrite",async ({plans})=>{
+      const id=draftKey(account,key,scope);
+      const row=await read(plans.get(id));
+      if(expired(row)){await read(plans.delete(id));return;}
+      return row;
+    },database());
+  }
+  function saveDraft(account,key,scope,expected,data){
+    return transaction(["plans"],"readwrite",async ({plans})=>{
+      const id=draftKey(account,key,scope);
+      checkDraft(account,await read(plans.get(id)),expected);
+      if(!data.rows.length){await read(plans.delete(id));return;}
+      const value={...data,owner:id,stamp:uid(),updated:Date.now()};
+      await read(plans.put(value));
+      return value;
+    },database());
+  }
+  function save(previous,next,draft) {
     const account=(previous || next).owner;
     return transaction(["plans"],"readwrite",async ({plans})=>{
       const live=await read(plans.get(account));
       if (account!==owner || !sameLogin() || live?.stamp!==previous?.stamp)
         throw Error("下载队列已变化，请重新打开离线书房。");
       if (!next) return read(plans.delete(account));
+      if(draft){
+        const id=draftKey(account,draft.key,draft.scope);
+        checkDraft(account,await read(plans.get(id)),draft.stamp);
+        if(draft.stamp)await read(plans.delete(id));
+      }
       const value={...next,stamp:uid()};
       await read(plans.put(value));
       return value;
@@ -296,13 +339,13 @@ const seriesQueue = (() => {
       }
     }
   }
-  async function start(previous,items) {
+  async function start(previous,items,draft) {
     if (active) throw Error("请先暂停当前下载。");
-    const plan=await save(previous,previous || {owner,items,index:0});
+    const plan=await save(previous,previous || {owner,items,index:0},draft);
     if (owner!==plan.owner || !sameLogin()) return;
     failure="";
     active={plan,ctrl:new AbortController()};
     process(active).catch(e=>tell(e.message,true));
   }
-  return {current,reviewSingle,complete,reset,render,progress,start};
+  return {current,reviewSingle,complete,reset,render,progress,start,selections,selectDraft,saveDraft};
 })();

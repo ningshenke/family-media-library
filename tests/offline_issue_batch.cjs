@@ -58,6 +58,8 @@ async page=>{
     await offline(true);await page.reload();
     await press("#books .localMissed");
     await tap("批量补下载");
+    check(await label()==="已选 25 / 25","selection lost on close "+await label());
+    await tap("清空选择");
     check(await label()==="已选 0 / 25","wrong scope "+await label());
     await range("8","3");
     check(await label()==="已选 0 / 25","invalid range");

@@ -324,7 +324,9 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
   border:1px dashed var(--shade); color:var(--shade); background:transparent;
 }
 #seriesDialog .directoryFilters:has([data-state=missing]) { column-gap:12px; }
-#shelf #books .seriesCard button.localMissed {
+#shelf #books .seriesCard button.resumeIssueBatch { margin-left:6px; }
+#shelf #books .seriesCard button.resumeIssueBatch[hidden] { display:none; }
+#shelf #books .seriesCard button:is(.localMissed,.resumeIssueBatch) {
   background:var(--badge,#e7eee9); color:var(--action); border:0; font-size:13px;
   min-height:32px; padding:4px 10px; border-radius:16px; white-space:nowrap;
 }
@@ -600,6 +602,13 @@ html:has(#runPicker[open]) { overflow:hidden; }
 .batchFooter { border-top:1px solid var(--series-line); padding-top:10px; }
 .batchFooter .primary { margin-left:auto; }
 .batchFooter button[hidden],.directoryNav button[hidden] { display:none; }
+.batchDraft { flex:none; display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:13px; }
+.batchDraft span { overflow-wrap:anywhere; }
+#seriesDialog.issueBatch .batchDraft button {
+  flex:none; font-size:13px; padding:2px 6px; min-height:34px; border:none;
+  color:var(--selected); background:transparent;
+}
+#seriesDialog .batchDraft button[hidden] { display:none; }
 .batchVersions { min-height:62px; }
 .batchPage { min-height:53px; overflow-y:auto; overscroll-behavior:contain; padding:3px; }
 .batchPage label { display:grid; grid-template-columns:minmax(5em,auto) minmax(0,1fr); gap:10px; align-items:center;
@@ -619,5 +628,7 @@ html:has(#runPicker[open]) { overflow:hidden; }
 @media (max-height:470px) {
   #seriesDialog.issueBatch { height:100dvh; max-height:100dvh; padding-block:6px; gap:4px; }
   .issueBatchBody,.batchVersions { gap:4px; }
+  #seriesDialog.issueBatch .batchDraft button { min-height:26px; }
+  .issueBatchBody .seriesRanges button { min-height:32px; }
   .batchFooter { padding-top:4px; }
 }

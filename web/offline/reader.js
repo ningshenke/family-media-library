@@ -177,8 +177,9 @@ async function renderShelf() {
   const request = ++shelfRequest;
   const account=owner;
   const prior=await localGroups.snapshot(account);
-  const [data,groupPlan,runState]=await Promise.all([
-    downloadShelf.load(account),groupDownloads.current(account),readingList.shelfState(account)
+  const [data,groupPlan,runState,drafts]=await Promise.all([
+    downloadShelf.load(account),groupDownloads.current(account),readingList.shelfState(account),
+    seriesQueue.selections(account).catch(()=>new Map())
   ]);
   const {books,jobs,media,batch,positions,notes,info,queued}=data;
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
@@ -234,7 +235,7 @@ async function renderShelf() {
     );
     $("downloads").append(el);
   }
-  const seriesContainers = offlineSeries.shelf(books,positions,notes);
+  const seriesContainers = offlineSeries.shelf(books,positions,notes,drafts);
   for (const book of books) {
     const el=card(book.title);
     const {pos,ns,protection}=info.get(book.id);

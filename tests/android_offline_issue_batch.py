@@ -12,7 +12,7 @@ from windows_comic_upgrade import windows_host
 from windows_offline_series import prepare
 
 
-def exercise(root, args):
+def exercise(root, args, resume=None):
     adb = install_emulator_apk(args)
 
     def visible(label):
@@ -32,6 +32,7 @@ def exercise(root, args):
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, account)
+        wait_for(lambda: visible("第005话"), "comic strip ready")
         tap_control(adb, "content-desc", "下载漫画")
         wait_for(lambda: visible("下载所选"), "download options")
         tap("第001话")
@@ -43,6 +44,8 @@ def exercise(root, args):
         wait_for(lambda: visible("已选 0 / 3"), "only missing and skipped issues")
         tap("全选")
         wait_for(lambda: visible("已选 3 / 3"), "all missing issues")
+        if resume:
+            resume(adb, origin, tap, visible)
         tap("核对所选")
         wait_for(lambda: visible("共 3 话"), "review count")
         wait_for(lambda: any("1 话大小未知" in n.get("text", "") for n in controls(adb)), "image folder size")
@@ -56,6 +59,7 @@ def exercise(root, args):
 
     enter_room(adb, origin, offline=True)
     wait_for(lambda: visible("漏读 4 话"), "offline shelf")
+    assert not visible("续选漏读")
     tap("漏读 4 话")
     wait_for(lambda: visible("第003话 已下载"), "directory issue available")
     assert not visible("批量补下载")
@@ -71,11 +75,15 @@ def exercise(root, args):
     print("PASS stopped host, offline launch, volume key and restored page on a newly downloaded issue")
 
 
-if __name__ == "__main__":
+def main(resume=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", type=Path, required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")
     with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(temp), parser.parse_args())
+        exercise(Path(temp), parser.parse_args(), resume)
+
+
+if __name__ == "__main__":
+    main()

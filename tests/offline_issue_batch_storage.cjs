@@ -40,3 +40,34 @@ assert.equal(estimate([items[1],items[2]],bounds).low,true);
 assert.equal(estimate([items[1]],{available:30,allowance:null}).low,true);
 assert.match(estimate([{bytes:null},items[1]],{}).text,/60 B · 1 话大小未知/);
 console.log("PASS stable bulk matches, same-count swaps, changed editions, legacy rejection, device and member limits");
+
+const selection=ctx.issueSelection;
+const changes=(files)=>({
+  key,numbers:files.map(b=>b.series.number),bindings:files.map(b=>sha256(key+":"+b.id))
+});
+function snapshot(meta){
+  const state=selection(meta,items);
+  for(const n of requested)state.selected.add(n);
+  return state.snapshot(new Map([[1,null],[2,items[3].id],[4,""],[7,items[6].id]]),2);
+}
+const saved=snapshot(guide);
+assert.ok(items.every(b=>!JSON.stringify(saved).includes(b.id)));
+const restored=selection(guide,items,saved);
+assert.deepEqual([...restored.selected],[...requested]);
+assert.equal(restored.versions.get(2),guide.bindings[3]);
+assert.equal(restored.versions.get(1),null);
+assert.equal(restored.versions.get(4),"");
+assert.equal(restored.versions.has(3),false);
+assert.equal(restored.anchor,2);
+assert.deepEqual(restored.snapshot(new Map(),2),saved);
+const refreshed=selection(changes(latest),latest,saved);
+assert.deepEqual([...refreshed.selected],[1,7]);
+assert.equal(refreshed.anchor,1);
+assert.equal(refreshed.removed,4);
+assert.equal(refreshed.versions.get(7),guide.bindings[6]);
+const restricted=selection(guide,items.filter(b=>b.series.number!==2),saved);
+assert.equal(restricted.selected.has(2),false);
+assert.equal(restricted.versions.has(2),false);
+assert.equal(selection(legacy,items,snapshot(legacy)).selected.size,6);
+assert.equal(selection({...legacy,version:sha256("changed")},items,snapshot(legacy)).selected.size,0);
+console.log("PASS restore matching editions, deliberate skips and visible numbers, invalidate stale and legacy choices");
