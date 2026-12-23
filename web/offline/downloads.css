@@ -860,6 +860,41 @@ body:has(#localNotebook:not([hidden])) #message:empty { display:none; }
 #copyFilter label { display:flex; gap:12px; align-items:center; margin:0; font-weight:600 }
 #copyScope { flex:1; width:0; min-width:0; min-height:42px; font-size:16px; text-overflow:ellipsis }
 #copyFilter small { display:block; padding-top:5px; color:var(--muted); font-size:13px }
+#copyFilter .copyPick { display:flex; align-items:center; gap:8px; }
+#copyFilter .copyPick label { flex:1; min-width:0; }
+#playlistOpen,#playlistResume { color:var(--base); background:var(--action); border:0; border-radius:12px; min-height:44px; }
+#playlistOpen { padding:0 12px; flex:none; }
+body:has(#playlistDialog[open]) { overflow:hidden; }
+#playlistDialog {
+  background:var(--paper); color:var(--ink); border:1px solid var(--line); padding:16px;
+  box-sizing:border-box; width:min(94vw,560px); max-height:90dvh; border-radius:20px;
+}
+#playlistDialog[open] { display:flex; flex-direction:column; gap:10px; }
+#playlistDialog::backdrop { background:#0a211f91; }
+#playlistDialog button { min-height:44px; }
+#playlistTitle { font-size:19px; margin:0; overflow-wrap:anywhere; max-height:4.5em; overflow:auto; }
+#playlistClose { flex:none; color:var(--hint); background:transparent; border:0; font-size:22px; width:44px; }
+#playlistKinds { display:flex; padding:3px; border-radius:13px; background:var(--wash); }
+#playlistKinds button { flex:1; padding:4px; font-size:14px; border:0; border-radius:11px; background:none; color:var(--hint); }
+#playlistKinds [aria-pressed=true] { background:var(--action); color:var(--base); }
+#playlistSearch { box-sizing:border-box; min-height:44px; width:100%; font-size:16px; }
+#playlistScroll { min-height:80px; overflow:auto; overscroll-behavior:contain; }
+#playlistStatus,#playlistRows small { color:var(--hint); font-size:14px; }
+#playlistRows button { width:100%; display:grid; grid-template-columns:3ch minmax(0,1fr) auto; align-items:center; gap:10px;
+  padding:12px 8px; background:none; border:none; color:var(--ink); text-align:left; border-bottom:1px solid var(--line); }
+#playlistRows button.recommended { background:var(--wash); }
+#playlistRows button span:first-child { color:var(--hint); font-size:13px; text-align:center; }
+#playlistRows button span:last-child { color:var(--action); font-size:14px; }
+#playlistRows :is(strong,small) { display:block; overflow-wrap:anywhere; }
+#playlistRows small { margin-top:4px; }
+#playlistMore,#playlistResume { width:100%; }
+#playlistResume { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#mediaNow .playlistIndex { font-size:14px; color:var(--action); overflow-wrap:anywhere; }
+@media(max-height:530px){
+  #playlistDialog[open] { display:block; overflow:auto; }
+  #playlistDialog > * + * { display:block; margin-top:8px; }
+  #playlistDialog #playlistScroll { overflow:visible; }
+}
 #copyWarning { color:var(--warning); font-size:14px }
 
 #shelf .shelfTitle { flex-wrap:wrap; }

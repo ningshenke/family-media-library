@@ -152,7 +152,7 @@ const mediaStore=(()=>{
       const blob=new Blob(chunks.map(c=>c.blob),{type:m.type});
       if(blob.size!==m.size)throw Error("本机下载不完整，请重新下载。");
       if(m.kind==="video")m.playbackBase=p?.playbackBase;
-      return {m,blob,ms:p?.chapter===m.id?(finished(p)?0:p.positionMs):(m.positionMs || 0)};
+      return {m,blob,point:p,ms:p?.chapter===m.id?(finished(p)?0:p.positionMs):(m.positionMs || 0)};
     });
   }
   async function checkpoint(m,positionMs,durationMs,expected,finished=false){
@@ -283,7 +283,16 @@ const mediaStore=(()=>{
       const first=await read(items.get([scope.owner,(scope.nas?"nas":scope.kind)+"/"+scope.id]));
       if(!first || !group.visible(first) || first.unavailable || first.generation!==scope.gen || first.bytes!==first.size || first.size<=0)
         throw Error("选中的音频尚未下载或已更换");
-      const tracks=(await read(items.getAll(prefix(scope.owner)))).filter(m=>
+      const all=await read(items.getAll(prefix(scope.owner)));
+      if(scope.sequence){
+        const saved=new Map((await read(points.getAll(prefix(scope.owner)))).map(p=>[p.key,p]));
+        const tracks=offlinePlaylist.collect(scope.owner,group,scope.kind,all,saved);
+        if(scope.nas || tracks.length<2 || !tracks.some(m=>offlinePlaylist.matches(first,m)) ||
+           offlinePlaylist.signature(scope.group,tracks)!==scope.sequence)
+          throw Error("分组或下载已变化，请重新打开连播列表");
+        return {first,tracks,point:saved.get(work(first)),byWork:saved};
+      }
+      const tracks=all.filter(m=>
         !m.unavailable && group.visible(m) && sameAlbum(m,first) && m.size>0 && m.bytes===m.size)
         .sort(byTrack);
       const point=await read(points.get([scope.owner,work(first)]));

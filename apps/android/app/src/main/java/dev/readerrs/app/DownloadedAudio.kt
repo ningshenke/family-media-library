@@ -18,14 +18,21 @@ internal class DownloadedAudio private constructor(override val server:String,sc
     private val firstKey=(if(scope.optBoolean("nas")) "nas" else scope.getString("kind"))+"/"+scope.getString("id")
     private val firstGeneration=scope.getString("gen")
 
-    // The offline page already owns the metadata. Only return its matching anchor.
-    fun anchor(origin:String,generation:Long,owner:String,tag:String):JSONObject? {
-        if(server!=origin || loginGeneration!=generation || downloadOwner!=owner || loginTag!=tag)return null
-        return JSONObject().put("key",firstKey).put("generation",firstGeneration)
+    val grouped = scope.has("sequence")
+    private val resumes = mutableMapOf<String, Long>()
+    fun takeResume(id: String): Long? = resumes.remove(id)
+    @Volatile private var albums: List<Pair<String, String>>? = null
+
+    // Hold one matching file per album while the session still needs its data.
+    fun anchors(origin:String,generation:Long,owner:String,tag:String,into: JSONArray) {
+        if(server!=origin || loginGeneration!=generation || downloadOwner!=owner || loginTag!=tag)return
+        // A missing anchor asks storage management to wait while the plan loads.
+        val held = albums ?: if (grouped) listOf("" to "") else listOf(firstKey to firstGeneration)
+        for ((key,gen) in held) into.put(JSONObject().put("key",key).put("generation",gen))
     }
 
     private val bridge=InstalledDownloadBridge(server,generation,scope,listOf("offline/sha256.js","offline/device-session.js",
-        "offline/store.js","offline/group-cache.js","offline/media-store.js","offline/activity-meter.js","listening/download.js"))
+        "offline/store.js","offline/group-cache.js","offline/media-store.js","offline/playlist.js","offline/activity-meter.js","listening/download.js"))
     override var ratePercent=100
         private set
     var nas=false
@@ -38,6 +45,18 @@ internal class DownloadedAudio private constructor(override val server:String,sc
         nas=plan.optBoolean("nas")
         ratePercent=plan.optInt("ratePercent",100).takeIf{it in ListeningGrant.rates} ?: 100
         val chapters=plan.getJSONArray("chapters")
+        if (grouped) {
+            val held = mutableMapOf<String, Pair<String, String>>()
+            val first = plan.getJSONObject("playFrom").getString("chapter")
+            for (i in 0 until chapters.length()) {
+                val row = chapters.getJSONObject(i)
+                val id = row.getString("id")
+                val offset = row.optLong("resumeMs")
+                if (first != id && offset > 0) resumes[id] = offset
+                held[row.getString("book")] = plan.getString("kind") + "/" + id to row.getString("gen")
+            }
+            albums = held.values.toList()
+        }
         sizes=(0 until chapters.length()).associate{ n->
             val entry=chapters.getJSONObject(n)
             entry.getString("id") to entry.getLong("size")
@@ -107,6 +126,9 @@ internal class DownloadedAudio private constructor(override val server:String,sc
     companion object{
         fun from(origin:Uri,msg:JSONObject,generation:Long):DownloadedAudio? {
             val scope=msg.optJSONObject("scope") ?: return null
+            if (scope.has("sequence") && (scope.optBoolean("nas") ||
+                !Regex("[a-f0-9]{64}").matches(scope.optString("sequence")) ||
+                !Regex("-?[1-9][0-9]{0,15}").matches(scope.optString("group")))) return null
             if(generation<=0 || scope.optString("kind") !in setOf("music","audiobook") ||
                 !ListeningGrant.token.matches(scope.optString("id")) || !ListeningGrant.token.matches(scope.optString("tag")) ||
                 !Regex("[a-f0-9]{32}").matches(scope.optString("gen")) ||

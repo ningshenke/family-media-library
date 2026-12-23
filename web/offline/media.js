@@ -26,12 +26,17 @@ const offlineMedia=(()=>{
     });
     if(!live(account))return protectedKeys;
     // A paused Media3 session may still need the next file, or its last checkpoint.
-    const active=anchors?.map(a=>tracks.find(m=>m.key===a.key && m.generation===a.generation));
+    const byKey=new Map(tracks.map(m=>[m.key,m]));
+    const active=anchors?.map(a=>{
+      const m=byKey.get(a.key);
+      return m && m.generation===a.generation?m:null;
+    });
     if(!active || active.some(m=>!m)){
       for(const m of tracks)protectedKeys.set(m.key,"暂时无法确认后台播放状态，请重新打开");
-    }else for(const m of tracks){
-      if(active.some(a=>a.key===m.key || mediaStore.sameAlbum(a,m)))
-        protectedKeys.set(m.key,"后台收听中，请先停止播放");
+    }else{
+      const album=m=>JSON.stringify([m.kind,m.library,mediaStore.albumId(m) || m.key]);
+      const held=new Set(active.map(album));
+      for(const m of tracks)if(held.has(album(m)))protectedKeys.set(m.key,"后台收听中，请先停止播放");
     }
     return protectedKeys;
   }
@@ -100,7 +105,7 @@ const offlineMedia=(()=>{
   }
   function storePosition(force=true){
     const p=playing;
-    if(!p?.ready || !live(p.m.owner) || !Number.isFinite(p.el.duration) || p.el.duration<=0 || p.el.seeking)return lastSave;
+    if(!p?.ready || p.changed || !live(p.m.owner) || !Number.isFinite(p.el.duration) || p.el.duration<=0 || p.el.seeking)return lastSave;
     if(!force && (p.el.paused || Date.now()-p.last<4000))return lastSave;
     p.last=Date.now();
     const duration=Math.round(p.el.duration*1000),pos=Math.min(duration,Math.max(0,Math.round(p.el.currentTime*1000)));
@@ -108,38 +113,57 @@ const offlineMedia=(()=>{
     if(p.lastPosition===pos && p.finished===finished)return lastSave;
     p.finished=finished;
     p.lastPosition=pos;
-    lastSave=lastSave.catch(()=>{}).then(()=>mediaStore.checkpoint(p.m,pos,duration,undefined,finished)).catch(e=>{p.lastPosition=null;status(e.message);});
+    lastSave=lastSave.catch(()=>{}).then(async()=>{
+      await mediaStore.checkpoint(p.m,pos,duration,p.expected,finished);
+      if(p.expected)p.expected={chapter:p.m.id,positionMs:pos,durationMs:duration};
+    }).catch(e=>{
+      p.lastPosition=null;
+      if(p.expected){
+        p.changed=true;
+        if(playing===p)p.el.pause();
+      }
+      status(e.message);
+    });
     return lastSave;
   }
-  async function background(m){
+  async function background(m,queue){
     if(!nativeAudio || !live(m.owner))return;
     playerStop();await lastSave;
     if(!live(m.owner))return;
-    nativePort.postMessage(JSON.stringify({type:"open",scope:{group:localGroups.scope(),id:m.id,gen:m.generation,owner:m.owner,tag:sha256(sessionToken),kind:m.kind,nas:Boolean(m.library)}}));
+    nativePort.postMessage(JSON.stringify({type:"open",scope:{group:queue?.group || localGroups.scope(),sequence:queue?.signature,id:m.id,gen:m.generation,owner:m.owner,tag:sha256(sessionToken),kind:m.kind,nas:Boolean(m.library)}}));
   }
-  async function play(m){
+  async function play(m,queue){
     if(!live(m.owner))return;
     if(!localGroups.visible(m))throw Error("这项下载已移出当前分组，请返回离线书房重新选择。");
-    if(nativeFor(m))return background(m);
+    if(queue){
+      const before=playing,check=generation;
+      await offlinePlaylist.verify(queue,m);
+      if(viewName!=="media" || playing!==before || generation!==check || !live(m.owner))return;
+    }
+    if(nativeFor(m) && (!queue || navigator.userAgent.includes("FamilyOfflinePlaylist/1")))
+      return background(m,queue);
     nativePort?.postMessage('{"type":"stop"}');
     const who=owner,ticket=++generation,previous=playing;
     const release=await mediaStore.protectPlayback(m);
     try{
       if(!live(who) || ticket!==generation || playing!==previous || viewName!=="media")return;
-      await openPlayer(m,who,ticket,previous,release);
+      await openPlayer(m,who,ticket,previous,release,queue);
     }finally{
       // A stale selection or a failed read never owns a player.
       if(playing?.release!==release)release();
     }
   }
-  async function openPlayer(m,who,ticket,previous,release){
+  async function openPlayer(m,who,ticket,previous,release,queue){
     previous?.el.pause();
     await storePosition();
     const data=await mediaStore.playback(who,m.key);
     if(data.m.generation!==m.generation || mediaStore.albumId(data.m)!==mediaStore.albumId(m) ||
       data.m.library!==m.library)throw Error("这份下载已更换，请重新选择。");
     m=data.m;
-    const {prev,next:following}=mediaSets.neighbors((await mediaStore.rows("items",who)).filter(localGroups.visible),m);
+    const index=queue?queue.tracks.findIndex(t=>offlinePlaylist.matches(m,t)):-1;
+    if(queue && index<0)throw Error("这份下载已更换，请重新选择。");
+    const {prev,next:following}=queue?{prev:queue.tracks[index-1],next:queue.tracks[index+1]}:
+      mediaSets.neighbors((await mediaStore.rows("items",who)).filter(localGroups.visible),m);
     const guide=await mediaStore.guide(m).catch(()=>null);
     if(!live(who) || generation!==ticket || viewName!=="media" || playing!==previous)return;
     // Keep the fullscreen element attached across both manual and automatic episode changes.
@@ -147,6 +171,7 @@ const offlineMedia=(()=>{
     playerStop(false,keepScreen);
     const el=document.createElement(m.kind==="video"?"video":"audio"),url=URL.createObjectURL(data.blob);
     const p={m:data.m,el,url,release,subtitleUrls:[],last:0,ready:false,finished:false,lastPosition:null};playing=p;
+    if(queue && m.kind!=="video")p.expected=data.point;
     activityMeter.attach(el,m.kind,m.library?"nas/"+m.collectionId:m.work);
     el.controls=true;el.preload="auto";el.playsInline=true;
     el.onloadedmetadata=()=>{
@@ -162,8 +187,12 @@ const offlineMedia=(()=>{
     el.onended=async()=>{
       if(playing!==p)return;
       await storePosition();
-      if(playing===p && following){
+      if(playing===p && !p.changed && following){
         try{
+          if(queue){
+            if(live(who) && playing===p)await play(following,queue);
+            return;
+          }
           const now=await mediaStore.rows("items",who);
           const current=now.find(t=>t.key===m.key && t.generation===m.generation && !t.unavailable);
           const upcoming=current && mediaSets.neighbors(now.filter(localGroups.visible),current).next;
@@ -194,14 +223,14 @@ const offlineMedia=(()=>{
         if(playing!==p || !live(who))return;
         p.view.dismiss();
         if(item.key===m.key)return;
-        try{await play(item);}
+        try{await play(item,queue);}
         catch(e){
           if(playing!==p || !live(who))return;
           status(e.message);p.view.flash(e.message,2800);
           await render();
         }
       };
-      if(m.series){
+      if(m.series && !queue){
         panes.episodes=mediaSets.player(m,r=>switchTo(r.item));
         tools.append(control("选集",()=>p.view.open("episodes")));
       }
@@ -228,16 +257,17 @@ const offlineMedia=(()=>{
         field.append(select);panes.tracks=field;
         tools.append(control("字幕",()=>p.view.open("tracks")));
       }
-      if(prev)tools.append(control("上一集",()=>switchTo(prev)));
-      if(following)tools.append(control("下一集",()=>switchTo(following)));
+      if(prev)tools.append(control(queue?"上一项":"上一集",()=>switchTo(prev)));
+      if(following)tools.append(control(queue?"下一项":"下一集",()=>switchTo(following)));
       holder.append(...Object.values(panes));
       p.view=cinema.mount(screen,el,{title:[title,where].filter(Boolean).join(" · "),panes,profile:m.owner});
     }else{
       now.replaceChildren(audioHeading(p),el,stop);
-      if(prev)now.append(control("上一首或章",()=>play(prev)));
-      if(following)now.append(control("下一首或章",()=>play(following)));
+      if(prev)now.append(control("上一首或章",()=>play(prev,queue)));
+      if(following)now.append(control("下一首或章",()=>play(following,queue)));
       if(guide)now.append(audioGuide(el,guide));
     }
+    if(queue)now.prepend(node("p",queue.name+" · 分组连播 "+(index+1)+" / "+queue.tracks.length,"playlistIndex"));
     if(!p.view?.full()){
       $("mediaBack").scrollIntoView({block:"start"});
       if(p.screen?.getBoundingClientRect().bottom>innerHeight)p.screen.scrollIntoView({block:"nearest"});
@@ -917,10 +947,10 @@ const offlineMedia=(()=>{
     document.addEventListener("visibilitychange",()=>{if(document.hidden)storePosition();});
     window.addEventListener("pagehide",()=>storePosition());
   }
-  async function playSaved(row){
+  async function playSaved(row,queue){
     if(!live(row.owner))return;
     await open();
-    try{await play(row);}
+    try{await play(row,queue);}
     catch(e){status(e.message);}
   }
   function resume(items){

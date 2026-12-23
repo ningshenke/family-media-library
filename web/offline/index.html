@@ -44,6 +44,7 @@
     <script src="/offline/media-time.js" defer></script>
     <script src="/offline/media-store.js" defer></script>
     <script src="/offline/media-sets.js" defer></script>
+    <script src="/offline/playlist.js" defer></script>
     <script src="/offline/audio-guide.js" defer></script>
     <link rel="stylesheet" href="/offline/film-picker.css" />
     <script src="/offline/film-picker.js" defer></script>
@@ -108,7 +109,10 @@
         <p id="copyWarning" hidden>分组未能更新，可能仍显示上次同步的结果。联网后请点「同步」。</p>
         <div id="libraryBar" hidden>
           <div id="copyFilter" hidden>
-            <label>本机分组<select id="copyScope" aria-label="按标签或虚拟文件夹浏览下载"></select></label>
+            <div class="copyPick">
+              <label>本机分组<select id="copyScope" aria-label="按标签或虚拟文件夹浏览下载"></select></label>
+              <button id="playlistOpen" aria-haspopup="dialog" aria-controls="playlistDialog" hidden>分组连播</button>
+            </div>
             <small id="copyScopeTip"></small>
           </div>
           <div class="shelfFind">
@@ -145,6 +149,20 @@
         </dialog>
         <div id="localEmpty" hidden></div>
       </section>
+      <dialog id="playlistDialog" aria-labelledby="playlistTitle">
+        <div class="visibilityHead">
+          <h2 id="playlistTitle"></h2>
+          <button id="playlistClose" aria-label="关闭连播列表" autofocus>×</button>
+        </div>
+        <div id="playlistKinds" role="group" aria-label="连播类型"></div>
+        <input type="search" id="playlistSearch" aria-label="查找连播起点" placeholder="输入序号、作品或文件名" />
+        <small id="playlistStatus" role="status"></small>
+        <div id="playlistScroll">
+          <div id="playlistRows"></div>
+          <button id="playlistMore" hidden>显示更多</button>
+        </div>
+        <button id="playlistResume"></button>
+      </dialog>
       <dialog id="filmPick" aria-labelledby="filmPickTitle">
         <div class="fpHead">
           <strong>下载到本机</strong>

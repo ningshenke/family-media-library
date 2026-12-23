@@ -81,7 +81,9 @@ class ListeningService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason:Int) {
                 if(ready){
                     // Consume a saved offset only on the first visit to that chapter.
-                    mediaItem?.mediaId?.let { (active as? ListeningGrant)?.takeResume(it) }?.let {
+                    mediaItem?.mediaId?.let { id ->
+                        (active as? ListeningGrant)?.takeResume(id) ?: (active as? DownloadedAudio)?.takeResume(id)
+                    }?.let {
                         player.seekTo(it)
                     }
                     measureTrack()
@@ -108,7 +110,7 @@ class ListeningService : MediaSessionService() {
                 pausedAtEndId = null
                 val grant = active
                 val previous = oldPosition.mediaItem?.mediaId
-                if (ready && writeEnabled && ((grant is ListeningGrant && (grant.nas || grant.spoken)) || (grant is DownloadedAudio && grant.nas)) && previous != null &&
+                if (ready && writeEnabled && ((grant is ListeningGrant && (grant.nas || grant.spoken)) || (grant is DownloadedAudio && (grant.nas || grant.grouped))) && previous != null &&
                     previous != newPosition.mediaItem?.mediaId && oldPosition.mediaItemIndex in 0 until player.currentTimeline.windowCount) {
                     val duration = player.currentTimeline.getWindow(oldPosition.mediaItemIndex, Timeline.Window()).durationMs
                     if (duration > 0) {
@@ -469,7 +471,7 @@ class ListeningService : MediaSessionService() {
             val result=org.json.JSONArray()
             val sources=listOfNotNull(staged?.second,instance?.active)+finishingDownloads
             for(source in sources.filterIsInstance<DownloadedAudio>()){
-                source.anchor(origin,generation,owner,tag)?.let { result.put(it) }
+                source.anchors(origin,generation,owner,tag,result)
             }
             return result
         }

@@ -111,6 +111,7 @@ const localGroups=(()=>{
     return row && !row.hidden?row.groups.map(id=>active.labels.get(id)?.name).join(" "):"";
   }
   return {reset,connect,recheck,defer,snapshot,prepare,names,scope:()=>active.choice,
+    view:()=>active,
     enabled:()=>!$("copyFilter").hidden,visible:item=>active.visible(item),
     hidden:item=>!!active.entry(item)?.hidden,revision:()=>active.revision,stamp:()=>active.stamp};
 })();
@@ -314,6 +315,7 @@ const downloadShelf=(()=>{
     localGroups.reset();
     visibleArt.disconnect();
     mediaSets.close();
+    offlinePlaylist.reset();
     $("shelf").classList.remove("oneComic");
     summaries=[];totals=null;snapshot=[];activeJobs.clear();category="all";flag="";
     $("localFlags").hidden=true;
@@ -705,6 +707,7 @@ const downloadShelf=(()=>{
       summaries.push(set);
     }
     mediaSets.refresh(local.sets);
+    offlinePlaylist.bind(data.account,media);
     const {used,totals,partial}=measure(data,inventory);
     $("disk").textContent=summaries.length+(localGroups.enabled()?" 项可见 · 本机共 ":" 项已下载 · ")+size(used)+
       (media.error?" · 影音存储读取失败":partial.length?" · 含未完成 "+size(totals.partial):"");

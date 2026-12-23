@@ -14,7 +14,12 @@ window.addEventListener("message",event=>{
       let ms=expected.chapter===selected.id?expected.positionMs:selected.positionMs||0;
       if(expected.chapter===selected.id && (expected.finished || (expected.durationMs>0 && ms>=expected.durationMs)))ms=0;
       return {nas:Boolean(selected.library),title:selected.collection || selected.title,kind:selected.kind,
-        chapters:plan.tracks.map(m=>({id:m.id,title:m.title,artist:m.detail,album:m.collection,size:m.size})),
+        chapters:plan.tracks.map(m=>{
+          const pos=plan.byWork?.get(mediaStore.work(m));
+          const resumeMs=m.kind==="audiobook" && pos?.chapter===m.id && !mediaStore.finished(pos)?pos.positionMs:0;
+          return {id:m.id,title:m.title,artist:m.detail,album:m.collection,size:m.size,
+            ...(plan.byWork?{gen:m.generation,book:m.work,resumeMs}:{})};
+        }),
         playFrom:{chapter:selected.id,positionMs:ms},
         ratePercent:await readerDeviceSession.readPreference("audioRate:"+scope.owner+":"+scope.kind) || 100};
     }
@@ -26,6 +31,10 @@ window.addEventListener("message",event=>{
     if(op==="guide")return await mediaStore.guide(m) || {};
     if(op==="art")return {art:await mediaStore.artwork(m)};
     if(op==="read" || op==="check"){
+      if(plan.byWork && (op==="check" || !input.offset)){
+        const group=copyGroups.view(await copyGroups.read(scope.owner),scope.group);
+        if(!group.visible(m))throw Error("分组已变化，请重新打开连播列表");
+      }
       const bytes=await mediaStore.audioSlice(m,input.offset || 0,op==="read"?input.count:0);
       if(!bytes)return {};
       let binary="";
@@ -33,9 +42,11 @@ window.addEventListener("message",event=>{
       return {bytes:btoa(binary)};
     }
     if(op==="save"){
+      if(plan.byWork)expected=plan.byWork.get(mediaStore.work(m));
       if(m.library)expected=plan.byTrack[m.id];
       await mediaStore.checkpoint(m,input.positionMs,input.durationMs,expected,Boolean(input.finished));
       expected={chapter:m.id,positionMs:input.positionMs,durationMs:input.durationMs};
+      if(plan.byWork)plan.byWork.set(mediaStore.work(m),expected);
       if(m.library)plan.byTrack[m.id]=expected;
       await readerDeviceSession.writePreference("lastAudio:"+scope.owner,{key:m.key,generation:m.generation});
       return {};
