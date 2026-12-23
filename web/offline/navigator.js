@@ -243,7 +243,9 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
   window.addEventListener("message",event=>{
     if(event.source || event.data!=="family-paper-v1" || !event.ports[0])return;
     paperPort?.close();paperPort=event.ports[0];
+    menu.light.attach(paperPort);
     paperPort.onmessage=({data})=>{
+      if(typeof data==="string" && data.startsWith("light:"))menu.light.receive(data);
       if((data==="system:light" || data==="system:dark") && typeof libraryAppearance!=="undefined")
         libraryAppearance.setSystem(data==="system:dark");
     };
@@ -1005,9 +1007,23 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
         <p id="flowHint">往下读或往上回看都能接页，也可点页码切换。左右滑动翻屏，长按选字。</p>
         <footer class="turnActions">
           <button id="tapFocus"></button>
+          <button id="openLight">阅读亮屏</button>
           <button id="openScreens">${icon("M21 13a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 13l3-4M9 1h6")}自动翻屏</button>
         </footer>
       </div>
+      </div>
+      <div id="lightSettings" hidden>
+        <h3>阅读亮屏</h3>
+        <p id="lightInfo" role="status"></p>
+        <div id="lightTimes" role="group" aria-label="保持亮屏时长">
+          <button data-light="15">15 分钟</button>
+          <button data-light="30">30 分钟</button>
+          <button data-light="60">60 分钟</button>
+        </div>
+        <footer class="turnActions">
+          <button id="lightBack">返回</button>
+          <button id="lightOff" hidden>关闭亮屏</button>
+        </footer>
       </div>
       <div id="screenSettings" hidden>
         <h3>自动翻屏</h3>
@@ -1017,6 +1033,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
         <label>定时停止<select id="screenMinutes">
           ${[5,10,15,30,45,60,90].map(n=>`<option value="${n}">${n} 分钟</option>`).join("")}
         </select></label>
+        <label id="lightAutoRow"><input type="checkbox" id="lightAuto" checked>翻屏期间保持亮屏</label>
         <p id="screenStatus" role="status"></p>
         <footer class="turnActions"><button id="backToTaps">返回</button>
           <button id="startScreens">开始翻屏</button>
@@ -1560,7 +1577,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     renderType();
   }
   function reset(){
-    timed.stop();
+    timed.reset();
     presets.close();
     line=match=null;cancelAnimationFrame(frame);
     for(const name of ["--reading-covered","--reading-player-space","--reading-visible-top","--reading-visible-height"])
@@ -1593,5 +1610,5 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   function sameChapter(page,next){
     return chapterAt(toc,page,Infinity)===chapterAt(toc,next,Infinity);
   }
-  return {mount,reset,dismiss,anchor,titleAt,soleHeading,sameChapter,trackLine,startReading,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
+  return {mount,reset,dismiss,light:timed.light,anchor,titleAt,soleHeading,sameChapter,trackLine,startReading,locateMatch,isOpen:()=>sheet.open,progress,preview,swatches,decorate};
 }

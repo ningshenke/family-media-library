@@ -45,6 +45,7 @@ def exercise(root, args):
 
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, account)
+        wait_for(lambda: visible("漫画选项") and visible("继续阅读"), "comic resume card")
         tap("继续阅读")
         wait_for(lambda: visible("单页"), "open strip")
         tap("自动滚动")
@@ -76,6 +77,9 @@ def exercise(root, args):
         time.sleep(5.8)
         assert position() == hidden
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
+        # The cold-start home can show its generic resume button before
+        # the series card has replaced it and finished laying out.
+        wait_for(lambda: visible("漫画选项") and visible("继续阅读"), "comic resume card")
         tap("继续阅读")
         wait_for(lambda: visible("单页"), "cold start returns to manual")
         time.sleep(5.8)

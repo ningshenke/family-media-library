@@ -232,6 +232,138 @@ const readingGestures = (() => {
     controls.run(()=>pageStep(byId("text"),dir));
     return true;
   }
+  // Manual reading and timed turns own independent deadlines. Share a
+  // single foreground screen request and release late grants after exit.
+  function readingLight({dismiss,showTurns,pause}){
+    const entry=byId("openLight"),panel=byId("lightSettings"),off=byId("lightOff");
+    const info=byId("lightInfo"),auto=byId("lightAuto");
+    const key="reader.text.lightDuringTurns";
+    const native=navigator.userAgent.includes("FamilyTextScreen/1");
+    const available=()=>native ? !!port : isSecureContext && typeof navigator.wakeLock?.request==="function";
+    const unavailable="当前环境不支持亮屏。可使用新版 Android 应用或支持亮屏的 HTTPS 浏览器。";
+    let port,manual=0,automatic=0,expiry,request,serial=0;
+    function render(){
+      entry.setAttribute("aria-pressed",String(!!manual && !!request?.held));
+      off.hidden=!manual;
+      byId("lightTimes").hidden=!available();
+      byId("lightAutoRow").hidden=!available();
+      const remaining=Math.max(1,Math.ceil((manual-Date.now())/60000));
+      info.textContent=!available() ? unavailable : manual ?
+        (request?.held ? "剩余约 "+remaining+" 分钟。可重新选择时长。" : "正在申请亮屏…") :
+        "仅本次阅读生效。退出这本书、切到后台或到时，屏幕恢复系统休眠设置。";
+    }
+    function release(){
+      const old=request;
+      request=null;
+      if(!old)return;
+      clearTimeout(old.timeout);
+      if(old.port){
+        try{old.port.postMessage("light:off");}catch{}
+      }
+      old.lock?.release().catch(()=>{});
+    }
+    function reset(){
+      clearTimeout(expiry);
+      manual=automatic=0;
+      release();
+      render();
+    }
+    function denied(item){
+      if(request!==item)return;
+      const ended=item.until<=Date.now()+250;
+      reset();
+      if(!ended && !document.hidden)textTools.notify("系统未保持亮屏，屏幕将按系统设置休眠。",true);
+    }
+    function granted(item){
+      clearTimeout(item.timeout);
+      if(request!==item || document.hidden || item.until<=Date.now()){
+        if(request===item)reset();
+        else item.lock?.release().catch(()=>{});
+        return;
+      }
+      item.held=true;
+      render();
+      if(manual && !automatic)textTools.notify("本次阅读亮屏 "+Math.ceil((manual-Date.now())/60000)+" 分钟");
+    }
+    function sync(){
+      const now=Date.now();
+      if(manual<=now)manual=0;
+      if(automatic<=now)automatic=0;
+      const until=Math.max(manual,automatic);
+      if(!until || document.hidden || !root.dataset.readingTheme)return reset();
+      if(request?.until===until)return render();
+      if(!available())return reset();
+      if(request && !native){
+        request.until=until;
+        return render();
+      }
+      if(request)clearTimeout(request.timeout);
+      const item=request={id:++serial,until,port};
+      render();
+      item.timeout=setTimeout(()=>denied(item),5000);
+      if(native){
+        try{port.postMessage("light:"+item.id+":"+Math.min(5400000,until-now));}
+        catch{denied(item);}
+      }else{
+        try{
+          navigator.wakeLock.request("screen").then(lock=>{
+            item.lock=lock;
+            if(lock.released)return denied(item);
+            lock.addEventListener("release",()=>denied(item),{once:true});
+            granted(item);
+          }).catch(()=>denied(item));
+        }catch{denied(item);}
+      }
+    }
+    entry.onclick=()=>{
+      showTurns();
+      byId("tapSettings").hidden=true;
+      panel.hidden=false;
+      render();
+      byId("readingSheet").scrollTop=0;
+      (available()?panel.querySelector("[data-light]"):byId("lightBack")).focus({preventScroll:true});
+    };
+    byId("lightBack").onclick=()=>{showTurns();entry.focus();};
+    function setManual(minutes){
+      clearTimeout(expiry);
+      manual=minutes ? Date.now()+minutes*60000 : 0;
+      if(manual)expiry=setTimeout(()=>{
+        manual=0;sync();
+        if(!automatic)textTools.notify("阅读亮屏已到时");
+      },minutes*60000);
+      dismiss();
+      sync();
+    }
+    for(const b of panel.querySelectorAll("[data-light]"))b.onclick=()=>setManual(Number(b.dataset.light));
+    off.onclick=()=>{setManual(0);textTools.notify("已恢复系统休眠设置");};
+    return {
+      reset,
+      setup(open){
+        panel.hidden=true;
+        if(open)auto.checked=textChoice(key)!=="off";
+        render();
+        return available();
+      },
+      timer(until){
+        if(until && available())saveTextChoice(key,auto.checked?"on":"off");
+        automatic=until && auto.checked ? until : 0;
+        sync();
+      },
+      attach(channel){
+        if(!native)return;
+        if(port && port!==channel)reset();
+        port=channel;
+        render();
+      },
+      receive(message){
+        if(message==="light:paused")return pause();
+        if(!request?.port)return;
+        if(message==="light:held:"+request.id)granted(request);
+        if(message==="light:ended:"+request?.id)denied(request);
+      }
+    };
+  }
+
   // Only foreground reading can advance automatically. Keep a single
   // screen in flight and begin each interval after the position is saved.
   function timedReading({dismiss,canContinue}){
@@ -241,12 +373,18 @@ const readingGestures = (() => {
     const badge=byId("screenClock"),status=byId("screenStatus");
     const key="reader.text.screenSeconds";
     let active,timer,deadline;
+    const light=readingLight({dismiss,showTurns:()=>setup(false),pause:reset});
+    function reset(){
+      light.reset();
+      stop();
+    }
     function stop(message){
       if(!active)return;
       active.pending.abort();
       active=null;
       clearTimeout(timer);
       clearTimeout(deadline);
+      light.timer(0);
       badge.hidden=true;
       progress.hidden=false;
       if(message)textTools.notify(message);
@@ -264,12 +402,13 @@ const readingGestures = (() => {
     function setup(open){
       settings.hidden=!open;
       normal.hidden=open;
+      const canLight=light.setup(open);
       if(!open)return;
       const saved=textChoice(key);
       gap.value=Array.from(gap.options).some(o=>o.value===saved)?saved:"20";
       limit.value="30";
       start.disabled=speaking() || searching();
-      status.textContent=speaking() ? "请先停止朗读。" : searching() ? "请先关闭正文搜索结果。" : "触屏、滚轮、按键或离开页面都会停止翻屏。";
+      status.textContent=speaking() ? "请先停止朗读。" : searching() ? "请先关闭正文搜索结果。" : "触屏、滚轮、按键或离开页面都会停止翻屏。"+(canLight?"":"此环境将按系统设置休眠。");
     }
     byId("openScreens").onclick=()=>{setup(true);gap.focus({preventScroll:true});};
     byId("backToTaps").onclick=()=>{setup(false);byId("openScreens").focus({preventScroll:true});};
@@ -279,9 +418,9 @@ const readingGestures = (() => {
         if(active && !(badge.contains(event.target) && type!=="wheel" &&
           (type!=="keydown" || ["Enter"," "].includes(event.key))))manual();
       },{capture:true,passive:true});
-    window.addEventListener("pagehide",()=>stop());
+    window.addEventListener("pagehide",reset);
     window.addEventListener("blur",manual);
-    document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)reset();});
     document.addEventListener("selectionchange",()=>{if(!document.getSelection()?.isCollapsed)manual();});
     document.addEventListener("click",event=>{if(active && !badge.contains(event.target))manual();},true);
     function schedule(session){
@@ -325,9 +464,10 @@ const readingGestures = (() => {
       progress.hidden=true;
       badge.hidden=false;
       textTools.notify("每 "+gap.value+" 秒翻一屏，"+minutes+" 分钟后停止");
+      light.timer(active.until);
       schedule(active);
     };
-    return {stop,setup};
+    return {reset,setup,light};
   }
 
   async function pageStep(surface,dir,canContinue,signal) {

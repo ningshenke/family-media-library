@@ -452,6 +452,19 @@ html[data-reading-theme] #reader article:is(#text,#flowText,#flowPrevious) { tex
   font:600 16px/1.5 var(--book-sans); color:var(--accent); padding:6px 10px;
   background:var(--tint); min-height:44px; width:100%; border:0; border-radius:10px;
 }
+/* Keep all three turn actions on one row, including narrow phones. */
+#readingSheet #tapSettings .turnActions { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+#readingSheet #tapSettings .turnActions button { font-size:clamp(13px,3.9vw,15px); padding-inline:1px; }
+#readingSheet #openLight, #readingSheet #lightBack { background:var(--tint); color:var(--accent); font-weight:600; }
+#readingSheet #openLight[aria-pressed=true], #readingSheet #lightOff { background:var(--accent); color:var(--paper); }
+#readingSheet :is(#lightSettings,#lightOff,#lightTimes,#lightAutoRow)[hidden] { display:none; }
+#readingSheet #lightSettings { grid-column:1/-1; display:grid; gap:14px; }
+#lightSettings :is(h3,p) { margin:0; }
+#lightInfo { color:var(--muted); line-height:1.65; font-size:14px; }
+#lightTimes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+#readingSheet #lightTimes button { background:var(--tint); color:var(--accent); font-weight:600; }
+#screenSettings #lightAutoRow { grid-column:1/-1; display:flex; align-items:center; gap:10px; min-height:44px; }
+#readingSheet #lightAuto { width:21px; height:21px; min-height:0; padding:0; margin:0; accent-color:var(--accent); }
 #screenStatus { color:var(--muted); font-size:14px; line-height:1.6; }
 @media(max-width:610px) {
   html:not([data-reading-focus]) #readingDock :is(#openTypeset,#openChapters,#toggleTools) {

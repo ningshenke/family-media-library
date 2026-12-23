@@ -66,7 +66,24 @@ def exercise(root, args):
         for g in [first, second, a, b]:
             change("membership", group=g, files=files, add=True)
         assert all(set(f["groups"]) == {first, second, a, b} for f in data["files"])
+        # A second sign-in keeps the same personal folders. Files added to
+        # a hidden tag later must disappear there too, even after a layout change.
+        other_device = Client(guest.base, guest.call("/auth/login", "POST", login)["token"])
+        target = next(f for f in data["files"] if f["title"] == "青鸟")
+        key = dict(kind=target["kind"], id=target["id"])
+        query = "/library-search?withComics=true&q=" + quote(target["title"])
+
+        def found(session):
+            return target["title"] in json.dumps(session.call(query), ensure_ascii=False)
+
+        change("membership", group=first, files=[key], add=False)
         change("hideTag", group=first, hidden=True)
+        assert found(other_device)
+        change("layout", layout="details")
+        change("membership", group=first, files=[key], add=True)
+        assert other_device.call(ROUTE) == data and not found(other_device)
+        assert member.call(ROUTE) == other and found(member)
+        change("layout", layout="grid")
         change("hideTag", group=second, hidden=True)
         change("hideTag", group=first, hidden=False)
         assert len(member.call("/books")) and member.call(ROUTE) == other
@@ -82,12 +99,15 @@ def exercise(root, args):
             url = "/library-search?withComics=true&q=" + quote(name)
             assert name in json.dumps(member.call(url), ensure_ascii=False), name
             assert name not in json.dumps(admin.call(url), ensure_ascii=False)
-        change("hide", hidden=True, files=files[:1])
+        change("hide", hidden=True, files=[key])
         change("remove", group=second)
+        assert not found(other_device) and found(member)
         change("membership", group=a, files=files, add=False)
         assert all(set(f["groups"]) == {first, b} for f in data["files"])
         assert sum(f["hidden"] for f in data["files"]) == 1
-        change("hide", hidden=False, files=files[:1])
+        change("hide", hidden=False, files=[key])
+        assert found(other_device) and other_device.call(ROUTE) == data
+        print("PASS second login, new tag members, independent recovery and shared view", flush=True)
         for g in [a, b, first]:
             change("remove", group=g)
         assert data["files"] == other["files"]

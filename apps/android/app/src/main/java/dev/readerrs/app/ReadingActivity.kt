@@ -96,17 +96,56 @@ class ReadingActivity : Activity() {
             else decor.systemUiVisibility or light
     }
 
-    private var holdingStripScreen = false
-    private fun stripScreen(active: Boolean) {
-        if (holdingStripScreen == active) return
+    // Only clear a flag owned by this reader. Comics and timed text share
+    // the window, but their start/stop messages arrive independently.
+    private var holdingReadingScreen = false
+    private var stripMoving = false
+    private var textRequest: Long? = null
+    private var readerResumed = false
+    private val textTimeout = Runnable { endTextLight(true) }
+
+    private fun updateReadingScreen(): Boolean {
+        val active = readerResumed && (stripMoving || textRequest != null)
+        if (holdingReadingScreen == active) return active
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (active) {
-            if (!hasWindowFocus() || window.attributes.flags and flag != 0) return
+            if (!hasWindowFocus() || window.attributes.flags and flag != 0) return false
             window.addFlags(flag)
         } else {
             window.clearFlags(flag)
         }
-        holdingStripScreen = active
+        holdingReadingScreen = active
+        return active
+    }
+
+    private fun endTextLight(notify: Boolean) {
+        val id = textRequest ?: return
+        web.removeCallbacks(textTimeout)
+        textRequest = null
+        updateReadingScreen()
+        if (notify) paperPort?.postMessage(android.webkit.WebMessage("light:ended:$id"))
+    }
+
+    private fun requestTextLight(command: String) {
+        val parts = command.split(':', limit = 4)
+        if (parts.size != 3) return
+        val id = parts[1].toLongOrNull()?.takeIf { it > 0 } ?: return
+        val duration = parts[2].toLongOrNull()?.takeIf { it in 1L..5_400_000L } ?: return
+        web.removeCallbacks(textTimeout)
+        textRequest = id
+        if (!updateReadingScreen()) {
+            endTextLight(true)
+            return
+        }
+        // Bound the hold independently of WebView timers and page loads.
+        web.postDelayed(textTimeout, duration)
+        paperPort?.postMessage(android.webkit.WebMessage("light:held:$id"))
+    }
+
+    private fun clearReaderScreen() {
+        stripMoving = false
+        endTextLight(false)
+        updateReadingScreen()
     }
 
     // The app's light native theme can mask the device setting in WebView.
@@ -136,9 +175,12 @@ class ReadingActivity : Activity() {
                 if (current.scheme != origin.scheme || current.encodedAuthority != origin.encodedAuthority ||
                     current.encodedPath !in setOf("/", "/offline/")) return
                 when (val command = message.data ?: return) {
-                    "strip:active" -> stripScreen(true)
-                    "strip:idle" -> stripScreen(false)
-                    else -> applyPaper(command)
+                    "strip:active", "strip:idle" -> {
+                        stripMoving = command == "strip:active" && readerResumed && hasWindowFocus()
+                        updateReadingScreen()
+                    }
+                    "light:off" -> endTextLight(false)
+                    else -> if (command.startsWith("light:")) requestTextLight(command) else applyPaper(command)
                 }
             }
         })
@@ -324,7 +366,7 @@ class ReadingActivity : Activity() {
         speech = ReaderSpeech(this)
         web = WebView(this)
         web.settings.apply {
-            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilySpokenList/1 FamilyNoteExport/1 FamilyCopyGroups/1 FamilyGroupDownloads/1 FamilyOfflinePlaylist/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1 FamilyStripScreen/1"
+            userAgentString += " ReaderRSOfflinePDF/1 FamilyMusicQueue/1 FamilySpokenList/1 FamilyNoteExport/1 FamilyCopyGroups/1 FamilyGroupDownloads/1 FamilyOfflinePlaylist/1 FamilyNasAudio/1 FamilyNasOffline/1 FamilyNasStyledDownload/1 FamilyMiniPlayer/1 FamilyFilmPicker/1 FamilyStripScreen/1 FamilyTextScreen/1"
             val generation = intent.getLongExtra("loginGeneration", 0L)
             if (generation > 0) userAgentString += " ReaderRSDeviceSession/$generation FamilyNarrationGuard/1"
             javaScriptEnabled = true
@@ -371,7 +413,7 @@ class ReadingActivity : Activity() {
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 closeFullscreen()
                 notebookSaver.detach()
-                stripScreen(false)
+                clearReaderScreen()
                 paperPort?.close()
                 paperPort = null
                 applyPaper(if (systemNight(resources.configuration)) "night" else "default")
@@ -528,8 +570,13 @@ class ReadingActivity : Activity() {
         selection = null
     }
 
-    private fun readingPage(): Boolean =
-        web.title == "阅读 · Reader RS" || web.title?.endsWith(" · 家庭书房") == true
+    private fun readingPage(): Boolean {
+        val title = web.title ?: return false
+        // The downloaded reader has a fixed title. Leave volume control
+        // to Android on the offline shelf and during media playback.
+        if (title == "离线阅读") return web.url?.let { Uri.parse(it).encodedPath } == "/offline/"
+        return title == "阅读 · Reader RS" || title.endsWith(" · 家庭书房")
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val turn = when (keyCode) {
@@ -635,8 +682,15 @@ class ReadingActivity : Activity() {
         if (::speech.isInitialized) speech.foreground(true)
     }
 
+    override fun onResume() {
+        super.onResume()
+        readerResumed = true
+    }
+
     override fun onPause() {
-        stripScreen(false)
+        readerResumed = false
+        clearReaderScreen()
+        paperPort?.postMessage(android.webkit.WebMessage("light:paused"))
         super.onPause()
     }
 
@@ -646,6 +700,7 @@ class ReadingActivity : Activity() {
     }
 
     override fun onDestroy() {
+        clearReaderScreen()
         notebookSaver.destroy()
         closeFullscreen()
         paperPort?.close()
