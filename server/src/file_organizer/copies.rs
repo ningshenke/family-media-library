@@ -11,7 +11,7 @@ use axum::{
     extract::{Query, State},
     http::HeaderMap,
 };
-use rusqlite::params;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
@@ -30,6 +30,26 @@ pub struct Options {
     visibility: Option<u8>,
     directory: Option<u8>,
     availability: Option<u8>,
+    titles: Option<u8>,
+}
+
+// Labels are opt-in for the paused local queue. Keep the ordinary copy
+// protocol ID-only, and use the same catalog titles as the file browser.
+// The caller checks personal visibility and current access in this transaction.
+fn queue_title(db: &Connection, item: &Item) -> Result<Option<String>> {
+    let books;
+    let sql = match item.kind.as_str() {
+        "books" => {
+            books = format!("{} SELECT title FROM catalog WHERE id=?1", super::CATALOG);
+            &books
+        }
+        "videos" => "SELECT title FROM video_editions WHERE id=?1",
+        _ => "SELECT title FROM audio_display WHERE id=?1",
+    };
+    Ok(db
+        .prepare_cached(sql)?
+        .query_row([&item.id], |r| r.get(0))
+        .optional()?)
 }
 
 pub(crate) fn device_group(id: i64) -> bool {
@@ -89,7 +109,11 @@ pub async fn get(
             let mut result=json!({"kind":i.kind,"id":i.id,"groups":ids,"hidden":omitted});
             if options.visibility==Some(1){ result["individual"]=json!(individual); }
             if options.availability==Some(1) {
-                result["available"]=json!(super::can_organize(&tx,uid,i)?);
+                let available=super::can_organize(&tx,uid,i)?;
+                result["available"]=json!(available);
+                if available && !omitted && options.titles==Some(1) {
+                    result["title"]=json!(queue_title(&tx,i)?);
+                }
             }
             rows.push(result);
         }

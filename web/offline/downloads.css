@@ -1124,3 +1124,27 @@ body:has(#groupDownload[open]) { overflow:hidden; }
 .batchRows div { border-bottom:1px solid var(--line); padding:6px 0; }
 .batchRows small { flex:none; }
 .batchRows button { width:100%; }
+
+.batchManage { display:flex; flex-direction:column; max-height:calc(90dvh - 36px); gap:5px; }
+.batchManage .batchLine { margin:0; }
+.batchManage .batchFilters { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:6px; }
+.batchFilters select { min-width:0; max-width:100%; padding:5px; font-size:14px; }
+.batchPending { overflow:auto; overscroll-behavior:contain; }
+.batchPending article { padding:12px 0; border-top:1px solid var(--line); }
+.batchPending b { font-size:16px; font-weight:600; }
+#groupDownload .batchReason { color:var(--ink); }
+.batchChoices { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+#groupDownload .batchManage button { font-size:14px; padding:5px 9px; }
+#groupDownload .batchPages input { width:56px; height:40px; font-size:16px; text-align:center; padding:3px; }
+.batchPages[hidden] { display:none; }
+#groupDownload .batchChoices :first-child:not(:disabled) { background:var(--action); color:var(--base); }
+#groupDownload .batchChoices :last-child { margin-left:auto; }
+#groupDownload .batchManage :disabled { opacity:.45; }
+@media (max-width:360px) {
+  #groupDownload:has(.batchManage) { padding:10px; }
+  #groupDownload .batchManage button { padding:4px 7px; }
+}
+@media (max-height:520px) {
+  .batchManage { max-height:none; }
+  .batchPending { overflow:visible; }
+}

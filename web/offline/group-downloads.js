@@ -7,7 +7,15 @@ const groupDownloads=(()=>{
   const media={videos:"video",music:"music",audiobooks:"audiobook"};
   const kind=m=>m.comic?"comics":m.kind;
   const key=account=>"groupDownload:"+account;
-  const current=account=>readerDeviceSession.readPreference(key(account));
+  async function current(account){
+    const plan=await readerDeviceSession.readPreference(key(account));
+    if(!plan || plan.owner!==account)return null;
+    // Older batches counted failures at the back without individual causes.
+    if(plan.failed && !plan.items.some(m=>m.issue))
+      for(const m of plan.items.slice(-plan.failed))m.issue="failed";
+    plan.items.forEach((m,i)=>{m.number??=plan.done+i+1;});
+    return plan;
+  }
   const live=account=>owner===account && sameLogin();
   const size=n=>n>=2**30?(n/2**30).toFixed(2)+" GiB":n>=2**20?(n/2**20).toFixed(1)+" MiB":Math.ceil(n/1024)+" KiB";
   const full=(b,m)=>b?.plan?.first===0 && b.plan.count===m.pages && b.format===m.format;
@@ -146,7 +154,7 @@ const groupDownloads=(()=>{
         if(!dialog.open || ctrl.signal.aborted)return;
         if(latest.signature!==plan.signature)throw Error("文件或本机下载已变化，请重新选择。");
         // No titles or query text in the persistent list, including hidden files.
-        const items=chosen.map(({id,kind,format,pages})=>({id,kind,format,pages}));
+        const items=chosen.map(({id,kind,format,pages,bytes,comic},i)=>({id,kind,format,pages,bytes,comic,number:i+1}));
         const batch={owner:plan.account,group:scope.view.group,items,compatible:!!compatible?.checked,
           layout:!!layout?.checked,total:items.length,done:0};
         close.disabled=cancel.disabled=true;
@@ -200,6 +208,7 @@ const groupDownloads=(()=>{
     bar.max=plan.total;bar.value=plan.done;
     bar.setAttribute("aria-label","已完成的文件");
     line.append(title,node("span",plan.done+" / "+plan.total));
+    if(!active)line.append(button("管理本批",()=>manage(plan)));
     const actions=node("div",null,"batchLine");
     const detail=node("small",active?.detail || feedback || "还有 "+plan.items.length+" 项，可以继续下载。");
     detail.id="groupProgress";
@@ -210,7 +219,7 @@ const groupDownloads=(()=>{
     }else{
       actions.append(button("结束本批",async()=>{
         if(active || !confirm("结束这批下载？已保存的内容和单项任务仍留在本机。"))return;
-        await write(plan,null);feedback="";await renderShelf();
+        await exclusive(plan.owner,()=>write(plan,null));feedback="";await renderShelf();
       }),button(plan.failed?"重试未完成项":"继续本批",()=>launch(plan)));
       actions.lastChild.className="batchMain";
     }
@@ -230,20 +239,21 @@ const groupDownloads=(()=>{
     verify(s);
     const row=res.items[0];
     if(res.owner!==account || row?.id!==m.id || row.kind!==m.kind || row.available!==true)
-      throw Error("文件已不可用，请检查原件或访问权限。");
+      throw issue("文件已不可用，请检查原件或访问权限。","missing");
     await copyGroups.holdPending(account,res.items);
-    if(row.hidden || group && !row.groups.includes(group))throw new HiddenDownload();
+    if(row.hidden)throw new HiddenDownload();
+    if(group && !row.groups.includes(group))throw issue("文件已移出本组。","moved");
     return row;
   }
   async function book(s,m,row){
     const {owner:account,layout}=s.plan,{signal}=s.ctrl;
-    if(transfers.has(m.id))throw Error("该书正在单独下载。");
+    if(transfers.has(m.id))throw issue("该书正在单独下载。","busy");
     const series=await seriesQueue.current(account);
-    if(series?.items.slice(series.index).some(t=>t.id===m.id))throw Error("请先完成已有的漫画下载任务。");
+    if(series?.items.slice(series.index).some(t=>t.id===m.id))throw issue("请先完成已有的漫画下载任务。","busy");
     const stored=await one("books",account,m.id);
     let job=await one("jobs",account,m.id);
     verify(s);
-    if(job && !full(job,m))throw Error("这本书已有不同范围的任务，请先单独处理。");
+    if(job && !full(job,m))throw issue("这本书已有不同范围的任务，请先单独处理。","range");
     if(!job && full(stored,m))return;
     transfers.set(m.id,s.ctrl);
     try{
@@ -268,7 +278,7 @@ const groupDownloads=(()=>{
   }
   async function transfer(s,m){
     verify(s);
-    report(s,"正在检查第 "+(s.plan.done+1)+" 项…");
+    report(s,"正在检查第 "+(m.number || s.plan.done+(s.index || 0)+1)+" 项…");
     const row=await inspect(s,m);
     verify(s);
     if(m.kind==="books"){
@@ -280,35 +290,63 @@ const groupDownloads=(()=>{
     const res=await call("/offline/media?"+params,"GET",undefined,s.ctrl.signal);
     verify(s);
     const item=res.items[0];
-    if(item?.kind!==kind || item.id!==m.id || item.library)throw Error("此影音已不可用。");
+    if(item?.kind!==kind || item.id!==m.id || item.library)throw issue("此影音已不可用。","missing");
     report(s,"正在准备"+kinds[m.kind]+"…");
     await offlineMedia.downloadMember(s.plan.owner,item,s.plan.compatible,s.ctrl,
       (bytes,total)=>report(s,kinds[m.kind]+" · "+size(bytes)+" / "+size(total)));
+  }
+  // Keep causes, not server messages, file names or locations, in IndexedDB.
+  const reasons={
+    hidden:"已隐藏 · 恢复显示后再试",moved:"已移出分组 · 重新加入后再试",
+    missing:"文件不可用 · 请检查原件和权限",range:"另有不同范围的任务 · 请先处理单本下载",
+    busy:"已有单独任务 · 请先处理原任务",space:"本机空间不足 · 请清理后重试",
+    network:"传输中断 · 请联网重试",failed:"上次未完成 · 可单独重试"
+  };
+  const issue=(message,code)=>Object.assign(Error(message),{issue:code});
+  function cause(e){
+    if(e.issue)return e.issue;
+    if(e instanceof HiddenDownload)return "hidden";
+    if(e.name==="QuotaExceededError")return "space";
+    if(temporaryConnectionError(e))return "network";
+    if(e.status===403 || e.status===404)return "missing";
+    return "failed";
+  }
+  const failures=items=>items.filter(i=>i.issue).length;
+  const lockError=()=>Error("其他窗口正在下载这批文件，请先暂停。");
+  function exclusive(account,work){
+    if(!navigator.locks?.request)return work();
+    return navigator.locks.request("offline-group/"+account,{ifAvailable:true},lock=>{
+      if(!lock)throw lockError();
+      return work();
+    });
   }
   async function process(s){
     if(offlineMedia.busy())throw Error("请先暂停正在进行的影音下载。");
     const identity=await identify();
     verify(s);
     if(!identity.online || identity.owner!==s.plan.owner)throw Error("请联网后用原账号继续。");
-    s.plan=await write(s.plan,{...s.plan,failed:0});
-    let hidden=0,failed=0,reason="";
-    // Move failed entries to the tail. Never retry a permanent error endlessly.
-    for(let remaining=s.plan.items.length;remaining>0;remaining--){
+    s.plan=await write(s.plan,s.plan);
+    let last="";
+    // A single retry leaves the order and status of every other item intact.
+    // In a full pass each failed item moves to the tail exactly once.
+    for(let remaining=s.single?1:s.plan.items.length;remaining>0;remaining--){
       verify(s);
-      const plan=s.plan,[m,...rest]=plan.items;
-      let done=plan.done;
+      const plan=s.plan,index=s.single?s.index:0;
+      const rest=plan.items.slice(),[m]=rest.splice(index,1);
+      let done=plan.done,stop=false;
       try{
         await transfer(s,m);
         done++;
       }catch(e){
         verify(s);
-        if(e.name==="QuotaExceededError" || e.temporary || e.status===401 || e.name==="TypeError")throw e;
-        rest.push(m);
-        if(e instanceof HiddenDownload)hidden++;
-        else{failed++;reason=downloadShelf.failure(e);}
+        if(e.status===401)throw e;
+        const code=cause(e);
+        stop=code==="space" || code==="network";
+        rest.splice(s.single || stop?index:rest.length,0,{...m,issue:code});
+        last=reasons[code];
       }
       verify(s);
-      const next=rest.length?{...plan,items:rest,done,failed:hidden+failed}:null;
+      const next=rest.length?{...plan,items:rest,done,failed:failures(rest)}:null;
       const saved=await write(plan,next);
       if(!saved){
         if(active===s && live(plan.owner))tell("分组下载完成，共 "+done+" 项。");
@@ -316,22 +354,21 @@ const groupDownloads=(()=>{
       }
       s.plan=saved;
       if(active!==s)return;
+      if(stop || s.single){
+        feedback=(last || "此项已下载")+"。还有 "+saved.items.length+" 项待处理。";
+        return;
+      }
       render(saved);
       if(remaining%6===0)await renderShelf();
     }
-    feedback=[hidden && hidden+" 项已隐藏或移出分组，恢复后可重试",failed && failed+" 项未完成 · "+reason].filter(Boolean).join("。");
+    feedback=s.plan.failed+" 项未完成，可在「管理本批」查看原因。";
   }
-  function launch(plan){
+  function launch(plan,index){
     if(active || !live(plan.owner))return;
-    const s=active={plan,ctrl:new AbortController(),detail:"正在核对任务…"};
+    const s=active={plan,index,single:Number.isInteger(index),ctrl:new AbortController(),detail:"正在核对任务…"};
     feedback="";
     render(plan);
-    const work=navigator.locks?.request?
-      navigator.locks.request("offline-group/"+plan.owner,{ifAvailable:true},lock=>{
-        if(!lock)throw Error("其他窗口正在下载这批文件。");
-        return process(s);
-      }):process(s);
-    work.catch(e=>{
+    exclusive(plan.owner,()=>process(s)).catch(e=>{
       if(active===s)feedback=s.ctrl.signal.aborted?"已暂停，已保存的部分可继续使用。":downloadShelf.failure(e);
     }).finally(()=>{
       if(active===s){
@@ -340,6 +377,176 @@ const groupDownloads=(()=>{
         renderShelf().catch(e=>tell(e.message,true));
       }
     });
+  }
+  function manage(initial){
+    const dialog=$("groupDownload"),account=initial.owner;
+    if(dialog.open || active || !live(account))return;
+    let plan=initial,page=0,query,saving=false;
+    const alive=()=>dialog.open && live(account) && !lifetime.signal.aborted;
+    const lifetime=new AbortController();
+    const form=node("div",null,"batchManage"),head=node("div",null,"batchLine");
+    const title=node("h2","管理本批"),close=node("button","完成");
+    title.id="groupDownloadTitle";
+    head.append(title,close);
+    const stats=node("p"),filter=node("select"),type=node("select"),refresh=node("button","刷新");
+    const controls=node("div",null,"batchFilters"),status=node("small"),rows=node("div",null,"batchPending");
+    status.setAttribute("role","status");
+    filter.setAttribute("aria-label","按下载状态筛选");
+    type.setAttribute("aria-label","按文件类型筛选");
+    filter.add(new Option("全部待处理","all"));
+    filter.add(new Option("上次未完成","failed"));
+    type.add(new Option("全部类型",""));
+    for(const [k,label] of Object.entries(kinds))
+      if(plan.items.some(m=>kind(m)===k))type.add(new Option(label,k));
+    controls.append(filter,type,refresh);
+    const pages=node("div",null,"batchLine batchPages");
+    const prev=node("button","上一页"),next=node("button","下一页"),jump=node("input"),count=node("span");
+    jump.type="number";jump.min="1";jump.inputMode="numeric";
+    jump.setAttribute("aria-label","跳到待处理页码");
+    pages.append(prev,jump,count,next);
+    const note=node("small","移出只改变本批清单。原件、下载分片和已有单项任务都会保留。");
+    form.append(head,stats,controls,status,rows,pages,note);
+    dialog.replaceChildren(form);
+    dialog.oncancel=e=>{if(saving)e.preventDefault();};
+    dialog.onclose=()=>{
+      lifetime.abort();query?.abort();
+      if(!dialog.open)dialog.replaceChildren();
+    };
+    close.onclick=()=>dialog.close();
+    function valid(row,m){
+      return row?.kind===m.kind && row.id===m.id && typeof row.hidden==="boolean" &&
+        typeof row.available==="boolean" && Array.isArray(row.groups);
+    }
+    async function labels(list,signal){
+      const items=list.map(({kind,id})=>({kind,id}));
+      const data=await call("/me/organizer/copies?availability=1&titles=1","POST",{owner:account,items},signal);
+      if(data.owner!==account || data.items?.length!==items.length ||
+        !data.items.every((r,i)=>valid(r,items[i])))throw Error("清单核对失败。");
+      await copyGroups.holdPending(account,data.items);
+      return data.items;
+    }
+    function action(text,fn){
+      const b=node("button",text);
+      b.onclick=()=>{if(!saving && alive())fn();};
+      return b;
+    }
+    function paint(m,row,part){
+      const pos=plan.items.indexOf(m);
+      const item=node("article"),tools=node("div",null,"batchChoices");
+      const held=row && (row.hidden?"hidden":!row.available?"missing":plan.group && !row.groups.includes(plan.group)?"moved":null);
+      const ok=row && !held;
+      const heading=ok && row.title || (held?{hidden:"已隐藏的文件",missing:"不可用的文件",moved:"已移出分组"}[held]:"待核对文件");
+      const bytes=part?.size || m.bytes;
+      const detail=[kinds[kind(m)],bytes && size(bytes),part?.bytes && "已存 "+size(part.bytes)].filter(Boolean);
+      const code=held || m.issue;
+      const prior={hidden:"此前已隐藏 · 现在可重试",moved:"已重新加入分组 · 现在可重试",
+        missing:"上次文件不可用 · 请核对原件后重试"};
+      const explanation=ok && prior[code] || reasons[code];
+      item.append(node("b",m.number+" · "+heading),node("small",detail.join(" · ")));
+      if(explanation)item.append(node("small",explanation,"batchReason"));
+      const only=action(m.issue?"重试此项":"只下载此项",()=>{
+        dialog.close();
+        launch(plan,pos);
+      });
+      only.disabled=!ok;
+      const first=action("移到最前",()=>edit(m,true));
+      first.disabled=pos===0;
+      const remove=action("移出本批",()=>{
+        const ask=node("div",null,"batchChoices");
+        const undo=action("取消",()=>{ask.replaceWith(tools);remove.focus();});
+        ask.append(undo,action("确认移出",()=>edit(m,false)));
+        tools.replaceWith(ask);
+        undo.focus();
+      });
+      tools.append(only,first,remove);
+      item.append(tools);
+      rows.append(item);
+    }
+    async function edit(m,promote){
+      const items=plan.items.filter(other=>other!==m);
+      if(promote)items.unshift(m);
+      const updated=items.length?{...plan,items,total:plan.done+items.length,failed:failures(items)}:null;
+      saving=true;
+      form.inert=true;
+      try{
+        const saved=await exclusive(account,()=>write(plan,updated));
+        if(!alive())return;
+        feedback="";
+        if(!saved){
+          dialog.close();tell("已移出最后一项，本批结束。已保存的内容仍在本机。");
+        }else{
+          plan=saved;
+          if(promote)page=0;
+          load(promote?"已移到本批最前。":"已移出本批。");
+        }
+        render(saved);
+      }catch(e){
+        if(alive()){
+          status.textContent=e.message;
+          rows.replaceChildren();
+          render(await current(account));
+        }
+      }finally{form.inert=false;saving=false;}
+    }
+    async function load(message=""){
+      query?.abort();
+      const ctrl=query=new AbortController();
+      const fresh=()=>alive() && query===ctrl;
+      rows.replaceChildren();
+      status.textContent="正在核对文件…";
+      try{
+        const saved=await current(account);
+        if(!fresh())return;
+        if(!saved || saved.stamp!==plan.stamp){
+          dialog.close();render(saved);
+          tell("本批已在其他窗口更新，请重新打开查看。");return;
+        }
+        const filtered=plan.items.filter(m=>(!type.value || type.value===kind(m)) && (filter.value==="all" || m.issue));
+        const limit=20,last=Math.max(0,Math.ceil(filtered.length/limit)-1);
+        page=Math.max(0,Math.min(last,page));
+        pages.hidden=last===0;
+        prev.disabled=page===0;next.disabled=page===last;
+        jump.value=page+1;jump.max=last+1;count.textContent="/ "+(last+1);
+        stats.textContent="已完成 "+plan.done+" 项 · 待处理 "+plan.items.length+" 项 · 上次未完成 "+failures(plan.items)+" 项";
+        const list=filtered.slice(page*limit,(page+1)*limit);
+        if(!list.length){status.textContent=message+"此筛选下没有待处理项。";return;}
+        let offline=false;
+        const [names,partials]=await Promise.all([
+          labels(list,ctrl.signal).catch(e=>{
+            if(!temporaryConnectionError(e))throw e;
+            offline=true;return [];
+          }),
+          Promise.all(list.map(m=>m.kind==="books"?one("jobs",account,m.id):mediaStore.item(account,media[m.kind]+"/"+m.id)))
+        ]);
+        if(!fresh())return;
+        const unknown=names.some(r=>!r.hidden && r.available && !r.title);
+        status.textContent=message+(offline?"离线时只显示编号和类型，联网后点刷新。":unknown?
+          "服务端未提供部分文件名。":"共 "+filtered.length+" 项 · 编号为加入时的顺序");
+        list.forEach((m,i)=>paint(m,names[i],partials[i]));
+        rows.scrollTop=0;
+      }catch(e){
+        if(fresh())status.textContent=downloadShelf.failure(e);
+      }
+    }
+    filter.onchange=type.onchange=()=>{page=0;load();};
+    refresh.onclick=()=>load();
+    prev.onclick=()=>{page--;load();};
+    next.onclick=()=>{page++;load();};
+    jump.onchange=()=>{page=(parseInt(jump.value,10)||1)-1;load();};
+    jump.onkeydown=e=>{if(e.key==="Enter")jump.blur();};
+    // Remove old names before looking them up again, including when another
+    // window changes a personal tag or the app returns from the background.
+    const update=()=>{
+      if(!alive() || saving)return;
+      if(document.hidden){query?.abort();query=null;rows.replaceChildren();}
+      else load();
+    };
+    const opts={signal:lifetime.signal};
+    window.addEventListener("storage",e=>{if(e.key===copyGroups.notification)update();},opts);
+    document.addEventListener("visibilitychange",update,opts);
+    window.addEventListener("online",update,opts);
+    window.addEventListener("offline",update,opts);
+    dialog.showModal();load();
   }
   return {preview,current,render,reset};
 })();

@@ -80,7 +80,14 @@ def exercise(root, args):
                               ([dict(kind="books", id=k) for k, _ in comics], 400)]:
             change(client, path, before, status, op="create", name="越界", category="tag", files=wrong)
             assert client.call(path) == before
-        print("PASS natural order, six pages, stale or invalid targets, private OPDS and account boundary")
+        titles = ROUTE + "/copies?availability=1&titles=1"
+        request = dict(owner=before["owner"], items=[dict(kind="books", id="private-only")])
+        protected = client.call(titles, "POST", request)["items"][0]
+        assert not protected["available"] and "title" not in protected
+        request["owner"] = member.call(path)["owner"]
+        personal = member.call(titles, "POST", request)["items"][0]
+        assert personal["available"] and personal["title"] == "私人副本"
+        print("PASS natural order, six pages, stale or invalid targets, private OPDS ID and title isolation")
         if args.browser:
             with browser_session(guest.base, root, login["password"]) as run:
                 output = run(Path(__file__).with_name("organizer_all_browser.cjs"))

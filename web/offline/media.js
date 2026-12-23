@@ -432,7 +432,12 @@ const offlineMedia=(()=>{
       check();
       const r=await fetch(url,{method,headers:{...headers,...extra},signal,cache:"no-store",redirect:"error"});
       check();
-      if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error?.message || "读取媒体失败（HTTP "+r.status+"）");}
+      if(!r.ok){
+        const e=await r.json().catch(()=>({}));
+        const failure=Error(e.error?.message || "读取媒体失败（HTTP "+r.status+"）");
+        if(r.status===403 || r.status===404)failure.status=r.status;
+        throw failure;
+      }
       return r;
     };
     const head=await fetchFile("HEAD"),etag=head.headers.get("etag"),size=Number(head.headers.get("content-length")),type=head.headers.get("content-type");

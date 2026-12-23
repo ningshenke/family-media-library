@@ -53,7 +53,20 @@ def exercise(root, args):
         for label in ("我的", "我的文件", "虚拟文件夹", "出门", "下载本组"):
             tap(label)
         wait_for(lambda: bounds(adb, "待下载 3 项"), "complete preview")
+        # Unplug two synthetic originals after preview. The third must still
+        # finish. Restore the same bytes and explicitly retry only one first.
+        offline = [root / "music/专辑1/01清风.wav", root / "music/专辑3/03归途.wav"]
+        for f in offline:
+            f.rename(root / f.name)
         tap("开始下载")
+        wait_for(lambda: bounds(adb, "重试未完成项"), "two unavailable songs", 30)
+        for f in offline:
+            (root / f.name).rename(f)
+        tap("管理本批")
+        wait_for(lambda: bounds(adb, "已完成 1 项"), "one finished")
+        tap("重试此项")
+        wait_for(lambda: bounds(adb, "2 / 3"), "only the selected song completed")
+        tap("重试未完成项")
         wait_for(lambda: bounds(adb, "分组下载完成"), "group finished", 25)
         wait_for(lambda: bounds(adb, "本机分组"), "local folder")
     # Stop the host and launch the installed copy from a cold start.
@@ -64,7 +77,7 @@ def exercise(root, args):
     tap("从第 1 项开始")
     wait_for(lambda: playing("清风"), "first album")
     adb("shell", "cmd", "media_session", "dispatch", "pause")
-    print("PASS signed Android APK, personal folder batch, cold offline start and native music playback")
+    print("PASS signed Android APK, personal folder batch, individual retry, cold offline start and native music playback")
 
 
 if __name__ == "__main__":

@@ -68,6 +68,15 @@ def exercise(root, args):
         assert all(i.get("bytes", 0) > 0 and groups["随身"] in i["groups"] and
                    "path" not in i and "url" not in i for i in reply["items"]), reply
         assert client.call(route())["groupDownloads"]
+        copies = ROUTE + "/copies?availability=1"
+        labels = dict(owner=query["scope"]["owner"], items=[rows[n] for n in mixed + ["第002话", "第二章"]]
+                      + [dict(kind="books", id="missing")])
+        assert all("title" not in i for i in client.call(copies, "POST", labels)["items"])
+        guest.call(copies + "&titles=1", "POST", labels, 401)
+        member.call(copies + "&titles=1", "POST", labels, 409)
+        response = client.call(copies + "&titles=1", "POST", labels)["items"]
+        assert [i.get("title") for i in response] == mixed + [None, None, None]
+        assert all("title" not in i for i in response[-3:])
         print("PASS account isolation, stale view, exclusion, per-file and tag hiding, sizes and order")
         with browser_session(guest.base, root, login["password"]) as run:
             report = run(Path(__file__).with_name("group_downloads.cjs"))
