@@ -642,6 +642,11 @@ class ReadingActivity : Activity() {
                     return true;
                 }
                 if (dialog) {
+                    const batchBack = document.getElementById('bulkBack');
+                    if (dialog.id === 'memberDialog' && batchBack?.offsetWidth) {
+                        batchBack.click();
+                        return true;
+                    }
                     if (dialog.id === 'copyReview' && typeof copyReviews !== 'undefined') { copyReviews.close(); return true; }
                     if (dialog.id === 'issueBrowser' && typeof issueBrowser !== 'undefined' && issueBrowser.back?.()) return true;
                     if (dialog.id === 'strip' && typeof comicStrip !== 'undefined' && comicStrip.back?.()) return true;

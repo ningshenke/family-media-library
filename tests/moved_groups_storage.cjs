@@ -289,6 +289,73 @@ async function scan(groups,revision,options={}){
   assert.equal(readback.matched,1);
   await move("Finish",{...readback,changes:command.changes});
   assert(!db.pending);
+  // Offline multi-group review must agree with the queue after inverses,
+  // hidden reasons and displaced cover picks are accounted for.
+  db=structuredClone(base);
+  const selectFiles=(...ns)=>ns.map(n=>({file:file(n),name:"同名"}));
+  const change=(group,member)=>({group,member});
+  const add=group=>change(group,true),remove=group=>change(group,false);
+  await api.cover(owner,db.stamp,10,"pick",file(1));
+  await api.edit(owner,db.stamp,[single]);
+  const previous=structuredClone(db);
+  const editMany=[remove(10),add(11),add(3)];
+  const both=selectFiles(1,2);
+  const preview=api.groupBatch(db,both,editMany);
+  assert.equal(preview.added,2);
+  assert.equal(preview.removed,2);
+  assert.equal(preview.canceled,1);
+  assert.deepEqual(db,previous);
+  await api.saveBatch(owner,db.stamp,both,editMany);
+  assert.equal(db.pending.length,5);
+  assert.deepEqual(db.items[0].groups,[3,11]);
+  assert.deepEqual(db.items[1].groups,[11,3]);
+  assert(db.items[1].hidden);
+  await assert.rejects(api.undoBatch(owner,previous.stamp),/变化/);
+  await api.undoBatch(owner,db.stamp);
+  assert.deepEqual(db.items,previous.items);
+  assert.deepEqual(db.pending,previous.pending);
+  assert(!db.batchUndo);
+  await assert.rejects(api.saveBatch(owner,db.stamp,both,[add(10),remove(10)]),/重复/);
+  await assert.rejects(api.saveBatch(owner,db.stamp,both,[remove(10),add(999)]),/分组/);
+  await assert.rejects(api.saveBatch(owner,db.stamp,both,[add(11),{...add(-30),create:true,name:src.name,category:"folder"}]),/同名/);
+  assert.deepEqual(db.pending,previous.pending);
+  await api.edit(owner,db.stamp,[{...hide,tag:3}]);
+  const hiddenBatch=api.groupBatch(db,both,[remove(3)]);
+  assert.equal(hiddenBatch.restore,1);
+  assert(hiddenBatch.next.items[1].hidden);
+  db=structuredClone(base);
+  await api.transfer(owner,db.stamp,request);
+  await assert.rejects(api.saveBatch(owner,db.stamp,both,[add(3),add(10)]),/移动/);
+  assert.equal(db.pending.length,1);
+  db=structuredClone(base);
+  const first200=selectFiles(...Array.from({length:200},(_,i)=>i+1));
+  const draft={...add(-50001),create:true,category:"folder",name:"山海"};
+  await assert.rejects(api.saveBatch(owner,db.stamp,first200,[draft]),/超过/);
+  assert.deepEqual(db,base);
+  await api.saveBatch(owner,db.stamp,first200.slice(0,199),[draft]);
+  assert.equal(api.remaining(db),0);
+  await assert.rejects(api.saveBatch(owner,db.stamp,both,[remove(10)]),/200/);
+  assert(db.batchUndo);
+  await api.undoBatch(owner,db.stamp);
+  assert.deepEqual(db.groups,base.groups);
+  assert(!db.pending.length);
+  await api.saveBatch(owner,db.stamp,both,[remove(10),add(11)]);
+  await api.edit(owner,db.stamp,[single]);
+  assert(!db.batchUndo);
+  await assert.rejects(api.undoBatch(owner,db.stamp),/无法撤销/);
+  const retry=db.pending;
+  db.attempted=true;
+  let puts=0;
+  await api.refresh(owner,async(path,method,{items})=>{
+    if(method==="PUT"){puts++;throw Error("unexpected replay");}
+    return {owner,revision:"confirmed",directory:covers,groups:[],items:items.map(f=>({
+      ...record(Number(f.id.slice(5))),groups:f.id===file(1).id?[3,11]:[11],
+      individual:f.id===file(2).id,hidden:f.id===file(2).id
+    }))};
+  },[file(1),file(2)],[],true,db);
+  assert.equal(puts,0);
+  assert(retry.length && !db.pending);
+  console.log("PASS offline multi-group projection, exact undo, stale stamp, queue limit and no replay");
   console.log("PASS covers, local hide and move, combined review, downgrade, lost download, exact ID readback");
   console.log("PASS folder transfer duplicates, undo, hiding, stale pairs, downgrade, atomic readback and naming");
   console.log("PASS group rename collision, stale removal, capability check and empty device");

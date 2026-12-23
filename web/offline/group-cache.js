@@ -270,28 +270,112 @@ const copyGroups=(()=>{
     const result=await readerDeviceSession.updatePreference(key(account),live=>{
       if(!live || live.owner!==account || expected!==live.stamp)
         throw Error("本机分组已变化，请重新选择。");
-      return {...change(live),stamp:stamp()};
+      const before=live.batchUndo;
+      const next={...change(live),stamp:stamp()};
+      // An undo is valid only until the next change or sync attempt.
+      if(next.batchUndo===before)delete next.batchUndo;
+      return next;
     });
     announce(result.stamp);
     return result;
   }
   function edit(account,expected,changes){
-    return update(account,expected,data=>{
-      if(conflict(data) || data.partial)throw Error("请先同步并核对整理设置。");
-      const original=baseline(data,changes),pending=new Map((data.pending || []).map(e=>[target(e),e]));
-      for(const e of changes){
-        if(e.group && [...pending.values()].some(m=>touches(m,e.group) &&
-          (m.create===e.group || m.entries.some(f=>id(f)===id(e.file)))))
-          throw Error("这个文件有待同步的移动，请先同步或撤销。");
-        const k=target(e);
-        if(typeof original(e)!=="boolean" || ((e.create || e.group) && !data.editable))throw Error("请联网同步后再整理。");
-        // Once a write might be in flight, keep an explicit inverse until
-        // the server confirms the outcome. An offline undo can cancel it.
-        if(!data.attempted && original(e)===desired(e))pending.delete(k);
-        else pending.set(k,e);
+    return update(account,expected,data=>mergeEdits(data,changes));
+  }
+  function mergeEdits(data,changes){
+    if(conflict(data) || data.partial)throw Error("请先同步并核对整理设置。");
+    const original=baseline(data,changes),pending=new Map((data.pending || []).map(e=>[target(e),e]));
+    for(const e of changes){
+      if(e.group && [...pending.values()].some(m=>touches(m,e.group) &&
+        (m.create===e.group || m.entries.some(f=>id(f)===id(e.file)))))
+        throw Error("这个文件有待同步的移动，请先同步或撤销。");
+      const k=target(e);
+      if(typeof original(e)!=="boolean" || ((e.create || e.group) && !data.editable))throw Error("请联网同步后再整理。");
+      // Once a write might be in flight, keep an explicit inverse until
+      // the server confirms the outcome. An offline undo can cancel it.
+      if(!data.attempted && original(e)===desired(e))pending.delete(k);
+      else pending.set(k,e);
+    }
+    if(size([...pending.values()])>200)throw Error("最多暂存 200 项整理设置，请先同步。");
+    return localProjection({...data,base:data.revision,pending:[...pending.values()]});
+  }
+  // Preview and commit share the same calculation. Recompute from the live
+  // copy in IndexedDB so another tab cannot change the reviewed memberships.
+  function groupBatch(data,selection,actions){
+    if(!data.editable || conflict(data) || data.partial || data.attempted)
+      throw Error("请先同步并核对整理设置。");
+    if(!selection.length || !actions.length || new Set(selection.map(e=>id(e.file))).size!==selection.length)
+      throw Error("请重新选择文件和分组。");
+    const files=new Map(data.items.map(r=>[id(r),r])),groups=view(data).labels;
+    const seen=new Set(),created=new Set(),changes=[],details=[];
+    const rows=selection.map(({file,name})=>{
+      const row=files.get(id(file));
+      if(!row || typeof row.individual!=="boolean" || row.available===false)
+        throw Error("所选文件已变化，请先同步。");
+      return {row,name,add:[],remove:[]};
+    });
+    let added=0,removed=0;
+    for(const action of actions){
+      const {group,member}=action;
+      if(!Number.isSafeInteger(group) || !group || seen.has(group) || typeof member!=="boolean")
+        throw Error("分组选择重复或无效。");
+      seen.add(group);
+      let g=groups.get(group);
+      if(action.create){
+        const category=action.category,name=action.name.trim();
+        const key=category+"/"+norm(name);
+        if(group>=0 || !member || !["tag","folder"].includes(category) || !name ||
+           [...name].length>60 || /[\x00-\x1f\x7f-\x9f]/u.test(name))
+          throw Error("请输入 1 到 60 个字符的分组名称。");
+        if(g || created.has(key) || collides(data,{category,name}) ||
+           [...groups.values()].some(p=>p.category===category && norm(p.name)===norm(name)))
+          throw Error("已有同名分组，请换个名称。");
+        created.add(key);
+        g={id:group,name,category};
+        changes.push({create:group,category,name,anchor:selection[0].file});
       }
-      if(size([...pending.values()])>200)throw Error("最多暂存 200 项整理设置，请先同步。");
-      return localProjection({...data,base:data.revision,pending:[...pending.values()]});
+      if(!g || g.manual)throw Error("分组已变化，请重新选择。");
+      let count=0;
+      for(const item of rows){
+        const {row,name}=item;
+        if(row.groups.includes(group)===member)continue;
+        const file={kind:row.kind,id:row.id};
+        changes.push({file,group,member,name,groupName:g.name,category:g.category});
+        if(member){item.add.push(g);added++;}else{item.remove.push(g);removed++;}
+        count++;
+        if(changes.length>200)throw Error("本批超过 200 项。请减少文件或分组，每个新分组另计一项。");
+      }
+      if(count)details.push({g,member,count,create:!!action.create});
+    }
+    if(!details.length)throw Error("所选文件的分组没有变化。");
+    const next=mergeEdits({...data,items:data.items.map(r=>({...r}))},changes);
+    const result=new Map(next.items.map(r=>[id(r),r]));
+    const affected=rows.filter(r=>r.add.length || r.remove.length);
+    let hide=0,restore=0;
+    for(const r of affected){
+      const hidden=result.get(id(r.row)).hidden;
+      if(hidden===r.row.hidden)continue;
+      r.effect=hidden?"将隐藏":"将恢复显示";
+      if(hidden)hide++;else restore++;
+    }
+    const covers=new Set(next.pending.map(e=>e.cover).filter(Boolean));
+    const canceled=(data.pending || []).filter(e=>e.cover && !covers.has(e.cover)).length;
+    return {next,affected,details,added,removed,hide,restore,canceled,used:size(next.pending)};
+  }
+  function saveBatch(account,expected,selection,actions){
+    return update(account,expected,data=>{
+      const {next,affected,details}=groupBatch(data,selection,actions);
+      // Retain just the previous queue, including picks displaced by a hide
+      // or removal. Never restore an inventory snapshot over newer files.
+      next.batchUndo={pending:data.pending || [],files:affected.length,groups:details.length};
+      return next;
+    });
+  }
+  function undoBatch(account,expected){
+    return update(account,expected,data=>{
+      if(!data.batchUndo || data.attempted || conflict(data) || data.partial)
+        throw Error("整理设置已变化，无法撤销。");
+      return project({...data,base:data.revision,pending:data.batchUndo.pending});
     });
   }
   const size=pending=>pending.reduce((n,e)=>n+(e.transfer?e.entries.length+Number(!!e.create):Math.max(1,e.moves?.length || e.saved?.length || 0)),0);
@@ -535,7 +619,10 @@ const copyGroups=(()=>{
     // With a pending destructive edit, read the directory first. This
     // catches a server downgrade or a changed revision before issuing a PUT.
     // A concurrent edit after this check is still rejected by the write.
-    if(prior?.pending?.some(e=>e.sequence || e.transfer || e.cover) && !conflict(prior) && (force || !prior.attempted)){
+    // A missing response also needs a read before retry, including ordinary
+    // membership edits. A newer revision may already contain our entire batch.
+    if(prior?.pending?.length && (prior.attempted || prior.pending.some(e=>e.sequence || e.transfer || e.cover)) &&
+       !conflict(prior) && (force || !prior.attempted)){
       const probe=[];
       retainPending(probe,prior);
       const latest=await snapshot(account,send,probe,true);
@@ -609,7 +696,7 @@ const copyGroups=(()=>{
     if(!row.hidden)await holdPending(account,[row]);
     return {hidden:row.hidden,revision:state.revision};
   }
-  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,manage,cover,transfer,order,shifted,resolve,conflict,newId,organizing,
+  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,groupBatch,saveBatch,undoBatch,manage,cover,transfer,order,shifted,resolve,conflict,newId,organizing,
     applicable,collides,compare,choices,wire,snapshot,update,project,baseline,desired,
     remaining:data=>Math.max(0,200-size(data.pending || []))};
 })();

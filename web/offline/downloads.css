@@ -1403,3 +1403,78 @@ body:has(#copyGallery[open]) { overflow:hidden }
   #copyCoverFiles { grid-area:2/2/5/3 }
   #copyCoverHint { max-height:100% }
 }
+
+/* Use the same dialog throughout so Back can return to the previous step. */
+#memberDialog .visibilityHead { gap:4px }
+#memberTitle { margin-right:auto!important }
+#memberDialog:is(.batching,.transferring,.managing) #memberBatchOpen,
+#memberDialog.batching > :not(.visibilityHead,#memberBatch) { display:none }
+#memberDialog #memberBatchOpen,#memberBatch :is(#bulkUndo,#bulkBack,#bulkTools button) {
+  padding:4px 10px; background:var(--wash); color:var(--action); font-size:14px; border:0
+}
+#memberDialog.batching[open] {
+  display:flex; height:min(94dvh,790px); max-height:96dvh; width:min(94vw,580px);
+  flex-direction:column; gap:6px; overflow:hidden
+}
+#memberBatch:not([hidden]) { display:flex; flex:1; min-height:0; flex-direction:column; gap:8px; margin:0 }
+#memberBatch > :not(#bulkScroll) { flex:none }
+.bulkHead,#bulkHistory,.bulkGroup { display:flex; align-items:center; gap:7px; min-width:0 }
+#bulkStep,#bulkResults { color:var(--hint); font-size:14px }
+#bulkCount,#bulkHistoryText { margin-left:auto; font-size:14px; color:var(--action); font-weight:600 }
+#bulkHistory { background:var(--wash); color:var(--ink); padding-left:10px; border-radius:11px }
+#bulkHistoryText { margin:0 auto 0 0 }
+#memberBatch #bulkUndo { color:var(--ink); white-space:nowrap; text-decoration:underline }
+#memberBatch #bulkBack { padding:2px 6px; background:none }
+#bulkTools { gap:5px }
+#bulkResults { margin-right:auto }
+#memberBatch #bulkTools button { padding-inline:8px }
+#memberBatch #bulkScroll { flex:1; min-height:74px; overflow:auto; overscroll-behavior:contain; scroll-padding:8px }
+#bulkRows { overflow-wrap:anywhere }
+#bulkRows .visibilityRow > span,.bulkGroup > span { flex:1; min-width:0 }
+#bulkRows .visibilityRow:has(:disabled) { opacity:.65 }
+#memberBatch #bulkMore { width:100%; margin-top:10px }
+#memberBatch .bulkGroup,.bulkFile { padding:11px 3px; border-bottom:1px solid var(--line); line-height:1.45 }
+#bulkRows :is(small,strong) { display:block }
+#bulkRows h3 { margin:18px 0 2px; font-size:16px }
+#memberBatch .bulkGroup button {
+  flex:none; padding:5px 10px; color:var(--action); background:var(--surface);
+  font-size:14px; border:1px solid var(--line)
+}
+#memberBatch .bulkGroup button:disabled { opacity:.4 }
+#memberBatch .bulkGroup button[aria-pressed=true],#memberBatch #bulkNext {
+  color:var(--base); background:var(--action); border-color:transparent
+}
+#memberBatch .bulkGroup button[data-op=remove][aria-pressed=true] { color:white; background:#a6362d }
+#memberBatch .bulkGroup button[aria-pressed=true]::before { content:"✓ " }
+#bulkRows > .bulkGroup > strong { font-size:15px; color:var(--action); flex:none }
+#memberBatch .bulkImpact,#memberBatch #bulkError { color:var(--danger,#ad382e); font-weight:600 }
+#memberBatch p.bulkImpact { margin-top:6px }
+#bulkError:empty { display:none }
+#bulkError { overflow-wrap:anywhere; max-height:12dvh; overflow:auto }
+#memberBatch #bulkNext { border:0 }
+@media(max-width:365px) {
+  #memberDialog.batching[open] { padding:8px 10px; gap:1px }
+  #memberBatch:not([hidden]) { gap:5px }
+  #memberDialog #memberBatchOpen { padding-inline:6px }
+  #memberBatch .bulkGroup button { padding-inline:7px }
+  #memberBatch #bulkCount,#memberBatch #bulkHint { font-size:13px }
+}
+@media(max-height:520px) and (min-width:555px) {
+  #memberDialog.batching[open] {
+    display:grid; grid-template-columns:minmax(228px,40%) 1fr; gap:4px 14px;
+    grid-template-rows:auto auto auto auto minmax(0,1fr) auto; width:min(96vw,900px); padding:8px 14px;
+  }
+  #memberBatch:not([hidden]) { display:contents }
+  #memberBatch > :not(#bulkScroll) { grid-column:1 }
+  #memberBatch #bulkScroll { grid-area:1/2/7/3; padding:2px 4px }
+  #memberBatch #bulkNext { grid-row:6 }
+  #memberDialog.batching:has(#bulkHistory:not([hidden])) #bulkHint,
+  #memberDialog.batching:has(#bulkError:not(:empty)) #bulkHint { display:none }
+  #memberBatch #bulkHistoryText,#memberBatch #bulkHint,#memberBatch #bulkCount { font-size:13px }
+  #memberBatch #bulkTools button { padding-inline:6px }
+}
+@media(max-height:460px) and (max-width:554px), (max-height:350px) {
+  #memberDialog.batching[open] { display:block; overflow:auto }
+  #memberBatch:not([hidden]) { display:flex }
+  #memberBatch #bulkScroll { flex:none; max-height:52dvh }
+}

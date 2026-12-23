@@ -568,6 +568,7 @@
     <dialog id="memberDialog" aria-labelledby="memberTitle">
       <div class="visibilityHead">
         <h2 id="memberTitle">整理分组</h2>
+        <button id="memberBatchOpen">批量整理</button>
         <button id="memberClose" aria-label="关闭分组整理" autofocus>×</button>
       </div>
       <div id="memberTabs" role="group" aria-label="选择分组类型">
@@ -578,6 +579,34 @@
         <select id="memberGroup" aria-label="选择或新建分组"></select>
         <button id="memberManage" hidden>管理分组</button>
       </div>
+      <section id="memberBatch" hidden>
+        <div class="bulkHead">
+          <button id="bulkBack">返回</button>
+          <span id="bulkStep"></span>
+          <span id="bulkCount" role="status"></span>
+        </div>
+        <div id="bulkHistory" hidden>
+          <span id="bulkHistoryText"></span>
+          <button id="bulkUndo">撤销上批</button>
+        </div>
+        <div id="bulkQuery" class="memberSearch">
+          <input id="bulkFind" type="search" autocomplete="off" maxlength="160" />
+          <select id="bulkScope" aria-label="筛选范围"></select>
+        </div>
+        <div id="bulkTools" class="memberTools">
+          <span id="bulkResults"></span>
+          <button id="bulkAll">全选结果</button>
+          <button id="bulkTag" hidden>新建标签</button>
+          <button id="bulkFolder" hidden>新建文件夹</button>
+        </div>
+        <div id="bulkScroll" tabindex="0">
+          <div id="bulkRows"></div>
+          <button id="bulkMore" hidden>显示更多</button>
+        </div>
+        <p id="bulkHint"></p>
+        <p id="bulkError" role="alert"></p>
+        <button id="bulkNext"></button>
+      </section>
       <section id="memberTransfer" hidden>
         <div class="transferOrigin">
           <span>来源</span><strong id="transferSource"></strong>

@@ -16,7 +16,7 @@ const membershipEditor=(()=>{
   }
   function bind(data,view,files,conflict){
     const trigger=$("memberOpen");
-    trigger.hidden=!data?.editable || (!files.length && !(data.managed && data.groups.some(g=>!g.manual))) || conflict;
+    trigger.hidden=!data?.editable || (!files.length && !data.batchUndo && !(data.managed && data.groups.some(g=>!g.manual))) || conflict;
     trigger.disabled=!!data?.partial;
     trigger.onclick=()=>{
       if(!busy && !trigger.hidden && owner===data.owner && sameLogin())show(data,view,files);
@@ -169,6 +169,233 @@ const membershipEditor=(()=>{
     step(false);
     return exit;
   }
+  // Select files first. Group actions are explicit requests, never a toggle
+  // inferred from the first file in a mixed selection.
+  function batchEditor(data,view,files,valid){
+    const box=dialog(),panel=$("memberBatch"),rows=$("bulkRows"),find=$("bulkFind"),scope=$("bulkScope");
+    const all=$("bulkAll"),tag=$("bulkTag"),folder=$("bulkFolder"),more=$("bulkMore"),next=$("bulkNext");
+    const hint=$("bulkHint"),error=$("bulkError"),undo=$("bulkUndo"),back=$("bulkBack");
+    const labels={tag:"标签",folder:"虚拟文件夹"};
+    const noun=g=>labels[g.category]+"「"+g.name+"」";
+    const norm=s=>s.trim().normalize("NFKC").toLocaleLowerCase();
+    const selected=new Set(),actions=new Map();
+    const unavailable=new Set(data.items.filter(r=>r.available===false).map(r=>r.kind+"/"+r.id));
+    const eligible=f=>!unavailable.has(f.file.kind+"/"+f.file.id);
+    const targets=[...view.labels.values()].filter(g=>!g.manual)
+      .sort((a,b)=>a.name.localeCompare(b.name,"zh-CN",{numeric:true}));
+    const filters=[{query:"",scope:view.choice==="hidden"?"hidden":"visible"},{query:"",scope:"all"}];
+    const options=[
+      [["visible","全部可见"],["chosen","已选文件"],["hidden","隐藏区"]],
+      [["all","全部分组"],["tag","标签"],["folder","虚拟文件夹"],["chosen","已选分组"]]
+    ];
+    const entries=files.map(f=>({f,words:norm(f.name+" "+f.info)}));
+    let stage=0,shown=[],limit=0,counts,plan,confirmUndo=false;
+    function summary(){
+      const n=selected.size,m=actions.size;
+      $("bulkCount").textContent=n+" 个文件"+(stage?" · "+m+" 个分组":"");
+      $("bulkResults").textContent=shown.length+" 项";
+      error.textContent="";
+      if(stage===0){
+        all.disabled=!shown.some(eligible);
+        all.textContent=!all.disabled && shown.every(f=>!eligible(f) || selected.has(f))?"取消全选":"全选结果";
+        next.disabled=n===0;
+        hint.textContent=m?"保留了 "+m+" 个分组操作，修改文件后请重新核对。":"切换筛选会保留勾选。原件位置不变。";
+        return;
+      }
+      if(stage===1){
+        for(const b of [tag,folder])b.disabled=!find.value.trim();
+        next.disabled=!m;
+        hint.textContent="只改指定的分组。再次点同一操作可取消。";
+        return;
+      }
+      const unchanged=n-plan.affected.length;
+      hint.textContent=[plan.affected.length+" 个文件有变化",unchanged?unchanged+" 个不变":"",
+        "保存后待同步 "+plan.used+"/200"].filter(Boolean).join(" · ");
+    }
+    function fileRow(f){
+      const line=node("label",null,"visibilityRow"),input=node("input"),text=node("span");
+      input.type="checkbox";input.checked=selected.has(f);input.disabled=!eligible(f);
+      text.append(node("strong",f.name),node("small",f.info+(input.disabled?" · 暂不可用":"")));
+      input.onchange=()=>{
+        if(input.checked)selected.add(f);else selected.delete(f);
+        if(scope.value==="chosen")search();else summary();
+      };
+      line.append(input,text);
+      return line;
+    }
+    function groupRow(g){
+      const line=node("div",null,"bulkGroup"),info=node("span");
+      const count=counts.get(g.id) || 0;
+      info.append(node("strong",g.name),node("small",[labels[g.category],g.hidden?"已隐藏":"",
+        g.fresh?"本批新建":"已在组内 "+count+"/"+selected.size].filter(Boolean).join(" · ")));
+      line.append(info);
+      for(const member of [true,false]){
+        if(g.fresh && !member)continue;
+        const changed=member?selected.size-count:count;
+        const pressed=actions.get(g.id)?.member===member;
+        const name=g.fresh?"取消新建":member?"加入":"移出";
+        const button=node("button",name);
+        button.disabled=!pressed && !changed;
+        button.setAttribute("aria-label",name+noun(g));
+        if(!g.fresh)button.setAttribute("aria-pressed",pressed);
+        button.dataset.op=member?"add":"remove";
+        button.onclick=()=>{
+          if(pressed){
+            actions.delete(g.id);
+            if(g.fresh)targets.splice(targets.indexOf(g),1);
+          }else actions.set(g.id,{group:g.id,member});
+          if(g.fresh || scope.value==="chosen")search();
+          else{
+            const replacement=groupRow(g);
+            line.replaceWith(replacement);
+            replacement.querySelector('[data-op="'+button.dataset.op+'"]').focus({preventScroll:true});
+            summary();
+          }
+        };
+        line.append(button);
+      }
+      return line;
+    }
+    function draw(){
+      const content=document.createDocumentFragment();
+      for(const entry of shown.slice(0,limit))content.append(stage?groupRow(entry):fileRow(entry));
+      if(!shown.length)content.append(node("p",stage?"没有匹配的分组。输入名称即可新建。":"没有符合条件的文件。"));
+      rows.replaceChildren(content);more.hidden=limit>=shown.length;
+      summary();
+    }
+    function search(){
+      const q=norm(find.value),which=scope.value;
+      filters[stage]={query:find.value,scope:which};
+      if(stage===0){
+        shown=entries.filter(({f,words})=>(which==="chosen"?selected.has(f):f.hidden===(which==="hidden")) &&
+          (!q || words.includes(q))).map(r=>r.f);
+      }else{
+        shown=targets.filter(g=>(which==="chosen"?actions.has(g.id):which==="all" || g.category===which) &&
+          (!q || norm(g.name).includes(q)));
+      }
+      limit=50;draw();$("bulkScroll").scrollTop=0;
+    }
+    function create(category){
+      const name=find.value.trim(),key=norm(name);
+      if(!name || [...name].length>60 || /[\x00-\x1f\x7f-\x9f]/u.test(name)){
+        error.textContent="请输入 1 到 60 个字符的名称。";return;
+      }
+      if(targets.some(g=>g.category===category && norm(g.name)===key) ||
+         [...view.labels.values()].some(g=>g.category===category && norm(g.name)===key) ||
+         copyGroups.collides(data,{category,name})){
+        error.textContent="已有同名"+labels[category]+"，请直接选择或换个名称。";return;
+      }
+      const id=copyGroups.newId();
+      targets.unshift({id,name,category,fresh:true});
+      actions.set(id,{group:id,create:true,member:true,category,name});
+      find.value="";scope.value="all";search();
+    }
+    function review(){
+      const content=document.createDocumentFragment();
+      content.append(node("strong","加入 "+plan.added+" 项 · 移出 "+plan.removed+" 项"));
+      if(plan.hide || plan.restore || plan.canceled){
+        content.append(node("p",[plan.hide?plan.hide+" 个文件将隐藏":"",plan.restore?plan.restore+" 个将恢复显示":"",
+          plan.canceled?"取消 "+plan.canceled+" 个待同步的封面指定":""].filter(Boolean).join(" · "),"bulkImpact"));
+      }
+      for(const {g,member,count,create} of plan.details){
+        const line=node("div",null,"bulkGroup");
+        line.append(node("span",(create?"新建":"")+noun(g)+(g.hidden?" · 隐藏标签":"")),
+          node("strong",(member?"加入 ":"移出 ")+count));
+        content.append(line);
+      }
+      content.append(node("h3","文件变化"));
+      for(const item of plan.affected){
+        const info=node("div",null,"bulkFile");
+        info.append(node("strong",item.name));
+        if(item.effect)info.append(node("small",item.effect,"bulkImpact"));
+        if(item.add.length)info.append(node("small","加入 "+item.add.map(noun).join("、")));
+        if(item.remove.length)info.append(node("small","移出 "+item.remove.map(noun).join("、")));
+        content.append(info);
+      }
+      rows.replaceChildren(content);more.hidden=true;
+      $("bulkScroll").scrollTop=0;summary();
+    }
+    function step(to){
+      stage=to;confirmUndo=false;undo.textContent="撤销上批";
+      panel.dataset.stage=String(stage);
+      $("memberTitle").textContent=["选择文件","选择分组","核对更改"][stage];
+      $("bulkStep").textContent="第 "+(stage+1)+" 步";
+      $("bulkQuery").hidden=$("bulkTools").hidden=stage===2;
+      $("bulkHistory").hidden=stage!==0 || !data.batchUndo;
+      if(data.batchUndo)$("bulkHistoryText").textContent="上批 "+data.batchUndo.files+" 个文件 · "+data.batchUndo.groups+" 个分组";
+      all.hidden=stage!==0;tag.hidden=folder.hidden=stage!==1;
+      next.textContent=["选择分组","核对更改","确认保存"][stage];
+      next.disabled=false;
+      back.textContent=stage?"上一步":"返回";
+      if(stage===2)review();
+      else{
+        if(stage){
+          counts=new Map();
+          for(const f of selected)for(const id of f.groups)counts.set(id,(counts.get(id)||0)+1);
+        }
+        find.value=filters[stage].query;
+        find.placeholder=stage?"搜索或输入新组名":"搜索本机文件";
+        find.setAttribute("aria-label",find.placeholder);
+        scope.replaceChildren(...options[stage].map(([v,name])=>new Option(name,v)));
+        scope.value=filters[stage].scope;search();
+      }
+      box.scrollTop=0;back.focus({preventScroll:true});
+    }
+    function dispose(){
+      box.classList.remove("batching");
+      panel.hidden=true;rows.replaceChildren();scope.replaceChildren();
+      find.value=hint.textContent=error.textContent=$("bulkHistoryText").textContent="";
+      find.oninput=scope.onchange=back.onclick=all.onclick=tag.onclick=folder.onclick=more.onclick=next.onclick=undo.onclick=null;
+      $("memberTitle").textContent="整理分组";
+    }
+    function leave(){return (!selected.size && !actions.size) || confirm("退出批量整理并放弃尚未保存的选择？");}
+    async function commit(revert){
+      if(!valid() || !box.open || panel.hidden)return;
+      try{
+        if(revert)await copyGroups.undoBatch(data.owner,data.stamp);
+        else await copyGroups.saveBatch(data.owner,data.stamp,[...selected],[...actions.values()]);
+      }catch(e){
+        if(!valid())return;
+        if(e.message.includes("本机分组已变化")){box.close();await renderShelf();throw e;}
+        error.textContent=e.name==="QuotaExceededError"?"本机空间不足，请先腾出空间。":e.message;
+        return;
+      }
+      box.close();
+      if(!valid())return;
+      localGroups.defer();await renderShelf();
+      if(!valid())return;
+      tell(revert?"已撤销上批整理。":"已在本机整理 "+plan.affected.length+" 个文件。下次整理或同步前可撤销。");
+      if(copyVisibility.pending())reconnect.request(navigator.onLine);
+    }
+    all.onclick=()=>{
+      const matches=shown.filter(eligible),check=!matches.every(f=>selected.has(f));
+      for(const f of matches)if(check)selected.add(f);else selected.delete(f);
+      if(scope.value==="chosen")search();else draw();
+    };
+    tag.onclick=()=>create("tag");folder.onclick=()=>create("folder");
+    find.oninput=scope.onchange=search;
+    more.onclick=()=>{limit+=50;draw();};
+    undo.onclick=()=>{
+      if(!confirmUndo){confirmUndo=true;undo.textContent="确认撤销";return;}
+      run(()=>commit(true));
+    };
+    back.onclick=()=>{
+      if(busy)return;
+      if(stage)step(stage-1);
+      else if(leave()){dispose();$("memberBatchOpen").focus();}
+    };
+    next.onclick=()=>{
+      if(next.disabled || busy || !valid())return;
+      if(stage===2){run(()=>commit(false));return;}
+      if(stage===1){
+        try{plan=copyGroups.groupBatch(data,[...selected],[...actions.values()]);}
+        catch(e){error.textContent=e.message;return;}
+      }
+      step(stage+1);
+    };
+    box.classList.add("batching");panel.hidden=false;step(0);
+    return {leave,dispose};
+  }
   function show(data,view,files){
     const box=dialog(),tabs=$("memberTabs"),select=$("memberGroup"),create=$("memberName");
     const list=$("memberRows"),filter=$("memberSubset"),query=$("memberFind");
@@ -195,14 +422,20 @@ const membershipEditor=(()=>{
     const initial=view.labels.get(Number(view.choice));
     const order=files.slice().sort(byName);
     const move=$("memberMove");
-    let kind,target,rows=[],shown=[],limit,exitMove;
+    let kind,target,rows=[],shown=[],limit,exitMove,batch;
+    const openBatch=$("memberBatchOpen");
+    openBatch.hidden=!!data.attempted || !files.length && !data.batchUndo;
+    openBatch.onclick=()=>{
+      if(busy || !valid() || openBatch.disabled || !leave())return;
+      batch=batchEditor(data,view,order,valid);
+    };
     const edits=()=>rows.filter(r=>r.inside!==r.checked);
     function update(){
       const changes=edits(),added=changes.filter(r=>r.checked).length;
       const name=create.value.trim();
       const duplicate=!target && (groups.some(g=>g.category===kind && norm(g.name)===norm(name)) ||
         copyGroups.collides(data,{category:kind,name}));
-      move.disabled=!!changes.length;
+      openBatch.disabled=move.disabled=!!changes.length;
       move.title=changes.length?"请先保存或撤销成员选择。":"";
       manage.disabled=!!changes.length;
       manage.title=manage.disabled?"请先保存或撤销成员选择。":"";
@@ -258,6 +491,7 @@ const membershipEditor=(()=>{
       const noun=kind==="tag"?"标签":"虚拟文件夹";
       create.hidden=!!target;create.value="";create.placeholder="新"+noun+"名称";
       if(target?.removing){
+        openBatch.disabled=false;
         rows=[];list.replaceChildren();
         $("memberHint").textContent="联网同步后，将从本人账号的全部设备移除「"+target.name+"」。下载和原件保留。";
         save.disabled=false;save.textContent="撤销移除";
@@ -318,6 +552,7 @@ const membershipEditor=(()=>{
     back.onclick=()=>{mode(false);manage.focus();};
     box.oncancel=e=>{
       if(busy)e.preventDefault();
+      else if(!$("memberBatch").hidden){e.preventDefault();$("bulkBack").click();}
       else if(!$("memberTransfer").hidden){e.preventDefault();$("transferBack").click();}
       else if(!admin.hidden){e.preventDefault();back.click();}
     };
@@ -395,10 +630,13 @@ const membershipEditor=(()=>{
     save.onclick=()=>run(commit);
     query.oninput=filter.onchange=search;
     create.oninput=update;
-    $("memberClose").onclick=()=>box.close();
+    $("memberClose").onclick=()=>{
+      if(!busy && ($("memberBatch").hidden || batch?.leave()))box.close();
+    };
     for(const b of tabs.children)b.onclick=()=>category(b.dataset.kind,false);
     box.onclose=()=>{
       if(box.open)return;
+      batch?.dispose();openBatch.onclick=$("memberClose").onclick=null;
       exitMove?.();move.onclick=null;move.hidden=true;
       mode(false);
       box.classList.remove("removing");
