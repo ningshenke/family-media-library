@@ -9,8 +9,8 @@ android {
         applicationId = "dev.readerrs.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 311
-        versionName = "0.255.73"
+        versionCode = 312
+        versionName = "0.255.74"
     }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/offlineAssets"))
     compileOptions {

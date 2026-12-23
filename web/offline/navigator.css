@@ -168,8 +168,22 @@ html[data-reading-theme][data-reading-focus=page].showFocusExit #readingDock {
   max-width:46rem; margin-inline:auto; padding:4px 6px calc(4px + env(safe-area-inset-bottom));
   background:var(--paper); border-top:1px solid var(--rule);
 }
+/* Keep the mini player inside the same visible viewport as the text.
+   The dock, line mask and notices all move together above it. */
+html[data-reading-theme] body[data-panel=reader] > #miniPlayer {
+  bottom:calc(var(--reading-covered,0px) + max(8px,env(safe-area-inset-bottom)));
+}
+html[data-reading-theme]:not([data-reading-focus]) body:has(> #miniPlayer:not([hidden])) {
+  --reading-dock-inset:calc(var(--reading-covered,0px) + var(--reading-player-space,0px));
+}
 html[data-reading-theme]:not([data-reading-focus]) body:has(> #miniPlayer:not([hidden])) #readingDock {
-  bottom:max(var(--reading-covered,0px),100px + env(safe-area-inset-bottom));
+  bottom:var(--reading-dock-inset);
+  padding-bottom:4px;
+}
+/* Mask the unread rows in the gap around the rounded player. */
+html[data-reading-theme]:not([data-reading-focus]) body:has(> #miniPlayer:not([hidden])) #readingDock::after {
+  content:""; position:fixed; inset:auto 0 var(--reading-covered,0px);
+  height:var(--reading-player-space,0px); background:var(--paper); pointer-events:none;
 }
 html[data-reading-theme]:not([data-reading-focus]) #readingDock::before {
   content:""; position:absolute; inset:auto 0 100%; height:var(--partial-line,0);
@@ -308,8 +322,17 @@ html:has(#readingSheet[open]) { overflow:hidden; }
 #readingSheet #chapterOrder { padding-inline:3px; gap:4px; color:var(--accent); font-size:14px; }
 #readingSheet #chapterOrder[aria-pressed=true] svg { transform:scaleY(-1); }
 #readingSheet .chapterDirectory svg { width:17px; height:17px; }
+/* Fit the chapter list inside the visible sheet. A keyboard may
+   shrink just this panel while the layout viewport stays unchanged. */
+#readingSheet[open]:has(#chaptersPane:not([hidden])) {
+  display:flex; flex-direction:column;
+}
+#readingSheet .readingTabs, #chaptersPane > :not(#chapterRows) { flex:none; }
+#readingSheet #chaptersPane:not([hidden]) {
+  min-height:0; display:flex; flex-direction:column;
+}
 #readingSheet #chapterRows {
-  position:relative; overflow:auto; overscroll-behavior:contain; min-height:88px;
+  position:relative; overflow:auto; overscroll-behavior:contain; min-height:64px;
   max-height:clamp(88px, min(49dvh,85dvh - 246px),480px); padding:6px 0;
 }
 #readingSheet #chapterRows button {
@@ -405,7 +428,6 @@ html[data-reading-theme] #readingDock:has(#undoJump:not([hidden])) {
   html[data-reading-theme] #reader .readerBar { gap:3px; }
   html[data-reading-theme] #reader .readerBar button { font-size:13px; padding-inline:3px; }
   html[data-reading-theme] #reader #readBook { text-align:center; font-size:13px; margin:auto; }
-  html[data-reading-theme]:not([data-reading-focus]) body:has(> #miniPlayer:not([hidden])) #readingDock { bottom:calc(78px + env(safe-area-inset-bottom)); }
 }
 @media(max-width:375px){
   html[data-reading-theme] #reader .readerBar svg { display:none; }
@@ -505,10 +527,11 @@ html[data-reading-theme] #reader:has(> #title) > #findText { border-bottom:1px s
   #readingSheet { width:min(94vw,780px); padding-inline:14px; border-radius:18px 18px 0 0; }
   #readingSheet #chaptersPane:not([hidden]) {
     display:grid; grid-template-columns:minmax(275px,46%) minmax(0,1fr);
-    grid-template-rows:auto auto 1fr; gap:7px 16px;
+    grid-template-rows:auto auto minmax(0,1fr); gap:7px 16px;
   }
   #readingSheet #chapterRows {
-    grid-row:1/4; grid-column:2; max-height:calc(100dvh - 96px); min-height:138px;
+    grid-row:1/4; grid-column:2; align-self:start; min-height:54px;
+    max-height:clamp(54px,var(--reading-visible-height,100dvh) - 76px,100dvh - 96px);
     padding:0 0 0 12px; border-left:1px solid var(--rule);
   }
   #readingSheet #chapterRows button { font-size:15px; padding-block:8px; }

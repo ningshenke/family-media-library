@@ -26,7 +26,7 @@ def exercise(root, args):
         client, path = prepare(guest, code, login)
         enter_room(adb, "http://10.0.2.2:" + str(urlsplit(guest.base).port))
         sign_in(adb, login)
-        tap_control(adb, "text", "继续阅读")
+        tap_control(adb, "text", "继续阅读《青山渡》", button=True)
         tap_matching(lambda n: n.get("text", "").startswith("全书进度 "), "progress")
         tap_control(adb, "text", "章节")
         tap_matching(lambda n: n.get("class") == "android.widget.EditText", "jump field")
@@ -40,7 +40,18 @@ def exercise(root, args):
         wait_for(lambda: any("第163章" in n.get("text", "") for n in controls(adb)), "restored chapter")
         saved = client.call(path)
         assert saved["offset"] == 0 and saved["revision"] == 3
-        print("PASS return to chapter 163 on screen and on the server")
+        print("PASS return to chapter 163 on screen and on the server", flush=True)
+        tap_control(adb, "text", "目录")
+        tap_matching(lambda n: n.get("class") == "android.widget.EditText", "chapter filter")
+        adb("shell", "input", "text", "243")
+        wait_for(lambda: "mInputShown=true" in adb("shell", "dumpsys", "input_method"),
+                 "keyboard open for filtered chapter")
+        # Tap the result directly, without dismissing the on-screen keyboard.
+        tap_matching(lambda n: "第243章" in n.get("text", ""), "filtered chapter")
+        wait_for(lambda: client.call(path)["page"] == 242, "filtered chapter 243")
+        tap_control(adb, "text", "回到跳转前")
+        wait_for(lambda: client.call(path)["page"] == 162, "return from chapter search")
+        print("PASS Android direct chapter result tap while editing and return to 163")
 
 
 if __name__ == "__main__":

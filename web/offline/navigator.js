@@ -710,6 +710,11 @@ function readingViewport(underOverlay=false){
   set("--reading-visible-top",top);
   set("--reading-visible-height",Math.max(1,bottom-top));
   root.toggleAttribute("data-reading-inset",top>0 || covered>0);
+  // The player has its own responsive layout and safe-area inset. Its
+  // measured top also covers controls that move without a window resize.
+  const player=document.getElementById("miniPlayer");
+  const bar=player?.parentElement===document.body && !player.hidden && player.getBoundingClientRect();
+  set("--reading-player-space",bar?.height ? Math.max(0,bottom-Math.floor(bar.top)+6) : 0);
   const edge=!underOverlay && dock.offsetHeight ? Math.min(bottom,Math.floor(dock.getBoundingClientRect().top)) : bottom;
   return {top,bottom:edge,height:Math.max(1,edge-top)};
 }
@@ -1209,6 +1214,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const page=group.selectedIndex;
     el("earlierChapters").disabled=page<=0;
     el("laterChapters").disabled=page+1>=group.length;
+    centeredAt=null;
     rows.replaceChildren();
     if (!matches.length) {
       rows.textContent=filter.value.trim()?"没有匹配章节":"本书没有目录，可按进度跳转";
@@ -1231,14 +1237,20 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     rows.scrollTop=0;
     if(center)centerChapter();
   }
+  let centeredAt=null;
   function centerChapter(){
     const selected=rows.querySelector("[aria-current]");
-    if (selected) rows.scrollTop=selected.offsetTop-(rows.clientHeight-selected.offsetHeight)/2;
+    if(!selected || !rows.clientHeight)return;
+    rows.scrollTop=selected.offsetTop-(rows.clientHeight-selected.offsetHeight)/2;
+    centeredAt=rows.scrollTop;
   }
-  let lastWidth=0;
   new ResizeObserver(()=>{
-    if(rows.clientWidth && lastWidth!==rows.clientWidth && !filter.value)centerChapter();
-    lastWidth=rows.clientWidth;
+    // Follow the current chapter through a rotation or keyboard resize,
+    // but leave a manually scrolled or filtered list where the reader put it.
+    if(!rows.clientHeight || filter.value)return;
+    const limit=rows.scrollHeight-rows.clientHeight;
+    if(centeredAt!==null && Math.abs(rows.scrollTop-Math.min(centeredAt,limit))<1)centerChapter();
+    else centeredAt=null;
   }).observe(rows);
   function here(){filter.value="";list();}
   group.onchange=()=>renderRows();
@@ -1355,6 +1367,8 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   }
   const chromeSize=new ResizeObserver(trackLine);
   chromeSize.observe(dock);
+  const mini=el("miniPlayer");
+  if(mini)chromeSize.observe(mini);
   function preview(page,offset) {
     const chapter=chapterAt(toc,page,offset);
     const label=el("chapterPreview");
@@ -1549,7 +1563,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     timed.stop();
     presets.close();
     line=match=null;cancelAnimationFrame(frame);
-    for(const name of ["--reading-covered","--reading-visible-top","--reading-visible-height"])
+    for(const name of ["--reading-covered","--reading-player-space","--reading-visible-top","--reading-visible-height"])
       root.style.removeProperty(name);
     root.removeAttribute("data-reading-inset");
     el("reader").style.removeProperty("--remaining-height");
@@ -1563,6 +1577,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     el("openProgress").removeAttribute("aria-label");
     for(const label of el("openProgress").children)label.textContent="";
     if(turns.parentElement===pane)home.after(turns);
+    centeredAt=null;
     rows.replaceChildren();group.replaceChildren();matches=[];filter.value="";toc=[];
     el("chapterCount").textContent="";
     el("chapterPreview").textContent=el("chapterPreview").title="";

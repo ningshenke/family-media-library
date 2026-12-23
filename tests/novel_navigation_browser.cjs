@@ -5,6 +5,42 @@ async page=>{
   function check(ok,message){if(!ok)throw Error(message);}
   const checkpoint=()=>page.evaluate(()=>api("/books/"+reading.book.id));
   const rows=$("#chapterRows button"), filter=$("#filterChapter"), range=$(".journeyChapterRange");
+  // The layout viewport can stay tall while a soft keyboard hides its
+  // lower half. Reaching the end must only require scrolling the list.
+  async function keyboardDirectory(){
+    const old=page.viewportSize();
+    const view=async(cover,pan=0)=>{
+      await page.evaluate(({cover,pan})=>{
+        for(const [name,value] of Object.entries({height:innerHeight-cover,offsetTop:pan})){
+          if(cover)Object.defineProperty(visualViewport,name,{value,configurable:true});
+          else delete visualViewport[name];
+        }
+        visualViewport.dispatchEvent(new Event("resize"));
+      },{cover,pan});
+      await page.waitForTimeout(120);
+    };
+    const usable=async item=>check(await item.evaluate(node=>{
+      const r=node.getBoundingClientRect(),v=visualViewport;
+      return r.top>=v.offsetTop && r.bottom<=v.offsetTop+v.height &&
+        node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }),"chapter or filter behind keyboard at "+page.viewportSize().width);
+    for(const [width,height,cover,pan] of [[390,844,372,0],[360,760,415,60],[740,360,200,10]]){
+      await page.setViewportSize({width,height});
+      await filter.focus();await view(cover,pan);
+      await usable(filter);await usable($("#chapterRows [aria-current]"));
+      await filter.fill("第");
+      await $("#chapterRows").evaluate(el=>el.scrollTop=el.scrollHeight);
+      await usable(rows.last());await usable(filter);
+      await filter.fill("243");await usable(rows.first());
+      await view(0);await click("#chapterHere");await selected(163);
+    }
+    await page.setViewportSize(old);
+    await $("#chapterRows").evaluate(el=>el.scrollTop=el.scrollHeight);
+    await view(230);
+    check(await $("#chapterRows").evaluate(el=>el.scrollTop>0 && el.scrollTop>el.scrollHeight/2),
+      "keyboard reset manual chapter browsing");
+    await view(0);await click("#chapterHere");await selected(163);
+  }
   const change=async percent=>{
     await range.evaluate((n,p)=>{n.value=String(p);n.dispatchEvent(new Event("input"));},percent);
   };
@@ -32,6 +68,7 @@ async page=>{
   await click("#openChapters");
   check(await $("#chapterCount").textContent()==="共 245 章" && await rows.count()===80,"bounded directory");
   await first(161);await selected(163);
+  await keyboardDirectory();
   await click("#laterChapters");await first(241);
   check(await $("#laterChapters").isDisabled() && await rows.count()===5,"last group");
   await click("#earlierChapters");await first(161);
@@ -94,6 +131,7 @@ async page=>{
   try{
     await page.reload();await offline.click();await idle();
     await click("#openChapters");await click("#chapterHere");await selected(163);
+    await keyboardDirectory();
     await click('[data-pane="progress"]');await change(75);await commit();
     const point=await page.evaluate(()=>one("positions",owner,current.id));
     check(point.dirty && point.page===162 && point.offset===Math.round((chapter.pageUnits[162]-1)*.75),"offline position");
