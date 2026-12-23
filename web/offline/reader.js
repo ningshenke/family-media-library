@@ -31,7 +31,8 @@ readingGestures.init({run:run,turn:move,checkpoint:bookNavigator.checkpoint});
 
 function tell(text = "", error = false) {
   const mark=text.startsWith("已记住") || text.includes("笔记") || text.includes("高亮") || text.includes("书签");
-  $("message").hidden = textTools.active() && mark && !error;
+  // Notices mirrored by the reader must not move the current page.
+  $("message").hidden = textTools.active() && (mark || error);
   $("message").textContent = text;
   if(error || mark)textTools.notify(text,error);
   $("message").classList.toggle("error", error);

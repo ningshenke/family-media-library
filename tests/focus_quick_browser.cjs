@@ -72,10 +72,20 @@ async page=>{
     check(start.offset===end.offset && start.page===end.page && !end.dirty,"offline position changed");
     await page.evaluate(()=>scrollTo(0,document.scrollingElement.scrollHeight));
     await page.waitForTimeout(400);
-    const last=await mark(), top=await y(last);
+    const last=await mark();
+    // Half-leading changes with the font. The same character must start
+    // the screen, with its entire row visible and no preceding fragment.
+    const sameStart=async()=>check(await last.evaluate(range=>{
+      const article=document.getElementById("text");
+      const first=firstReadingLine(article);
+      const rect=range.getBoundingClientRect();
+      return first && first.compareBoundaryPoints(Range.START_TO_START,range)===0 &&
+        rect.top>=0 && rect.top<=11 && rect.bottom<=innerHeight &&
+        readingLines(article).find(line=>line.bottom>0)?.top>=0;
+    }),"chapter end jumped");
     await click("#openTypeset");await click("#switchFocus");await tray();
-    await $("#quickSize").press("End");await size(34);await $("#quickSize").press("Home");await size(15);
-    check(Math.abs(await y(last)-top)<1.1,"chapter end jumped");
+    await $("#quickSize").press("End");await size(34);await sameStart();
+    await $("#quickSize").press("Home");await size(15);await sameStart();
     for(const [width,height] of [[320,568],[700,330],[1260,840]]){
       await page.setViewportSize({width,height});
       check(await $("#readingDock").evaluate(d=>d.scrollWidth<=d.clientWidth+1 &&

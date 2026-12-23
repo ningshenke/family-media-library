@@ -62,11 +62,36 @@ def exercise(root, args):
         assert client.call(path)["revision"] == 1
         print("PASS Android direct resume in focus without changing the saved line", flush=True)
 
+        def anchor():
+            state = client.call(path)
+            return state["page"], state["offset"]
+
+        def turn(label):
+            revision = client.call(path)["revision"]
+            if label.startswith("KEYCODE_"):
+                adb("shell", "input", "keyevent", label)
+            else:
+                tap_control(adb, "text", label)
+            wait_for(lambda: client.call(path)["revision"] > revision, label)
+            wait_for(clear_text, "full page after " + label)
+            return anchor()
+
+        origin = anchor()
+        forward = turn("下一屏")
+        assert forward > origin
+        assert turn("KEYCODE_VOLUME_UP") == origin
+        assert turn("KEYCODE_VOLUME_DOWN") == forward
+        adb("shell", "input", "tap", str(width//2), str(height//2))
+        assert turn("上一屏") == origin
+        print("PASS Android focus arrows and native volume keys agree on both page starts", flush=True)
+        adb("shell", "input", "tap", str(width//2), str(height//2))
+        before_timer = client.call(path)["revision"]
+
         # Start from the focus tray. A native volume key bypasses DOM keydown.
         for label in ("排版", "翻页", "自动翻屏", "开始翻屏"):
             tap_control(adb, "text", label)
         wait_for(clear_text, "timer closed the tray")
-        wait_for(lambda: client.call(path)["revision"] > 1, "timed turn", seconds=35)
+        wait_for(lambda: client.call(path)["revision"] > before_timer, "timed turn", seconds=35)
         first = client.call(path)
         assert first["page"] > 0 or first["offset"] > 0
         adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")

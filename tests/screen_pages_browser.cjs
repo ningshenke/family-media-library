@@ -51,7 +51,7 @@ async page=>{
   };
   // A browser can obscure just the bottom of the layout viewport. Model
   // that independent change, including a pan without a resize.
-  async function viewportOnly(offline){
+  async function viewportOnly(offline,focus=false){
     const change=async (cover,offset=0,zoom=1,event="resize")=>{
       await page.evaluate(({cover,offset,zoom,event})=>{
         const view=window.visualViewport;
@@ -88,7 +88,10 @@ async page=>{
     const panned=await read(offline);
     check(panned.first===reduced.first && panned.last===reduced.last,
       "pan changed readable lines "+JSON.stringify([reduced,panned]));
-    await page.keyboard.press("PageDown");
+    if(focus){
+      await page.mouse.click(215,350);
+      await click("#nextScreen");
+    }else await page.keyboard.press("PageDown");
     const after=await read(offline);
     check(after.first===panned.last+1,"panned gap "+JSON.stringify([panned,after]));
     await page.keyboard.press("PageUp");
@@ -138,10 +141,36 @@ async page=>{
       check(prev.first===target.first && prev.last===target.last,"back "+JSON.stringify([target,prev]));
     }
   }
+  // A temporary focus toolbar covers lines the reader has already seen.
+  // Turning from it must agree with the full page in both directions.
+  async function trayTurns(offline,width,height){
+    await size(width,height);await start();
+    await click("#openTypeset");await click("#switchFocus");
+    const turn=async selector=>{
+      await page.mouse.click(width/2,height*.42);
+      await $(selector).waitFor();
+      await click(selector);
+      await $("#readingDock").waitFor({state:"hidden"});
+      return read(offline);
+    };
+    const screens=[await read(offline)];
+    for(let i=0;i<3;i++){
+      const next=await turn("#nextScreen");
+      check(next.first===screens.at(-1).last+1,"toolbar overlap or gap "+JSON.stringify([screens.at(-1),next]));
+      screens.push(next);
+    }
+    for(const target of screens.slice(0,-1).reverse()){
+      const prev=await turn("#previousScreen");
+      check(prev.first===target.first && prev.last===target.last,"toolbar back "+JSON.stringify([target,prev]));
+    }
+    await page.keyboard.press("Escape");
+  }
+  await trayTurns(false,390,844);
+  await trayTurns(false,780,360);
   for(const [width,height,focus] of [[390,844,false],[320,568,false],[740,360,false],[430,930,true]]){
     await size(width,height);await start();
     if(focus){await click("#openTypeset");await click("#switchFocus");}
-    if(width===390 || focus)await viewportOnly(false);
+    if(width===390 || focus)await viewportOnly(false,focus);
     await cycle(false,5);
     if(focus)await page.keyboard.press("Escape");
   }
@@ -182,6 +211,13 @@ async page=>{
   await chapterEnd(false,false);
   await chapterEnd(false,true);
   await size(390,844);await start();await click("#moreReading");
+  // In normal mode the expanded dock stays on screen and occupies space.
+  const expanded=await read(false);
+  await click("#nextScreen");
+  const following=await read(false);
+  check(following.first===expanded.last+1 && await $("#previousScreen").isVisible(),"persistent dock");
+  await click("#previousScreen");
+  check((await read(false)).first===expanded.first,"back with persistent dock");
   check(await $("#quickPreviousChapter").isDisabled(),"before first chapter");
   await click("#quickNextChapter");
   check((await $("#text").textContent()).includes("船来了"),"next chapter");
@@ -196,6 +232,7 @@ async page=>{
   await page.context().setOffline(true);
   try{
     await page.reload();await local.click();await idle();await $("#flowText").waitFor();
+    await trayTurns(true,390,844);
     await viewportOnly(true);
     await cycle(true,4,async()=>{
       await page.reload();await local.click();await idle();await $("#text").waitFor();

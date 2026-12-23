@@ -49,15 +49,39 @@ async page=>{
   await $("#screenClock").click();
   release();await idle();await stopped();
   check((await saved()).join()===line.join(),"stopped request advanced reading");
+  const top=()=>$("#text").evaluate(n=>n.getBoundingClientRect().top);
+  const beforeFailure=await top();
   await page.route(match,route=>route.fulfill({status:503,json:{error:{message:"暂时无法打开下一页"}}}),{times:1});
   await start();await stopped();await idle();
   check((await $("#readingNotice").innerText()).includes("暂时无法打开下一页"),"lost load error");
+  check(await $("#readingNotice").isVisible() && await top()===beforeFailure,"error moved the page");
   check((await saved()).join()===line.join(),"failed page changed reading position");
   await start();
+  // The end of the current page already shows a preview of page 1.
+  // Measure the first unread character directly, including emoji.
+  const unread=await page.evaluate(()=>{
+    const edge=document.getElementById("readingDock").getBoundingClientRect().top;
+    const preview=document.getElementById("flowText");
+    const tree=document.createTreeWalker(preview,NodeFilter.SHOW_TEXT);
+    const caret=document.createRange();
+    let offset=0;
+    while(tree.nextNode()){
+      const node=tree.currentNode;
+      let i=0;
+      for(const c of node.data){
+        caret.setStart(node,i);i+=c.length;caret.setEnd(node,i);
+        const r=caret.getBoundingClientRect();
+        if(r.width && r.bottom>edge)return offset;
+        offset++;
+      }
+    }
+    return null;
+  });
+  check(unread>0,"missing continuation before timed turn");
   await page.waitForFunction(()=>reading.page===1);
   await click("#screenClock");
   const updated=await saved();
-  check(updated[0]===1 && updated[1]===0 && updated[2]===line[2]+1,"cross-page update "+updated);
+  check(updated[0]===1 && updated[1]===unread && updated[2]===line[2]+1,"cross-page update "+updated+" expected "+unread);
   await start();
   await page.evaluate(()=>window.dispatchEvent(new Event("pagehide")));
   await stopped();await page.waitForTimeout(5300);
@@ -71,13 +95,28 @@ async page=>{
     await page.reload();await open.click();await idle();await $("#text").waitFor();
     const local=()=>page.evaluate(()=>one("positions",owner,current.id));
     const initial=await local();
-    await start();await page.waitForFunction(()=>scrollY>100);
+    // A resumed continuation can already be scrolled past 100 pixels.
+    // Wait for the first new checkpoint, not the restored scroll position.
+    await start();
+    await page.evaluate(async()=>{
+      const end=performance.now()+8500;
+      while(performance.now()<end){
+        if((await one("positions",owner,current.id)).dirty)return;
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      throw Error("no timed offline checkpoint");
+    });
     await click("#screenClock");await stopped();
     const end=await local();
-    check(end.dirty && end.page===initial.page && end.offset>initial.offset,"offline screen wasn't saved");
+    check(end.dirty && end.page===initial.page && end.offset>initial.offset,"offline turn "+[initial.page,initial.offset,end.page,end.offset,end.dirty]);
     await start();
     await page.mouse.click(80,135);await stopped();
     check((await local()).offset===end.offset,"stop moved local position");
+    const beforeMissing=await top();
+    await page.evaluate(()=>run(()=>turnPage(current.plan.count+1)));
+    check(await $("#readingNotice").isVisible() && (await $("#readingNotice").innerText()).includes("此页未下载"),
+      "missing offline warning");
+    check(await top()===beforeMissing && (await local()).stamp===end.stamp,"offline error shifted text");
     // Simulate a non-contiguous local plan. Never skip to the next available file.
     await page.evaluate(()=>{
       current.plan={...current.plan,numbers:[0,1,3],count:3};

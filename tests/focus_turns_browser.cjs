@@ -35,8 +35,20 @@ async page=>{
   await prefs();
   for(const [width,height] of [[320,568],[568,320],[650,300],[390,844]]){
     await page.setViewportSize({width,height});
+    // The chapter-join and continuous-scroll settings make this sheet
+    // taller than short screens. Both actions must scroll fully into reach.
+    await page.mouse.move(width/2,height*.75);
+    await page.mouse.wheel(0,height);
+    await page.waitForFunction(()=>{
+      const n=document.getElementById("readingSheet");
+      return n.scrollTop+n.clientHeight>=n.scrollHeight-1;
+    },null,{timeout:3000});
     check(await $("#readingSheet").evaluate(n=>n.scrollWidth<=n.clientWidth &&
-      document.getElementById("tapFocus").getBoundingClientRect().bottom<=innerHeight+1),"tap controls clipped "+width);
+      ["tapFocus","openScreens"].every(id=>{
+        const button=document.getElementById(id),r=button.getBoundingClientRect();
+        return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight+1 &&
+          button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      })),"tap controls clipped "+width);
   }
   await click("#tapFocus");await hit(330);
   const tail=await top();

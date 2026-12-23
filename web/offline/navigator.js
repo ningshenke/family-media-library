@@ -108,7 +108,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
     const expected=position;
     await finish();
     if(!position || position!==expected || signal?.aborted)return;
-    let view=readingViewport();
+    let view=readingPageViewport();
     const articleTop=()=>article.getBoundingClientRect().top-readingTop();
     const from={page:position.page,offset:position.offset,top:articleTop()};
     const typesetting=()=>[innerWidth,article.clientWidth,article.dataset.face,flow.mode(),
@@ -128,11 +128,11 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
         Math.abs(articleTop()-from.top)<1 && style===typesetting();
       const pages=new Map();
       while(valid()){
-        view=readingViewport();
+        view=readingPageViewport();
         const restore=screens.at(-1)?.from;
         const previous=restore || await flow.previousScreen(view,signal,pages);
         if(!valid())return;
-        if(view.height!==readingViewport().height){
+        if(view.height!==readingPageViewport().height){
           screens.length=0;
           continue;
         }
@@ -140,7 +140,7 @@ function mountBookNavigator(host, run, go, saveScroll, peek, peekBatch) {
         let resize=false;
         await go(previous.page,previous.offset,{resume:true,flowAnchor:raw=>{
           if(!valid())return null;
-          if(view.height!==readingViewport().height){
+          if(view.height!==readingPageViewport().height){
             resize=true;
             return null;
           }
@@ -684,7 +684,14 @@ function readingTop(){
   return parseFloat(document.documentElement.style.getPropertyValue("--reading-visible-top")) || 0;
 }
 
-function readingViewport(){
+// Focus controls overlay a page and disappear on a turn. They must not
+// change its last complete row, preview, end button or reverse history.
+// Search and selection still need the unobscured area above the controls.
+function readingPageViewport(){
+  return readingViewport(document.documentElement.dataset.readingFocus==="page");
+}
+
+function readingViewport(underOverlay=false){
   const dock=document.getElementById("readingDock");
   const view=window.visualViewport;
   // Some mobile browsers shrink only the visual viewport. Keep the dock
@@ -703,7 +710,7 @@ function readingViewport(){
   set("--reading-visible-top",top);
   set("--reading-visible-height",Math.max(1,bottom-top));
   root.toggleAttribute("data-reading-inset",top>0 || covered>0);
-  const edge=dock.offsetHeight ? Math.min(bottom,Math.floor(dock.getBoundingClientRect().top)) : bottom;
+  const edge=!underOverlay && dock.offsetHeight ? Math.min(bottom,Math.floor(dock.getBoundingClientRect().top)) : bottom;
   return {top,bottom:edge,height:Math.max(1,edge-top)};
 }
 
@@ -712,7 +719,7 @@ function readingViewport(){
 function positionReadingStart(){
   const article=document.getElementById("text");
   if(!document.documentElement.dataset.readingTheme)return window.scrollTo(0,0);
-  const view=readingViewport();
+  const view=readingPageViewport();
   const y=article.getBoundingClientRect().top-view.top+scrollY;
   if(article.classList.contains("continuation")){
     // A very short run may have no scroll range until the loading slot
@@ -734,7 +741,7 @@ function readingLineTop(lines,i,origin,shift=0){
 
 // Align to the first unread complete line, including when the viewport
 // ends just before the final line in a storage page.
-function stepReadingScreen(article,dir,entering=false,view=readingViewport()){
+function stepReadingScreen(article,dir,entering=false,view=readingPageViewport()){
   const {height}=view;
   const bounds=article.getBoundingClientRect();
   const lines=readingLines(article);
@@ -1339,7 +1346,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
   el("openProgress").onclick=()=>display("progress");
   function edges(){
     if(!root.dataset.readingTheme)return;
-    const {top,bottom}=readingViewport();
+    const {top,bottom}=readingPageViewport();
     const rect=article.getBoundingClientRect();
     el("previousScreen").disabled=el("prev").disabled && rect.top>=top-2;
     const across=typeof readingList!=="undefined" && readingList.neighbor(1);
@@ -1481,7 +1488,7 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
     const rect=article.getBoundingClientRect();
     // Blank the fragment cut by the toolbar. It will appear in full on
     // the next screen. The overlay never takes part in text layout.
-    const edge=readingViewport().bottom;
+    const edge=readingPageViewport().bottom;
     bookNavigator.fit(edge);
     const following=el("flowText");
     // A title can extend below the adjacent newline, or an emoji below

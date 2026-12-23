@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 
 from browser_session import browser_session
 from notebook import Client
+from offline_groups import docker_host
 from windows_comic_upgrade import windows_host
 
 
@@ -28,21 +29,24 @@ def sample(guest, code, login):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", required=True, type=Path)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--host", type=Path)
+    target.add_argument("--image")
     args = parser.parse_args()
+    serve = windows_host if args.host else docker_host
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         login = dict(name="馆员", password=secrets.token_hex(14))
-        with windows_host(root, args.host, setup=True) as (guest, code):
+        with serve(root, args.host or args.image, setup=True) as (guest, code):
             sample(guest, code, login)
             with browser_session(guest.base, root, login["password"]) as run:
                 result = run(Path(__file__).with_name("screen_pages_browser.cjs"))
                 assert "pagesOK" in result.split("### Ran Playwright code")[0]
-        print("PASS screen coverage, reverse, long phone, landscape, focus, chapter jump and offline restart")
+        print("PASS screen coverage, reverse, focus toolbar, long phone, landscape, focus, chapter jump and offline restart")
 
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        with windows_host(root, args.host, setup=True) as (guest, code):
+        with serve(root, args.host or args.image, setup=True) as (guest, code):
             client, path = sample(guest, code, login)
             for phase in ("firstDevice", "secondDevice"):
                 with tempfile.TemporaryDirectory(dir=root) as profile:
