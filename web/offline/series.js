@@ -110,6 +110,7 @@ const offlineSeries=(()=>{
     dialog().replaceChildren();
   }
   function reset() {
+    draftChanges.clear();
     expanded.clear();
     newestFor=null;
     close();
@@ -1223,24 +1224,27 @@ const offlineSeries=(()=>{
   // Read copies in other folders count, but never show files outside
   // the active filter. Hidden downloads have their own isolated scope.
   const inScope=(b,view)=>view.choice==="hidden"?view.visible(b):!view.entry(b)?.hidden;
+  const draftChanges=new Map();
   function changedDraft(key,scope,saved){
+    draftChanges.set(key+"/"+scope,saved);
     for(const el of document.querySelectorAll("#books .resumeIssueBatch")){
       if(el.dataset.series===key && el.dataset.scope===scope)el.hidden=!saved;
     }
   }
-  function shelf(books,positions,notes,drafts) {
+  function shelfBuilder(books,positions,notes,drafts) {
+    draftChanges.clear();
     const view=localGroups.view();
     const states=localStates(books.filter(b=>b.series),positions,notes);
-    const rows=new Map(), containers=new Map();
+    const rows=new Map();
     for (const b of books) {
       if (!b.series || !inScope(b,view)) continue;
       if (!rows.has(b.series.key)) rows.set(b.series.key,[]);
       rows.get(b.series.key).push(b);
     }
-    for (const full of rows.values()) {
+    return key=>{
+      const full=rows.get(key);
       full.sort((a,b)=>a.series.order-b.series.order);
       const items=full.filter(view.visible);
-      if(!items.length)continue;
       const book=recent(items);
       const conflict=items.some(b=>states.get(b.id).conflict);
       const box=card(book.series.title);
@@ -1264,7 +1268,8 @@ const offlineSeries=(()=>{
           resume.dataset.scope=scope;
           resume.className="resumeIssueBatch";
           resume.setAttribute("aria-haspopup","dialog");
-          resume.hidden=!draft || !issueSelection(view.issueGuides.get(key),eligible,draft).selected.size;
+          resume.hidden=!(draftChanges.get(key+"/"+scope) ??
+            (draft && issueSelection(view.issueGuides.get(key),eligible,draft).selected.size));
           info.append(resume);
         }
       }
@@ -1300,11 +1305,9 @@ const offlineSeries=(()=>{
       details.append(summary);
       details.append(button("补充下载",()=>choose(book.id,book.series?.key)));
       details.open=conflict;
-      for (const b of items) containers.set(b.id,details);
       box.append(details);
-      $("books").append(box);
-    }
-    return containers;
+      return box;
+    };
   }
   let neighbours;
   async function reader(book) {
@@ -1390,7 +1393,7 @@ const offlineSeries=(()=>{
   }
   document.getElementById("seriesCatalog").onclick=()=>run(()=>choose());
   document.getElementById("seriesChapters").onclick=()=>run(()=>readingList.attached()?readingList.picker():show(current,openBook,activePage.number));
-  return {shelf,choose,groups,bind,reconcile,refresh,reset,nearby,clearQuick,reader,position,turnControls,cross,strip,show,close};
+  return {shelfBuilder,choose,groups,bind,reconcile,refresh,reset,nearby,clearQuick,reader,position,turnControls,cross,strip,show,close};
 })();
 
 // Only an actual visit can write a checkpoint. Decoding a neighbouring issue

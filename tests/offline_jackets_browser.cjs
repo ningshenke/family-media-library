@@ -106,6 +106,12 @@ async page=>{
         function heightLimit(){return Math.min(190,innerHeight/2);}
       }),"shelf sizing "+width);
     }
+    const parts=shelf.locator("details > .card");
+    check(!await parts.count(),"created individual controls for a collapsed series");
+    await click(shelf.locator("summary"));
+    await parts.last().waitFor();
+    check(await parts.count()===2,"missing downloaded issues");
+    await click(shelf.locator("summary"));
     await click(shelf.locator(".downloadArt"));
     check(await imageHash("#seriesDialog .localJacket img")===digest,"offline directory lost image");
     check(await dialog.locator(".jacketMark").isVisible(),"missing personal cover indicator");

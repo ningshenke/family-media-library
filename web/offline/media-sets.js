@@ -128,7 +128,7 @@ const mediaSets=(()=>{
     if(!query || fold(set.title).includes(query) || set.words?.includes(query))return set.rows;
     return set.rows.filter(r=>r.words.includes(query));
   }
-  function cardFor(set,art,icon){
+  function cardFor(set,art,icon,query){
     const {title,kind,rows,best}=set;
     const box=card(title);
     box.classList.add("localBook","localMedia","mediaSet");box.dataset.kind=kind;
@@ -145,15 +145,14 @@ const mediaSets=(()=>{
     const start=button("",()=>set.ambiguous?open(set):play(set.pick));
     start.className="primary";
     box.append(node("p",parts.filter(Boolean).join(" · ")),position,start,tools);
-    set.filter=q=>{
+    function describe(q){
       const matches=find(set,q);
-      if(!matches.length)return false;
       const limited=matches!==rows;
       const pick=limited?(matches.find(r=>!r.item.unavailable) || matches[0]):best;
       const m=pick.item;
       set.pick=pick;set.query=limited?q:"";
       const ambiguous=kind==="video" && (limited?matches.length>1:!set.recent && best.variant);
-      if(ambiguous!==set.ambiguous)start.replaceChildren(icon(ambiguous?"video":"play"));
+      start.append(icon(ambiguous?"video":"play"));
       set.ambiguous=ambiguous;
       const where=label(m) || m.title;
       position.textContent=(limited?"匹配 · ":pick.played && !pick.ended?"上次 · ":"")+where+(pick.status?" · "+pick.status:"");
@@ -163,14 +162,14 @@ const mediaSets=(()=>{
         start.title="选择分集或版本 · "+title;
         start.setAttribute("aria-label",start.title);
         start.disabled=false;
-        return true;
+        return;
       }
       start.disabled=!!m.unavailable;
       const action=pick.point?.conflict?"处理影音冲突":offlineMedia.nativeFor(m)?"后台收听":"离线播放";
       start.title=action+" · "+where;
       start.setAttribute("aria-label",start.title);
-      return true;
-    };
+    }
+    describe(query);
     return box;
   }
   function directory({query,select,recent,info,list},choose,playingKey){

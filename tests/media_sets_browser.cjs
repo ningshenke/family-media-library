@@ -79,13 +79,13 @@ async page=>{
     check(await cards.count()===1,"track search");
     await click(group("music").locator(".primary"));
     await page.waitForFunction(()=>document.querySelector("#mediaNow audio")?.currentTime>0);
-    check(await now.locator("h2").textContent()==="纸船","played another track");
+    check(await now.locator(".savedAudio h2").textContent()==="纸船","played another track");
     await press("mediaBack");await id("localQuery").fill("");await idle();
     await click(group("audiobook").locator(".setActions button").first());
     await id("setQuery").fill("第二章");
     await click(list.locator(".setRow button:first-child"));
     await page.waitForFunction(()=>document.querySelector("#mediaNow audio")?.currentTime>0);
-    check(await now.locator("h2").textContent()==="第二章","wrong chapter");
+    check(await now.locator(".savedAudio h2").textContent()==="第二章","wrong chapter");
     await now.locator("audio").evaluate(a=>{a.pause();a.currentTime=8;});
     await page.waitForFunction(async()=>(await mediaStore.rows("points",owner)).some(p=>p.kind==="audiobook" && p.positionMs===8000));
     await press("mediaBack");await idle();

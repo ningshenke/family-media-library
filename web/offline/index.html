@@ -170,7 +170,17 @@
             <button data-flag="pending"></button>
           </div>
         </div>
+        <nav id="shelfPager" class="shelfPages" aria-label="本机下载分页" hidden>
+          <button id="shelfPrev">上一页</button>
+          <select id="shelfPage" aria-label="跳到本机下载范围"></select>
+          <button id="shelfNext">下一页</button>
+        </nav>
         <div id="books"></div>
+        <nav id="shelfFoot" class="shelfPages" aria-label="本机下载页尾" hidden>
+          <button id="shelfBack">上一页</button>
+          <button id="shelfTop">回到页首</button>
+          <button id="shelfForward">下一页</button>
+        </nav>
         <section id="quickIssues" aria-label="本机选话" hidden></section>
         <dialog id="setDialog" aria-labelledby="setTitle">
           <div class="setHead"><h2 id="setTitle"></h2><button id="setClose" aria-label="关闭目录" autofocus>×</button></div>

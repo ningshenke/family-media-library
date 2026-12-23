@@ -303,7 +303,7 @@ const localGroups=(()=>{
     active=copyGroups.view(data,select.value);
     $("copyFilter").hidden=select.options.length<=1;
     $("copyScopeTip").textContent=select.value==="hidden"?"仅查看隐藏的下载。点「隐藏管理」可恢复。":
-      select.value?"显示组内的本机文件和未完成任务。":"数量按文件计算，含未完成的本地任务。";
+      select.value?"显示组内的本机文件和未完成任务。":"分组按文件计数，含未完成任务。下方按作品显示。";
     select.onchange=()=>{
       if(!live(account) || busy){select.value=active.choice;return;}
       active=copyGroups.view(data,select.value);
@@ -507,26 +507,19 @@ const downloadShelf=(()=>{
     }
     // Sync and download events rebuild the shelf. Follow the same work
     // across the rebuild, never the old DOM node, title or list index.
-    function identity(row){
-      if(row.book)return "book/"+row.book.id;
-      if(row.issues)return "series/"+row.issues[0].series.key;
-      return row.kind+"/"+row.id;
-    }
+    const anchor=()=>expanded && expandedScope===localGroups.scope()?expanded.key:null;
     function beforeRefresh(){
       restoreFocus=!!expanded && document.activeElement===expanded.compact.more;
     }
     function refresh(){
-      if(expanded && !expanded.el.isConnected){
-        const key=identity(expanded);
-        expanded=expandedScope===localGroups.scope()?summaries.find(row=>identity(row)===key):null;
-      }
-      if(expanded?.el.hidden)expanded=null;
-      for(const row of summaries)display(row);
+      const key=anchor();
+      expanded=key?pages.shown.find(row=>row.key===key):null;
+      for(const row of pages.shown)display(row);
       if(restoreFocus && expanded)expanded.compact.more.focus({preventScroll:true});
       restoreFocus=false;
     }
     function reset(){expanded=null;restoreFocus=false;expandedScope="";select("details");}
-    return {init,connect,beforeRefresh,refresh,reset};
+    return {init,connect,anchor,beforeRefresh,refresh,reset};
   })();
   const activeJobs=new Map();
   const localCovers=new WeakMap();
@@ -555,7 +548,8 @@ const downloadShelf=(()=>{
   const bytes=b=>(b.bytes || 0)+(b.cover?.blob?.size || 0);
   const fold=s=>String(s || "").normalize("NFKC").toLocaleLowerCase();
   const latest=(b,p)=>Math.max(b.openedAt||0,b.pendingOpen||0,b.shelfState?.lastReadAt||0,p?.changedAt||0);
-  const compare=(a,b)=>a.title.localeCompare(b.title,"zh-CN",{numeric:true});
+  const titles=new Intl.Collator("zh-CN",{numeric:true});
+  const compare=(a,b)=>titles.compare(a.title,b.title);
   const sum=items=>items.reduce((total,m)=>total+m.bytes,0);
   function failure(e){
     if(e.issue==="limit" || e.issue==="space")return e.message;
@@ -577,6 +571,7 @@ const downloadShelf=(()=>{
   }
   function reset(){
     views.reset();
+    resetPages();
     downloadBudget.reset();
     localGroups.reset();
     visibleArt.disconnect();
@@ -719,7 +714,7 @@ const downloadShelf=(()=>{
     chapterActions(row,controls,outside);
     el.append(details);
   }
-  function bookCard(row){
+  function bookCard(row,info){
     const {el,kind,title}=row;
     el.classList.add("localBook","bookDownload");el.dataset.kind=kind;
     const controls=el.querySelector(":scope > .actions");
@@ -731,11 +726,19 @@ const downloadShelf=(()=>{
     if(!el.classList.contains("seriesCard"))decorateBook(row,controls);
     const details=el.querySelector(":scope > details");
     const summary=details.querySelector("summary");
-    details.ontoggle=()=>{summary.textContent=details.open?"收起":"管理";};
-    if(row.parts){
-      const ordered=row.parts.sort((a,b)=>Number(b.conflict)-Number(a.conflict) || a.order-b.order);
-      details.append(...ordered.map(p=>p.el));
+    // A long comic can contain hundreds of issues. Build individual controls
+    // on demand, including when conflicts open the management panel at once.
+    let populated=false;
+    function update(){
+      summary.textContent=details.open?"收起":"管理";
+      if(!details.open || !row.issues || populated || row.el!==el)return;
+      populated=true;
+      const conflicts=b=>Number(!!info.get(b.id).conflicts);
+      const ordered=[...row.issues].sort((a,b)=>conflicts(b)-conflicts(a) || a.series.order-b.series.order);
+      for(const b of ordered)details.append(shelfBookCard(b,info.get(b.id)));
     }
+    details.ontoggle=update;
+    update();
     el.dataset.sync=row.sync || "";
     if(row.sync){
       const label=node("span",row.sync==="conflict"?"有冲突":"待同步","deviceStatus");
@@ -990,10 +993,72 @@ const downloadShelf=(()=>{
     }
     return {init,reset,bind,update};
   })();
-  function filter(){
+  // Keep just one page of controls, event listeners and cover URLs live.
+  // A refresh can change ordering, so track the expanded work by identity.
+  const pageSize=24;
+  const pages={matches:[],shown:[],index:0,scope:null,query:""};
+  let buildCard=null;
+  function clearPage(){
+    visibleArt.disconnect();
+    clearPageCovers();
+    $("books").replaceChildren();
+    for(const row of pages.shown){
+      row.el=null;
+      row.compact=null;
+    }
+    pages.shown=[];
+  }
+  function resetPages(){
+    clearPage();
+    buildCard=null;
+    pages.matches=[];pages.index=0;pages.scope=null;pages.query="";
+    $("shelfPager").hidden=$("shelfFoot").hidden=true;
+    $("shelfPage").replaceChildren();
+  }
+  function pageTop(){
+    $("shelfPage").focus({preventScroll:true});
+    $("shelfPager").scrollIntoView({block:"start"});
+  }
+  function showPage(index,fromFoot=false){
+    if(!buildCard || !sameLogin() || viewName!=="shelf")return;
+    const last=Math.max(0,Math.ceil(pages.matches.length/pageSize)-1);
+    pages.index=Math.max(0,Math.min(index,last));
+    const start=pages.index*pageSize;
+    views.beforeRefresh();
+    clearPage();
+    pages.shown=pages.matches.slice(start,start+pageSize);
+    $("books").append(...pages.shown.map(buildCard));
+    $("shelfPage").value=String(pages.index);
+    $("shelfPrev").disabled=$("shelfBack").disabled=!pages.index;
+    $("shelfNext").disabled=$("shelfForward").disabled=pages.index===last;
+    views.refresh();
+    if(fromFoot)pageTop();
+  }
+  function paginate(visible,q,refresh){
+    const keep=refresh && pages.scope===localGroups.scope() && pages.query===q;
+    const anchor=keep && (views.anchor() || (pages.index && pages.shown[0]?.key));
+    const at=anchor?visible.findIndex(row=>row.key===anchor):-1;
+    pages.matches=visible;
+    pages.query=q;
+    pages.scope=localGroups.scope();
+    const select=$("shelfPage");
+    select.replaceChildren();
+    $("shelfPager").hidden=$("shelfFoot").hidden=visible.length<=pageSize;
+    if(visible.length>pageSize){
+      const ranges=document.createDocumentFragment();
+      for(let i=0;i<visible.length;i+=pageSize){
+        const text=(i+1)+"–"+Math.min(visible.length,i+pageSize)+" / "+visible.length;
+        ranges.append(new Option(text,String(i/pageSize)));
+      }
+      select.append(ranges);
+    }
+    showPage(at>=0?Math.floor(at/pageSize):keep?pages.index:0);
+  }
+  function filter(refresh=false){
     const q=fold($("localQuery").value.trim()), order=$("localOrder").value;
     filterStatus();
-    const matches=summaries.filter(r=>(!flag || r.sync===flag) && (r.filter?r.filter(q):r.words.includes(q)));
+    const matches=summaries.filter(r=>(!flag || r.sync===flag) &&
+      (!q || (r.byTrack?mediaSets.find(r,q).length:r.words.includes(q))));
     for(const b of $("localTypes").children){
       const key=b.dataset.type;
       const count=matches.filter(v=>key==="all" || v.kind===key).length;
@@ -1005,10 +1070,7 @@ const downloadShelf=(()=>{
     visible.sort((a,b)=>(order==="recent"?b.used-a.used:0) ||
       (order==="size"?b.bytes-a.bytes:0) ||
       (order==="recent" || order==="new"?b.downloaded-a.downloaded:0) || compare(a,b));
-    const selected=new Set(visible);
-    for(const r of summaries)r.el.hidden=!selected.has(r);
-    for(const r of visible)$("books").append(r.el);
-    views.refresh();
+    paginate(visible,q,refresh);
     const empty=$("localEmpty");
     empty.hidden=!!visible.length;
     if(!visible.length){
@@ -1078,64 +1140,73 @@ const downloadShelf=(()=>{
     for(const r of records)totals.byKind.set(r.kind,(totals.byKind.get(r.kind)||0)+r.bytes);
     return {records,totals,partial,used};
   }
-  function render(data,cards){
-    const {books,jobs:bookJobs,media,jackets,queued,positions,notes}=data;
+  // Index only visible works. A series still needs its out-of-folder reading
+  // history to distinguish skipped issues from files outside this selection.
+  function render(data,drafts,runState){
+    const {books,jobs:bookJobs,media,jackets,queued,positions,notes,info}=data;
+    const series=offlineSeries.shelfBuilder(books,positions,notes,drafts);
     const groups=new Map();
     const pendingBooks=new Set(bookJobs.map(job=>job.id));
     for(const b of books){
-      const {el,pos,sync}=cards.get(b.id);
-      const title=b.series?.title || b.title,kind=bookKind(b);
       if(!localGroups.visible(b))continue;
-      const row=groups.get(el) || {el,title,kind,used:0,bytes:0,downloaded:0,words:fold(title)};
+      const record=info.get(b.id);
+      const {pos,ns}=record;
+      record.conflicts=Number(!!pos?.conflict)+ns.filter(n=>n.conflict).length+
+        Number(!!b.shelfDraft?.conflict)+Number(!!b.reviewState?.conflict);
+      record.pending=Number(!!pos?.dirty)+ns.filter(n=>n.dirty).length+Number(!!b.shelfDraft)+
+        localBookmarks.pending(b).length+Number(!!b.reviewState?.dirty);
+      const sync=record.conflicts?"conflict":record.pending || b.pendingOpen?"pending":"";
+      const title=b.series?.title || b.title,kind=bookKind(b);
+      const key=b.series?"series/"+b.series.key:"book/"+b.id;
+      const row=groups.get(key) || {key,title,kind,used:0,bytes:0,downloaded:0,words:fold(title)};
       row.used=Math.max(row.used,latest(b,pos));
       if(sync==="conflict" || !row.sync)row.sync=sync;
       row.downloaded=Math.max(row.downloaded,b.downloaded || 0);
       row.words+=" "+fold([b.title,b.series?.label,b.format,localGroups.names(b)].join(" "));
       row.bytes+=bytes(b);
       if(b.series)(row.issues??=[]).push(b);
-      if(!b.series){row.book=b;row.pos=pos;row.hasJob=pendingBooks.has(b.id) || queued.has(b.id);}
-      else (row.parts??=[]).push({el:cards.get(b.id).part,conflict:sync==="conflict",order:b.series.order});
-      groups.set(el,row);
+      else {row.book=b;row.pos=pos;row.hasJob=pendingBooks.has(b.id) || queued.has(b.id);}
+      groups.set(key,row);
     }
     summaries=[...groups.values()];
     for(const row of summaries){
-      if(row.issues){
-        const jacket=jackets.get(row.issues[0].series.key);
-        row.artwork=offlineJackets.choose(row.issues,localGroups.enabled() && !row.issues.some(b=>b.id===jacket?.source)?null:jacket);
-        const bytes=jacket?.blob?.size || 0;
-        row.bytes+=bytes;
-      }
-      bookCard(row);
+      if(!row.issues)continue;
+      const jacket=jackets.get(row.issues[0].series.key);
+      row.artwork=offlineJackets.choose(row.issues,localGroups.enabled() && !row.issues.some(b=>b.id===jacket?.source)?null:jacket);
+      row.bytes+=jacket?.blob?.size || 0;
     }
     const inventory=mediaSets.collect(media);
     const local=localGroups.enabled()?mediaSets.collect({...media,items:media.items.filter(localGroups.visible)}):inventory;
-    visibleArt.disconnect();
     for(const set of local.sets){
-      if(set.rows.length>1)set.el=mediaSets.cardFor(set,art,icon);
-      else {
-        const {item,point}=set.best;
+      const {item}=set.best;
+      set.key=set.kind+"/"+set.id;
+      set.byTrack=set.rows.length>1 || !!item.series;
+      if(set.rows.length===1){
         set.title=item.title;
         set.words=fold([item.title,item.collection,item.series?.title,mediaSets.label(item),item.detail].join(" "));
-        if(item.series)set.filter=q=>mediaSets.find(set,q).length>0;
-        set.el=mediaCard(item,point);
-      }
-      const picture=[set.best,...set.rows].find(r=>!r.item.unavailable && r.item.artBytes);
-      if(picture){
-        const target=set.el.querySelector(".mediaArt");
-        observeArt(target,picture.item);
       }
       set.sync=set.rows.some(r=>r.point?.conflict)?"conflict":set.rows.some(r=>r.point?.dirty)?"pending":"";
-      // Match labels on each file, through the same filter that sets the
-      // play target and the episode dialog. A set-level short circuit would
-      // leave the button without a target (or pointing at a previous search).
+      // Keep group matches tied to the playable track, not the whole album.
       for(const row of set.rows){
         const labels=fold(localGroups.names(row.item)).trim();
         if(!labels)continue;
         row.words+=" "+labels.replace(/\s+/g,"");
-        if(!set.filter)set.words+=" "+labels;
+        if(!set.byTrack)set.words+=" "+labels;
       }
       summaries.push(set);
     }
+    buildCard=row=>{
+      if(row.rows){
+        const {item,point}=row.best;
+        row.el=row.rows.length>1?mediaSets.cardFor(row,art,icon,pages.query):mediaCard(item,point);
+        const picture=[row.best,...row.rows].find(r=>!r.item.unavailable && r.item.artBytes);
+        if(picture)observeArt(row.el.querySelector(".mediaArt"),picture.item);
+      }else{
+        row.el=row.issues?series(row.issues[0].series.key):shelfBookCard(row.book,info.get(row.book.id));
+        bookCard(row,info);
+      }
+      return row.el;
+    };
     mediaSets.refresh(local.sets);
     offlinePlaylist.bind(data.account,media);
     const {used,totals,partial}=measure(data,inventory);
@@ -1149,10 +1220,21 @@ const downloadShelf=(()=>{
     const compact=!!single && !$("localQuery").value && !flag && category==="all";
     $("shelf").classList.toggle("oneComic",compact);
     const tools=$("shelf").querySelector(".shelfTools");
-    if(compact && tools.previousElementSibling!==$("quickIssues"))$("quickIssues").after(tools);
-    if(!compact && tools.nextElementSibling!==$("taskArea"))$("taskArea").before(tools);
+    const lists=$("savedRun"),layouts=$("localViews");
+    // A lone comic needs the directory and reading controls first. Keep
+    // active reading lists and task alerts ahead of it, including offline.
+    if(compact){
+      if(layouts.previousElementSibling!==$("disk"))$("disk").after(layouts);
+      if(tools.previousElementSibling!==$("quickIssues"))$("quickIssues").after(tools);
+    }else{
+      if(layouts.previousElementSibling!==$("localOrder"))$("localOrder").after(layouts);
+      if(tools.previousElementSibling!==$("entryHint"))$("entryHint").after(tools);
+    }
+    if(!runState.row && !lists.hidden){
+      if(lists.previousElementSibling!==$("memberOpen"))$("memberOpen").after(lists);
+    }else if(lists.nextElementSibling!==$("groupTask"))$("groupTask").before(lists);
     offlineSeries.nearby(compact ? single : null,positions,notes);
-    filter();
+    filter(true);
   }
   function releaseSize(rows,inventory=snapshot){
     const selected=new Set(rows);
@@ -1476,7 +1558,13 @@ const downloadShelf=(()=>{
       if(flag){category="all";$("localQuery").value="";}
       filter();
     };
-    $("localQuery").oninput=filter;$("localOrder").onchange=filter;
+    $("localQuery").oninput=$("localOrder").onchange=()=>filter();
+    $("shelfPage").onchange=()=>showPage(Number($("shelfPage").value));
+    $("shelfNext").onclick=()=>showPage(pages.index+1);
+    $("shelfPrev").onclick=()=>showPage(pages.index-1);
+    $("shelfForward").onclick=()=>showPage(pages.index+1,true);
+    $("shelfBack").onclick=()=>showPage(pages.index-1,true);
+    $("shelfTop").onclick=pageTop;
     tasks.init();
     downloadBudget.init();
     $("mediaManageSpace").onclick=$("manageSpace").onclick=()=>run(showSpace);
@@ -1507,5 +1595,5 @@ const downloadShelf=(()=>{
     };
     $("spaceRemove").onclick=()=>run(removeSelected);
   }
-  return {init,checkSpaceView,connect:views.connect,beforeRefresh:views.beforeRefresh,changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress:tasks.update,reset,failure,duringTransfer};
+  return {init,checkSpaceView,connect:views.connect,hasSeries:()=>summaries.some(row=>row.issues),changeScope,icon,observeArt,clearArt:()=>visibleArt.disconnect(),render,load,mediaSnapshot,mediaProgress:tasks.update,reset,failure,duringTransfer};
 })();

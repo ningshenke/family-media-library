@@ -104,7 +104,9 @@ async page=>{
       await call(path,"POST",{owner,revision:r.revision,change:{op:"forget"}});
     });
     await press("#sync");
-    check(!await $("#savedRun").isVisible(),"server clear ignored");
+    check(await page.evaluate(async()=>!(await readingList.shelfState(owner)).rows.length) &&
+      (await $("#savedRun").innerText()).trim()==="新建清单" &&
+      await $("#savedRun .newRun").isVisible(),"server clear ignored or create action lost");
     check(!errors.length,errors.join(";"));
     return "offlineRunPass";
   }catch(e){

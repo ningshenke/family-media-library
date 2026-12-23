@@ -67,6 +67,9 @@ async function run(fn) {
 const shelfCoverUrls = new Set();
 function clearShelfCovers() {
   offlineSeries.clearQuick();
+  clearPageCovers();
+}
+function clearPageCovers() {
   for (const url of shelfCoverUrls) URL.revokeObjectURL(url);
   shelfCoverUrls.clear();
 }
@@ -181,97 +184,88 @@ async function renderShelf() {
     downloadShelf.load(account),groupDownloads.current(account),readingList.shelfState(account),
     seriesQueue.selections(account).catch(()=>new Map())
   ]);
-  const {books,jobs,media,batch,positions,notes,info}=data;
+  const {books,jobs,media,batch}=data;
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
   await localGroups.prepare(account,prior,books,media,jobs);
   if (request !== shelfRequest || owner!==account || !sameLogin() || viewName !== "shelf") return;
-  downloadShelf.beforeRefresh();
-  clearShelfCovers();
-  $("books").replaceChildren();
   seriesQueue.render(batch);
   groupDownloads.render(groupPlan);
   readingList.render(runState,books);
-  const cards=new Map();
-  const seriesContainers = offlineSeries.shelf(books,positions,notes,drafts);
-  for (const book of books) {
-    const el=card(book.title);
-    const {pos,ns,protection}=info.get(book.id);
-    if (book.cover?.blob) {
-      const url=URL.createObjectURL(book.cover.blob);
-      shelfCoverUrls.add(url);
-      const img=document.createElement("img");
-      img.className="offlineCover";
-      img.loading="lazy";
-      img.alt="";
-      img.src=url;
-      el.prepend(img);
-    }
-    const conflicts =
-      (pos?.conflict ? 1 : 0) + ns.filter((n) => n.conflict).length + (book.shelfDraft?.conflict ? 1 : 0) + Number(!!book.reviewState?.conflict);
-    const pending = (pos?.dirty ? 1 : 0) + ns.filter((n) => n.dirty).length + (book.shelfDraft ? 1 : 0) + localBookmarks.pending(book).length + Number(!!book.reviewState?.dirty);
-    el.dataset.sync=conflicts?"conflict":pending || book.pendingOpen?"pending":"";
-    el.append(
-      node(
-        "p",
-        book.plan.count +
-          " 页" +
-          " · " +
-          size(book.bytes + (book.cover?.blob?.size || 0)) +
-          (comicFormat(book.format) ? " · 含漫画图页" : book.pdfSource ? " · 含 PDF 原件" : book.assetCount ? " · 含出版排版" : "") +
-          (pending ? " · " + pending + " 项待同步" : book.pendingOpen ? " · 待同步" : ""),
-      ),
-    );
-    const controls = [button("离线阅读", () => openBook(book))];
-    if (stripSource.supports(book)) {
-      if (pos?.imageY!=null && includesPage(book.plan,pos.page)) {
-        el.append(node("p",labelPos(pos,book)));
-        controls.push(button("单页阅读",()=>openBook(book,null,true)));
-      } else controls.push(button("连续阅读", () => offlineSeries.strip(book)));
-    }
-    if (book.shelfState?.onShelf && !book.shelfDraft?.conflict) {
-      const mark = book.shelfDraft ? book.shelfDraft.mark : book.shelfState.mark;
-      controls.push(readingMarkControl(book.title,mark, value => run(async () => {
-        try { await saveLocalMark(book,value); }
-        finally { await renderShelf(); }
-      })));
-    }
-    controls.push(button(book.reviewState?.conflict?"核对书评":book.reviewState?.body?"查看书评":"写书评",
-      ()=>copyReviews.open(book,renderShelf)));
-    if (conflicts)
-      controls.push(
-        button("处理冲突（" + conflicts + "）", () => showConflicts(book)),
-      );
-    if (pos?.kept && includesPage(book.plan, pos.kept.page))
-      controls.push(
-        button("恢复保留的本机位置", async () => {
-          await saveLocalPosition(
-            owner,
-            book.id,
-            pos.kept.page,
-            pos.kept.offset,
-            {imageY:pos.kept.imageY,gen:book.gen},
-          );
-          await openBook(book);
-        }),
-      );
+  downloadShelf.render(data,drafts,runState);
+}
+
+function shelfBookCard(book,info) {
+  const el=card(book.title);
+  const {pos,protection,pending,conflicts}=info;
+  if (book.cover?.blob) {
+    const url=URL.createObjectURL(book.cover.blob);
+    shelfCoverUrls.add(url);
+    const img=document.createElement("img");
+    img.className="offlineCover";
+    img.loading="lazy";
+    img.alt="";
+    img.src=url;
+    el.prepend(img);
+  }
+  el.dataset.sync=conflicts?"conflict":pending || book.pendingOpen?"pending":"";
+  el.append(
+    node(
+      "p",
+      book.plan.count +
+        " 页" +
+        " · " +
+        size(book.bytes + (book.cover?.blob?.size || 0)) +
+        (comicFormat(book.format) ? " · 含漫画图页" : book.pdfSource ? " · 含 PDF 原件" : book.assetCount ? " · 含出版排版" : "") +
+        (pending ? " · " + pending + " 项待同步" : book.pendingOpen ? " · 待同步" : ""),
+    ),
+  );
+  const controls = [button("离线阅读", () => openBook(book))];
+  if (stripSource.supports(book)) {
+    if (pos?.imageY!=null && includesPage(book.plan,pos.page)) {
+      el.append(node("p",labelPos(pos,book)));
+      controls.push(button("单页阅读",()=>openBook(book,null,true)));
+    } else controls.push(button("连续阅读", () => offlineSeries.strip(book)));
+  }
+  if (book.shelfState?.onShelf && !book.shelfDraft?.conflict) {
+    const mark = book.shelfDraft ? book.shelfDraft.mark : book.shelfState.mark;
+    controls.push(readingMarkControl(book.title,mark, value => run(async () => {
+      try { await saveLocalMark(book,value); }
+      finally { await renderShelf(); }
+    })));
+  }
+  controls.push(button(book.reviewState?.conflict?"核对书评":book.reviewState?.body?"查看书评":"写书评",
+    ()=>copyReviews.open(book,renderShelf)));
+  if (conflicts)
     controls.push(
-      button("更改下载范围", () => bookPicker.choose(book.id)),
-      button("移除下载", async () => {
-        const kept=protection==="有本机保留记录";
-        if(protection && !kept)throw Error(protection+"，请先处理再移除。");
-        if(!confirm("从本机移除《"+book.title+"》的下载？服务器原件会保留。"+
-          (kept?"本机保留的位置或私人批注会一起删除，无法恢复。":"")))return;
-        const removed=await eraseBook(book,kept ? {kept:pos?.kept} : false);
-        await renderShelf();
-        tell(removed?"已移除本机下载。":"下载正在使用或记录已变化，本次没有移除。",!removed);
+      button("处理冲突（" + conflicts + "）", () => showConflicts(book)),
+    );
+  if (pos?.kept && includesPage(book.plan, pos.kept.page))
+    controls.push(
+      button("恢复保留的本机位置", async () => {
+        await saveLocalPosition(
+          owner,
+          book.id,
+          pos.kept.page,
+          pos.kept.offset,
+          {imageY:pos.kept.imageY,gen:book.gen},
+        );
+        await openBook(book);
       }),
     );
-    actions(el, ...controls);
-    const container=seriesContainers.get(book.id);
-    if(localGroups.visible(book))(container ?? $("books")).append(el);
-    cards.set(book.id,{el:container?.parentElement || el,part:el,pos,sync:el.dataset.sync});
-  }
-  downloadShelf.render(data,cards);
+  controls.push(
+    button("更改下载范围", () => bookPicker.choose(book.id)),
+    button("移除下载", async () => {
+      const kept=protection==="有本机保留记录";
+      if(protection && !kept)throw Error(protection+"，请先处理再移除。");
+      if(!confirm("从本机移除《"+book.title+"》的下载？服务器原件会保留。"+
+        (kept?"本机保留的位置或私人批注会一起删除，无法恢复。":"")))return;
+      const removed=await eraseBook(book,kept ? {kept:pos?.kept} : false);
+      await renderShelf();
+      tell(removed?"已移除本机下载。":"下载正在使用或记录已变化，本次没有移除。",!removed);
+    }),
+  );
+  actions(el, ...controls);
+  return el;
 }
 
 class HiddenDownload extends Error {
@@ -1092,7 +1086,7 @@ async function start() {
     await offlineSeries.choose(wanted,params.get("group"),params.get("ahead"));
   }
   else if (id.online && wanted) await bookPicker.choose(wanted);
-  else if (id.online && (!$("seriesTask").hidden || $("books").querySelector(".seriesCard"))) {
+  else if (id.online && (!$("seriesTask").hidden || downloadShelf.hasSeries())) {
     // A large series needs hundreds of metadata requests. Let readers use
     // verified local files while the normal optimistic sync runs.
     if (!$("seriesTask").hidden) tell("有未完成的漫画下载，点「继续下载」可接着传输。");
