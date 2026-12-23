@@ -6,12 +6,25 @@
 function mountTextFlow({run,go,peek,neighbor,finish,continued,layout}){
   const article=document.getElementById("text");
   const toggle=document.getElementById("scrollReading");
+  // A single preference makes scroll-through and fixed vertical turns
+  // exclusive even if another tab updates the choice. Legacy on/off stay valid.
   const key="reader.text.scrollThrough";
+  const vertical=document.getElementById("verticalScreens");
+  function updateTouch(){
+    const page=!!source && vertical.checked && (window.visualViewport?.scale || 1)<=1.02 &&
+      getSelection()?.isCollapsed!==false;
+    document.documentElement.toggleAttribute("data-vertical-screens",page);
+  }
+  window.visualViewport?.addEventListener("resize",updateTouch);
+  document.addEventListener("selectionchange",updateTouch);
   const join=document.getElementById("joinChapters"),joinKey="reader.text.joinChapters";
   const joined=()=>!toggle.checked && join.checked;
   const mode=()=>toggle.checked?"scroll":joined()?"joined":"chapters";
   function settings(){
-    toggle.checked=textChoice(key)==="on";
+    const choice=textChoice(key);
+    toggle.checked=choice==="on";
+    vertical.checked=choice==="screens";
+    updateTouch();
     join.checked=textChoice(joinKey)!=="off";
     join.disabled=toggle.checked;
     document.getElementById("joinHint").textContent=toggle.checked?
@@ -70,6 +83,7 @@ function mountTextFlow({run,go,peek,neighbor,finish,continued,layout}){
   function reset(){
     clear();
     source=null;
+    updateTouch();
   }
   function prepare(side,page,boundary,known){
     const {box,back,jump}=side;
@@ -487,11 +501,15 @@ function mountTextFlow({run,go,peek,neighbor,finish,continued,layout}){
   window.addEventListener("storage",event=>{
     if([key,joinKey].some(name=>event.key===readingPresets.key(name)))restore();
   });
-  for(const [input,name] of [[toggle,key],[join,joinKey]]){
+  for(const [input,name,on] of [[toggle,key,"on"],[vertical,key,"screens"],[join,joinKey,"on"]]){
     input.onchange=()=>{
-      saveTextChoice(name,input.checked?"on":"off");
+      saveTextChoice(name,input.checked?on:"off");
       settings();
       redraw();
+      if(input===vertical && vertical.checked && article.getBoundingClientRect().top<readingTop()){
+        const first=firstReadingLine(article,readingTop());
+        if(first)alignReadingAnchor(article,first);
+      }
     };
   }
   function syncType(){

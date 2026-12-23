@@ -51,6 +51,10 @@ html[data-reading-focus=edition] #editionDialog > :is(#editionTools,.editionFoot
 html[data-reading-focus=edition] #editionStage { margin:0; }
 html:has(#reader:not([hidden])) { overscroll-behavior-x:contain; }
 #text { touch-action:pan-y pinch-zoom; }
+/* Decide before touchstart so a vertical turn cannot also scroll. */
+html[data-reading-theme][data-vertical-screens] #reader :is(#text,#flowText) {
+  touch-action:pinch-zoom;
+}
 
 /* Keep an edge bounce from carrying a reversed scroll across the page
    boundary while the next article is still being read from disk or HTTP. */
@@ -250,18 +254,18 @@ html:has(#readingSheet[open]) { overflow:hidden; }
   display:flex; gap:9px; min-height:44px; align-items:center; margin:8px 0 0;
   font-size:15px; color:var(--ink); cursor:pointer;
 }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters) {
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters,#verticalScreens) {
   appearance:none; padding:2px; box-sizing:border-box; flex:none;
   margin:0 0 0 auto; width:42px; height:25px; min-height:0;
   border:1px solid var(--muted); border-radius:20px; cursor:pointer; background:var(--tint);
 }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters)::before {
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters,#verticalScreens)::before {
   content:""; display:block; height:19px; width:19px; border-radius:50%; background:var(--muted);
 }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters):checked { background:var(--accent); border-color:var(--accent); }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters):checked::before { background:var(--paper); transform:translateX(17px); }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters):disabled { opacity:.45; cursor:default; }
-#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters):focus:not(:focus-visible) { outline:none; }
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters,#verticalScreens):checked { background:var(--accent); border-color:var(--accent); }
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters,#verticalScreens):checked::before { background:var(--paper); transform:translateX(17px); }
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters,#verticalScreens):disabled { opacity:.45; cursor:default; }
+#readingSheet :is(#tapOutsideFocus,#scrollReading,#startInFocus,#joinChapters,#verticalScreens):focus:not(:focus-visible) { outline:none; }
 #readingSheet .tapOptions label:has(:disabled) { color:var(--muted); cursor:default; }
 #readingSheet .tapOptions p { color:var(--muted); font-size:14px; line-height:1.6; margin:0 0 12px; }
 #readingSheet #tapFocus { width:100%; background:var(--accent); color:var(--paper); font-weight:600; }

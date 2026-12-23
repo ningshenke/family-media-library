@@ -1001,10 +1001,12 @@ function readingMenu(host,run,go,theme,applyTheme,canContinue){
         </div>
         <label>打开小说时自动专注<input type="checkbox" role="switch" id="startInFocus"></label>
         <label>普通阅读也能点按两侧翻页<input type="checkbox" role="switch" id="tapOutsideFocus"></label>
+        <label>上下滑整屏翻页<input type="checkbox" role="switch" id="verticalScreens" aria-describedby="verticalHint"></label>
+        <p id="verticalHint">上滑下一屏，下滑上一屏。与滚动连读二选一。</p>
         <label>章末接读<input type="checkbox" role="switch" id="joinChapters" aria-describedby="joinHint"></label>
         <p id="joinHint">本章读完还有空位时，接着显示下一章。关闭后每章另起一屏。</p>
         <label>滚动连读<input type="checkbox" role="switch" id="scrollReading" aria-describedby="flowHint"></label>
-        <p id="flowHint">往下读或往上回看都能接页，也可点页码切换。左右滑动翻屏，长按选字。</p>
+        <p id="flowHint">连续上下滚动，前后页自动衔接。左右滑动翻屏，长按选字。</p>
         <footer class="turnActions">
           <button id="tapFocus"></button>
           <button id="openLight">阅读亮屏</button>

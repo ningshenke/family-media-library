@@ -132,6 +132,7 @@ const readingGestures = (() => {
     const targetBlocked=t=>t?.closest?.(blockedTarget);
     const prose=["text","flowText","flowPrevious"].includes(surface.id);
     const selected=()=>doc.getSelection()?.isCollapsed===false;
+    const pagedY=()=>prose && surface.id!=="flowPrevious" && root.hasAttribute("data-vertical-screens");
     let start=null, timer=0, pending=null, lastTouch=-1000;
     function clear(){start=null;pending=null;win.clearTimeout(timer);}
     surface.addEventListener("touchstart",e=>{
@@ -139,21 +140,22 @@ const readingGestures = (() => {
       const double=pending && t && Math.hypot(t.clientX-pending.x,t.clientY-pending.y)<36;
       clear();
       if(t && e.touches.length===1 && trackSwipe() && !targetBlocked(e.target) && !selected())
-        start={x:t.clientX,y:t.clientY,id:t.identifier,at:performance.now(),moved:false,double};
+        start={x:t.clientX,y:t.clientY,id:t.identifier,at:performance.now(),moved:false,double,vertical:pagedY()};
     },{passive:true});
     surface.addEventListener("touchmove",e=>{
       if(e.touches.length!==1){clear();return;}
       if(!start)return;
       if(!trackSwipe() || selected()){clear();return;}
       const dx=(e.touches[0].clientX-start.x)*scale(),dy=(e.touches[0].clientY-start.y)*scale();
-      // Cancel once a vertical scroll or a long press has started.
-      if((Math.abs(dy)>14 && Math.abs(dy)>Math.abs(dx)) ||
+      // Keep native vertical scrolling except for explicit screen turns.
+      if((!start.vertical && Math.abs(dy)>14 && Math.abs(dy)>Math.abs(dx)) ||
           (!start.moved && prose && performance.now()-start.at>420)){
         clear();
         return;
       }
       if(Math.hypot(dx,dy)>14)start.moved=true;
-      if(e.cancelable && Math.abs(dx)>10 && Math.abs(dx)>1.7*Math.abs(dy) &&
+      if(e.cancelable && ((Math.abs(dx)>10 && Math.abs(dx)>1.7*Math.abs(dy)) ||
+          (start.vertical && pagedY() && Math.abs(dy)>10 && Math.abs(dy)>1.7*Math.abs(dx))) &&
           (win.visualViewport?.scale || 1)<=1.02)e.preventDefault();
     },{passive:false});
     surface.addEventListener("touchcancel",clear,{passive:true});
@@ -164,10 +166,11 @@ const readingGestures = (() => {
       if(!from || !t || t.identifier!==from.id || e.touches.length || !trackSwipe() || selected() ||
           targetBlocked(e.target) || (win.visualViewport?.scale || 1)>1.02) return;
       const dx=(t.clientX-from.x)*scale(),dy=(t.clientY-from.y)*scale(),now=performance.now();
-      if(Math.abs(dx)>=48 && Math.abs(dx)>1.7*Math.abs(dy)){
+      const vertical=from.vertical && pagedY() && Math.abs(dy)>=48 && Math.abs(dy)>1.7*Math.abs(dx);
+      if(vertical || (Math.abs(dx)>=48 && Math.abs(dx)>1.7*Math.abs(dy))){
         if(!from.moved && prose && now-from.at>420)return;
         if(e.cancelable)e.preventDefault();
-        if(active())step(dx<0?1:-1);
+        if(active())step((vertical?dy:dx)<0?1:-1);
         return;
       }
       // Comic taps are resolved by the same pointer handler as double tap
