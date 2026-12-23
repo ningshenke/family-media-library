@@ -14,6 +14,8 @@ const movedGroups=(()=>{
   function describe(prior,server){
     const matches=satisfies(server);
     const pending=(prior.pending || []).filter(e=>!matches(e));
+    if(pending.some(e=>e.transfer) && !server.folderMoves)
+      throw Error("请先更新新地址的服务端，再同步文件夹移动。");
     if(pending.some(e=>e.sequence) && !server.issueOrder)
       throw Error("请先更新新地址的服务端，再同步漫画话序。");
     if(pending.some(e=>e.remove || e.rename) && !server.managed)
@@ -41,6 +43,13 @@ const movedGroups=(()=>{
     const refs=prior.items.map(({kind,id})=>({kind,id}));
     const keys=new Set(refs.map(r=>r.kind+"/"+r.id));
     for(const e of prior.pending || []){
+      if(e.transfer){
+        for(const f of e.entries){
+          const key=f.kind+"/"+f.id;
+          if(!keys.has(key)){keys.add(key);refs.push(f);}
+        }
+        continue;
+      }
       if(e.sequence){
         for(const [id] of e.moves)if(!keys.has("books/"+id)){
           keys.add("books/"+id);refs.push({kind:"books",id});

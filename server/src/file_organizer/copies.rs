@@ -28,6 +28,7 @@ pub struct Copies {
 pub struct Options {
     comics: Option<u8>,
     sequence: Option<u8>,
+    transfers: Option<u8>,
     visibility: Option<u8>,
     directory: Option<u8>,
     manage: Option<u8>,
@@ -128,6 +129,7 @@ pub async fn get(
         }
         let mut result=json!({"owner":request.owner,"revision":revision,"groups":groups.into_values().collect::<Vec<_>>(),"items":rows});
         if options.sequence==Some(1){result["issueOrder"]=json!(true);}
+        if options.transfers==Some(1){result["folderMoves"]=json!(true);}
         // Only the first batch asks for destinations, including empty groups.
         // Never expose the titles, IDs or counts of other catalog items.
         if options.directory==Some(1) {
@@ -170,6 +172,12 @@ enum DeviceChange {
         group: i64,
         member: bool,
     },
+    Transfer {
+        transfer: i64,
+        into: i64,
+        entries: Vec<Item>,
+        name: Option<String>,
+    },
     Sequence {
         sequence: i64,
         version: String,
@@ -189,6 +197,55 @@ enum DeviceChange {
     },
 }
 
+fn create_on_device(db: &Connection, uid: i64, id: i64, category: &str, name: &str) -> Result<()> {
+    // A negative, device-generated ID also identifies a new destination
+    // when the response is lost. Never resolve a folder by its name.
+    if !device_group(id) || !matches!(category, "tag" | "folder") {
+        return Err(Error::bad("本机分组标识或类型无效。"));
+    }
+    if db.execute(
+        "INSERT OR IGNORE INTO organizer_groups(id,owner,category,name) VALUES(?,?,?,?)",
+        params![id, uid, category, super::check_name(name)?],
+    )? == 0
+    {
+        return Err(Error::bad("分组名称或标识已被使用。"));
+    }
+    Ok(())
+}
+
+fn transfer_files(
+    db: &Connection,
+    uid: i64,
+    source: i64,
+    target: i64,
+    entries: &[Item],
+    name: Option<&str>,
+) -> Result<()> {
+    if entries.is_empty() || source == target {
+        return Err(Error::bad("请选择文件和另一个虚拟文件夹。"));
+    }
+    if let Some(name) = name {
+        create_on_device(db, uid, target, "folder", name)?;
+    }
+    for group in [source, target] {
+        if super::group_type(db, uid, group)? != "folder" || super::comics::active(db, uid, group)?
+        {
+            return Err(Error::bad("只能在普通虚拟文件夹之间移动。"));
+        }
+    }
+    let mut member = db.prepare(
+        "SELECT 1 FROM organizer_members WHERE owner=? AND kind=? AND item=? AND group_id=?",
+    )?;
+    super::validate_files(db, uid, entries)?;
+    for item in entries {
+        if !member.exists(params![uid, item.kind, item.id, source])? {
+            return Err(Error::conflict("来源文件夹的成员已变化，请核对后再移动。"));
+        }
+    }
+    super::write_files(db, uid, Some(target), true, entries)?;
+    super::write_files(db, uid, Some(source), false, entries)
+}
+
 // A disconnected device sends absolute choices, never toggles. A lost
 // response can be reconciled by reading back group IDs and memberships.
 pub async fn save(
@@ -202,10 +259,17 @@ pub async fn save(
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let uid = user(&tx, &key)?.id;
             super::begin_edit(&tx, uid, &batch.owner, &batch.revision)?;
-            let count:usize=batch.changes.iter().map(|c| match c {
-                DeviceChange::Sequence { moves, .. } => moves.len().max(1),
-                _ => 1,
-            }).sum();
+            let count: usize = batch
+                .changes
+                .iter()
+                .map(|c| match c {
+                    DeviceChange::Sequence { moves, .. } => moves.len().max(1),
+                    DeviceChange::Transfer { entries, name, .. } => {
+                        entries.len().max(1) + usize::from(name.is_some())
+                    }
+                    _ => 1,
+                })
+                .sum();
             if batch.changes.is_empty() || count > 200 {
                 return Err(Error::bad("每次可同步 1 到 200 项整理设置。"));
             }
@@ -218,6 +282,28 @@ pub async fn save(
             let mut removed = HashSet::new();
             for change in &batch.changes {
                 let id = match change {
+                    DeviceChange::Transfer {
+                        transfer,
+                        into,
+                        entries,
+                        name,
+                    } => {
+                        for file in entries {
+                            if !links.insert((*transfer, file)) || !links.insert((*into, file)) {
+                                return Err(Error::bad("同一分组的文件不能重复调整。"));
+                            }
+                        }
+                        if name.is_none() {
+                            continue;
+                        }
+                        *into
+                    }
+                    DeviceChange::Membership { file, group, .. } => {
+                        if !links.insert((*group, file)) {
+                            return Err(Error::bad("请合并同一文件在同一分组的更改。"));
+                        }
+                        continue;
+                    }
                     DeviceChange::Sequence { sequence, .. } => *sequence,
                     DeviceChange::Rename { rename, .. } => *rename,
                     DeviceChange::Create { create, .. } => *create,
@@ -233,48 +319,74 @@ pub async fn save(
             }
             for change in batch.changes {
                 match change {
-                    DeviceChange::Create { create, category, name } => {
-                        // SQLite allocates positive IDs for online groups. A random
-                        // negative JS-safe integer remains stable on replay, even
-                        // after a lost acknowledgement or a concurrent rename.
-                        if !device_group(create)
-                            || !matches!(category.as_str(), "tag" | "folder")
-                        {
-                            return Err(Error::bad("本机分组标识或类型无效。"));
-                        }
-                        if tx.execute(
-                            "INSERT OR IGNORE INTO organizer_groups(id,owner,category,name) VALUES(?,?,?,?)",
-                            params![create, uid, category, super::check_name(&name)?],
-                        )? == 0 {
-                            return Err(Error::bad("分组名称或标识已被使用。"));
-                        }
+                    DeviceChange::Create {
+                        create,
+                        category,
+                        name,
+                    } => {
+                        create_on_device(&tx, uid, create, &category, &name)?;
                     }
-                    DeviceChange::Sequence {sequence,version,moves} => {
-                        super::comics::move_offline(&tx,uid,sequence,&version,moves)?;
+                    DeviceChange::Transfer {
+                        transfer,
+                        into,
+                        entries,
+                        name,
+                    } => {
+                        if removed.contains(&transfer) || removed.contains(&into) {
+                            return Err(Error::bad("不能同时移动文件和移除相关文件夹。"));
+                        }
+                        transfer_files(&tx, uid, transfer, into, &entries, name.as_deref())?;
                     }
-                    DeviceChange::Rename { rename: group, name } => {
+                    DeviceChange::Sequence {
+                        sequence,
+                        version,
+                        moves,
+                    } => {
+                        super::comics::move_offline(&tx, uid, sequence, &version, moves)?;
+                    }
+                    DeviceChange::Rename {
+                        rename: group,
+                        name,
+                    } => {
                         if super::comics::active(&tx, uid, group)? {
                             return Err(Error::bad("请在我的文件中调整漫画合集。"));
                         }
-                        super::apply(&tx, uid, &super::View::default(), super::Change::Rename { group, name })?;
+                        super::apply(
+                            &tx,
+                            uid,
+                            &super::View::default(),
+                            super::Change::Rename { group, name },
+                        )?;
                     }
                     DeviceChange::Remove { remove: group } => {
                         if super::comics::active(&tx, uid, group)? {
                             return Err(Error::bad("请在我的文件中调整漫画合集。"));
                         }
-                        super::apply(&tx, uid, &super::View::default(), super::Change::Remove { group })?;
+                        super::apply(
+                            &tx,
+                            uid,
+                            &super::View::default(),
+                            super::Change::Remove { group },
+                        )?;
                     }
-                    DeviceChange::Membership { file, group, member } => {
+                    DeviceChange::Membership {
+                        file,
+                        group,
+                        member,
+                    } => {
                         if removed.contains(&group) {
                             return Err(Error::bad("不能同时移除分组并调整成员。"));
                         }
                         if super::comics::active(&tx, uid, group)? {
                             return Err(Error::bad("请在我的文件中调整漫画合集。"));
                         }
-                        super::edit_files(&tx, uid, Some(group), member, std::slice::from_ref(&file))?;
-                        if !links.insert((group, file)) {
-                            return Err(Error::bad("请合并同一文件在同一分组的更改。"));
-                        }
+                        super::edit_files(
+                            &tx,
+                            uid,
+                            Some(group),
+                            member,
+                            std::slice::from_ref(&file),
+                        )?;
                     }
                     DeviceChange::File { file, hidden } => {
                         super::edit_files(&tx, uid, None, hidden, std::slice::from_ref(&file))?;

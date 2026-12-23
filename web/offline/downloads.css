@@ -965,6 +965,30 @@ body:has(:is(#visibilityDialog,#memberDialog)[open]) { overflow:hidden; }
 #memberAdmin .memberControls button { padding:6px 9px; font-size:15px }
 #memberDialog #memberHint { overflow-wrap:anywhere }
 #memberDialog.managing { overflow:auto }
+#memberDialog.transferring > :not(.visibilityHead,#memberTransfer) { display:none; }
+#memberDialog.transferring { overflow:auto; }
+#memberDialog #memberMove { background:var(--wash); color:var(--action); border:0; }
+#memberTransfer:not([hidden]) { display:flex; flex-direction:column; min-height:0; gap:8px; }
+#memberTransfer > * { flex:none; }
+.transferOrigin,#transferPending > div { display:flex; align-items:center; gap:8px; overflow-wrap:anywhere; }
+.transferOrigin strong,#transferPending > div > span { flex:1; min-width:0; }
+.transferOrigin { background:var(--wash); color:var(--action); border-radius:12px; padding:2px 4px 2px 12px; }
+#memberTransfer :is(#transferBack,#transferAll,#transferPending button) { flex:none; background:none; color:var(--action); border:0; font-size:14px; padding:4px 9px; }
+#memberTransfer #transferList { min-height:76px; flex:1 1 auto; overflow:auto; overscroll-behavior:contain; }
+#transferPending:empty,#transferError:empty,#memberTransfer.reviewing :is(.memberTools,.memberSearch,#transferPending) { display:none; }
+#transferPending { max-height:22dvh; overflow:auto; font-size:14px; }
+#transferTarget:not([hidden]) { display:grid; gap:6px; }
+#transferTarget label { font-weight:600; }
+#transferRows .visibilityRow > span { flex:1; min-width:0; }
+#transferRows .visibilityRow > small { flex:none; color:var(--action); }
+#transferRows .visibilityRow:has(:disabled) { opacity:.7; }
+#transferMore { width:100%; margin-top:6px; }
+#memberTransfer #transferSave { background:var(--action); color:var(--base); border:none; }
+#memberTransfer #transferError { color:var(--danger,#b44334); }
+#memberTransfer :is(#transferPreview,#transferError) { overflow-wrap:anywhere; }
+@media(max-height:620px) {
+  #memberTransfer #transferList { flex:none; max-height:max(150px,45dvh); }
+}
 @media(max-width:430px){
   #shelf .shelfTitle #disk { flex-basis:100%; }
   #shelf .shelfTitle { row-gap:0; }

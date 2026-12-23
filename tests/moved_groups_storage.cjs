@@ -37,6 +37,7 @@ async function scan(groups,revision,options={}){
     const items=r.items.map(f=>{
       const n=Number(f.id.slice(5));
       const row=record(n);
+      if(options.links?.[n-1])row.groups=options.links[n-1];
       if(n<=3 && options.sequence){
         row.sequence={group:15,number:options.sequence[n-1],total:3,version:options.version};
         row.groups=[15];
@@ -45,7 +46,7 @@ async function scan(groups,revision,options={}){
       if(n===2 && options.missing)row.available=false;
       return row;
     });
-    const page={owner,revision,issueOrder:!!options.sequence,groupManagement:!!options.managed,groups:[],items};
+    const page={owner,revision,folderMoves:!!options.folderMoves,issueOrder:!!options.sequence,groupManagement:!!options.managed,groups:[],items};
     if(count===0)page.directory=groups;
     if(count===1 && options.stale)page.revision="other";
     r=await move("Page",{reply:page});
@@ -174,6 +175,73 @@ async function scan(groups,revision,options={}){
   await move("Finish",{...done,changes:arranged.changes});
   assert(!db.pending && db.items[0].sequence.number===3);
   console.log("PASS offline comic moves, stale tab, downgrade, rename, changed order and full readback");
+  const src={...existing,category:"folder",id:10,name:"途中"};
+  const dst={...src,id:11,name:"车上"};
+  const library=[src,dst,existing];
+  const from={managed:true,folderMoves:true,links:[[10,3],[10,11],[10]]};
+  db=original();
+  await move("Finish",await scan(library,"before",from));
+  const home=structuredClone(db);
+  const request={source:10,into:11,entries:[file(1),file(2)]};
+  const allCopies=db.items.slice(0,200).map(({kind,id})=>({kind,id}));
+  for(const r of db.items)r.groups=[10];
+  await assert.rejects(api.transfer(owner,db.stamp,{source:10,name:"新建",entries:allCopies}),/200/);
+  await api.transfer(owner,db.stamp,{...request,entries:allCopies});
+  assert.equal(api.remaining(db),0);
+  await assert.rejects(api.edit(owner,db.stamp,[single]),/200/);
+  await assert.rejects(api.transfer(owner,home.stamp,{undo:db.pending[0].key}),/变化/);
+  // A download can be cleared before reconnect. Keep the pending IDs, but
+  // do not put the downloaded files back or keep the whole old inventory.
+  db.items=[];
+  const refs=await move("Begin");
+  assert.deepEqual(Array.from(refs.items,r=>r.id),allCopies.map(r=>r.id));
+  assert.equal(refs.items[0].kind,"books");
+  db=structuredClone(home);
+  await api.transfer(owner,db.stamp,request);
+  assert.deepEqual(db.items[0].groups,[3,11]);
+  assert.deepEqual(db.items[1].groups,[11]);
+  await assert.rejects(api.manage(owner,db.stamp,11,"remove"),/撤销/);
+  await assert.rejects(api.edit(owner,db.stamp,[{...link,group:10}]),/撤销/);
+  await api.edit(owner,db.stamp,[{...hide,tag:3}]);
+  await api.transfer(owner,db.stamp,{undo:db.pending[0].key});
+  assert.deepEqual(db.items[0].groups,[10,3]);
+  assert.deepEqual(db.items[1].groups,[10,11]);
+  assert(db.items[0].hidden && db.pending.length===1);
+  db=structuredClone(home);
+  await api.transfer(owner,db.stamp,request);
+  await assert.rejects(scan(library,"new"),/更新新地址/);
+  for(const options of [{missing:true},{links:[[10,3],[10]]},{links:[[10,3],[11]]}]){
+    const review=await scan(library,"other",{...from,...options});
+    assert(review.rows[0].skip);
+  }
+  const recycled=await scan([src,{...dst,id:12},existing],"replaced",{...from,links:[[10,3],[10,12]]});
+  assert(recycled.rows[0].skip);
+  const retyped=await scan([src,{...dst,manual:true},existing],"manual",from);
+  assert(retyped.rows[0].skip);
+  const reviewMove=await scan(library,"compatible",from);
+  assert(!reviewMove.rows[0].skip);
+  const sent=await move("Stage",{...reviewMove,names:{}});
+  assert.equal(sent.changes.length,1);
+  const half=await scan(library,"half",{...from,links:[[3,11],[10,11]]});
+  await assert.rejects(move("Finish",{...half,changes:sent.changes}),/变化/);
+  const moved=await scan(library,"after",{...from,links:[[3,11],[11]]});
+  assert.equal(moved.matched,1);
+  await move("Finish",{...moved,changes:sent.changes});
+  assert(!db.pending);
+  db=structuredClone(home);
+  await api.transfer(owner,db.stamp,{...request,into:null,name:"休闲"});
+  const created=db.pending[0].into;
+  assert(api.view(db).labels.get(created).draft);
+  const colliding=[...library,{...src,id:45,name:"休闲"}];
+  const clash=await scan(colliding,"changed",from);
+  assert.equal(clash.rows[0].rename,String(created));
+  const chosen=await move("Stage",{...clash,names:{[created]:"茶室"}});
+  assert.equal(chosen.changes[0].name,"茶室");
+  const verify=await scan([...colliding,{...src,id:created,name:"茶室"}],"ok",
+    {...from,links:[[created,3],[11,created]]});
+  await move("Finish",{...verify,changes:chosen.changes});
+  assert(!db.pending && db.items[1].groups.includes(11));
+  console.log("PASS folder transfer duplicates, undo, hiding, stale pairs, downgrade, atomic readback and naming");
   console.log("PASS group rename collision, stale removal, capability check and empty device");
   console.log("PASS 260 files, stale page, rename, unavailable copy, lost ack, readback, adoption, concurrent edit");
 })().catch(err=>{console.error(err);process.exitCode=1;});

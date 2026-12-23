@@ -539,6 +539,38 @@
         <select id="memberGroup" aria-label="选择或新建分组"></select>
         <button id="memberManage" hidden>管理分组</button>
       </div>
+      <section id="memberTransfer" hidden>
+        <div class="transferOrigin">
+          <span>来源</span><strong id="transferSource"></strong>
+          <button id="transferBack">返回</button>
+        </div>
+        <div id="transferPending"></div>
+        <div class="memberSearch">
+          <input id="transferFind" type="search" placeholder="搜索文件" aria-label="搜索来源文件夹" />
+          <select id="transferScope" aria-label="选择移动范围">
+            <option value="visible">可见文件</option>
+            <option value="hidden">隐藏区</option>
+            <option value="chosen">已选文件</option>
+          </select>
+        </div>
+        <div class="memberTools">
+          <span id="transferCount" role="status"></span>
+          <button id="transferAll">全选结果</button>
+        </div>
+        <div id="transferTarget" hidden>
+          <label for="transferInto">移到</label>
+          <select id="transferInto"></select>
+          <input id="transferNew" maxlength="60" aria-label="新文件夹名称" placeholder="新文件夹名称" autocomplete="off" hidden />
+          <p id="transferPreview" role="status"></p>
+        </div>
+        <div id="transferList">
+          <div id="transferRows"></div>
+          <button id="transferMore" hidden>显示更多</button>
+        </div>
+        <p id="transferHint"></p>
+        <p id="transferError" role="alert"></p>
+        <button id="transferSave">选择目标</button>
+      </section>
       <section id="memberAdmin" hidden>
         <strong id="memberCurrent"></strong>
         <label for="memberRename">新名称</label>
@@ -570,6 +602,7 @@
         <button id="memberMore" hidden>显示更多</button>
       </div>
       <div class="visibilityFooter">
+        <button id="memberMove" hidden>移动文件</button>
         <button id="memberSave" class="primary">保存更改</button>
       </div>
     </dialog>

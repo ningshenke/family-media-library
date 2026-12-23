@@ -1,6 +1,6 @@
 "use strict";
 
-// Only the chosen group changes. Keeping the file identity in each row
+// Only explicitly selected groups change. Keeping the file identity in each row
 // lets same-title editions and chapters be selected independently.
 const membershipEditor=(()=>{
   const dialog=()=>$("memberDialog");
@@ -21,6 +21,153 @@ const membershipEditor=(()=>{
     trigger.onclick=()=>{
       if(!busy && !trigger.hidden && owner===data.owner && sameLogin())show(data,view,files);
     };
+  }
+  // Start with an empty selection. Ordinary member checkboxes mean "keep
+  // in this folder"; a checked row here means "move out", even across filters.
+  function moveFiles(data,view,source,files,valid){
+    const box=dialog(),panel=$("memberTransfer"),list=$("transferList"),rows=$("transferRows");
+    const back=$("transferBack"),save=$("transferSave"),more=$("transferMore"),all=$("transferAll");
+    const query=$("transferFind"),scope=$("transferScope"),target=$("transferInto"),name=$("transferNew");
+    const pending=$("transferPending"),error=$("transferError");
+    const groups=[...view.labels.values()].filter(g=>g.category==="folder" && !g.manual && !g.draft && g.id!==source.id)
+      .sort((a,b)=>a.name.localeCompare(b.name,"zh-CN",{numeric:true}));
+    const norm=s=>s.trim().normalize("NFKC").toLocaleLowerCase();
+    const key=f=>f.kind+"/"+f.id;
+    const waiting=data.pending || [],remaining=copyGroups.remaining(data);
+    const locked=new Set();
+    for(const e of waiting){
+      if(e.group===source.id)locked.add(key(e.file));
+      if(e.transfer===source.id || e.into===source.id)for(const f of e.entries)locked.add(key(f));
+    }
+    const items=files.filter(f=>f.groups.includes(source.id)).map(entry=>({
+      entry,selected:false,words:norm(entry.name+" "+entry.info),locked:locked.has(key(entry.file))
+    }));
+    const chosen=()=>items.filter(r=>r.selected);
+    const dest=()=>groups.find(g=>g.id===Number(target.value));
+    let review=false,shown=[],limit=60;
+    function refresh(){
+      const picked=chosen(),n=picked.length;
+      const dst=dest(),create=!dst && review;
+      const duplicate=create && !!name.value.trim() && (
+        copyGroups.collides(data,{category:"folder",name:name.value}) ||
+        [...view.labels.values()].some(g=>g.category==="folder" && norm(g.name)===norm(name.value)));
+      const over=n+Number(create)>remaining;
+      error.textContent=duplicate?"已有同名文件夹，请换个名称。":over?
+        "还能暂存 "+remaining+" 项，新建文件夹计一项。请减少选择或先同步。":"";
+      save.disabled=!n || over || duplicate || (create && !name.value.trim());
+      const outside=n-shown.filter(r=>r.selected).length;
+      $("transferCount").textContent="已选 "+n+" 项"+(outside?" · 筛选外 "+outside:"");
+      const active=shown.filter(r=>!r.locked);
+      all.disabled=!active.length;
+      all.textContent=active.length && active.every(r=>r.selected)?"取消全选":"全选结果";
+      name.hidden=!create;
+      save.textContent=review?"确认移动 "+n+" 项":"选择目标"+(n?" · "+n:"");
+      const hidden=picked.filter(r=>r.entry.hidden).length;
+      const existing=dst && review?picked.filter(r=>r.entry.groups.includes(dst.id)).length:0;
+      $("transferPreview").textContent="从原文件夹移出 "+n+" 项，加入目标 "+(n-existing)+" 项。"+
+        (existing?"目标已有 "+existing+" 项，不会重复。":"")+(hidden?"其中 "+hidden+" 项仍隐藏。":"");
+    }
+    function draw(){
+      const q=norm(query.value);
+      shown=review?chosen():items.filter(r=>(scope.value==="chosen"?r.selected:
+        r.entry.hidden===(scope.value==="hidden")) && r.words.includes(q));
+      const lines=document.createDocumentFragment();
+      for(const row of shown.slice(0,limit)){
+        const {entry}=row,line=node(review?"div":"label",null,"visibilityRow"),label=node("span");
+        if(!review){
+          const input=node("input");
+          input.type="checkbox";input.checked=row.selected;input.disabled=row.locked;
+          input.onchange=()=>{
+            row.selected=input.checked;
+            if(scope.value==="chosen")draw();else refresh();
+          };
+          line.append(input);
+        }
+        label.append(node("strong",entry.name),node("small",entry.info));
+        line.append(label);
+        if(row.locked)line.append(node("small","待同步"));
+        else if(review && entry.groups.includes(Number(target.value)))line.append(node("small","已有"));
+        lines.append(line);
+      }
+      if(!shown.length)lines.append(node("p",!items.length?"此文件夹在本机没有下载。":"没有匹配的本机文件。"));
+      rows.replaceChildren(lines);
+      more.hidden=shown.length<=limit;
+      more.textContent="再显示 "+Math.min(60,Math.max(0,shown.length-limit))+" 项";
+      refresh();
+    }
+    function step(confirming){
+      review=confirming;
+      panel.classList.toggle("reviewing",review);
+      $("memberTitle").textContent=review?"核对移动":"移动文件";
+      $("transferTarget").hidden=!review;
+      back.textContent=review?"返回选择":"返回";
+      limit=60;list.scrollTop=box.scrollTop=0;
+      draw();
+      if(review)target.focus();else back.focus();
+    }
+    function exit(){
+      panel.hidden=true;
+      box.classList.remove("transferring");
+      panel.classList.remove("reviewing");
+      $("memberTitle").textContent="整理分组";
+      for(const el of [back,all,more,save,target,name,query,scope])el.onclick=el.oninput=el.onchange=null;
+      rows.replaceChildren();target.replaceChildren();pending.replaceChildren();
+      name.value=query.value=error.textContent=$("transferSource").textContent=$("transferPreview").textContent="";
+    }
+    async function commit(request,message){
+      if(!valid() || !box.open || panel.hidden)return;
+      try{
+        await copyGroups.transfer(data.owner,data.stamp,request);
+      }catch(e){
+        if(!valid())return;
+        error.textContent=e.message || "本机保存失败。";
+        error.scrollIntoView({block:"nearest"});
+        return;
+      }
+      box.close();
+      if(!valid())return;
+      localGroups.defer();
+      await renderShelf();
+      if(!valid())return;
+      tell(message);
+      if(copyVisibility.pending())reconnect.request(navigator.onLine);
+    }
+    box.classList.add("transferring");
+    panel.hidden=false;
+    $("transferSource").textContent=source.name;
+    $("transferHint").textContent=locked.size?"待同步的文件请先同步或撤销移动。其他分组和原件保留。":
+      "原件、下载、进度和其他分组保留。";
+    for(const e of waiting.filter(e=>e.transfer===source.id || e.into===source.id)){
+      const line=node("div");
+      const summary=e.sourceName+" → "+e.name+" · "+e.entries.length+" 项";
+      line.append(node("span",summary),button("撤销移动",()=>commit({undo:e.key},"已撤销这批移动。")));
+      pending.append(line);
+    }
+    for(const g of groups)target.add(new Option(g.name,String(g.id)));
+    target.add(new Option("＋ 新建文件夹",""));
+    scope.value=view.choice==="hidden"?"hidden":"visible";
+    scope.onchange=query.oninput=()=>{limit=60;list.scrollTop=0;draw();};
+    more.onclick=()=>{limit+=60;draw();};
+    all.onclick=()=>{
+      const selected=shown.some(r=>!r.locked && !r.selected);
+      for(const r of shown)if(!r.locked)r.selected=selected;
+      draw();
+    };
+    target.onchange=()=>{list.scrollTop=0;draw();};
+    name.oninput=refresh;
+    back.onclick=()=>{
+      if(review)return step(false);
+      exit();$("memberMove").focus();
+    };
+    save.onclick=()=>{
+      if(save.disabled || !valid())return;
+      if(!review)return step(true);
+      const entries=chosen().map(r=>r.entry.file),title=dest()?.name || name.value.trim();
+      run(()=>commit({source:source.id,entries,into:dest()?.id,name:title},
+        "已在本机移到「"+title+"」 · "+entries.length+" 项。同步前可在来源文件夹撤销。"));
+    };
+    step(false);
+    return exit;
   }
   function show(data,view,files){
     const box=dialog(),tabs=$("memberTabs"),select=$("memberGroup"),create=$("memberName");
@@ -47,13 +194,16 @@ const membershipEditor=(()=>{
     mode(false);
     const initial=view.labels.get(Number(view.choice));
     const order=files.slice().sort(byName);
-    let kind,target,rows=[],shown=[],limit;
+    const move=$("memberMove");
+    let kind,target,rows=[],shown=[],limit,exitMove;
     const edits=()=>rows.filter(r=>r.inside!==r.checked);
     function update(){
       const changes=edits(),added=changes.filter(r=>r.checked).length;
       const name=create.value.trim();
       const duplicate=!target && (groups.some(g=>g.category===kind && norm(g.name)===norm(name)) ||
         copyGroups.collides(data,{category:kind,name}));
+      move.disabled=!!changes.length;
+      move.title=changes.length?"请先保存或撤销成员选择。":"";
       manage.disabled=!!changes.length;
       manage.title=manage.disabled?"请先保存或撤销成员选择。":"";
       const over=changes.length+Number(!target)>200;
@@ -101,6 +251,8 @@ const membershipEditor=(()=>{
     }
     function choose(){
       target=groups.find(g=>g.id===Number(select.value));
+      move.hidden=!data.folderMoves || kind!=="folder" || !target || !!target.removing || !!data.attempted ||
+        (target.draft && !data.pending?.some(e=>e.transfer && e.into===target.id));
       manage.hidden=!target || !data.managed || !!target.removing;
       box.classList.toggle("removing",!!target?.removing);
       const noun=kind==="tag"?"标签":"虚拟文件夹";
@@ -143,6 +295,10 @@ const membershipEditor=(()=>{
       apply.disabled=!rename.value.trim() || rename.value.trim()===target.name;
       error.textContent="";
     }
+    move.onclick=()=>{
+      if(busy || !valid() || move.hidden || move.disabled)return;
+      exitMove=moveFiles(data,view,target,order,valid);
+    };
     manage.onclick=()=>{
       if(busy || !valid() || !target || manage.disabled)return;
       mode(true);
@@ -162,6 +318,7 @@ const membershipEditor=(()=>{
     back.onclick=()=>{mode(false);manage.focus();};
     box.oncancel=e=>{
       if(busy)e.preventDefault();
+      else if(!$("memberTransfer").hidden){e.preventDefault();$("transferBack").click();}
       else if(!admin.hidden){e.preventDefault();back.click();}
     };
     async function changeGroup(op){
@@ -242,6 +399,7 @@ const membershipEditor=(()=>{
     for(const b of tabs.children)b.onclick=()=>category(b.dataset.kind,false);
     box.onclose=()=>{
       if(box.open)return;
+      exitMove?.();move.onclick=null;move.hidden=true;
       mode(false);
       box.classList.remove("removing");
       manage.onclick=rename.oninput=rename.onkeydown=back.onclick=drop.onclick=apply.onclick=box.oncancel=null;

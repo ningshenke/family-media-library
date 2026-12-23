@@ -72,18 +72,74 @@ const copyGroups=(()=>{
       return project({...data,base:data.revision,pending:remaining});
     });
   }
-  const target=e=>e.sequence?"sequence/"+e.sequence:e.rename?"rename/"+e.rename:e.remove?"remove/"+e.remove:e.create?"new/"+e.create:e.group?"member/"+e.group+"/"+id(e.file):
+  // The two sides of a move must be accepted, retried or discarded together.
+  // A write whose reply went missing is complete only if *every* selected
+  // file has left the source and is now in the exact destination folder.
+  const folder=g=>g?.category==="folder" && !g.manual;
+  const touches=(e,g)=>e.transfer && (e.transfer===g || e.into===g);
+  function transferState(files,groups,e){
+    const from=groups.get(e.transfer),to=groups.get(e.into);
+    if(!folder(from) || from.draft || (to && !folder(to)) || (!to && !e.create))return undefined;
+    let done=!!to && !to.draft,ready=!e.create || !to || to.draft;
+    for(const [n,file] of e.entries.entries()){
+      const r=files.get(id(file)),links=r?.serverGroups || r?.groups;
+      if(!links)return undefined;
+      if(links.includes(e.transfer) || !links.includes(e.into))done=false;
+      if(!links.includes(e.transfer) || r.available===false ||
+        (e.duplicates?.[n] && !links.includes(e.into)))ready=false;
+    }
+    return done?true:ready?false:undefined;
+  }
+  function transfer(account,expected,request){
+    return update(account,expected,data=>{
+      if(!data.folderMoves || data.partial || conflict(data) || data.attempted)
+        throw Error("请先同步并核对分组设置。");
+      const pending=(data.pending || []).slice();
+      if(request.undo){
+        const n=pending.findIndex(e=>e.transfer && e.key===request.undo);
+        if(n<0)throw Error("这次移动已变化，请重新选择。");
+        pending.splice(n,1);
+      }else{
+        const {source,entries}=request;
+        const labels=view(data).labels,from=labels.get(source),to=labels.get(request.into);
+        const name=to?.name || request.name?.trim();
+        if(!folder(from) || from.draft || (request.into && (!folder(to) || to.draft)) ||
+           source===request.into || !entries.length || new Set(entries.map(id)).size!==entries.length)
+          throw Error("请检查来源、目标及所选文件。");
+        if(!to && (!name || [...name].length>60 || /[\x00-\x1f\x7f-\x9f]/u.test(name)))
+          throw Error("请输入 1 到 60 个字符的文件夹名称。");
+        if(!to && (collides(data,{category:"folder",name}) ||
+           [...labels.values()].some(g=>g.category==="folder" && norm(g.name)===norm(name))))
+          throw Error("已有同名文件夹，请换个名称。");
+        const into=to?.id ?? newId();
+        const files=new Map(data.items.map(r=>[id(r),r]));
+        const selected=new Set(entries.map(id));
+        if(pending.some(e=>e.group && (e.group===source || e.group===into) && selected.has(id(e.file)) ||
+          (touches(e,source) || touches(e,into)) && e.entries.some(f=>selected.has(id(f)))))
+          throw Error("所选文件已有相关成员更改，请先同步或撤销。");
+        const entry={transfer:source,into,entries,name,category:"folder",sourceName:from.name,key:stamp(),
+          duplicates:entries.map(f=>!!files.get(id(f))?.groups.includes(into))};
+        if(!to)entry.create=into;
+        if(baseline(data)(entry)!==false)throw Error("来源或文件已变化，请先同步。");
+        pending.push(entry);
+        if(size(pending)>200)throw Error("待同步的整理设置超过 200 项，请减少选择或先同步。");
+      }
+      return project({...data,base:data.revision,pending});
+    });
+  }
+  const target=e=>e.transfer?"move/"+e.key:e.sequence?"sequence/"+e.sequence:e.rename?"rename/"+e.rename:e.remove?"remove/"+e.remove:e.create?"new/"+e.create:e.group?"member/"+e.group+"/"+id(e.file):
     e.file?id(e.file):"tag/"+e.tag;
-  const desired=e=>e.sequence?true:e.rename?e.name:e.remove?false:e.create?true:e.group?e.member:e.hidden;
+  const desired=e=>e.transfer || e.sequence?true:e.rename?e.name:e.remove?false:e.create?true:e.group?e.member:e.hidden;
   const manages=e=>!!(e.rename || e.remove);
   const destination=e=>e.sequence || e.create || e.rename || e.remove || e.group || e.tag;
-  const organizing=data=>data?.pending?.some(e=>e.sequence || e.group || e.create || manages(e));
+  const organizing=data=>data?.pending?.some(e=>e.transfer || e.sequence || e.group || e.create || manages(e));
   function baseline(data,creates=[]){
     const files=new Map(data.items.map(r=>[id(r),r]));
     const groups=new Map(data.groups.map(g=>[g.id,g]));
     for(const e of creates)if(e.create && !groups.has(e.create))
       groups.set(e.create,{category:e.category,draft:true,hidden:false});
     return e=>{
+      if(e.transfer)return transferState(files,groups,e);
       if(e.sequence)return orderState(files,e);
       if(manages(e)){
         const group=groups.get(destination(e));
@@ -110,6 +166,19 @@ const copyGroups=(()=>{
     }
     for(const e of data.pending || []){
       if(e.sequence)continue;
+      if(e.transfer){
+        // During conflict review show the actual server folders. A stale
+        // projection must not make a source disappear on this device.
+        if(conflict(data))continue;
+        if(e.create)groups.set(e.into,{id:e.into,name:e.name,category:"folder",draft:true,hidden:false});
+        for(const f of e.entries){
+          const r=files.get(id(f));
+          if(!r)continue;
+          r.serverGroups??=r.groups;
+          r.groups=[...new Set([...r.groups.filter(g=>g!==e.transfer),e.into])];
+        }
+        continue;
+      }
       if(manages(e)){
         // When a remote change invalidates a deletion, immediately reinstate
         // the server's memberships and all its hiding reasons during review.
@@ -142,7 +211,8 @@ const copyGroups=(()=>{
     const [hi,lo]=crypto.getRandomValues(new Uint32Array(2));
     return -(2**52+(hi&0xfffff)*2**32+lo);
   }
-  function wire({file,tag,hidden,group,member,create,category,name,rename,remove,sequence,version,moves}){
+  function wire({file,tag,hidden,group,member,create,category,name,rename,remove,sequence,version,moves,transfer,into,entries}){
+    if(transfer)return {transfer,into,entries,...(create?{name}:{})};
     if(sequence)return {sequence,version,moves};
     if(rename)return {rename,name};
     if(remove)return {remove};
@@ -166,6 +236,9 @@ const copyGroups=(()=>{
       if(conflict(data) || data.partial)throw Error("请先同步并核对整理设置。");
       const original=baseline(data,changes),pending=new Map((data.pending || []).map(e=>[target(e),e]));
       for(const e of changes){
+        if(e.group && [...pending.values()].some(m=>touches(m,e.group) &&
+          (m.create===e.group || m.entries.some(f=>id(f)===id(e.file)))))
+          throw Error("这个文件有待同步的移动，请先同步或撤销。");
         const k=target(e);
         if(typeof original(e)!=="boolean" || ((e.create || e.group) && !data.editable))throw Error("请联网同步后再整理。");
         // Once a write might be in flight, keep an explicit inverse until
@@ -177,7 +250,7 @@ const copyGroups=(()=>{
       return project({...data,base:data.revision,pending:[...pending.values()]});
     });
   }
-  const size=pending=>pending.reduce((n,e)=>n+Math.max(1,e.moves?.length || e.saved?.length || 0),0);
+  const size=pending=>pending.reduce((n,e)=>n+(e.transfer?e.entries.length+Number(!!e.create):Math.max(1,e.moves?.length || e.saved?.length || 0)),0);
   function manage(account,expected,group,op,value){
     return update(account,expected,data=>{
       const raw=data.groups.find(g=>g.id===group);
@@ -185,6 +258,7 @@ const copyGroups=(()=>{
         throw Error("请先联网同步并核对分组。");
       const same=e=>destination(e)===group;
       const all=data.pending || [],prior=all.filter(same);
+      if(all.some(e=>touches(e,group)))throw Error("这个文件夹有待同步的移动，请先同步或撤销。");
       const deleting=prior.find(e=>e.remove);
       if(data.attempted && prior.length)throw Error("上次提交结果还未确认，请先联网同步。");
       let pending=all.filter(e=>!same(e));
@@ -223,6 +297,12 @@ const copyGroups=(()=>{
   function compare(data,e){
     if(unavailable(data,e))return "文件已不可用，无法更新这项设置。";
     const group=data.groups.find(g=>g.id===destination(e));
+    if(e.transfer){
+      const label=g=>data.groups.find(r=>r.id===g)?.name;
+      const detail="从「"+(label(e.transfer) || e.sourceName)+"」移到「"+(label(e.into) || e.name)+"」 · "+e.entries.length+" 项。";
+      return detail+(baseline(data)(e)===undefined?
+        "文件夹或成员已变化，整批移动暂停，请按新目录重新选择。":"保留本机将从原文件夹移出，其他分组和隐藏设置保留。");
+    }
     if(e.sequence){
       const changed=baseline(data)(e)===undefined;
       const steps=e.moves.map(([,from,to])=>from+" → "+to).join("、");
@@ -315,20 +395,20 @@ const copyGroups=(()=>{
     // Retain just its identity until the batch is settled.
     const known=new Set(refs.map(id));
     for(const e of prior?.pending || []){
-      const files=e.sequence?e.moves.map(([id])=>({id,kind:"books"})):[e.file || e.anchor];
+      const files=e.transfer?e.entries:e.sequence?e.moves.map(([id])=>({id,kind:"books"})):[e.file || e.anchor];
       for(const file of files)if(file && !known.has(id(file))){refs.push(file);known.add(id(file));}
     }
   }
   async function snapshot(account,send,refs,check){
     const groups=new Map(),items=[];
-    let revision,directory,managed=false,issueOrder=true;
+    let revision,directory,managed=false,issueOrder=true,folderMoves=true;
     for(let i=0;i<Math.max(1,refs.length);i+=256){
       const batch=refs.slice(i,i+256);
       const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
       let next;
       try{
         // Older services ignore this query and keep returning plain groups.
-        const path="/me/organizer/copies?visibility=1&sequence=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
+        const path="/me/organizer/copies?visibility=1&sequence=1&transfers=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
         next=await send(path,"POST",{owner:account,items:batch,revision},abort.signal);
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
@@ -336,6 +416,7 @@ const copyGroups=(()=>{
         next.items.some((item,n)=>id(item)!==id(batch[n]) || typeof item.hidden!=="boolean" ||
           !Array.isArray(item.groups)))throw Error("下载分组已变更，请重新同步。");
       if(next.issueOrder!==true)issueOrder=false;
+      if(next.folderMoves!==true)folderMoves=false;
       if(i===0 && Array.isArray(next.directory)){
         if(next.directory.some(g=>!Number.isSafeInteger(g.id) || !g.id || typeof g.name!=="string" ||
           !["tag","folder"].includes(g.category) || typeof g.hidden!=="boolean" || typeof g.manual!=="boolean"))
@@ -351,11 +432,12 @@ const copyGroups=(()=>{
       const known=new Set(directory.map(g=>g.id));
       if(items.some(r=>r.groups.some(g=>!known.has(g))))throw Error("分组目录不完整，请重新同步。");
     }
-    return {owner:account,revision,items,managed,issueOrder,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
+    return {owner:account,revision,items,managed,issueOrder,folderMoves,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
   }
   function reconcile(result,prior){
     const {revision,items}=result;
     if(prior?.pending?.length){
+      if(prior.pending.some(e=>e.transfer) && !result.folderMoves)throw Error("请升级服务器再同步文件夹移动。");
       if(prior.pending.some(e=>e.sequence) && !result.issueOrder)throw Error("请升级服务器再同步话序。");
       if((prior.pending.some(manages) && !result.managed) || (organizing(prior) && !result.editable) || items.some(r=>typeof r.individual!=="boolean") ||
         result.groups.some(g=>typeof g.hidden!=="boolean"))throw Error("请更新服务器再同步整理设置。");
@@ -374,7 +456,7 @@ const copyGroups=(()=>{
     // A slow response cannot replace a newer edit, even across tabs.
     const saved=await readerDeviceSession.updatePreference(key(account),live=>
       (live?.stamp===prior?.stamp)?result:live);
-    if(saved===result && (prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.issueOrder!==result.issueOrder || prior?.partial || prior?.rejected ||
+    if(saved===result && (prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.issueOrder!==result.issueOrder || prior?.folderMoves!==result.folderMoves || prior?.partial || prior?.rejected ||
       prior?.pending?.length!==result.pending?.length || !sameFiles(prior,refs))){
       announce(result.stamp);
     }
@@ -387,11 +469,12 @@ const copyGroups=(()=>{
     // With a pending destructive edit, read the directory first. This
     // catches a server downgrade or a changed revision before issuing a PUT.
     // A concurrent edit after this check is still rejected by the write.
-    if(prior?.pending?.some(e=>e.sequence) && !conflict(prior) && (force || !prior.attempted)){
+    if(prior?.pending?.some(e=>e.sequence || e.transfer) && !conflict(prior) && (force || !prior.attempted)){
       const probe=[];
       retainPending(probe,prior);
       const latest=await snapshot(account,send,probe,true);
-      if(!latest.issueOrder)throw Error("请升级服务器再同步话序。");
+      if(!latest.folderMoves && prior.pending.some(e=>e.transfer))throw Error("请升级服务器再同步文件夹移动。");
+      if(!latest.issueOrder && prior.pending.some(e=>e.sequence))throw Error("请升级服务器再同步话序。");
       if(latest.revision!==prior.base)return save(account,send,refs,prior);
     }
     if(prior?.pending?.some(manages) && !conflict(prior) && (force || !prior.attempted)){
@@ -459,6 +542,7 @@ const copyGroups=(()=>{
     if(!row.hidden)await holdPending(account,[row]);
     return {hidden:row.hidden,revision:state.revision};
   }
-  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,manage,order,shifted,resolve,conflict,newId,organizing,
-    applicable,collides,compare,choices,wire,snapshot,update,project,baseline,desired};
+  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,manage,transfer,order,shifted,resolve,conflict,newId,organizing,
+    applicable,collides,compare,choices,wire,snapshot,update,project,baseline,desired,
+    remaining:data=>Math.max(0,200-size(data.pending || []))};
 })();
