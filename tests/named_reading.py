@@ -106,7 +106,7 @@ def exercise(root, args):
         expected = read()
         assert device.call(endpoint) == recent and not peer.call(directory)["lists"]
     if args.old_host:
-        assert schema(root) == 72
+        assert schema(root) == 73
         restored = root / "prior"
         rollback(root / "data/reader.sqlite3", restored / "data")
         with windows_host(restored, args.old_host) as (guest, _):
@@ -114,8 +114,8 @@ def exercise(root, args):
             assert schema(restored) == 71 and client.call(endpoint) == recent
         with windows_host(restored, target) as (guest, _):
             device.base = guest.base
-            assert schema(restored) == 72 and read() == expected
-        print("PASS 71 to 72, rollback copy, old host then forward with named lists intact", flush=True)
+            assert schema(restored) == 73 and read() == expected
+        print("PASS 71 to 73, rollback copy, old host then forward with named lists intact", flush=True)
     with serve(root, target) as (guest, _):
         device.base = guest.base
         assert read() == expected

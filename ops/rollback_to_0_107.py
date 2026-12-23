@@ -12,8 +12,8 @@ def rollback(source, destination):
     copy = destination / "reader.sqlite3"
     if version == 60:
         return copy
-    if version not in (61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72):
-        raise ValueError("Expected database schema 60 through 72")
+    if version not in (61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73):
+        raise ValueError("Expected database schema 60 through 73")
     # The only addition in schema 61 is an independent table. Keep its decisions
     # for a later upgrade. The old server ignores it and uses the existing paths.
     with closing(sqlite3.connect(copy)) as db:

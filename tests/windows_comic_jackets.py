@@ -39,7 +39,7 @@ def exercise(root, args):
     route, gallery = "/me/comic-jacket", "/comic-series?gallery=1"
     with windows_host(root, args.host) as (guest, _):
         client.base = guest.base
-        schema(root, 72)
+        schema(root, 73)
         assert client.call("/comic-series") == [old]
         other = Client(guest.base, guest.call("/auth/login", "POST", dict(login, name="家人"))["token"])
         second = Client(guest.base, guest.call("/auth/login", "POST", login)["token"])
@@ -76,7 +76,7 @@ def exercise(root, args):
     with windows_host(copy, args.host) as (guest, _):
         client.base = guest.base
         assert client.call(gallery) == [saved]
-        schema(copy, 72)
+        schema(copy, 73)
     print("PASS 66 to 71, rollback on separate copy, re-upgrade, artwork retained", flush=True)
 
     with windows_host(root, args.host) as (guest, _):

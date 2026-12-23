@@ -39,7 +39,7 @@ pub struct Options {
 // Labels are opt-in for the paused local queue. Keep the ordinary copy
 // protocol ID-only, and use the same catalog titles as the file browser.
 // The caller checks personal visibility and current access in this transaction.
-fn queue_title(db: &Connection, item: &Item) -> Result<Option<String>> {
+pub(super) fn queue_title(db: &Connection, item: &Item) -> Result<Option<String>> {
     let books;
     let sql = match item.kind.as_str() {
         "books" => {

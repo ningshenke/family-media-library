@@ -2,6 +2,7 @@
 //! modifies shared metadata or grants access to an original.
 mod comics;
 pub(crate) mod copies;
+pub(crate) mod covers;
 pub(crate) mod downloads;
 pub(crate) mod intake;
 pub(crate) mod playback;
@@ -134,37 +135,6 @@ impl View {
         }
         Ok(())
     }
-}
-
-fn group_index(db: &Connection, uid: i64, groups: &mut [Value]) -> Result<()> {
-    // Count only items the current user can still browse. A missing original
-    // retains its memberships but must not inflate any folder counts.
-    if groups.is_empty() {
-        return Ok(());
-    }
-    let mut q=db.prepare(
-        "SELECT m.group_id,count(*) FROM organizer_members m
-         WHERE m.owner=?1 AND NOT EXISTS (
-            SELECT 1 FROM organizer_omitted o
-            WHERE o.owner=m.owner AND o.kind=m.kind AND o.item=m.item)
-         AND CASE m.kind
-          WHEN 'books' THEN EXISTS(SELECT 1 FROM book_access b WHERE b.book=m.item AND b.owner IN (0,?1))
-          WHEN 'videos' THEN EXISTS(SELECT 1 FROM video_files v WHERE v.video=m.item)
-          ELSE EXISTS(SELECT 1 FROM audio_chapters c WHERE c.id=m.item AND c.available AND c.is_music=(m.kind='music'))
-         END GROUP BY m.group_id")?;
-    let counts = q
-        .query_map([uid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?
-        .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?;
-    for g in groups {
-        g["count"] = json!(
-            g["id"]
-                .as_i64()
-                .and_then(|id| counts.get(&id))
-                .copied()
-                .unwrap_or(0)
-        );
-    }
-    Ok(())
 }
 
 struct Window {
@@ -454,7 +424,6 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
             .iter()
             .any(|g| g["id"].as_i64() == view.group && g["category"] == view.space);
     let mut window = if index {
-        group_index(db, uid, &mut groups)?;
         Window {
             files: vec![],
             total: 0,
@@ -475,6 +444,16 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
             window = page_rows(db, uid, view, page, None)?;
         }
     }
+    let group_covers = if view.page.is_some() && (index || view.group.is_some()) {
+        Some(covers::directory(
+            db,
+            uid,
+            &mut groups,
+            if index { None } else { view.group },
+        )?)
+    } else {
+        None
+    };
     let mut response = json!({"owner":preference_owner(db,uid)?,"revision":revision,"layout":layout,"groups":groups,"files":window.files});
     if view.page.is_some() {
         if !index && !view.order.is_empty() {
@@ -489,6 +468,9 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
         response["manualComics"] = json!(true);
         response["groupDownloads"] = json!(true);
         response["groupIntake"] = json!(true);
+        if let Some(covers) = group_covers {
+            response["groupCovers"] = covers;
+        }
         response["groupEditLimit"] = json!(GROUP_EDIT_LIMIT);
         response["page"] = json!(page);
         response["total"] = json!(total);
@@ -582,6 +564,11 @@ pub struct Mutation {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Change {
+    GroupCover {
+        group: i64,
+        mode: covers::Mode,
+        file: Option<Item>,
+    },
     ComicFolder {
         group: i64,
         enabled: bool,
@@ -857,6 +844,7 @@ fn organize(
 
 fn apply(db: &Connection, uid: i64, view: &View, change: Change) -> Result<()> {
     match change {
+        Change::GroupCover { group, mode, file } => covers::set(db, uid, group, mode, file)?,
         Change::ComicFolder { group, enabled } => comics::set(db, uid, group, enabled)?,
         Change::MoveIssue {
             group,

@@ -11,7 +11,10 @@
     music:id=>"/audio-tracks/"+id+"/cover",audiobooks:id=>"/audio-covers/"+id};
   const covers=Object.fromEntries(Object.entries(paths).map(([kind,path])=>
     [kind,mediaThumbnails(path,".orgArt")]));
-  const clearArt=()=>Object.values(covers).forEach(source=>source.clear());
+  const groupThumbs=mediaThumbnails(id=>"/me/organizer/covers/"+id.replace(".","/"),".orgGroupArt");
+  const candidates=Object.fromEntries(Object.entries({...paths,audiobooks:paths.music}).map(([kind,path])=>
+    [kind,mediaThumbnails(path,".orgCandidateArt")]));
+  const clearArt=()=>[groupThumbs,...Object.values(covers),...Object.values(candidates)].forEach(source=>source.clear());
   const key=f=>f.kind+"/"+f.id;
   const ref=({kind,id})=>({kind,id});
   const selected=new Map();
@@ -54,15 +57,16 @@
     $("orgTabs").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
     topLink();
   };
+  function describeFile(f){
+    f.type=f.comic || ["cbz","comic-dir"].includes(f.format)?"comics":f.kind;
+    f.labels=f.groups.map(id=>groups.get(id));
+    f.reasons=f.labels.filter(g=>g.hidden);
+    f.omitted=f.hidden || f.reasons.length>0;
+  }
   function accept(next){
     data=next;
     groups=new Map(data.groups.map(g=>[g.id,g]));
-    for(const f of data.files){
-      f.type=f.comic || ["cbz","comic-dir"].includes(f.format)?"comics":f.kind;
-      f.labels=f.groups.map(id=>groups.get(id));
-      f.reasons=f.labels.filter(g=>g.hidden);
-      f.omitted=f.hidden || f.reasons.length>0;
-    }
+    data.files.forEach(describeFile);
     if(groups.get(group)?.category!==space)group=null;
     page=next.page;
   }
@@ -489,6 +493,8 @@
       if(data.groupIntake)area.insertBefore(control("添加文件",()=>pickGroupFiles({
         group:current,owner:data.owner,revision:data.revision,edit,control,ref,key,kinds,manual:manual(current),update
       }),"orgIntakeOpen","plus"),area.lastChild);
+      if(data.groupCovers?.[current.id])
+        area.insertBefore(control("封面",()=>chooseCover(current),"orgCoverOpen"),area.lastChild);
       if(space==="tag")area.append(control(current.hidden?"恢复标签":"隐藏标签",()=>toggleTag(current)));
       if(space==="folder" && data.manualComics)
         area.append(control(manual(current)?"取消漫画合集":"设为漫画合集",()=>toggleComic(current),"quiet orgComic"));
@@ -510,7 +516,115 @@
     }
     area.hidden=!area.childElementCount;
   }
+  function jacket(g,info){
+    const f=info?.member, stack=element("span","","orgJacket");
+    stack.setAttribute("aria-hidden","true");
+    stack.dataset.tone=g.id%5;
+    const art=element("span","","orgGroupArt");
+    art.append(room.icon(icons[f?.kind] || (g.category==="folder"?"folder":"bookmark")));
+    if(f){
+      art.append(element("span",f.title));
+      groupThumbs.observe(art,g.id+"."+f.stamp);
+    }
+    stack.append(art);
+    return stack;
+  }
+  function chooseCover(g){
+    const info=data.groupCovers[g.id];
+    edit("分组封面","保存封面",fields=>{
+      const panel=element("div","","orgJacketEditor"),intro=element("div","","orgJacketIntro");
+      const summary={icon:"仅显示图标",auto:"自动选取",pick:"已指定",paused:"指定文件暂不可见，恢复后会自动用回"};
+      const words=element("span","");
+      words.append(element("strong",g.name),element("small","当前 · "+summary[info.mode]+(info.member?" · "+info.member.title:"")));
+      intro.append(jacket(g,info),words);
+      const modes=element("div","","orgModes"),tip=element("p","","muted");
+      const list=element("section","","orgJacketFiles"),find=element("input","");
+      find.type="search";find.placeholder="搜索组内文件";
+      find.setAttribute("aria-label",find.placeholder);
+      find.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
+      const pages=element("div","","orgPickPages"),rows=element("div","","orgJacketRows");
+      const status=element("span","");
+      status.setAttribute("role","status");
+      const prev=control("上一页",()=>load(number-1)),next=control("下一页",()=>load(number+1));
+      pages.append(prev,status,next);
+      list.append(find,pages,rows);
+      panel.append(intro,modes,tip,list);
+      fields.append(panel);
+      let mode,chosen=info.mode==="pick"?info.member:null,number=0,task,delay;
+      const save=$("orgSave");
+      function reset(){
+        clearTimeout(delay);
+        task?.abort();
+        for(const source of Object.values(candidates))source.detach(rows);
+        rows.replaceChildren();
+      }
+      editor.addEventListener("close",()=>{
+        reset();
+        groupThumbs.detach(panel);
+      },{once:true});
+      function mark(){
+        for(const b of modes.children)b.setAttribute("aria-pressed",mode===b.dataset.mode);
+        for(const b of rows.children)b.setAttribute("aria-pressed",!!chosen && b.dataset.file===key(chosen));
+        tip.textContent=mode==="auto"?"优先使用漫画首话或有封面的文件。":
+          mode==="icon"?"只显示分组图标，不显示文件内容。":
+          chosen?"已选 · "+chosen.title:"选择一项作为封面，隐藏的文件不会出现在这里。";
+        save.disabled=mode==="pick" && !chosen;
+      }
+      function load(page,wait=0){
+        reset();
+        prev.disabled=next.disabled=true;
+        status.textContent="正在查找…";
+        task=new AbortController();
+        const {signal}=task;
+        const params=new URLSearchParams({space,group:g.id,order:"series",page,q:find.value.trim()});
+        delay=setTimeout(async()=>{
+          try{
+            const result=await api("/me/organizer?"+params,"GET",undefined,signal);
+            if(signal.aborted || !editor.open)return;
+            if(result.owner!==data?.owner || result.revision!==data.revision || !result.groupCovers?.[g.id])
+              throw Error("分组已变化，请关闭并刷新。");
+            number=result.page;
+            const count=Math.ceil(result.total/result.pageSize);
+            status.textContent=count?(number+1)+" / "+count+" 页 · "+result.total+" 项":"没有可选文件";
+            prev.disabled=!number;next.disabled=number+1>=count;
+            for(const f of result.files){
+              describeFile(f);
+              if(f.omitted)continue;
+              const button=control("",()=>{chosen=f;mark();},"orgPickItem");
+              button.dataset.file=key(f);
+              const art=element("span","","orgCandidateArt"),text=element("span","");
+              art.append(room.icon(icons[f.type]));
+              text.append(element("strong",f.title),element("small",description(f)));
+              button.append(art,text);
+              rows.append(button);
+              candidates[f.kind].observe(art,f.id);
+            }
+            rows.scrollTop=0;
+            mark();
+          }catch(e){if(!signal.aborted)status.textContent=e.message;}
+        },wait);
+      }
+      find.oninput=()=>load(0,210);
+      function switchTo(value){
+        mode=value;
+        list.hidden=mode!=="pick";
+        if(list.hidden)reset();else load(0);
+        mark();
+      }
+      for(const [value,label] of [["auto","自动选取"],["pick","指定文件"],["icon","仅图标"]]){
+        const b=control(label,()=>switchTo(value));
+        b.dataset.mode=value;
+        modes.append(b);
+      }
+      switchTo(info.mode==="paused"?"pick":info.mode);
+      return ()=>{
+        if(!save.disabled)update({op:"groupCover",group:g.id,mode,file:mode==="pick"?ref(chosen):undefined},
+          null,{preserve:true,message:"分组封面已保存。"});
+      };
+    });
+  }
   function groupCards(){
+    groupThumbs.clear();
     items.replaceChildren();
     const find=$("orgFind");
     const normalize=s=>s.trim().normalize("NFKC").toLowerCase();
@@ -522,8 +636,11 @@
     $("orgMatches").textContent=query?hits.length+" / "+list.length:"共 "+list.length+" 个";
     for(const g of hits){
       const count=g.count;
-      const tile=control("",()=>changeSpace(space,g.id),"orgFolder",space==="folder"?"folder":"bookmark");
-      tile.append(element("strong",g.name),element("small",g.hidden?"已隐藏":manual(g)?"漫画合集 · "+count+" 话":count+" 项"));
+      const tile=control("",()=>changeSpace(space,g.id),"orgFolder");
+      const text=element("span","","orgJacketName");
+      text.append(element("strong",g.name),element("small",g.hidden?"已隐藏":manual(g)?"漫画合集 · "+count+" 话":count+" 项"));
+      tile.append(jacket(g,data.groupCovers?.[g.id]),text);
+      tile.setAttribute("aria-label",g.name+" "+text.lastChild.textContent);
       items.append(tile);
     }
     if(!list.length)empty("尚无"+categories[space],"在全部文件中勾选一项或多项即可添加。");
@@ -750,6 +867,8 @@
         facts.append(control(f.kind==="books"?"打开阅读":"打开播放",()=>{
           editor.close();launch(f);
         },"orgLaunch"));
+        if(group && data.groupCovers?.[group])facts.append(control("设为分组封面",()=>
+          update({op:"groupCover",group,mode:"pick",file:ref(f)},null,{preserve:true,message:"分组封面已保存。"})));
       }
       fields.append(facts);
       return ()=>{editor.close();box.click();};
@@ -1636,6 +1755,13 @@
   };
   $("orgCancel").onclick=()=>{if(leavePicker)leavePicker();else if(!pending)editor.close();};
   $("orgClose").onclick=()=>{if(!saving)dialog.close();};
+  document.addEventListener("visibilitychange",()=>{
+    if(!dialog.open || editor.open || group || !categories[space] || pending)return;
+    if(document.hidden){
+      groupThumbs.clear();
+      for(const art of items.querySelectorAll(".orgGroupArt"))art.replaceChildren();
+    }else update(null,null,{preserve:true,refresh:true});
+  });
   $("orgRefresh").onclick=()=>{
     if(!pending)update(null,()=>{dirty=true;},{preserve:true,refresh:true});
   };

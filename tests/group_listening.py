@@ -183,10 +183,10 @@ def exercise(root, serve, host, old):
         check(guest)
         print("PASS independent progress and tag hiding after server restart")
     if old:
-        schema(root, 72)
+        schema(root, 73)
         copy = root / "rollback"
         rollback(root / "data/reader.sqlite3", copy / "data")
-        for binary, version in [(old, 68), (host, 72)]:
+        for binary, version in [(old, 68), (host, 73)]:
             with serve(copy, binary) as (guest, _):
                 check(guest)
             schema(copy, version)

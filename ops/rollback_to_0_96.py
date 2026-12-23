@@ -12,8 +12,8 @@ def rollback(source, destination):
     copy = destination / "reader.sqlite3"
     if version == 59:
         return copy
-    if version not in (60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72):
-        raise ValueError("Expected schema 59 through 72")
+    if version not in (60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73):
+        raise ValueError("Expected schema 59 through 73")
     with closing(sqlite3.connect(copy)) as db:
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")

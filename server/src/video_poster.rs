@@ -225,7 +225,7 @@ async fn capture(
     None
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct Sample {
     percent: Option<u8>,
     #[serde(default)]

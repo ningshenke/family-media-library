@@ -83,7 +83,7 @@ def exercise(root, args):
         admin.base = guest.base
         assert admin.call(ROUTE) == saved and state(copy) == before
         with closing(sqlite3.connect(copy / "data/reader.sqlite3")) as db:
-            assert db.execute("PRAGMA user_version").fetchone() == (72,)
+            assert db.execute("PRAGMA user_version").fetchone() == (73,)
     print("PASS 65 -> 71 -> private copy on 65 -> 71 with layout intact")
 
 

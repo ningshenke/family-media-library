@@ -110,7 +110,7 @@ def exercise(root, args):
         assert admin.call("/watch-history") == before
     for source in (db,copy):
         with closing(sqlite3.connect(source)) as conn:
-            assert conn.execute("PRAGMA user_version").fetchone() == (72,)
+            assert conn.execute("PRAGMA user_version").fetchone() == (73,)
             assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             assert not conn.execute("PRAGMA foreign_key_check").fetchone()
     print("PASS snapshot, boot on previous release, re-upgrade and poster recovery")
