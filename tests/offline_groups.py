@@ -65,6 +65,10 @@ def exercise(root, args):
         assert data["revision"] == shelf["revision"] and len(data["items"][0]["groups"]) == 2
         assert all(set(i) == {"kind", "id", "hidden", "groups"} for i in data["items"])
         print("PASS requested IDs only, membership overlap, account boundary and stale batch rejection")
+        missing = [dict(kind=k,id="missing") for k in ["music","books","videos","audiobooks"]]
+        check = client.call(path+"?availability=1", "POST", dict(query,items=query["items"]+missing))
+        assert [i["available"] for i in check["items"]] == [True]*len(query["items"])+[False]*4
+        assert all("available" not in i for i in data["items"])
         visibility = path+"?visibility=1"
         tag = next(g["id"] for g in data["groups"] if g["name"] == "出游")
         folder = next(g["id"] for g in data["groups"] if g["name"] == "夜航")

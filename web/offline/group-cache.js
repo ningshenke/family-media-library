@@ -107,17 +107,48 @@ const copyGroups=(()=>{
       return project({...data,base:data.revision,pending:[...pending.values()]});
     });
   }
+  const unavailable=(data,e)=>e.file && data.items.some(r=>
+    r.id===e.file.id && r.kind===e.file.kind && r.available===false);
+  function applicable(data){
+    const current=baseline(data);
+    return e=>!unavailable(data,e) && current(e)!==undefined;
+  }
+  const norm=s=>s.normalize("NFKC").toLocaleLowerCase().trim();
+  function collides(data,e){
+    return data.groups.some(g=>!g.draft && g.category===e.category && norm(g.name)===norm(e.name));
+  }
+  function compare(data,e){
+    if(unavailable(data,e))return "文件已不可用，无法更新这项设置。";
+    const group=data.groups.find(g=>g.id===(e.tag || e.group || e.create));
+    if(e.create){
+      return collides(data,e)?"服务器已有同名分组，请为本机分组改名。":"本机新建"+(e.category==="tag"?"标签":"虚拟文件夹");
+    }
+    if(e.group){
+      const item=data.items.find(r=>r.id===e.file.id && r.kind===e.file.kind);
+      const linked=(item?.serverGroups || item?.groups || []).includes(e.group);
+      return (e.member?"加入":"移出")+"「"+e.groupName+"」 · "+
+        (!group?"分组已删除":group.manual?"已改为漫画合集":group.draft?"新建分组":linked?"服务器已加入":"服务器未加入")+
+        (group && group.name!==e.groupName?" · 已改名为「"+group.name+"」":"");
+    }
+    const remote=e.tag?group?.hidden:data.items.find(r=>r.id===e.file.id && r.kind===e.file.kind)?.individual;
+    const current=typeof remote!=="boolean"?"找不到原标签":remote?"隐藏":"未隐藏";
+    return "本机"+(e.hidden?"隐藏":"恢复")+" · 服务器"+current+
+      (group && group.name!==e.name?" · 已改名为「"+group.name+"」":"");
+  }
+  function choices(data,renames){
+    const pending=data.pending.filter(applicable(data));
+    for(const e of pending){
+      if(renames.has(e.create || e.tag))e.name=renames.get(e.create || e.tag);
+      if(renames.has(e.group))e.groupName=renames.get(e.group);
+    }
+    return pending;
+  }
   function resolve(account,expected,keep,renames=new Map()){
     return update(account,expected,data=>{
       if(!conflict(data) || data.partial)throw Error("请先同步并核对整理设置。");
-      const current=baseline(data);
       // The review dialog explicitly lists skipped, no-longer-editable
       // targets. Never attach a removed group's files to its namesake.
-      const pending=keep?data.pending.filter(e=>current(e)!==undefined):[];
-      for(const e of pending){
-        if(renames.has(e.create || e.tag))e.name=renames.get(e.create || e.tag);
-        if(renames.has(e.group))e.groupName=renames.get(e.group);
-      }
+      const pending=keep?choices(data,renames):[];
       return project({...data,base:data.revision,attempted:false,rejected:false,pending});
     });
   }
@@ -168,7 +199,7 @@ const copyGroups=(()=>{
       if(!known.has(id(file))){refs.push(file);known.add(id(file));}
     }
   }
-  async function save(account,send,refs,prior){
+  async function snapshot(account,send,refs,check){
     const groups=new Map(),items=[];
     let revision,directory;
     for(let i=0;i<refs.length;i+=256){
@@ -177,7 +208,7 @@ const copyGroups=(()=>{
       let next;
       try{
         // Older services ignore this query and keep returning plain groups.
-        const path="/me/organizer/copies?visibility=1"+(!i?"&directory=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
+        const path="/me/organizer/copies?visibility=1"+(check?"&availability=1":"")+(!i?"&directory=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
         next=await send(path,"POST",{owner:account,items:batch,revision},abort.signal);
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
@@ -198,9 +229,12 @@ const copyGroups=(()=>{
       const known=new Set(directory.map(g=>g.id));
       if(items.some(r=>r.groups.some(g=>!known.has(g))))throw Error("分组目录不完整，请重新同步。");
     }
-    const result={owner:account,revision,items,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
+    return {owner:account,revision,items,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
+  }
+  function reconcile(result,prior){
+    const {revision,items}=result;
     if(prior?.pending?.length){
-      if((organizing(prior) && !directory) || items.some(r=>typeof r.individual!=="boolean") ||
+      if((organizing(prior) && !result.editable) || items.some(r=>typeof r.individual!=="boolean") ||
         result.groups.some(g=>typeof g.hidden!=="boolean"))throw Error("请更新服务器再同步整理设置。");
       const raw=baseline(result);
       const pending=prior.pending.filter(e=>prior.base===revision || raw(e)!==desired(e));
@@ -209,6 +243,11 @@ const copyGroups=(()=>{
         project(result);
       }
     }
+    return result;
+  }
+  async function save(account,send,refs,prior){
+    const result=reconcile(await snapshot(account,send,refs,!!prior?.pending?.length),prior);
+    const {revision}=result;
     // A slow response cannot replace a newer edit, even across tabs.
     const saved=await readerDeviceSession.updatePreference(key(account),live=>
       (live?.stamp===prior?.stamp)?result:live);
@@ -282,5 +321,6 @@ const copyGroups=(()=>{
     if(!row.hidden)await holdPending(account,[row]);
     return {hidden:row.hidden,revision:state.revision};
   }
-  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,resolve,conflict,newId,organizing,baseline};
+  return {read,refresh,afterEdit,view,checkFile,holdPending,notification,edit,resolve,conflict,newId,organizing,
+    applicable,collides,compare,choices,wire,snapshot,update,project,baseline,desired};
 })();

@@ -4,7 +4,15 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
+import android.text.InputFilter
+import android.view.View
+import android.widget.EditText
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -30,21 +38,77 @@ class AddressRecoveryActivity : Activity() {
             .map { it.key.removePrefix("loginGeneration:") }.filter { it != current }.sorted()
     }
 
+    private val pine = Color.rgb(23, 99, 84)
+    private val ink = Color.rgb(29, 48, 46)
+    private val secondary = Color.rgb(73, 94, 88)
+    private lateinit var addressLabel: TextView
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
+
+    private fun surface(fill: Int, border: Int) = GradientDrawable().apply {
+        setColor(fill)
+        setStroke(dp(1), border)
+        cornerRadius = dp(12).toFloat()
+    }
+
+    private fun actionButton(label: String, primary: Boolean = false) = Button(this).apply {
+        text = label
+        textSize = 16f
+        isAllCaps = false
+        setTextColor(if (primary) Color.WHITE else pine)
+        val fill = if (primary) surface(pine, pine) else surface(Color.WHITE, Color.rgb(210, 221, 214))
+        background = RippleDrawable(ColorStateList.valueOf(0x25237965), fill, null)
+        minHeight = dp(48)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
+    }
+
+    private fun section(title: String) {
+        rows.addView(TextView(this).apply {
+            text = title
+            setTextColor(ink)
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(11), 0, dp(2))
+        })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("server", MODE_PRIVATE)
         current = prefs.getString("baseUrl", null) ?: run { finish(); return }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val pad = (20 * resources.displayMetrics.density).toInt()
+            val pad = dp(18)
             setPadding(pad, pad, pad, pad)
         }
         val scroll = ScrollView(this).apply { fitsSystemWindows = true; addView(layout) }
         setContentView(scroll)
-        layout.addView(TextView(this).apply { text = "换址后找回旧下载"; textSize = 23f })
-        layout.addView(TextView(this).apply { text = "新地址　$current" })
-        layout.addView(Button(this).apply {
-            text = "选择旧地址"
+        layout.addView(TextView(this).apply {
+            text = "换址后找回旧下载"
+            textSize = 23f
+            setTextColor(ink)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(9))
+        })
+        val addresses = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = surface(Color.rgb(232, 242, 235), Color.rgb(221, 235, 226))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        layout.addView(addresses)
+        addresses.addView(TextView(this).apply {
+            text = "新地址　$current"
+            setTextColor(ink)
+            textSize = 15f
+        })
+        addressLabel = TextView(this).apply {
+            setTextColor(secondary)
+            textSize = 15f
+            setPadding(0, dp(4), 0, dp(4))
+            text = "选择曾在这台手机上下载过内容的地址。"
+        }
+        addresses.addView(addressLabel)
+        addresses.addView(actionButton("选择旧地址").apply {
             setOnClickListener {
                 if (busy) return@setOnClickListener
                 val choices = oldAddresses(prefs, current).toTypedArray()
@@ -52,17 +116,21 @@ class AddressRecoveryActivity : Activity() {
                     .setItems(choices) { _, index -> select(choices[index]) }.show()
             }
         })
-        status = TextView(this).apply { text = "选择曾在这台手机上下载过内容的地址。" }
+        status = TextView(this).apply {
+            setTextColor(pine)
+            textSize = 15f
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            minHeight = 0
+            includeFontPadding = false
+        }
         layout.addView(status)
         rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layout.addView(rows)
         oldAddresses(prefs, current).singleOrNull()?.let { select(it) }
     }
 
-    private fun button(title: String, action: () -> Unit) {
-        rows.addView(Button(this).apply {
-            isAllCaps = false
-            text = title
+    private fun button(title: String, primary: Boolean = false, action: () -> Unit) {
+        rows.addView(actionButton(title, primary).apply {
             setOnClickListener { if (!busy) action() }
         })
     }
@@ -91,9 +159,10 @@ class AddressRecoveryActivity : Activity() {
     }
 
     private fun actions() {
-        status.text = "旧地址　$source"
+        addressLabel.text = "旧地址　$source"
+        status.text = ""
         rows.removeAllViews()
-        button("打开旧地址的离线书房") {
+        button("打开旧地址的离线书房", primary = true) {
             val sync = positions ?: return@button
             work("正在确认旧下载的账号…", { sync.allowOldShelf() }) {
                 status.text = "旧下载可在离线书房打开。"
@@ -102,13 +171,112 @@ class AddressRecoveryActivity : Activity() {
                     .putExtra("offline", true).putExtra("storedDownloadsOnly", true))
             }
         }
+        section("个人整理和进度")
+        button("核对分组与隐藏") { showGroups() }
         button("核对待同步的阅读位置") { refresh() }
         button("核对待同步的书签") { showBookmarks() }
         button("核对待同步的批注") { showNotes() }
         button("核对待同步的影音进度") { showMedia() }
+        section("接续和复制下载")
         button("接续未完成的影音下载") { showDownloads() }
         button("接续未完成的电子书下载") { showBookDownloads(completed = false) }
         button("复制已下载的电子书") { showBookDownloads(completed = true) }
+    }
+
+    private fun resultList() {
+        rows.removeAllViews()
+        button("返回换址选项") { actions() }
+        status.post { status.requestRectangleOnScreen(android.graphics.Rect(0, 0, status.width, status.height)) }
+    }
+
+    private fun showGroups() {
+        val groups = MovedGroups(positions ?: return)
+        actions()
+        work("正在核对旧下载和新书房的分组…", { groups.review() }) { data ->
+            if (data.optBoolean("empty")) {
+                status.text = "旧地址没有可核对的下载分组。"
+                return@work
+            }
+            val edits = data.getJSONArray("rows")
+            val matched = data.getInt("matched")
+            val skipped = (0 until edits.length()).count { edits.getJSONObject(it).getBoolean("skip") }
+            val valid = edits.length() - skipped
+            val pad = dp(18)
+            val panel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad, pad / 2, pad, pad)
+            }
+            fun line(body: String, heading: Boolean = false) {
+                panel.addView(TextView(this).apply {
+                    text = body
+                    textSize = if (heading) 17f else 15f
+                    setTextColor(if (heading) ink else secondary)
+                    setPadding(0, if (heading) pad else pad / 4, 0, 0)
+                    if (heading) setTypeface(typeface, Typeface.BOLD)
+                })
+            }
+            val fields = mutableMapOf<String, EditText>()
+            if (edits.length() == 0) {
+                line(if (matched > 0) "新书房已有这 $matched 项设置。确认后清除旧地址的待同步标记。"
+                    else "旧地址没有待同步的整理设置。可以用新书房的设置刷新旧下载。")
+            } else {
+                line("待核对 ${edits.length()} 项 · 一致 $matched 项")
+                if (data.getBoolean("changed")) line("新书房也改过整理设置，请逐项核对。")
+                if (data.getBoolean("tags")) line("隐藏或恢复标签会影响自己账号下所有带该标签的文件。")
+                for (i in 0 until edits.length()) {
+                    val row = edits.getJSONObject(i)
+                    line(row.getString("name"), true)
+                    line(row.getString("detail"))
+                    if (row.getBoolean("skip")) line("此项无法提交，将跳过。")
+                    val id = row.getString("rename")
+                    if (id.isNotEmpty()) {
+                        val field = EditText(this).apply {
+                            hint = "新分组名称"
+                            setSingleLine(true)
+                            filters = arrayOf(InputFilter.LengthFilter(60))
+                        }
+                        panel.addView(field)
+                        fields[id] = field
+                    }
+                }
+            }
+            val title = "核对分组与隐藏"
+            status.text = title
+            fun apply(keep: Boolean) {
+                val names = JSONObject()
+                if (keep) fields.forEach { (key, field) -> names.put(key, field.text.toString().trim()) }
+                work("正在确认分组与隐藏设置…", { groups.finish(data, keep, names) }) {
+                    actions()
+                    status.text = if (keep) "已同步 $valid 项整理设置。新地址的离线书房联网后可刷新。"
+                        else "旧下载已采用新书房的整理设置。"
+                }
+            }
+            fun confirm(keep: Boolean) {
+                if (edits.length() == 0) { apply(false); return }
+                val text = if (keep) "将 $valid 项旧地址的选择写入新书房。" +
+                    (if (skipped > 0) "同时放弃无法提交的 $skipped 项修改。" else "")
+                    else "放弃旧地址的 ${edits.length()} 项本机更改，采用新书房设置。"
+                AlertDialog.Builder(this).setTitle("确认整理选择").setMessage(text + "下载文件会保留。")
+                    .setPositiveButton("确认") { _, _ -> apply(keep) }
+                    .setNegativeButton("取消", null).show()
+            }
+            val dialog = AlertDialog.Builder(this).setTitle(title)
+                .setView(ScrollView(this).apply { addView(panel) })
+                .setNegativeButton("稍后", null)
+            if (valid > 0) dialog.setPositiveButton("保留手机", null)
+            dialog.setNeutralButton(if (edits.length() > 0) "采用新书房" else "确认刷新") { _, _ -> confirm(false) }
+            val shown = dialog.show()
+            if (valid > 0) shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val blank = fields.values.firstOrNull { it.text.isBlank() }
+                if (blank != null) {
+                    blank.error = "请为同名分组输入新名称"
+                    blank.requestFocus()
+                } else {
+                    shown.dismiss()
+                    confirm(true)
+                }
+            }
+        }
     }
 
     private fun refresh(prefix: String = "") {
@@ -116,6 +284,7 @@ class AddressRecoveryActivity : Activity() {
         actions()
         work("正在核对书房和账号…", { sync.identify() to sync.pending() }) { (name, pending) ->
             status.text = prefix + "「$name」有 ${pending.length()} 本书的位置待同步。"
+            if (pending.length() > 0) resultList()
             for (i in 0 until pending.length()) {
                 val item = pending.getJSONObject(i)
                 val title = item.getString("title")
@@ -147,6 +316,7 @@ class AddressRecoveryActivity : Activity() {
         actions()
         work("正在核对电子书下载…", { room.identify(); room.source("bookTasks",JSONObject().put("after",after).put("completed",completed)) }) { page ->
             val items = page.getJSONArray("items")
+            if (items.length() > 0 || previous.isNotEmpty()) resultList()
             status.text = when {
                 items.length() == 0 -> if (completed) "此组没有已下载的电子书。" else "此组没有未完成的电子书。"
                 completed -> "选择要复制到新地址的电子书 · 第 ${previous.size + 1} 组"
@@ -180,6 +350,7 @@ class AddressRecoveryActivity : Activity() {
         actions()
         work("正在核对书房和下载任务…", { room.identify() to downloads.list(after) }) { (name, page) ->
             val items = page.getJSONArray("items")
+            if (items.length() > 0 || previous.isNotEmpty()) resultList()
             status.text = if (items.length() == 0 && after == null) "「$name」在旧地址没有未完成的影音下载。"
                 else "「$name」旧地址的未完成下载 · 第 ${previous.size + 1} 组"
             for (i in 0 until items.length()) {
@@ -230,6 +401,7 @@ class AddressRecoveryActivity : Activity() {
         actions()
         work("正在核对书房和账号…", { room.identify() to media.list(after) }) { (name, page) ->
             val items = page.getJSONArray("items")
+            if (items.length() > 0 || previous.isNotEmpty()) resultList()
             status.text = notice + if (items.length() == 0 && after == null) "「$name」没有待同步的影音进度。"
                 else "「$name」待同步影音 · 第 ${previous.size + 1} 组"
             for (i in 0 until items.length()) {
@@ -267,10 +439,8 @@ class AddressRecoveryActivity : Activity() {
     private fun showBookmarks(after: JSONArray? = null, previous: List<JSONArray?> = emptyList(), notice: String = "") {
         val room = positions ?: return
         val marks = MovedBookmarks(room)
-        rows.removeAllViews()
-        button("返回换址选项") { actions() }
+        resultList()
         button("重新核对书签") { showBookmarks() }
-        status.post { status.requestRectangleOnScreen(android.graphics.Rect(0, 0, status.width, status.height)) }
         work("正在核对书房和账号…", { room.identify() to marks.list(after) }) { (name, page) ->
             val items = page.getJSONArray("items")
             val summary = when {
@@ -299,7 +469,7 @@ class AddressRecoveryActivity : Activity() {
 
     private fun bookmarkQuery(marks: MovedBookmarks, at: MovedBookmark, title: String,
                               query: String, done: () -> Unit) {
-        val input = android.widget.EditText(this).apply {
+        val input = EditText(this).apply {
             hint = "输入一段原文"
             setText(query)
             maxLines = 4
@@ -340,7 +510,7 @@ class AddressRecoveryActivity : Activity() {
                 val start = excerpt.offsetByCodePoints(0, index)
                 val heading = "第 " + (hit.getLong("displayPage") + 1) + " 页 · 字符 " + hit.getLong("offset") + "\n"
                 val label = android.text.SpannableString(heading + excerpt)
-                if (excerpt.startsWith(query, start)) label.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                if (excerpt.startsWith(query, start)) label.setSpan(android.text.style.StyleSpan(Typeface.BOLD),
                     heading.length + start, heading.length + start + query.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 list.addView(Button(this).apply {
                     isAllCaps = false
@@ -396,6 +566,7 @@ class AddressRecoveryActivity : Activity() {
         actions()
         work("正在核对书房和账号…", { room.identify() to notes.list(after) }) { (name, page) ->
             val items = page.getJSONArray("items")
+            if (items.length() > 0 || previous.isNotEmpty()) resultList()
             status.text = notice + if (items.length() == 0 && after == null) "「$name」没有待同步的批注。"
                 else "「$name」待同步批注 · 第 ${previous.size + 1} 组"
             for (i in 0 until items.length()) {

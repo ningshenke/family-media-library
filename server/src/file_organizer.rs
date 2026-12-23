@@ -534,6 +534,24 @@ fn group_type(db: &Connection, uid: i64, id: i64) -> Result<String> {
     .ok_or_else(|| Error::bad("找不到该分组。"))
 }
 
+fn can_organize(db: &Connection, uid: i64, f: &Item) -> Result<bool> {
+    let sql = match f.kind.as_str() {
+        "books" => "SELECT 1 FROM book_access WHERE owner IN (0,?1) AND book=?2",
+        "videos" => "SELECT 1 FROM video_files WHERE video=?1",
+        "music" | "audiobooks" => {
+            "SELECT 1 FROM audio_chapters WHERE id=?1 AND available AND is_music=?2"
+        }
+        _ => return Err(Error::bad("文件类型无效。")),
+    };
+    let mut query = db.prepare_cached(sql)?;
+    let found = match f.kind.as_str() {
+        "books" => query.exists(params![uid, f.id])?,
+        "videos" => query.exists([&f.id])?,
+        _ => query.exists(params![f.id, f.kind == "music"])?,
+    };
+    Ok(found)
+}
+
 fn edit_files(
     db: &Connection,
     uid: i64,
@@ -555,21 +573,7 @@ fn edit_files(
         (None, false) => "DELETE FROM organizer_hidden WHERE owner=?1 AND kind=?2 AND item=?3",
     })?;
     for f in files {
-        let sql = match f.kind.as_str() {
-            "books" => "SELECT 1 FROM book_access WHERE owner IN (0,?1) AND book=?2",
-            "videos" => "SELECT 1 FROM video_files WHERE video=?1",
-            "music" | "audiobooks" => {
-                "SELECT 1 FROM audio_chapters WHERE id=?1 AND available AND is_music=?2"
-            }
-            _ => return Err(Error::bad("文件类型无效。")),
-        };
-        let mut query = db.prepare_cached(sql)?;
-        let found = match f.kind.as_str() {
-            "books" => query.exists(params![uid, f.id])?,
-            "videos" => query.exists([&f.id])?,
-            _ => query.exists(params![f.id, f.kind == "music"])?,
-        };
-        if !found {
+        if !can_organize(db, uid, f)? {
             return Err(Error::bad("文件已不可用，请刷新列表。"));
         }
         if let Some(id) = group {

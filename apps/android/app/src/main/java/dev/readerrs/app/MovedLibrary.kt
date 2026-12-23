@@ -28,6 +28,7 @@ internal class MovedLibrary(private val address: String, private val old: Instal
     private var token = ""
     private var owner = ""
     private var destinationTag = ""
+    private var sourceTag = ""
     private var transferRunning: (() -> Boolean)? = null
     @Volatile private var activeTransfer: HttpURLConnection? = null
 
@@ -73,6 +74,7 @@ internal class MovedLibrary(private val address: String, private val old: Instal
             val status = connection.responseCode
             if (status !in 200..299) throw IOException(when (status) {
                 401 -> "新地址登录已失效，请重新登录。"
+                400 -> if (path == "/me/organizer/copies") "有文件或分组无法保存。旧设置仍在，请升级服务器或重新核对。" else "新书房返回 HTTP 400。"
                 403 -> "此账号无法使用这项内容。"
                 404 -> when {
                     path.endsWith("/restore/locate-bookmark") -> "请确认能访问原书，重找书签需要 0.255.19 或更新的服务端。"
@@ -106,13 +108,14 @@ internal class MovedLibrary(private val address: String, private val old: Instal
     fun jsonRequest(path: String, payload: JSONObject? = null, method: String = "POST"): JSONObject {
         check(owner.isNotEmpty() && currentLogin() == token) { "新地址的账号已切换，请重新核对。" }
         return response(path, payload, method) { stream ->
+            val limit = if (path.startsWith("/me/organizer/copies?")) 2 * 1024 * 1024 else 256 * 1024
             val text = StringBuilder()
             val reader = stream.bufferedReader(Charsets.UTF_8)
             val block = CharArray(4096)
             while (true) {
                 val count = reader.read(block)
                 if (count < 0) break
-                check(text.length + count <= 256 * 1024) { "核对回复过大。" }
+                check(text.length + count <= limit) { "核对回复过大。" }
                 text.append(block, 0, count)
             }
             if (method == "DELETE" && text.isEmpty()) JSONObject() else JSONObject(text.toString())
@@ -153,6 +156,7 @@ internal class MovedLibrary(private val address: String, private val old: Instal
         val binding = proof(profile, login.getString("tag"))
         check(currentLogin() == token) { "新地址的账号已切换，请重新核对。" }
         check(matches.edit().putString(pair, binding).commit()) { "手机未能保存换址确认，请重试。" }
+        sourceTag = profile.getString("tag")
         destinationTag = login.getString("tag")
         owner = expected
         return profile.getString("name")
@@ -160,6 +164,7 @@ internal class MovedLibrary(private val address: String, private val old: Instal
 
     fun source(op: String, input: JSONObject = JSONObject()): JSONObject {
         check(owner.isNotEmpty() && currentLogin() == token) { "新地址的账号已切换，请重新核对。" }
+        if (op.startsWith("group")) input.put("sourceTag", sourceTag)
         return old.request(op, input.put("owner", owner))
     }
 
@@ -169,6 +174,13 @@ internal class MovedLibrary(private val address: String, private val old: Instal
     }
 
     fun matchesLogin(account: String, tag: String) = owner.isNotEmpty() && owner == account && destinationTag == tag
+
+    fun organizer(input: JSONObject, query: String? = null): JSONObject {
+        val result = jsonRequest("/me/organizer/copies" + (query ?: ""), input.put("owner", owner),
+            if (query == null) "PUT" else "POST")
+        check(result.getString("owner") == owner && currentLogin() == token) { "新地址登录已变化，请重新核对。" }
+        return result
+    }
 
     fun pending(): JSONArray = source("list").getJSONArray("items")
 

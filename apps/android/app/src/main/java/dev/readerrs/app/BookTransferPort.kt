@@ -15,7 +15,7 @@ internal class RecoveryStorage(private val context: Context, source: String, add
     private fun open(url: String, side: String): InstalledDownloadBridge {
         val scripts = listOf("offline/sha256.js","offline/device-session.js","offline/store.js","offline/media-store.js",
             "relocation/media.js","relocation/transfers.js","relocation/books.js","relocation/notes.js",
-            "relocation/bookmarks.js","relocation/positions.js")
+            "relocation/bookmarks.js","offline/group-cache.js","relocation/groups.js","relocation/positions.js")
         return InstalledDownloadBridge(url,prefs.getLong("loginGeneration:$url",0),JSONObject().put("side",side),scripts)
             .also { it.open(context) }
     }

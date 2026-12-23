@@ -9,6 +9,12 @@ addEventListener("message", event => {
     if (!token) throw Error("请先在此地址登录原账号。");
     if (scope.side === "destination" && op === "session") return {token, tag:sha256(token)};
     if (scope.side === "destination" && op === "tag") return {tag:sha256(token)};
+    if (scope.side === "destination" && op === "groupCheck") {
+      if (sha256(token) !== input.tag) throw Error("新书房账号已切换，请重新确认。");
+      if ((await copyGroups.read(input.owner))?.pending?.length)
+        throw Error("新地址也有未同步的整理设置，请先在新地址的离线书房同步。");
+      return {};
+    }
     if (scope.side === "destination" && ["transferBegin","transferAppend","transferReady"].includes(op)) {
       if (sha256(token) !== input.tag) throw Error("新书房账号已切换，请重新确认。");
       return receiveTransfer(op,input);
@@ -19,6 +25,10 @@ addEventListener("message", event => {
       throw Error("旧地址没有当前账号可用的离线登录记录。");
     if (op === "identity") return {owner:profile.owner, name:profile.name, tag:profile.tag};
     if (input.owner !== profile.owner) throw Error("旧地址的账号已切换。");
+    if (["groupBegin","groupPage","groupStage","groupFinish"].includes(op)) {
+      if (profile.tag !== input.sourceTag) throw Error("旧地址登录已变化，请重新核对。");
+      return movedGroups(op,profile.owner,input);
+    }
     if (["bookTasks","bookTask","bookPages","bookAsset","bookSlice"].includes(op)) return readBookTask(op,profile.owner,input);
     if (["partialList","partialJob","partialRead","partialAccess"].includes(op)) return readTransfer(op, profile.owner, input);
     if (["mediaList", "mediaPoint", "mediaFinish", "mediaAccess"].includes(op)) return movedMedia(op, profile.owner, input);

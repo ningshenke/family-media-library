@@ -29,6 +29,7 @@ pub struct Options {
     comics: Option<u8>,
     visibility: Option<u8>,
     directory: Option<u8>,
+    availability: Option<u8>,
 }
 
 pub(crate) fn device_group(id: i64) -> bool {
@@ -87,6 +88,9 @@ pub async fn get(
             }
             let mut result=json!({"kind":i.kind,"id":i.id,"groups":ids,"hidden":omitted});
             if options.visibility==Some(1){ result["individual"]=json!(individual); }
+            if options.availability==Some(1) {
+                result["available"]=json!(super::can_organize(&tx,uid,i)?);
+            }
             rows.push(result);
         }
         if options.comics == Some(1) {

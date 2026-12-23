@@ -25,8 +25,9 @@ run(async ({evaluate,until}) => {
   }
   for (const title of titles) {
     const card = '[...document.querySelectorAll("#books .card")].find(c=>c.querySelector("h2").textContent==='+JSON.stringify(title)+')';
-    await until(card, "stored "+title);
-    await evaluate(card+'.querySelector("button").click()');
+    const idleShelf='document.getElementById("shelf")?.hidden===false && !document.body.hasAttribute("aria-busy")';
+    await until(idleShelf+' && !!('+card+')', "stored "+title);
+    await evaluate('[...'+card+'.querySelectorAll("button")].find(b=>b.textContent==="离线阅读").click()');
     await until('!document.getElementById("reader").hidden && document.getElementById("text").innerText.length>20 && !document.body.hasAttribute("aria-busy")', "offline text");
     if (action === "advance") {
       await click("next");
@@ -37,5 +38,6 @@ run(async ({evaluate,until}) => {
       return;
     }
     await click("back");
+    await until(idleShelf, "back to shelf after "+title);
   }
 },{openVideos:false,login:["download","login"].includes(action)}).catch(error=>{console.error(error.message);process.exitCode=1});

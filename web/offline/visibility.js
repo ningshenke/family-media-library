@@ -62,8 +62,8 @@ const copyVisibility=(()=>{
     const query=$("visibilityFind"),tabs=$("visibilityTabs"),hint=$("visibilityHint");
     const valid=()=>account===owner && sameLogin() && viewName==="shelf";
     let rows=[],mode;
-    const current=conflict?copyGroups.baseline(data):null;
-    const omitted=conflict?data.pending.filter(e=>current(e)===undefined).length:0;
+    const applicable=conflict?copyGroups.applicable(data):null;
+    const omitted=conflict?data.pending.filter(e=>!applicable(e)).length:0;
     const norm=s=>s.normalize("NFKC").toLocaleLowerCase().trim();
     function selected(){return rows.filter(r=>r.checkbox?.checked);}
     function count(){
@@ -94,26 +94,6 @@ const copyVisibility=(()=>{
         mode==="tags"?"可见下载没有可隐藏的标签":"没有可隐藏的下载";
       list.scrollTop=0;
     }
-    function collides(e){
-      return data.groups.some(g=>!g.draft && g.category===e.category && norm(g.name)===norm(e.name));
-    }
-    function compare(e){
-      const group=data.groups.find(g=>g.id===(e.tag || e.group || e.create));
-      if(e.create){
-        return collides(e)?"服务器已有同名分组，请为本机分组改名。":"本机新建"+(e.category==="tag"?"标签":"虚拟文件夹");
-      }
-      if(e.group){
-        const item=data.items.find(r=>r.id===e.file.id && r.kind===e.file.kind);
-        const linked=(item?.serverGroups || item?.groups || []).includes(e.group);
-        return (e.member?"加入":"移出")+"「"+e.groupName+"」 · "+
-          (!group?"分组已删除":group.manual?"已改为漫画合集":group.draft?"新建分组":linked?"服务器已加入":"服务器未加入")+
-          (group && group.name!==e.groupName?" · 已改名为「"+group.name+"」":"");
-      }
-      const remote=e.tag?group?.hidden:data.items.find(r=>r.id===e.file.id && r.kind===e.file.kind)?.individual;
-      const current=typeof remote!=="boolean"?"找不到原标签":remote?"隐藏":"未隐藏";
-      return "本机"+(e.hidden?"隐藏":"恢复")+" · 服务器"+current+
-        (group && group.name!==e.name?" · 已改名为「"+group.name+"」":"");
-    }
     function draw(next){
       mode=next;
       for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.mode===next));
@@ -125,12 +105,12 @@ const copyVisibility=(()=>{
       rows=entries.map(e=>{
         const line=node(conflict?"div":"label",null,"visibilityRow"),title=node("span");
         const name=e.tag?"标签 · "+e.name:e.name;
-        const info=conflict?compare(e):
+        const info=conflict?copyGroups.compare(data,e):
           e.tag?"本机 "+e.count+" 项 · 也影响未下载和以后加入的文件":e.info;
         title.append(node("strong",name),node("small",info));
         let checkbox,rename;
-        if(conflict && current(e)===undefined)title.append(node("small","此项无法提交，将跳过。"));
-        if(conflict && e.create && collides(e)){
+        if(conflict && !applicable(e))title.append(node("small","此项无法提交，将跳过。"));
+        if(conflict && e.create && copyGroups.collides(data,e)){
           rename=node("input");rename.className="retryName";rename.maxLength=60;
           rename.placeholder="新名称";rename.setAttribute("aria-label","修改本机分组名称 · "+e.name);
           rename.oninput=count;title.append(rename);
@@ -159,7 +139,7 @@ const copyVisibility=(()=>{
       if((whole.length || extra || conflict) && !confirm([
         conflict?(keep?"确认按本机选择同步？":"确认放弃这些本机更改？"):"确认"+save.textContent+"？",
         extra?"包含搜索结果外的 "+extra+" 项。":"",
-        omitted && keep?"放弃已删除或已设为合集的 "+omitted+" 项修改，继续提交其余选择。":"",
+        omitted && keep?"放弃无法提交的 "+omitted+" 项修改，继续提交其余选择。":"",
         whole.length && keep?"标签更改也会影响其他设备和未下载的文件。":""
       ].filter(Boolean).join("\n")))return;
       box.close();
