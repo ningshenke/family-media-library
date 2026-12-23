@@ -353,3 +353,59 @@
 #orgEdit .orgRunActions:has([hidden]) { display:none }
 #orgEdit .namedReadingRow > div { gap:4px; flex-wrap:wrap }
 #orgEdit .namedReadingRow > div .orgArrangeRun { color:var(--accent); margin-right:auto; font-weight:650 }
+
+/* A group keeps its own browsing position until the user commits. */
+#orgGroup .orgIntakeOpen,#orgBatch .orgTransferOpen {
+  background:var(--soft); color:var(--accent); font-weight:650; gap:5px
+}
+#orgGroup .orgIntakeOpen { display:inline-flex; align-items:center }
+#orgEdit .orgDestination {
+  width:100%; min-height:46px; padding:9px 12px; text-align:left; border:0;
+  white-space:normal; overflow-wrap:anywhere; display:flex; align-items:center; gap:8px;
+}
+.orgDestination small { flex:none; margin-left:auto; color:var(--muted) }
+#orgEdit .orgDestination[aria-pressed=true],#orgEdit .orgDestination:hover { background:var(--soft); color:var(--accent) }
+.orgDestination[aria-pressed=true]::before { content:"✓"; font-weight:700 }
+#orgEdit .orgTransfer { font-size:15px; color:var(--accent); font-weight:650 }
+#orgEdit:has(.orgIntake) {
+  width:min(530px,96vw); height:min(720px,94dvh); max-height:96dvh;
+  padding:clamp(12px,3vw,22px); overflow:auto;
+}
+#orgEdit:has(.orgIntake) #orgForm { display:flex; flex-direction:column; height:100% }
+#orgEdit:has(.orgIntake) #orgEditTitle { font-size:19px; outline:none }
+#orgEdit:has(.orgIntake) #orgFields { display:flex; flex:1; min-height:0; margin:7px 0 10px }
+#orgEdit:has(.orgIntake) #orgError { margin:0 0 8px; color:var(--danger,#a43a30); overflow-wrap:anywhere }
+#orgEdit:has(.orgIntake) #orgError:empty { display:none }
+.orgIntake { min-width:0; flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px }
+.intakeHead { display:grid; gap:4px; padding:10px 12px; border-radius:10px; background:var(--soft) }
+.intakeHead strong { color:var(--accent); max-height:12dvh; overflow:auto }
+.intakeFilters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px }
+.intakeFilters :is(input,select) { font-size:16px; min-width:0; padding:6px 9px }
+.intakeTools,.intakePages,.intakeReview { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+.intakePages { justify-content:center; gap:14px }
+.intakePages span,.intakeTools span { font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums }
+.intakeTools span { margin-right:auto }
+#orgEdit .orgIntake button { color:var(--accent); padding-inline:9px; font-size:14px }
+#orgEdit .intakeReview button { background:var(--soft) }
+.intakeRows {
+  flex:1; min-height:76px; overflow:auto; overscroll-behavior:contain;
+  border-block:1px solid var(--line); scrollbar-gutter:stable;
+}
+.intakeRows label,.intakeRows > span { display:flex; align-items:center; gap:12px; padding:10px; cursor:pointer; margin:0; text-align:left }
+.intakeRows > span { display:grid; gap:3px; cursor:auto }
+.intakeRows > * + * { border-top:1px solid var(--line) }
+.intakeRows > strong { display:block; padding:14px 6px }
+.intakeRows label:has(:checked) { background:var(--soft) }
+#orgEdit .intakeRows input { flex:none; width:21px; height:21px; min-height:0; padding:0; margin:0; accent-color:var(--accent) }
+.intakeRows span { min-width:0 }
+.intakeRows strong,.intakeRows small { display:block; line-height:1.45 }
+.intakeRows strong { color:var(--ink); font-size:15px; font-weight:600 }
+.intakeRows small { margin-top:3px; color:var(--muted); font-size:13px }
+@media(max-height:540px) {
+  #orgEdit:has(.orgIntake) { padding:8px 12px }
+  #orgEdit:has(.orgIntake) #orgForm { height:auto }
+  #orgEdit:has(.orgIntake) #orgForm > div:last-child { position:sticky; bottom:0; background:var(--surface); padding:3px 0 }
+  .orgIntake { gap:4px }
+  .intakeHead { padding:5px 9px }
+  .intakeRows { flex-basis:40dvh; max-height:50dvh }
+}

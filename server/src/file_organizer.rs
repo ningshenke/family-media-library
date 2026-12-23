@@ -3,6 +3,7 @@
 mod comics;
 pub(crate) mod copies;
 pub(crate) mod downloads;
+pub(crate) mod intake;
 pub(crate) mod playback;
 
 use crate::{
@@ -106,6 +107,9 @@ pub struct View {
     q: String,
     order: String,
     positions: bool,
+    // Only the dedicated group picker can set an exclusion scope.
+    #[serde(skip)]
+    intake: Option<i64>,
 }
 
 impl View {
@@ -302,6 +306,11 @@ fn page_rows(
          WHERE (?2='' OR f.kind=?2)
            AND (?3 IS NULL OR EXISTS (SELECT 1 FROM organizer_members m
               WHERE m.owner=?1 AND m.group_id=?3 AND m.kind=f.kind AND m.item=f.id))
+           AND (?7 IS NULL OR NOT EXISTS (SELECT 1 FROM organizer_members m
+              WHERE m.owner=?1 AND m.group_id=?7 AND m.kind=f.kind AND m.item=f.id))
+           AND (NOT ?8 OR (f.kind='books' AND f.format IN ('pdf','cbz','comic-dir')
+              AND EXISTS (SELECT 1 FROM shared_locations l WHERE l.book=f.id)
+              AND NOT EXISTS (SELECT 1 FROM personal_issues p WHERE p.owner=?1 AND p.item=f.id)))
            AND (?4 OR ?5=EXISTS (SELECT 1 FROM organizer_omitted o
               WHERE o.owner=?1 AND o.kind=f.kind AND o.item=f.id))
          ORDER BY {order}"
@@ -317,7 +326,12 @@ fn page_rows(
         view.group,
         view.page.is_none(),
         view.space == "hidden",
-        !text.is_empty()
+        !text.is_empty(),
+        view.intake,
+        match view.intake {
+            Some(id) => comics::active(db, uid, id)?,
+            None => false,
+        }
     ])?;
     let mut files = Vec::new();
     let mut total = 0;
@@ -333,6 +347,10 @@ fn page_rows(
         digest.update(s.as_bytes());
     }
     digest.update(view.group.unwrap_or_default().to_le_bytes());
+    if let Some(group) = view.intake {
+        digest.update(b"intake");
+        digest.update(group.to_le_bytes());
+    }
     while let Some(r) = rows.next()? {
         let kind: String = r.get(0)?;
         let id: String = r.get(1)?;
@@ -470,6 +488,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
         response["readingListEditing"] = json!(true);
         response["manualComics"] = json!(true);
         response["groupDownloads"] = json!(true);
+        response["groupIntake"] = json!(true);
         response["groupEditLimit"] = json!(GROUP_EDIT_LIMIT);
         response["page"] = json!(page);
         response["total"] = json!(total);
@@ -590,6 +609,11 @@ enum Change {
     HideTag {
         group: i64,
         hidden: bool,
+    },
+    Intake {
+        group: i64,
+        filter: intake::Filter,
+        files: Targets,
     },
     Organize {
         groups: Vec<GroupEdit>,
@@ -887,6 +911,11 @@ fn apply(db: &Connection, uid: i64, view: &View, change: Change) -> Result<()> {
                 params![hidden, uid, group],
             )?;
         }
+        Change::Intake {
+            group,
+            filter,
+            files,
+        } => intake::add(db, uid, group, filter, files)?,
         Change::Organize { groups, files } => organize(db, uid, view, groups, files)?,
         Change::Membership { group, add, files } => {
             edit_files(db, uid, Some(group), add, &files.resolve(db, uid, view)?)?
@@ -928,7 +957,13 @@ pub async fn save(
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let uid = user(&tx, &key)?.id;
             begin_edit(&tx, uid, &input.owner, &input.revision)?;
-            prepare_view(&tx, uid, &view)?;
+            // Candidates can include comics even when the destination view
+            // currently shows only audio or video.
+            if matches!(input.change, Change::Intake { .. }) {
+                prepare_view(&tx, uid, &View::default())?;
+            } else {
+                prepare_view(&tx, uid, &view)?;
+            }
             let refresh = match &input.change {
                 Change::ComicFolder { .. } | Change::MoveIssue { .. } => true,
                 Change::Organize { groups, .. } => {
@@ -943,7 +978,8 @@ pub async fn save(
                     }
                     affected
                 }
-                Change::Membership { group, .. }
+                Change::Intake { group, .. }
+                | Change::Membership { group, .. }
                 | Change::Remove { group }
                 | Change::Rename { group, .. } => comics::active(&tx, uid, *group)?,
                 _ => false,

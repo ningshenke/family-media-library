@@ -71,6 +71,7 @@
   const manual=g=>Number.isInteger(g?.issues);
   function changesVisibility(change){
     if(!change)return false;
+    if(change.op==="intake")return groups.get(change.group)?.hidden || manual(groups.get(change.group));
     if(change.op==="organize")return change.groups.some(({group})=>groups.get(group)?.hidden || manual(groups.get(group)));
     if(["hide","hideTag","comicFolder","moveIssue"].includes(change.op) || manual(groups.get(change.group)))return true;
     // Consult the old group before removal. A hidden tag being deleted can
@@ -99,9 +100,12 @@
       if(group)params.set("group",group);
       // A PDF can switch between books and comics. Return the whole folder
       // in reading order, but keep the user's old filters if the write fails.
-      const regroup=change?.op==="comicFolder";
+      const intake=change?.op==="intake";
+      const regroup=change?.op==="comicFolder" || intake;
+      const seriesOrder=regroup && (!intake || manual(groups.get(change.group)));
       if(regroup){
-        params.set("page","0");params.set("order","series");
+        params.set("page","0");
+        if(seriesOrder)params.set("order","series");
         params.set("kind","");params.set("q","");
       }
       try{
@@ -116,7 +120,7 @@
         if(conflict || changesVisibility(change))dirty=true;
         if(regroup){
           $("orgKind").value=$("orgQuery").value="";
-          $("orgOrder").value="series";
+          if(seriesOrder)$("orgOrder").value="series";
         }
         accept(next);
         if(conflict || changed || !preserve && change?.op!=="layout")clearSelection();
@@ -192,10 +196,16 @@
     $("orgSave").disabled=false;
     $("orgSave").textContent=label;
     $("orgError").textContent="";
+    const heading=$("orgEditTitle");
+    heading.removeAttribute("tabindex");heading.removeAttribute("autofocus");
     const submit=build(fields);
+    if(fields.querySelector(".orgIntake")){
+      heading.tabIndex=-1;
+      heading.autofocus=true;
+    }
     $("orgForm").onsubmit=e=>{e.preventDefault();if(!pending)submit();};
     editor.showModal();
-    if(fields.querySelector(".runArrange"))return;
+    if(fields.querySelector(".runArrange,.orgIntake"))return;
     (fields.querySelector('.orgModes [aria-pressed="true"]') || fields.querySelector("input,select"))?.focus();
   }
   function nameField(fields,value=""){
@@ -349,6 +359,59 @@
       };
     });
   }
+  // A move is a single organizer write. The source is removed only if the
+  // destination membership (and any manual comic numbering) can also commit.
+  function moveTo(source,files,count){
+    edit("移到文件夹 · "+count+" 项","确认移动",fields=>{
+      const panel=element("div","","orgAssign");
+      const query=element("input");
+      query.type="search";query.maxLength=60;query.autocomplete="off";
+      query.placeholder="搜索或新建虚拟文件夹";
+      query.setAttribute("aria-label","选择目标文件夹");
+      const list=element("div","","orgOptions");
+      const summary=element("p","","orgTransfer"),warning=element("p","","orgCaution");
+      summary.setAttribute("role","status");
+      function pick(g){
+        target=g;
+        $("orgError").textContent="";
+        $("orgSave").disabled=!target;
+        summary.textContent=target?"从「"+source.name+"」移到"+(g.id?"":"新建的")+"「"+g.name+"」":"请选择一个目标文件夹";
+        warning.textContent=(manual(source)?"原漫画合集会重新排列其余分话。":"")+
+          (manual(g)?"新分话将排在目标合集末尾。":"");
+        warning.hidden=!warning.textContent;
+        for(const button of list.children)if(button.tagName==="BUTTON")
+          button.setAttribute("aria-pressed",button===g?.button);
+      }
+      let target;
+      function draw(){
+        list.replaceChildren();
+        const name=query.value.trim(),term=name.toLowerCase();
+        const folders=data.groups.filter(g=>g.category==="folder");
+        function option(g){
+          const button=control((g.id?"":"＋ 新建「")+g.name+(g.id?"":"」"),
+            ()=>{pick({...g,button});query.blur();},"orgDestination");
+          if(manual(g))button.append(element("small","漫画合集"));
+          list.append(button);
+        }
+        if(name && !folders.some(g=>g.name.toLowerCase()===term))option({name});
+        for(const g of folders)if(g.id!==source.id && g.name.toLowerCase().includes(term))option(g);
+        if(!list.childElementCount)list.append(element("p",name?"请选择其他文件夹。":"输入名称可新建文件夹。","orgNone"));
+        list.scrollTop=0;pick(null);
+      }
+      const from=element("p",(snapshot?scopeText():"从「"+source.name+"」移出。")+"保留原件、标签和其他文件夹。");
+      panel.append(from,query,list,summary,warning);
+      fields.append(panel);
+      query.oninput=draw;
+      query.onkeydown=e=>{if(e.key==="Enter" && !e.isComposing){e.preventDefault();query.blur();}};
+      draw();
+      return ()=>{
+        if(!target)return;
+        const destination=target.id?{group:target.id,add:true}:{category:"folder",name:target.name};
+        update({op:"organize",files,groups:[{group:source.id,add:false},destination]},
+          null,{message:"已将 "+count+" 项移到「"+target.name+"」。"});
+      };
+    });
+  }
   function assign(category,files,count){
     if(data.groupEditLimit)return organize(category,files,count);
     const label=categories[category], options=data.groups.filter(g=>g.category===category);
@@ -423,6 +486,9 @@
     if(current){
       area.append(control(current.name,()=>changeSpace(space),"orgBack","left"),
         control("重命名",()=>groupName(space,current)));
+      if(data.groupIntake)area.insertBefore(control("添加文件",()=>pickGroupFiles({
+        group:current,owner:data.owner,revision:data.revision,edit,control,ref,key,kinds,manual:manual(current),update
+      }),"orgIntakeOpen","plus"),area.lastChild);
       if(space==="tag")area.append(control(current.hidden?"恢复标签":"隐藏标签",()=>toggleTag(current)));
       if(space==="folder" && data.manualComics)
         area.append(control(manual(current)?"取消漫画合集":"设为漫画合集",()=>toggleComic(current),"quiet orgComic"));
@@ -519,6 +585,8 @@
     across.textContent=snapshot && !selected.size?"取消全选":"全选结果";
     const resume=$("orgGroup").querySelector(".orgResumeRun,.orgNamedRuns");
     if(resume)$("orgGroup").hidden=!!count;
+    const intake=$("orgGroup").querySelector(".orgIntakeOpen");
+    if(intake)intake.hidden=!!count;
     const play=$("orgGroup").querySelector(".orgPlay");
     if(play)play.hidden=!!count;
     const download=$("orgGroup").querySelector(".orgDownload");
@@ -540,6 +608,8 @@
       control("加标签",()=>assign("tag",files,count),"primary"),
       control("加入文件夹",()=>assign("folder",files,count)));
     if(group){
+      if(space==="folder" && data.groupEditLimit>=2)
+        foot.append(control("移到文件夹",()=>moveTo(groups.get(group),files,count),"quiet orgTransferOpen"));
       const label=space==="tag"?"移除标签":"移出文件夹";
       foot.append(control(label,()=>change(label,{op:"membership",group,files,add:false})));
     }
@@ -830,7 +900,7 @@
       if(current?.hidden)empty("这个标签已隐藏","到隐藏区查看，或点击上方的恢复标签。");
       else if(query || kind)empty("没有匹配的文件","试试其他名称或文件类型。");
       else if(space==="hidden")empty("隐藏区为空","在全部文件勾选后可隐藏，也可以隐藏整个标签。");
-      else empty("这里还没有文件",current?"在全部文件勾选后加入这个分组。":"已隐藏的文件可以在隐藏区找到。");
+      else empty("这里还没有文件",current?data.groupIntake?"点上方「添加文件」从家庭库中选择。":"在全部文件勾选后加入这个分组。":"已隐藏的文件可以在隐藏区找到。");
     }
     if(count>1){
       const go=to=>{
