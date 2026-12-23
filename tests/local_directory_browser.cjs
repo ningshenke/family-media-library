@@ -39,7 +39,7 @@ async page=>{
     await click(card.locator(".downloadArt"));
     await panel.locator(".localJacket img").waitFor({timeout:6500});
     check(await panel.locator(".localJacket img").evaluate(img=>img.naturalWidth>0),"PDF cover did not decode");
-    check(await state("all").getAttribute("aria-label")==="全部 49 话","Counted missing issues or cover");
+    check(await state("all").getAttribute("aria-label")==="本机 49 话","Counted missing issues or cover");
     stage="local art";
     const toggle=button("分话预览");
     const canvas=n=>panel.locator('.seriesTiles [data-number="'+n+'"] canvas');
@@ -148,7 +148,8 @@ async page=>{
     await click(state("new"));
     check(await state("new").getAttribute("aria-label")==="未读 46 话","Skipped issues counted as seen");
     await lookup("第 ０５０ 话");
-    check((await panel.getByRole("status").innerText()).includes("没有第 50 话"),"Missing issue selected a neighbour");
+    check((await panel.getByRole("status").innerText()).includes("第 50 话未下载") &&
+      await panel.locator('.seriesTiles [data-remote][data-number="50"]').isVisible(),"Missing issue selected a neighbour");
     await lookup("０５２");
     check(await tiles.first().evaluate(b=>b.dataset.number==="52" && document.activeElement===b),"Lookup should focus, not open");
     await click(panel.locator(".directoryNav button").last());
@@ -189,7 +190,8 @@ async page=>{
       await click(panel.locator(".jumpNow"));
     };
     await jump("50");
-    check((await panel.getByRole("status").innerText()).includes("没有第 50 话"),"Opened missing local chapter");
+    check((await panel.getByRole("status").innerText()).includes("第 50 话未下载") &&
+      await panel.locator('.seriesTiles [data-remote][data-number="50"]').isVisible(),"Opened missing local chapter");
     await jump("第０３３话");
     await panel.waitFor({state:"hidden",timeout:3000});
     await click(el("seriesChapters"));

@@ -234,7 +234,7 @@ async function renderShelf() {
     );
     $("downloads").append(el);
   }
-  const seriesContainers = offlineSeries.shelf(books.filter(localGroups.visible),positions,notes);
+  const seriesContainers = offlineSeries.shelf(books,positions,notes);
   for (const book of books) {
     const el=card(book.title);
     const {pos,ns,protection}=info.get(book.id);

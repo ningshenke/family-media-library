@@ -531,7 +531,11 @@ const copyGroups=(()=>{
     const covers=new Map();
     if(!conflict(data))for(const e of data?.pending || [])if(e.cover)covers.set(e.cover,e);
     const canCover=!!data?.coverEdits && !conflict(data) && !data.partial && !data.attempted;
-    return {visible,choice,labels,entry,individual,orders,orderable,covers,canCover,revision:data?.revision,stamp:data?.stamp};
+    // A pending hide or reorder can change the set of remotely visible
+    // issues. Use only this device until the whole directory is reconciled.
+    const guides=data && !data.partial && !data.pending?.length && !conflict(data) ? data.issueGuides : null;
+    const issueGuides=new Map((guides || []).map(g=>[g.key,g]));
+    return {visible,choice,labels,entry,individual,issueGuides,orders,orderable,covers,canCover,revision:data?.revision,stamp:data?.stamp};
   }
   function sameFiles(data,refs){
     return data?.items.length===refs.length && refs.every((r,n)=>id(r)===id(data.items[n]));
@@ -546,7 +550,7 @@ const copyGroups=(()=>{
     }
   }
   async function snapshot(account,send,refs,check){
-    const groups=new Map(),items=[];
+    const groups=new Map(),items=[],guides=new Map();
     let revision,directory,managed=false,issueOrder=true,folderMoves=true,coverEdits=true;
     for(let i=0;i<Math.max(1,refs.length);i+=256){
       const batch=refs.slice(i,i+256);
@@ -554,13 +558,22 @@ const copyGroups=(()=>{
       let next;
       try{
         // Older services ignore this query and keep returning plain groups.
-        const path="/me/organizer/copies?visibility=1&sequence=1&transfers=1&covers=1&coverEdits=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1":"");
+        const path="/me/organizer/copies?visibility=1&sequence=1&transfers=1&covers=1&coverEdits=1"+(check?"&availability=1":"")+(!i?"&directory=1&manage=1":"")+(batch.some(r=>r.kind==="books")?"&comics=1&issueGuides=1":"");
         next=await send(path,"POST",{owner:account,items:batch,revision},abort.signal);
       }finally{clearTimeout(timer);}
       if(next.owner!==account || typeof next.revision!=="string" ||
         (revision!==undefined && next.revision!==revision) || next.items.length!==batch.length ||
         next.items.some((item,n)=>id(item)!==id(batch[n]) || typeof item.hidden!=="boolean" ||
           !Array.isArray(item.groups)))throw Error("下载分组已变更，请重新同步。");
+      if(Array.isArray(next.issueGuides))for(const g of next.issueGuides){
+        if(!/^[a-f0-9]{64}$/.test(g?.key) || !/^[a-f0-9]{64}$/.test(g.version) ||
+           !Array.isArray(g.numbers) || g.numbers.length>32768 || typeof g.states!=="string" ||
+           g.states.length!==g.numbers.length || !/^[nrpf]+$/.test(g.states) ||
+           g.numbers.some(n=>n!==null && (!Number.isSafeInteger(n) || n<0)))continue;
+        const old=guides.get(g.key);
+        if(!guides.has(g.key))guides.set(g.key,g);
+        else if(old?.version!==g.version || old.states!==g.states)guides.set(g.key,null);
+      }
       if(next.issueOrder!==true)issueOrder=false;
       if(next.folderMoves!==true)folderMoves=false;
       if(next.coverEdits!==true)coverEdits=false;
@@ -581,7 +594,7 @@ const copyGroups=(()=>{
     }
     coverEdits=coverEdits && !!directory && directory.every(g=>["auto","pick","icon"].includes(g.coverMode) &&
       g.iconOnly===(g.coverMode==="icon"));
-    return {owner:account,revision,items,managed,issueOrder,folderMoves,coverEdits,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
+    return {owner:account,revision,items,issueGuides:[...guides.values()].filter(Boolean),managed,issueOrder,folderMoves,coverEdits,editable:!!directory,groups:directory || [...groups.values()],stamp:stamp()};
   }
   function reconcile(result,prior){
     const {revision,items}=result;
@@ -606,7 +619,8 @@ const copyGroups=(()=>{
     // A slow response cannot replace a newer edit, even across tabs.
     const saved=await readerDeviceSession.updatePreference(key(account),live=>
       (live?.stamp===prior?.stamp)?result:live);
-    if(saved===result && (prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.issueOrder!==result.issueOrder || prior?.folderMoves!==result.folderMoves || prior?.coverEdits!==result.coverEdits || prior?.partial || prior?.rejected ||
+    if(saved===result && (JSON.stringify(prior?.issueGuides)!==JSON.stringify(result.issueGuides) ||
+      prior?.revision!==revision || prior?.editable!==result.editable || prior?.managed!==result.managed || prior?.issueOrder!==result.issueOrder || prior?.folderMoves!==result.folderMoves || prior?.coverEdits!==result.coverEdits || prior?.partial || prior?.rejected ||
       prior?.pending?.length!==result.pending?.length || !sameFiles(prior,refs))){
       announce(result.stamp);
     }

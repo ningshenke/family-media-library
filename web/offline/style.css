@@ -319,7 +319,15 @@ html[data-reading-focus=page] .seriesReader #comicSurface img { max-height:100dv
 .directoryEmpty button { margin-top:12px; }
 .directoryFind { margin:0; border-top:1px solid var(--series-line); padding-bottom:max(10px,env(safe-area-inset-bottom)); }
 .directoryFind input { width:100px; font-size:16px; padding-inline:9px; }
-.directoryFind span { font-size:13px; color:var(--shade); }
+.directoryFind span { font-size:13px; color:var(--shade); overflow-wrap:anywhere; }
+#seriesDialog .localIssues button[data-remote] {
+  border:1px dashed var(--shade); color:var(--shade); background:transparent;
+}
+#seriesDialog .directoryFilters:has([data-state=missing]) { column-gap:12px; }
+#shelf #books .seriesCard button.localMissed {
+  background:var(--badge,#e7eee9); color:var(--action); border:0; font-size:13px;
+  min-height:32px; padding:4px 10px; border-radius:16px; white-space:nowrap;
+}
 @media(min-width:900px) and (min-height:560px){
   #seriesDialog.localDirectory { width:min(990px,94vw); height:min(540px,92dvh); grid-template-columns:minmax(240px,29%) 1fr; grid-template-rows:auto auto minmax(0,1fr) auto; }
   .localDirectory .seriesHead { grid-row:1/-1; grid-template-columns:1fr; align-content:center; max-height:none; text-align:center; padding:20px; }

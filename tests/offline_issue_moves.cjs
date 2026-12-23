@@ -64,15 +64,23 @@ async page=>{
   }
   await commit();await pending(1);
   await numbers(1,3,2);
+  await press("#books .localMissed");
+  check(await button("漏读 1 话").getAttribute("aria-pressed")==="true" &&
+    await $("#seriesDialog .seriesTiles [data-number]").count()===1 &&
+    await $("#seriesDialog .seriesTiles [data-number='1']").isVisible() &&
+    !await $("#seriesDialog [data-state=missing]").count(),"old guide after offline reorder");
+  await click(button("关闭"));
   const linked=(a,b)=>page.evaluate(async([a,b])=>localComicLink(await one("books",owner,a),await one("books",owner,b)),[a,b]);
   check(await linked(first,last) && await linked(last,second),"new links");
   await move(first,4);await numbers(4,2,1);
   check(!await linked(second,first),"crossed a hidden slot");
+  check(!await $("#books .localMissed").count(),"former last issue is now the first");
   await cold();
   await press(".editIssueOrder");await click(button("撤销上次"));await numbers(1,3,2);
   await move(first,4);await press(".editIssueOrder");
   await page.evaluate(()=>{window.confirm=()=>true;});await click(button("恢复原序"));
   await pending(0);await numbers(1,2,5);
+  check(await $("#books .localMissed").innerText()==="漏读 3 话","guide not restored after undo");
   await move(last,2);await cold();await numbers(1,3,2);
   check(JSON.stringify(draft)===JSON.stringify(await position()),"changed unsent position");
   let writes=0;

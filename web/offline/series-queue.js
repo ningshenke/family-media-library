@@ -247,6 +247,8 @@ const seriesQueue = (() => {
     }
   }
   async function process(s) {
+    const account=s.plan.owner;
+    let done;
     try {
       let retries=0;
       await refresh(s);
@@ -278,8 +280,8 @@ const seriesQueue = (() => {
         const index=plan.index+1;
         s.plan=await save(plan,index===plan.items.length ? null : {...plan,index});
         if (s.plan && (index===1 || index%5===0)) await renderShelf();
-        if (!s.plan && active===s) tell("漫画已下载 "+(index-(plan.skipped||0))+" 项。"+
-          (plan.skipped ? "已跳过 "+plan.skipped+" 项。" : ""));
+        if (!s.plan && active===s) done="漫画已下载 "+(index-(plan.skipped||0))+" 项。"+
+          (plan.skipped ? "已跳过 "+plan.skipped+" 项。" : "");
       }
     } catch(e) {
       if (active===s) failure=s.ctrl.signal.aborted ? "已暂停，可以继续。" :
@@ -287,7 +289,10 @@ const seriesQueue = (() => {
     } finally {
       if (active===s) {
         active=null;
+        // The user may disconnect as soon as success appears. Allow the
+        // final shelf refresh to persist this issue's directory first.
         await renderShelf();
+        if(done && !active && owner===account && sameLogin() && viewName==="shelf")tell(done);
       }
     }
   }

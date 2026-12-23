@@ -105,6 +105,46 @@ fn effective_mark(
     }
 }
 
+// The offline directory needs the meaning of each mark, never another
+// episode's page, notes, or reading time. "Reading" without a position
+// prevents a gap but does not advance the last known issue.
+pub(crate) fn comic_states(
+    db: &Connection,
+    uid: i64,
+) -> Result<std::collections::HashMap<String, char>> {
+    let fraction = progress_fraction!();
+    let mut query = db.prepare(&format!(
+        "WITH tracked AS (SELECT book FROM progress WHERE user_id=?1
+                           UNION SELECT book FROM shelf_marks WHERE user_id=?1)
+         SELECT b.id,p.page,s.book IS NOT NULL,m.mark,{fraction}
+         FROM tracked t JOIN books b ON b.id=t.book
+         LEFT JOIN progress p ON p.book=b.id AND p.user_id=?1
+         LEFT JOIN shelf s ON s.book=b.id AND s.user_id=?1
+         LEFT JOIN shelf_marks m ON m.book=b.id AND m.user_id=?1
+         LEFT JOIN reading_spans w ON w.book=b.id AND w.page=p.page
+         WHERE b.format IN ('pdf','cbz','comic-dir')"
+    ))?;
+    let mut result = std::collections::HashMap::new();
+    let mut rows = query.query([uid])?;
+    while let Some(row) = rows.next()? {
+        let page = row.get(1)?;
+        let mark: Option<String> = row.get(3)?;
+        let mark = mark.as_deref();
+        let effective = effective_mark(row.get(2)?, mark, row.get(4)?, page);
+        let state = if mark == Some("finished") || effective == Some("finished") {
+            'f'
+        } else if page.is_some() {
+            'p'
+        } else if mark == Some("reading") {
+            'r'
+        } else {
+            continue;
+        };
+        result.insert(row.get(0)?, state);
+    }
+    Ok(result)
+}
+
 fn state(r: &Row<'_>) -> rusqlite::Result<ShelfState> {
     let page: Option<i64> = r.get(4)?;
     let on_shelf: bool = r.get(5)?;

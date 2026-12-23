@@ -6,7 +6,13 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-pub(crate) fn describe(db: &Connection, uid: i64, rows: &mut [Value]) -> Result<()> {
+pub(crate) fn describe(
+    db: &Connection,
+    uid: i64,
+    rows: &mut [Value],
+    with_guides: bool,
+) -> Result<Vec<Value>> {
+    let mut guides = Vec::new();
     let mut interested = HashMap::new();
     let mut query = db.prepare(
         "SELECT b.pages FROM books b
@@ -23,7 +29,7 @@ pub(crate) fn describe(db: &Connection, uid: i64, rows: &mut [Value]) -> Result<
         }
     }
     if interested.is_empty() {
-        return Ok(());
+        return Ok(guides);
     }
     // Null means a confirmed standalone file. Omit the field entirely when
     // the original is hidden, unavailable or matches multiple directories.
@@ -32,6 +38,10 @@ pub(crate) fn describe(db: &Connection, uid: i64, rows: &mut [Value]) -> Result<
     }
     crate::file_organizer::browse(db, uid)?;
     let mut assigned = HashSet::new();
+    let mut states = None;
+    // Limit optional metadata independently of downloads. An incomplete
+    // guide is worse than no guide. Never truncate a work in the middle.
+    let mut remaining = 32_768;
     for group in super::groups(db, uid, None, false)? {
         if !group
             .chapters
@@ -41,6 +51,15 @@ pub(crate) fn describe(db: &Connection, uid: i64, rows: &mut [Value]) -> Result<
             continue;
         }
         let key = digest(group.folder.as_bytes());
+        if with_guides && group.chapters.len() <= remaining {
+            if states.is_none() {
+                states = Some(crate::reading_status::comic_states(db, uid)?);
+            }
+            if let Some(states) = &states {
+                guides.push(guide(&group, &key, states));
+                remaining -= group.chapters.len();
+            }
+        }
         let mut counts = HashMap::new();
         for chapter in &group.chapters {
             *counts.entry(chapter.number).or_insert(0usize) += 1;
@@ -80,5 +99,30 @@ pub(crate) fn describe(db: &Connection, uid: i64, rows: &mut [Value]) -> Result<
             rows[index]["series"] = descriptor;
         }
     }
-    Ok(())
+    // A file shared by two collections has no unambiguous local binding.
+    let keys: HashSet<_> = rows
+        .iter()
+        .filter_map(|r| r["series"]["key"].as_str())
+        .collect();
+    guides.retain(|g| g["key"].as_str().is_some_and(|k| keys.contains(k)));
+    Ok(guides)
+}
+
+// Only send visible issue numbers and one status character per slot. The
+// digest binds an eventual download suggestion to the precise ordered IDs.
+fn guide(group: &super::Series, key: &str, states: &HashMap<String, char>) -> Value {
+    let mut numbers = Vec::with_capacity(group.chapters.len());
+    let mut flags = String::with_capacity(group.chapters.len());
+    let mut identity = String::new();
+    for chapter in &group.chapters {
+        numbers.push(chapter.number);
+        flags.push(*states.get(&chapter.book).unwrap_or(&'n'));
+        if let Some(n) = chapter.number {
+            identity.push_str(&n.to_string());
+        }
+        identity.push(':');
+        identity.push_str(&chapter.book);
+        identity.push('\n');
+    }
+    json!({"key":key,"numbers":numbers,"states":flags,"version":digest(identity.as_bytes())})
 }
