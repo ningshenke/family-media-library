@@ -29,16 +29,35 @@ const groupDownloads=(()=>{
     $("groupTask").replaceChildren();
     $("groupTask").hidden=true;
   }
-  async function collect(scope,signal){
-    const account=scope.owner;
+  const stale=()=>Error("连读列表已变化，请在离线书房同步后重新选择。");
+  async function collect({scope,reading},signal){
+    const {owner:account,revision}=reading || scope;
     const rows=[];
-    let offset=0,total;
+    let offset=0,total,group=scope?.view.group;
     do{
       if(signal.aborted || !live(account))throw Error("请重新选择下载。");
-      const reply=await call("/me/organizer/downloads","POST",{scope,offset},signal);
+      const request=reading?{reading:{owner:account,revision},offset}:{scope,offset};
+      let reply;
+      try{reply=await call("/me/organizer/downloads","POST",request,signal);}
+      catch(e){
+        if(reading && e.status===409)throw stale();
+        if(reading && [400,404,422].includes(e.status))throw Error("请先升级家庭库服务端，再补齐连读下载。");
+        if(reading && temporaryConnectionError(e))throw Error("请连接家庭库后再补齐下载，已有副本可以继续阅读。");
+        throw e;
+      }
       if(reply.owner!==account || !Array.isArray(reply.items) || !Number.isSafeInteger(reply.total) ||
         total!==undefined && reply.total!==total || reply.next!==null && !(reply.next>offset))
         throw Error("清单已变化，请返回我的文件重新选择。");
+      if(reading){
+        if(reply.total!==reading.list.items.length || reply.readingGroup===undefined ||
+            offset && group!==reply.readingGroup)throw stale();
+        group=reply.readingGroup;
+        for(const [i,m] of reply.items.entries()){
+          const n=rows.length+i,expected=reading.list.items[n];
+          if(m.kind!=="books" || m.id!==expected?.[0] || m.pages!==expected[1])throw stale();
+          m.number=n+1;
+        }
+      }
       total=reply.total;
       rows.push(...reply.items);
       offset=reply.next;
@@ -48,7 +67,7 @@ const groupDownloads=(()=>{
     const [books,files,jobs,space,rule,existing]=await Promise.all([list("books",account),mediaStore.rows("items",account),
       list("jobs",account),downloadBudget.free(true),downloadBudget.current(account),current(account)]);
     if(!live(account) || signal.aborted)throw Error("下载预览已关闭。");
-    if(existing)throw Error("还有一批文件未下载完成。请先继续或结束这批任务，再回到我的文件选择。");
+    if(existing)throw Error("还有一批文件未下载完成。请在离线书房先继续或结束这批任务。");
     const shelf=new Map(books.map(b=>[b.id,b])),local=new Map(files.map(m=>[m.key,m]));
     const tasks=new Map(jobs.map(m=>[m.id,m]));
     let completed=0,held=0;
@@ -57,9 +76,11 @@ const groupDownloads=(()=>{
       if(m.hidden){held++;continue;}
       if(m.kind==="books"){
         const job=tasks.get(m.id);
-        if(!job && full(shelf.get(m.id),m)){completed++;continue;}
+        const saved=shelf.get(m.id);
+        if((reading || !job) && full(saved,m)){completed++;continue;}
         m.partial=!!job && full(job,m);
         m.conflict=!!job && !m.partial;
+        if(reading)m.extend=!!saved && !job;
       }else{
         const saved=local.get(media[m.kind]+"/"+m.id);
         if(saved?.size>0 && saved.bytes===saved.size && !saved.unavailable){completed++;continue;}
@@ -70,12 +91,14 @@ const groupDownloads=(()=>{
     }
     const room=downloadBudget.left(rule?.limit,downloadBudget.used(books,jobs,files));
     const available=space.available==null?room:room==null?space.available:Math.min(room,space.available);
-    const signature=sha256(JSON.stringify(items));
-    return {account,items,completed,held,available,room,signature};
+    const signature=sha256(JSON.stringify([group,items]));
+    return {account,group,items,completed,held,available,room,signature};
   }
-  function show(plan,scope,ctrl){
+  function show(plan,source,ctrl){
+    const reading=!!source.reading;
+    const omitted=new Set();
     const dialog=$("groupDownload"),form=node("div"),close=node("button","×");
-    const top=node("div",null,"batchLine"),heading=node("h2","下载到本机");
+    const top=node("div",null,"batchLine"),heading=node("h2",reading?"补齐连读下载":"下载到本机");
     heading.id="groupDownloadTitle";
     close.setAttribute("aria-label","关闭下载预览");
     top.append(heading,close);
@@ -96,10 +119,11 @@ const groupDownloads=(()=>{
     }
     const compatible=filters.has("videos") && option(choices,"下载兼容影片",false);
     const layout=plan.items.some(m=>publicationFormat(m.format)) && option(choices,"包含出版排版",true);
-    const selected=()=>plan.items.filter(m=>filters.get(kind(m)).checked);
-    function update(){
+    const filtered=()=>plan.items.filter(m=>filters.get(kind(m)).checked);
+    const selected=()=>filtered().filter(m=>!omitted.has(m.id) && !(reading && m.conflict));
+    function totals(){
       const rows=selected();
-      const conflicts=rows.filter(m=>m.conflict).length;
+      const conflicts=(reading?filtered():rows).filter(m=>m.conflict).length;
       let known=0,unknown=0,partial=0;
       for(const row of rows){
         if(row.partial)partial++;
@@ -113,16 +137,31 @@ const groupDownloads=(()=>{
       const low=plan.available!==null && plan.available<known;
       hint.textContent=(conflicts?conflicts+" 本书已有不同范围的下载任务，将暂缓处理。":"")+(low?"预计空间不足，可减少选择或"+(byLimit?"在空间管理调整上限。":"腾出空间。"):"")+"按原件和已保存分片估算，排版、封面和转码会改变占用。书籍按整本下载，已有完整副本保留。";
       hint.classList.toggle("batchAlert",low || conflicts>0);
-      start.disabled=!rows.length || rows.length===conflicts;
+      if(reading)hint.textContent=(conflicts?conflicts+" 本已有其他范围的任务，需单独处理。":"")+
+        (low?"预计空间不足，请减少选择或腾出空间。":"")+"按原序号补齐。已有选章副本在整本下载成功后更新，保留进度和笔记。";
+      start.disabled=!rows.length || (!reading && rows.length===conflicts);
       if(compatible)compatible.disabled=!filters.get("videos").checked;
       if(layout)layout.disabled=!filters.get("books")?.checked;
+    }
+    function update(){
+      totals();
+      const rows=filtered();
       list.replaceChildren();
       let cursor=0;
       function more(){
         const limit=Math.min(cursor+40,rows.length);
         for(;cursor<limit;cursor++){
           const m=rows[cursor],row=node("div");
-          row.append(node("span",m.title),node("small",kinds[kind(m)]+" · "+(m.bytes?size(m.bytes):"大小未知")));
+          if(reading){
+            const input=option(row,m.number+" · "+m.title,!m.conflict && !omitted.has(m.id));
+            input.disabled=m.conflict;
+            input.onchange=()=>{
+              if(input.checked)omitted.delete(m.id);else omitted.add(m.id);
+              totals();
+            };
+          }else row.append(node("span",m.title));
+          const status=m.conflict?"任务冲突":m.partial?"可续传":m.extend?"补全选章":kinds[kind(m)];
+          row.append(node("small",status+" · "+(m.bytes?size(m.bytes):"大小未知")));
           list.append(row);
         }
         if(cursor<rows.length){
@@ -152,18 +191,21 @@ const groupDownloads=(()=>{
       start.disabled=true;
       for(const input of form.querySelectorAll("input"))input.disabled=true;
       try{
-        const latest=await collect(scope,ctrl.signal);
+        const latest=await collect(source,ctrl.signal);
         if(!dialog.open || ctrl.signal.aborted)return;
         if(latest.signature!==plan.signature)throw Error("文件或本机下载已变化，请重新选择。");
         // No titles or query text in the persistent list, including hidden files.
-        const items=chosen.map(({id,kind,format,pages,bytes,comic},i)=>({id,kind,format,pages,bytes,comic,number:i+1}));
-        const batch={owner:plan.account,group:scope.view.group,items,compatible:!!compatible?.checked,
+        const items=chosen.map(({id,kind,format,pages,bytes,comic,number},i)=>({id,kind,format,pages,bytes,comic,number:reading?number:i+1}));
+        const batch={owner:plan.account,group:plan.group,reading,items,compatible:!!compatible?.checked,
           layout:!!layout?.checked,total:items.length,done:0};
         close.disabled=cancel.disabled=true;
         dialog.oncancel=e=>e.preventDefault();
         const saved=await write(null,batch);
         dialog.close();
-        if(live(saved.owner))launch(saved);
+        if(live(saved.owner)){
+          if(reading && viewName==="reader")tell("已开始补齐下载，可在离线书房查看进度。");
+          launch(saved);
+        }
       }catch(e){
         if(dialog.open && !ctrl.signal.aborted){
           for(const input of form.querySelectorAll("input"))input.disabled=false;
@@ -173,7 +215,7 @@ const groupDownloads=(()=>{
         }
       }finally{if(pending===ctrl)pending=null;}
     };
-    update();dialog.showModal();
+    update();if(!dialog.open)dialog.showModal();
   }
   async function preview(nonce,online){
     const code="family.downloadSelection";
@@ -185,9 +227,42 @@ const groupDownloads=(()=>{
     if(!online)throw Error("请联网后从「我的文件」选择下载。");
     tell("正在核对下载清单…");
     const ctrl=previewing=new AbortController();
-    const plan=await collect(request.scope,ctrl.signal);
+    const plan=await collect({scope:request.scope},ctrl.signal);
     if(ctrl.signal.aborted || viewName!=="shelf")return;
-    tell();show(plan,request.scope,ctrl);
+    tell();show(plan,{scope:request.scope},ctrl);
+  }
+  async function complete(reading){
+    const dialog=$("groupDownload");
+    if(!live(reading.owner) || dialog.open)return;
+    if(reading.peer)throw Error("请先在离线书房选择要保留的连读位置。");
+    if(active)throw Error("还有一批文件正在下载，请在离线书房查看。");
+    const ctrl=previewing=new AbortController();
+    const title=node("h2","补齐连读下载"),status=node("p","正在核对连读清单和已有副本…");
+    title.id="groupDownloadTitle";
+    const close=node("button","取消");
+    close.onclick=()=>dialog.close();
+    dialog.replaceChildren(title,status,close);
+    dialog.oncancel=null;
+    dialog.onclose=()=>{
+      ctrl.abort();
+      if(!dialog.open)dialog.replaceChildren();
+      if(previewing===ctrl)previewing=null;
+    };
+    dialog.showModal();
+    const source={reading};
+    try{
+      const plan=await collect(source,ctrl.signal);
+      if(ctrl.signal.aborted || !dialog.open || !live(reading.owner))return;
+      if(plan.items.length){
+        show(plan,source,ctrl);
+        return;
+      }
+      status.textContent=plan.held?"已暂缓隐藏的项目，其余读物均已下载。":"列表中的读物已全部下载。";
+    }catch(e){
+      if(ctrl.signal.aborted || !live(reading.owner))return;
+      status.textContent=e.message;
+    }
+    close.textContent="关闭";
   }
   function write(before,next){
     const account=(before || next).owner;
@@ -206,7 +281,7 @@ const groupDownloads=(()=>{
     panel.hidden=!plan || !live(plan.owner);
     panel.replaceChildren();
     if(panel.hidden)return;
-    const title=node("strong","分组下载"),line=node("div",null,"batchLine"),bar=node("progress");
+    const title=node("strong",plan.reading?"补齐连读下载":"分组下载"),line=node("div",null,"batchLine"),bar=node("progress");
     bar.max=plan.total;bar.value=plan.done;
     bar.setAttribute("aria-label","已完成的文件");
     line.append(title,node("span",plan.done+" / "+plan.total));
@@ -255,6 +330,7 @@ const groupDownloads=(()=>{
     const stored=await one("books",account,m.id);
     let job=await one("jobs",account,m.id);
     verify(s);
+    if(s.plan.reading && full(stored,m))return;
     if(job && !full(job,m))throw issue("这本书已有不同范围的任务，请先单独处理。","range");
     if(!job && full(stored,m))return;
     transfers.set(m.id,s.ctrl);
@@ -352,7 +428,7 @@ const groupDownloads=(()=>{
       const next=rest.length?{...plan,items:rest,done,failed:failures(rest)}:null;
       const saved=await write(plan,next);
       if(!saved){
-        if(active===s && live(plan.owner))tell("分组下载完成，共 "+done+" 项。");
+        if(active===s && live(plan.owner))tell((plan.reading?"连读下载完成，共 ":"分组下载完成，共 ")+done+" 项。");
         return;
       }
       s.plan=saved;
@@ -551,5 +627,5 @@ const groupDownloads=(()=>{
     window.addEventListener("offline",update,opts);
     dialog.showModal();load();
   }
-  return {preview,current,render,reset};
+  return {preview,complete,current,render,reset};
 })();

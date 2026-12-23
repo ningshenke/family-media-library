@@ -65,6 +65,20 @@ def exercise(root, args):
             m["id"] for m in reply["items"][2:]]
         assert {i["title"] for i in reply["items"]} == set(mixed)
         assert sum(bool(i.get("comic")) for i in reply["items"]) == 1, reply
+        # The reading list retains the mixed folder scope. Its download
+        # preview must expose just the two books, in their original order.
+        only_books = [m for m in reply["items"] if m["kind"] == "books"]
+        assert len(only_books) == 2
+        run_path = ROUTE + "/reading"
+        owner = query["scope"]["owner"]
+        saved = client.call(run_path, "POST", dict(owner=owner, revision="", change=dict(
+            op="remember", scope=query["scope"], index=0, book=only_books[0]["id"])))
+        ref = dict(owner=owner, revision=saved["revision"])
+        result = client.call(path, "POST", dict(reading=ref, offset=0))
+        assert result["items"] == only_books and result["readingGroup"] == groups["随身"]
+        client.call(run_path, "POST", dict(**ref, change=dict(op="forget")))
+        client.call(path, "POST", dict(reading=ref, offset=0), 409)
+        print("PASS reading downloads exclude unselected music, video and audiobook in mixed folder")
         assert all(i.get("bytes", 0) > 0 and groups["随身"] in i["groups"] and
                    "path" not in i and "url" not in i for i in reply["items"]), reply
         assert client.call(route())["groupDownloads"]

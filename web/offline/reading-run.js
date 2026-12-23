@@ -22,10 +22,10 @@ const readingList=(()=>{
     const copies=new Map(books.map(b=>[b.id,b]));
     return ([id,pages])=>{
       const book=copies.get(id);
-      if(!book)return {reason:"未下载"};
+      if(!book)return {reason:"未下载",missing:true};
       const entry=groups.entry(book);
       if(!entry || entry.hidden || entry.available===false)return {reason:"暂不可用"};
-      if(book.plan.count!==pages)return {reason:"仅下载部分"};
+      if(book.plan.count!==pages)return {reason:"仅下载部分",missing:true};
       return {book};
     };
   }
@@ -77,6 +77,15 @@ const readingList=(()=>{
     await shelf();
     if(mine)await synchronize();
   }
+  function fillButton(row){
+    const fill=button("补齐下载",async()=>{
+      close();
+      await groupDownloads.complete(row);
+    });
+    fill.className="fillReadingRun";
+    fill.setAttribute("aria-haspopup","dialog");
+    return fill;
+  }
   function render(row,books){
     const box=$("savedRun");
     box.replaceChildren();
@@ -104,7 +113,10 @@ const readingList=(()=>{
         button("用本机位置",()=>choose(row,true)),button("用另一台的位置",()=>choose(row,false)));
     }else{
       const n=items.filter(item=>find(item).book).length;
-      summary.append(node("small","本机可读 "+n+" 本"+(row.dirty?" · 等待同步":"")));
+      const footer=node("div",null,"runFooter");
+      footer.append(node("small","本机可读 "+n+" 本"+(row.dirty?" · 等待同步":"")));
+      if(items.some(item=>find(item).missing))footer.append(fillButton(row));
+      summary.append(footer);
     }
     box.append(summary);
   }
@@ -205,6 +217,7 @@ const readingList=(()=>{
     const info=node("p","第 "+(start+1)+" / "+items.length+" 项 · 只能打开本机完整下载的书");
     const rows=node("div",null,"runItems");
     dialog.append(heading,info,rows);
+    if(!row.peer && items.some(item=>find(item).missing))dialog.append(fillButton(row));
     let anchor;
     function show(index){
       const from=Math.floor(index/40)*40;

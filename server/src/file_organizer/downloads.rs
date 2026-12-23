@@ -1,7 +1,10 @@
 //! Download selection refers to the signed-in member's visible catalog, never
 //! to a path supplied by a client. Playback and download use the same order,
 //! inclusion/exclusion semantics and page-independent snapshot.
-use super::playback::Scope;
+use super::{
+    Item,
+    playback::{Scope, reading},
+};
 use crate::{
     auth::{preference_owner, session, user},
     db::{Result, Store},
@@ -12,10 +15,19 @@ use serde_json::{Value, json};
 use std::path::{Component, Path};
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Request {
-    scope: Scope,
-    offset: u32,
+pub struct Request(Selection);
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Selection {
+    Files {
+        scope: Box<Scope>,
+        offset: u32,
+    },
+    Reading {
+        reading: reading::Download,
+        offset: u32,
+    },
 }
 
 // Only a planning hint. The ordinary per-file endpoints still check identity,
@@ -38,7 +50,7 @@ fn file_size(root: &Path, relative: &str) -> Option<u64> {
 pub async fn preview(
     State(store): State<Store>,
     headers: HeaderMap,
-    Json(req): Json<Request>,
+    Json(Request(req)): Json<Request>,
 ) -> Result<Json<Value>> {
     let key = session(&headers)?;
     let root = store.books.clone();
@@ -50,8 +62,12 @@ pub async fn preview(
                 tx.prepare("SELECT path FROM locations WHERE book=? ORDER BY path")?;
             let mut items = Vec::new();
             let mut count = 0;
-            let start = req.offset as usize;
-            req.scope.visit(&tx, uid, &mut |item, _, r| {
+            let start = match &req {
+                Selection::Files { offset, .. } | Selection::Reading { offset, .. } => {
+                    *offset as usize
+                }
+            };
+            let mut collect = |item: Item, _: usize, r: &rusqlite::Row<'_>| {
                 count += 1;
                 if count <= start || items.len() >= 512 {
                     return Ok(());
@@ -81,12 +97,23 @@ pub async fn preview(
                 }
                 items.push(entry);
                 Ok(())
-            })?;
+            };
+            let group = match req {
+                Selection::Files { scope, .. } => {
+                    scope.visit(&tx, uid, &mut collect)?;
+                    None
+                }
+                Selection::Reading { reading, .. } => {
+                    Some(reading.visit(&tx, uid, &mut collect)?)
+                }
+            };
             let end = start + items.len();
-            Ok(Json(
-                json!({"owner":preference_owner(&tx,uid)?,"items":items,"total":count,
-            "next":(end<count).then_some(end)}),
-            ))
+            let mut result = json!({"owner":preference_owner(&tx,uid)?,"items":items,"total":count,
+                "next":(end<count).then_some(end)});
+            if let Some(id) = group {
+                result["readingGroup"] = json!(id);
+            }
+            Ok(Json(result))
         })
         .await
 }

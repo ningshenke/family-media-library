@@ -1,6 +1,6 @@
 //! A personal continuation point for an online reading list. Revalidate the
 //! ordered books, rather than trusting a row number or cached display names.
-use super::Scope;
+use super::{super::OnMatch, Scope};
 use crate::{
     auth::{preference_owner, session, user},
     db::{Error, Result, Store},
@@ -75,7 +75,7 @@ impl Checkpoint {
         db: &Connection,
         uid: i64,
         restoring: bool,
-        mut copies: Option<&mut Vec<(String, i64)>>,
+        mut copies: Option<&mut OnMatch<'_>>,
     ) -> Result<Value> {
         let mut count = 0;
         let mut selected = None;
@@ -87,8 +87,8 @@ impl Checkpoint {
                 if count == self.index && item.id == self.book {
                     selected = Some((r.get::<_, String>(2)?, row));
                 }
-                if let Some(items) = &mut copies {
-                    items.push((item.id, r.get(6)?));
+                if let Some(visit) = &mut copies {
+                    visit(item, count, r)?;
                 }
                 count += 1;
             }
@@ -125,6 +125,32 @@ impl Checkpoint {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::file_organizer) struct Download {
+    owner: String,
+    revision: String,
+}
+
+impl Download {
+    // Rebuild the exact set of books at preview and again at confirmation.
+    // Only a complete successful scan can release its buffered results.
+    pub(in crate::file_organizer) fn visit(
+        self,
+        db: &Connection,
+        uid: i64,
+        each: &mut OnMatch<'_>,
+    ) -> Result<Option<i64>> {
+        if self.owner != preference_owner(db, uid)? || state(db, uid)?["revision"] != self.revision
+        {
+            return Err(changed());
+        }
+        let mut mark = Checkpoint::load(db, uid)?;
+        mark.resolve(db, uid, true, Some(each))?;
+        Ok(mark.scope.view.group)
+    }
+}
+
 // An offline copy needs identities and lengths to distinguish an excerpt
 // from a whole book. Never cache the originating query, titles or paths.
 pub async fn offline(State(store): State<Store>, headers: HeaderMap) -> Result<Json<Value>> {
@@ -138,7 +164,15 @@ pub async fn offline(State(store): State<Store>, headers: HeaderMap) -> Result<J
             if info["saved"] == true {
                 let mut mark = Checkpoint::load(&tx, uid)?;
                 let mut items = Vec::new();
-                match mark.resolve(&tx, uid, true, Some(&mut items)) {
+                match mark.resolve(
+                    &tx,
+                    uid,
+                    true,
+                    Some(&mut |item, _, r| {
+                        items.push((item.id, r.get::<_, i64>(6)?));
+                        Ok(())
+                    }),
+                ) {
                     Ok(_) => list = json!({"items":items,"start":mark.index}),
                     Err(e) if e.0.is_client_error() => {}
                     Err(e) => return Err(e),

@@ -1176,3 +1176,16 @@ body:has(#groupDownload[open]) { overflow:hidden; }
   #spaceDialog > * + * { margin-top:9px; }
   #spaceList { overflow:visible; }
 }
+
+#savedRun .runFooter { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+#savedRun .runFooter small { margin:0; }
+#savedRun .fillReadingRun,#runPicker .fillReadingRun {
+  min-height:44px; padding:6px 12px; border-radius:12px; border:0;
+  color:var(--action); background:var(--wash); font-size:15px; margin:0;
+}
+#runPicker .fillReadingRun { width:100%; text-align:center; margin-top:10px; }
+#runPicker:has(.fillReadingRun) .runItems { max-height:min(55dvh,calc(100dvh - 220px)); }
+#groupDownload .batchRows label { padding:0; min-width:0; flex:1; cursor:pointer; }
+#groupDownload .batchRows label input { flex:none; margin:0; }
+#groupDownload .batchRows label:has(:disabled) { cursor:default; opacity:.62; }
+#groupDownload .batchRows label + small { max-width:44%; text-align:right; }
