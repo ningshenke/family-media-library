@@ -379,6 +379,7 @@ fn snapshot(db: &Connection, uid: i64, view: &View) -> Result<Json<Value>> {
         }
         response["manualComics"] = json!(true);
         response["groupDownloads"] = json!(true);
+        response["groupEditLimit"] = json!(GROUP_EDIT_LIMIT);
         response["page"] = json!(page);
         response["total"] = json!(total);
         response["pageSize"] = json!(PAGE_SIZE);
@@ -441,6 +442,10 @@ enum Change {
         group: i64,
         hidden: bool,
     },
+    Organize {
+        groups: Vec<GroupEdit>,
+        files: Targets,
+    },
     Membership {
         group: i64,
         add: bool,
@@ -451,6 +456,15 @@ enum Change {
         files: Targets,
     },
 }
+const GROUP_EDIT_LIMIT: usize = 32;
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum GroupEdit {
+    Existing { group: i64, add: bool },
+    New { category: String, name: String },
+}
+
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Targets {
@@ -564,6 +578,26 @@ fn edit_files(
     if let Some(id) = group {
         group_type(db, uid, id)?;
     }
+    validate_files(db, uid, files)?;
+    write_files(db, uid, group, add, files)
+}
+
+fn validate_files(db: &Connection, uid: i64, files: &[Item]) -> Result<()> {
+    for f in files {
+        if !can_organize(db, uid, f)? {
+            return Err(Error::bad("文件已不可用，请刷新列表。"));
+        }
+    }
+    Ok(())
+}
+
+fn write_files(
+    db: &Connection,
+    uid: i64,
+    group: Option<i64>,
+    add: bool,
+    files: &[Item],
+) -> Result<()> {
     let mut update = db.prepare(match (group, add) {
         (Some(_), true) => {
             "INSERT OR IGNORE INTO organizer_members(owner,kind,item,group_id) VALUES(?1,?2,?3,?4)"
@@ -575,9 +609,6 @@ fn edit_files(
         (None, false) => "DELETE FROM organizer_hidden WHERE owner=?1 AND kind=?2 AND item=?3",
     })?;
     for f in files {
-        if !can_organize(db, uid, f)? {
-            return Err(Error::bad("文件已不可用，请刷新列表。"));
-        }
         if let Some(id) = group {
             update.execute(params![uid, f.kind, f.id, id])?;
         } else {
@@ -592,6 +623,61 @@ fn edit_files(
         } else {
             comics::order(db, uid, id, None)?;
         }
+    }
+    Ok(())
+}
+
+fn create_group(db: &Connection, uid: i64, category: &str, name: &str) -> Result<i64> {
+    if !matches!(category, "tag" | "folder") {
+        return Err(Error::bad("请选择标签或虚拟文件夹。"));
+    }
+    if db.execute(
+        "INSERT OR IGNORE INTO organizer_groups(owner,category,name) VALUES(?,?,?)",
+        params![uid, category, check_name(name)?],
+    )? == 0
+    {
+        return Err(Error::conflict("已存在同名分组。"));
+    }
+    Ok(db.last_insert_rowid())
+}
+
+// Resolve the original selection exactly once. Moving out of a folder or
+// joining a hidden tag can change the view that supplied the selection.
+fn organize(
+    db: &Connection,
+    uid: i64,
+    view: &View,
+    groups: Vec<GroupEdit>,
+    files: Targets,
+) -> Result<()> {
+    if groups.is_empty() || groups.len() > GROUP_EDIT_LIMIT {
+        return Err(Error::bad("请选择 1 到 32 个分组。"));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for edit in &groups {
+        if let GroupEdit::Existing { group, .. } = edit {
+            if !ids.insert(*group) {
+                return Err(Error::bad("同一分组只能选择一次。"));
+            }
+            group_type(db, uid, *group)?;
+        }
+    }
+    let files = files.resolve(db, uid, view)?;
+    validate_files(db, uid, &files)?;
+    // Remove first so a manual comic issue can move to a new series.
+    // A failure at any step rolls back all edits, including new groups.
+    for edit in &groups {
+        if let GroupEdit::Existing { group, add: false } = edit {
+            write_files(db, uid, Some(*group), false, &files)?;
+        }
+    }
+    for edit in groups {
+        let id = match edit {
+            GroupEdit::Existing { group, add: true } => group,
+            GroupEdit::Existing { add: false, .. } => continue,
+            GroupEdit::New { category, name } => create_group(db, uid, &category, &name)?,
+        };
+        write_files(db, uid, Some(id), true, &files)?;
     }
     Ok(())
 }
@@ -618,24 +704,9 @@ fn apply(db: &Connection, uid: i64, view: &View, change: Change) -> Result<()> {
             name,
             files,
         } => {
-            if !matches!(category.as_str(), "tag" | "folder") {
-                return Err(Error::bad("请选择标签或虚拟文件夹。"));
-            }
-            if db.execute(
-                "INSERT OR IGNORE INTO organizer_groups(owner,category,name) VALUES(?,?,?)",
-                params![uid, category, check_name(&name)?],
-            )? == 0
-            {
-                return Err(Error::conflict("已存在同名分组。"));
-            }
+            let group = create_group(db, uid, &category, &name)?;
             if let Some(files) = files {
-                edit_files(
-                    db,
-                    uid,
-                    Some(db.last_insert_rowid()),
-                    true,
-                    &files.resolve(db, uid, view)?,
-                )?;
+                edit_files(db, uid, Some(group), true, &files.resolve(db, uid, view)?)?;
             }
         }
         Change::Rename { group, name } => {
@@ -667,6 +738,7 @@ fn apply(db: &Connection, uid: i64, view: &View, change: Change) -> Result<()> {
                 params![hidden, uid, group],
             )?;
         }
+        Change::Organize { groups, files } => organize(db, uid, view, groups, files)?,
         Change::Membership { group, add, files } => {
             edit_files(db, uid, Some(group), add, &files.resolve(db, uid, view)?)?
         }
@@ -710,6 +782,18 @@ pub async fn save(
             prepare_view(&tx, uid, &view)?;
             let refresh = match &input.change {
                 Change::ComicFolder { .. } | Change::MoveIssue { .. } => true,
+                Change::Organize { groups, .. } => {
+                    let mut affected = false;
+                    for edit in groups {
+                        if let GroupEdit::Existing { group, .. } = edit
+                            && comics::active(&tx, uid, *group)?
+                        {
+                            affected = true;
+                            break;
+                        }
+                    }
+                    affected
+                }
                 Change::Membership { group, .. }
                 | Change::Remove { group }
                 | Change::Rename { group, .. } => comics::active(&tx, uid, *group)?,

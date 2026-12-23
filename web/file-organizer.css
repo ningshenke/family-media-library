@@ -221,3 +221,36 @@
   #orgEdit .orgRecent .orgPickItem { padding-block:4px }
   .orgPickRows { min-height:64px }
 }
+
+/* A shared draft stays visible when switching between tags and folders. */
+#orgEdit:has(.orgAssign) { width:min(490px,96vw); padding:clamp(14px,3vw,22px) }
+#orgFields:has(.orgAssign) { margin:9px 0 14px }
+.orgAssign { display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr) }
+.orgAssign > input { min-width:0; width:100%; font-size:16px }
+.orgModes { display:grid; grid-template-columns:1fr 1fr; gap:4px; border-radius:12px; padding:4px; background:var(--tint) }
+#orgEdit .orgModes button { color:var(--muted); border:0; background:none }
+#orgEdit .orgModes [aria-pressed=true] { color:var(--accent); background:var(--surface); box-shadow:0 1px 4px #0002; font-weight:650 }
+.orgOptions { max-height:clamp(132px,32dvh,305px); overflow:auto; overscroll-behavior:contain }
+.orgTarget { display:flex; align-items:center; gap:6px; padding:6px 0; border-bottom:1px solid var(--line) }
+.orgTarget > div { min-width:0; flex:1 }
+.orgTarget strong,.orgTarget small { display:block }
+.orgTarget strong { font-size:15px }
+.orgTarget small { margin-top:3px; color:var(--muted); font-size:12px }
+#orgEdit .orgToggle { flex:none; padding:6px 12px; font-size:14px; min-height:40px }
+#orgEdit .orgToggle[aria-pressed=true] { color:var(--surface); background:var(--accent); border-color:var(--accent) }
+#orgEdit .orgToggle:last-child[aria-pressed=true] { background:var(--danger,#a43a30); border-color:var(--danger,#a43a30); color:white }
+#orgEdit .orgToggle[aria-pressed=true]::before { content:"✓ " }
+#orgEdit .orgNew { width:100%; text-align:left; padding:10px; font-weight:600; background:var(--soft); color:var(--accent); white-space:normal }
+#orgEdit .orgNone { text-align:center; padding:14px 6px }
+.orgDraft { display:flex; flex-wrap:wrap; gap:6px; max-height:clamp(72px,13dvh,126px); overflow:auto }
+#orgEdit .orgChoice { min-width:0; min-height:34px; max-width:100%; padding:6px 9px; text-align:left; white-space:normal; font-size:13px; color:var(--accent); background:var(--soft); border:0 }
+#orgEdit .orgLeave,#orgEdit .orgCaution { color:var(--danger,#a43a30) }
+#orgEdit .orgCaution { line-height:1.5 }
+#orgEdit:has(.orgAssign) #orgSave { min-width:118px }
+#orgEdit:has(.orgAssign) #orgForm > div:last-child { position:sticky; bottom:0; background:var(--surface); padding:6px 0 }
+#orgEdit:has(.orgAssign) #orgError:empty { display:none }
+@media(max-height:490px) {
+  .orgAssign { gap:6px }
+  #orgEdit:has(.orgAssign) { padding:10px 14px }
+  #orgEdit:has(.orgAssign) #orgForm > div:last-child { position:static }
+}

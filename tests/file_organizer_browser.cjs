@@ -26,7 +26,7 @@ async page=>{
   };
   const select=async title=>click($("#organizer").getByRole("checkbox",{name:"选择 "+title,exact:true}));
   const save=async title=>{
-    await $("#orgFields input").fill(title);
+    await $("#orgFields input").fill(title);await press("#orgFields .orgNew");
     await press("#orgSave");
     await $("#orgEdit").waitFor({state:"hidden"});
   };
@@ -61,7 +61,6 @@ async page=>{
   await press(".orgFolder");await press("#orgSelect");
   await choose("加入文件夹");await save("周末");
   await press("#orgSelect");await choose("加入文件夹");
-  await $("#orgFields select").selectOption("");
   await save("假日");
   await mode("details");
   await press("#orgClose");

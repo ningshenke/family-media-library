@@ -11,7 +11,7 @@ async page=>{
   const checked=()=>$(".orgPick input:checked").count();
   const tab=space=>press('[data-space="'+space+'"]');
   const save=async name=>{
-    if(name)await $("#orgFields input").fill(name);
+    if(name){await $("#orgFields input").fill(name);await press("#orgFields .orgNew");}
     await press("#orgSave");
     check(!await $("#orgEdit").isVisible(),"editor still open "+await $("#orgError").innerText());
   };

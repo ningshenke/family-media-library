@@ -38,6 +38,7 @@ def exercise(root, args):
         origin = "http://10.0.2.2:" + str(urlsplit(guest.base).port)
         enter_room(adb, origin)
         sign_in(adb, login)
+        wait_for(lambda: any("合成藏书" in n.get("text", "") for n in controls(adb)), "loaded library")
         for title in ("我的", "我的文件", "全选结果", "加标签"):
             tap(title)
         wait_for(lambda: any("621 项" in n.get("text", "") for n in controls(adb)), "all matches")
@@ -47,6 +48,11 @@ def exercise(root, args):
                          if node.get("class") == "android.widget.EditText"), None)
         press(wait_for(field, "tag name"))
         adb("shell", "input", "text", "Weekends")
+        tap("＋ 新建标签「Weekends」")
+        tap("虚拟文件夹")
+        press(wait_for(field, "folder name"))
+        adb("shell", "input", "text", "Trips")
+        tap("＋ 新建虚拟文件夹「Trips」")
         tap("确定")
 
         def saved():
@@ -55,6 +61,8 @@ def exercise(root, args):
 
         count = len(books)+len(comics)
         assert wait_for(saved, "tag")["count"] == count
+        folders = client.call(route(space="folder"))["groups"]
+        assert next(g for g in folders if g["name"] == "Trips")["count"] == count
         tap("标签")
         tap(f"Weekends {count} 项")
         tap("隐藏标签")
@@ -63,7 +71,7 @@ def exercise(root, args):
         tap("恢复标签 · Weekends")
         wait_for(lambda: client.call(route())["total"] == count, "restored files")
         assert saved()["count"] == count
-        print("PASS Android full selection, tag, hide and restore", count, "books and issues")
+        print("PASS Android full selection, folder and tag in one save, hide and restore", count, "books and issues")
 
 
 if __name__ == "__main__":

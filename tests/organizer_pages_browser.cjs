@@ -25,7 +25,7 @@ async page=>{
   await $("#orgPages input").fill("3");await button("跳转");
   check((await firstName()).endsWith("000096"),"numeric jump");
   await pick();
-  await button("加标签");await $("#orgFields input").fill("跨页");
+  await button("加标签");await $("#orgFields input").fill("跨页");await press("#orgFields .orgNew");
   await press("#orgSave");
   await $("#orgQuery").fill("跨页");await idle();
   const titles=await $(".orgText strong").allTextContents();

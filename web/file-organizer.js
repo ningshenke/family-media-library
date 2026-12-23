@@ -43,6 +43,7 @@
   const manual=g=>Number.isInteger(g?.issues);
   function changesVisibility(change){
     if(!change)return false;
+    if(change.op==="organize")return change.groups.some(({group})=>groups.get(group)?.hidden || manual(groups.get(group)));
     if(["hide","hideTag","comicFolder","moveIssue"].includes(change.op) || manual(groups.get(change.group)))return true;
     // Consult the old group before removal. A hidden tag being deleted can
     // reveal many files even when its current page contains no visible cards.
@@ -56,6 +57,7 @@
     pending=true;
     saving=!!change;
     dialog.setAttribute("aria-busy","true");
+    $("orgFields").inert=saving;
     $("orgError").textContent="";
     $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=saving;
     $("orgScroll").inert=$("orgBatch").inert=true;
@@ -120,6 +122,7 @@
       }finally{
         if(now===generation){
           pending=saving=false;
+          $("orgFields").inert=false;
           $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=false;
           $("orgScroll").inert=$("orgBatch").inert=false;
           dialog.removeAttribute("aria-busy");
@@ -140,7 +143,7 @@
     const submit=build(fields);
     $("orgForm").onsubmit=e=>{e.preventDefault();if(!pending)submit();};
     editor.showModal();
-    fields.querySelector("input,select")?.focus();
+    (fields.querySelector('.orgModes [aria-pressed="true"]') || fields.querySelector("input,select"))?.focus();
   }
   function nameField(fields,value=""){
     const input=element("input","");
@@ -166,7 +169,135 @@
       return ()=>update({op:"remove",group:g.id});
     });
   }
+  // One draft spans both categories. The server resolves the selection once;
+  // unmarked groups never change, even if some items have different labels.
+  function organize(category,files,count){
+    const limit=data.groupEditLimit;
+    const draft=new Map();
+    const counts=new Map();
+    if(!snapshot)for(const f of selected.values())for(const id of f.groups)
+      counts.set(id,(counts.get(id)||0)+1);
+    const marked=g=>g.id ?? g.category+"/"+g.name;
+    const title=g=>categories[g.category]+"「"+g.name+"」";
+    const label=edit=>(edit.g.id==null?"新建并加入":edit.add?"加入":"移出")+title(edit.g);
+    edit("整理 "+count+" 项","确定",fields=>{
+      const panel=element("div","","orgAssign"),tabs=element("div","","orgModes");
+      const query=element("input","");
+      query.type="search";query.maxLength=60;query.autocomplete="off";
+      const results=element("div","","orgOptions"),summary=element("div","","orgDraft");
+      const hint=element("p",""),alert=element("p","","orgCaution");
+      hint.setAttribute("aria-live","polite");alert.setAttribute("role","status");
+      const save=$("orgSave");
+      const scope=element("p",snapshot?scopeText():"只调整选中的分组，保留原件和其他分组。");
+      fields.append(panel);
+      panel.append(scope,tabs,query,results,hint,summary,alert);
+      function review(){
+        const changes=[...draft.values()];
+        summary.replaceChildren();
+        const warnings=[];
+        let added=0;
+        for(const entry of changes){
+          const {g,add}=entry;
+          const chip=control((add?"+ ":"− ")+(g.id==null?"新建 ":"")+title(g)+" ×",()=>{
+            draft.delete(marked(g));render();query.focus();
+          },"orgChoice"+(add?"":" orgLeave"));
+          chip.setAttribute("aria-label","取消"+label(entry));
+          summary.append(chip);
+          if(add)added++;
+          if(g.hidden)warnings.push(add?"加入隐藏标签后，所选文件将进入隐藏区。":"移出隐藏标签后，未被其他方式隐藏的文件会重新显示。");
+          if(manual(g))warnings.push(add?"新分话将追加到合集末尾，每个文件只能属于一个手动合集。":"移出合集会重新排列其余分话。");
+        }
+        alert.textContent=[...new Set(warnings)].join("");
+        alert.hidden=!warnings.length;
+        summary.hidden=!changes.length;
+        hint.textContent=changes.length?"加入 "+added+" 组 · 移出 "+(changes.length-added)+" 组，点下方名称可撤销":
+          "可同时选择多个标签和文件夹";
+        save.disabled=!changes.length;
+      }
+      function set(g,add){
+        const id=marked(g);
+        if(draft.get(id)?.add===add)draft.delete(id);
+        else{
+          if(draft.size>=limit && !draft.has(id)){
+            $("orgError").textContent="一次最多调整 "+limit+" 个分组。";
+            return;
+          }
+          draft.set(id,{g,add});
+        }
+        $("orgError").textContent="";
+        review();
+        summary.scrollTop=summary.scrollHeight;
+      }
+      function render(){
+        for(const button of tabs.children)
+          button.setAttribute("aria-pressed",button.dataset.category===category);
+        query.placeholder="搜索或新建"+categories[category];
+        query.setAttribute("aria-label",query.placeholder);
+        results.replaceChildren();
+        const name=query.value.trim(),term=name.toLowerCase();
+        const options=data.groups.filter(g=>g.category===category && g.name.toLowerCase().includes(term));
+        if(name && !options.some(g=>g.name.toLowerCase()===term)){
+          const g={name,category};
+          const create=control("＋ 新建"+title(g),()=>{
+            set(g,true);
+            if(!draft.has(marked(g)))return;
+            query.value="";query.blur();render();
+          },"orgNew");
+          create.disabled=draft.has(marked(g));
+          results.append(create);
+        }
+        if(!options.length && !name)
+          results.append(element("p","还没有"+categories[category]+"，在上面输入名称即可新建。","orgNone"));
+        for(const g of options){
+          const row=element("div","","orgTarget");
+          const info=element("div",""),badges=[];
+          if(g.hidden)badges.push("已隐藏");
+          if(manual(g))badges.push("漫画合集");
+          const members=snapshot?null:(counts.get(g.id)||0);
+          if(members)badges.push(members===count?"已全部加入":"已有 "+members+" 项");
+          info.append(element("strong",g.name));
+          if(badges.length)info.append(element("small",badges.join(" · ")));
+          const action=(text,add)=>{
+            const button=control(text,()=>{set(g,add);refresh();},"orgToggle");
+            button.setAttribute("aria-label",text+title(g));
+            return button;
+          };
+          const join=action("加入",true),leave=action("移出",false);
+          join.disabled=members===count;
+          leave.disabled=members===0;
+          function refresh(){
+            const intent=draft.get(g.id);
+            join.setAttribute("aria-pressed",intent?.add===true);
+            leave.setAttribute("aria-pressed",intent?.add===false);
+          }
+          refresh();row.append(info,join,leave);
+          results.append(row);
+        }
+        results.scrollTop=0;
+        review();
+      }
+      for(const kind of Object.keys(categories)){
+        const tab=control(categories[kind],()=>{
+          category=kind;query.value="";render();
+        });
+        tab.dataset.category=kind;
+        tabs.append(tab);
+      }
+      query.oninput=render;
+      query.onkeydown=e=>{
+        if(e.key==="Enter" && !e.isComposing){e.preventDefault();query.blur();}
+      };
+      render();
+      return ()=>{
+        if(!draft.size)return;
+        const groups=[...draft.values()].map(({g,add})=>g.id==null?
+          {category:g.category,name:g.name}:{group:g.id,add});
+        update({op:"organize",files,groups});
+      };
+    });
+  }
   function assign(category,files,count){
+    if(data.groupEditLimit)return organize(category,files,count);
     const label=categories[category], options=data.groups.filter(g=>g.category===category);
     edit((category==="tag"?"添加标签":"加入虚拟文件夹")+" · "+count+" 项","确定",fields=>{
       if(snapshot)fields.append(element("p",scopeText()));
@@ -846,6 +977,7 @@
   $("orgRefresh").onclick=()=>update(null,()=>{dirty=true;});
   dialog.onclose=()=>{
     generation++;pending=saving=false;
+    $("orgFields").inert=false;
     clearTimeout(timer);read?.abort();
     $("orgOrder").disabled=$("orgQuery").disabled=$("orgKind").disabled=false;
     $("orgScroll").inert=$("orgBatch").inert=false;
