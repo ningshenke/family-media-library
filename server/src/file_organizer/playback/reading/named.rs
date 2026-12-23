@@ -1,4 +1,4 @@
-//! A named list keeps a fixed sequence even if the source folder is edited.
+//! The member controls this sequence independently of its source folder.
 //! Visibility remains live. Never return a hidden book's ID, title or position.
 use super::{Checkpoint, Scope, changed, state};
 use crate::{
@@ -16,6 +16,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 
 #[derive(Deserialize)]
 pub struct Options {
@@ -52,6 +53,20 @@ enum Operation {
         revision: String,
         index: usize,
         book: String,
+    },
+    Inspect {
+        id: String,
+        revision: String,
+    },
+    Append {
+        id: String,
+        revision: String,
+        scope: Box<Scope>,
+    },
+    Order {
+        id: String,
+        revision: String,
+        order: Vec<usize>,
     },
     Rename {
         id: String,
@@ -180,6 +195,111 @@ impl List {
     }
 }
 
+// Edits only ever address the visible projection of a checked revision. Keep
+// hidden and inaccessible entries in storage, without telling the client
+// which slots they occupy. Resolve the cursor by identity before writing.
+fn originals(db: &Connection, uid: i64, id: &str) -> Result<Vec<String>> {
+    let raw: String = db.query_row(
+        "SELECT books FROM reading_lists WHERE owner=? AND id=?",
+        params![uid, id],
+        |r| r.get(0),
+    )?;
+    Ok(crate::metadata::decode(raw)?)
+}
+
+fn persist(db: &Connection, uid: i64, id: &str, books: &[String], position: usize) -> Result<()> {
+    let json = serde_json::to_string(books).map_err(Error::internal)?;
+    db.execute(
+        "UPDATE reading_lists SET books=?,position=?,revision=lower(hex(randomblob(16)))
+         WHERE owner=? AND id=?",
+        params![json, position as i64, uid, id],
+    )?;
+    Ok(())
+}
+
+fn order_visible(
+    db: &Connection,
+    uid: i64,
+    id: &str,
+    list: &List,
+    order: &[usize],
+) -> Result<Value> {
+    let mut keep = vec![false; list.books.len()];
+    if order.is_empty() {
+        return Err(Error::bad("清单至少保留一本可见读物。"));
+    }
+    for &n in order {
+        if n >= keep.len() || keep[n] {
+            return Err(Error::bad("清单序号重复或超出范围。"));
+        }
+        keep[n] = true;
+    }
+    let removed = list.books.len() - order.len();
+    if !order.iter().copied().eq(0..list.books.len()) {
+        let books = originals(db, uid, id)?;
+        let anchor = books.get(list.anchor as usize).ok_or_else(stale)?;
+        // If the reader removed the current book, continue with the next
+        // surviving visible book in the old order, then fall back to the last.
+        let current = if list.books[list.start].slot == list.anchor && !keep[list.start] {
+            let mut remaining = list.books.iter().enumerate().filter(|(i, _)| keep[*i]);
+            let next = remaining
+                .clone()
+                .find(|(_, book)| book.slot > list.anchor)
+                .or_else(|| remaining.next_back())
+                .ok_or_else(stale)?;
+            next.1.id.clone()
+        } else {
+            anchor.clone()
+        };
+        let mut visible = list.books.iter().enumerate().peekable();
+        let mut reordered = order.iter();
+        let mut updated = Vec::with_capacity(books.len() - removed);
+        for (slot, book) in books.into_iter().enumerate() {
+            if let Some((i, _)) = visible.next_if(|(_, b)| b.slot == slot as i64) {
+                if keep[i] {
+                    let next = *reordered.next().ok_or_else(stale)?;
+                    updated.push(list.books[next].id.clone());
+                }
+            } else {
+                updated.push(book);
+            }
+        }
+        if visible.next().is_some() || reordered.next().is_some() {
+            return Err(stale());
+        }
+        let position = updated
+            .iter()
+            .position(|book| book == &current)
+            .ok_or_else(stale)?;
+        persist(db, uid, id, &updated, position)?;
+    }
+    Ok(json!({"name":list.name,"total":order.len(),"removedCount":removed}))
+}
+
+fn append(db: &Connection, uid: i64, id: &str, list: &List, scope: Scope) -> Result<Value> {
+    let mut books = originals(db, uid, id)?;
+    let mut seen: HashSet<_> = books.iter().cloned().collect();
+    let mut count = 0;
+    let before = books.len();
+    scope.visit(db, uid, &mut |f, _, _| {
+        if f.kind == "books" {
+            count += 1;
+            if seen.insert(f.id.clone()) {
+                books.push(f.id);
+            }
+        }
+        Ok(())
+    })?;
+    if count == 0 {
+        return Err(Error::bad("请选择书籍或漫画。"));
+    }
+    let added = books.len() - before;
+    if added > 0 {
+        persist(db, uid, id, &books, list.anchor as usize)?;
+    }
+    Ok(json!({"name":list.name,"added":added,"skipped":count-added,"total":list.books.len()+added}))
+}
+
 pub(super) fn downloads(
     db: &Connection,
     uid: i64,
@@ -271,7 +391,10 @@ pub async fn handle(
 }
 
 fn apply(db: &mut Connection, key: &str, req: Request) -> Result<Json<Value>> {
-    let behavior = if matches!(req.change, Operation::Resume { .. }) {
+    let behavior = if matches!(
+        req.change,
+        Operation::Resume { .. } | Operation::Inspect { .. }
+    ) {
         TransactionBehavior::Deferred
     } else {
         TransactionBehavior::Immediate
@@ -338,6 +461,21 @@ fn apply(db: &mut Connection, key: &str, req: Request) -> Result<Json<Value>> {
                 json!({"revision":List::load(&tx,uid,&id,None)?.revision})
             }
         }
+        Operation::Inspect { id, revision } => {
+            let list = load(&id, &revision)?;
+            let titles: Vec<_> = list.books.iter().map(|b| &b.title).collect();
+            json!({"name":list.name,"titles":titles,"start":list.start})
+        }
+        Operation::Order {
+            id,
+            revision,
+            order,
+        } => order_visible(&tx, uid, &id, &load(&id, &revision)?, &order)?,
+        Operation::Append {
+            id,
+            revision,
+            scope,
+        } => append(&tx, uid, &id, &load(&id, &revision)?, *scope)?,
         Operation::Rename { id, revision, name } => {
             load(&id, &revision)?;
             let name = unique(&tx, uid, &name, &id)?;

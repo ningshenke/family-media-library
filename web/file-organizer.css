@@ -347,3 +347,49 @@
 @media (max-width:380px) {
   #orgGroup :is(.orgResumeRun,.orgNamedRuns) { padding-inline:8px; font-size:14px; gap:4px }
 }
+
+.orgRunActions { display:flex; gap:6px; flex-wrap:wrap }
+#orgEdit .orgRunActions button { padding-inline:9px; color:var(--accent); font-size:14px }
+#orgEdit .orgRunActions:has([hidden]) { display:none }
+#orgEdit .namedReadingRow > div { gap:4px; flex-wrap:wrap }
+#orgEdit .namedReadingRow > div .orgArrangeRun { color:var(--accent); margin-right:auto; font-weight:650 }
+#orgEdit:has(.runArrange) { width:min(520px,96vw); padding:16px; max-height:96dvh; overflow:auto }
+#orgFields:has(.runArrange) { margin:8px 0 12px; min-width:0 }
+#orgEdit:has(.runArrange) #orgError:empty { display:none }
+#orgEdit:has(.runArrange) #orgForm > div:last-child { position:sticky; bottom:0; background:var(--surface) }
+.runArrange { display:grid; gap:9px; min-width:0 }
+.runArrange > strong { color:var(--accent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.arrangeTools,.arrangeActions { display:flex; align-items:center; gap:6px; min-width:0 }
+#orgEdit .runArrange :is(button,input) { font-size:15px; min-height:42px; padding:6px 10px }
+#orgEdit .arrangeTools input { flex:1; min-width:0; width:0; font-size:16px }
+#orgEdit .arrangeActions span { font-size:14px; color:var(--muted) }
+#orgEdit .arrangeActions input { min-width:0; width:76px; text-align:center; font-size:16px }
+#orgEdit .arrangeActions .arrangeDrop { margin-left:auto; color:var(--danger,#aa473d) }
+#orgEdit .arrangeMove { color:var(--accent); font-weight:600 }
+.arrangeRows { margin:0; padding:0; overflow:auto; overscroll-behavior:contain; border:1px solid var(--line);
+  border-radius:12px; max-height:clamp(116px,96dvh - 366px,440px); list-style:none }
+.arrangeRow { display:flex; align-items:center; height:52px; box-sizing:border-box; user-select:none; min-width:0 }
+.arrangeRow + .arrangeRow { border-top:1px solid var(--line) }
+.arrangeRow:has([aria-pressed=true]) { background:var(--soft); color:var(--accent) }
+#orgEdit .arrangeRow button { background:none; color:inherit; border:0; border-radius:8px; padding:0 8px; height:100% }
+#orgEdit .arrangeTitle { display:flex; align-items:center; flex:1; min-width:0; gap:8px; text-align:left }
+.arrangeTitle span { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums }
+.arrangeTitle strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500 }
+.arrangeTitle[aria-pressed=true] strong { font-weight:700 }
+.arrangeTitle small { font-size:12px; color:var(--accent); flex:none }
+#orgEdit .arrangeRow .arrangeGrip { flex:0 0 44px; color:var(--muted); font:22px system-ui; touch-action:none; cursor:grab }
+#orgEdit .arrangePage button { display:block; width:100%; color:var(--accent) }
+.arrangeRow.lifting { background:var(--accent); color:var(--surface) }
+#orgEdit .arrangeRow.lifting :is(span,small,.arrangeGrip) { color:inherit; cursor:grabbing }
+.arrangeRow[data-drop=before] { box-shadow:inset 0 3px var(--accent) }
+.arrangeRow[data-drop=after] { box-shadow:inset 0 -3px var(--accent) }
+@media (max-width:380px), (max-height:540px) {
+  #orgEdit:has(.runArrange) { padding:10px }
+  .runArrange { gap:6px }
+  #orgEdit .runArrange :is(button,input) { padding-inline:8px }
+}
+@media (max-height:490px) and (min-width:610px) {
+  #orgEdit:has(.runArrange) { width:min(780px,97vw) }
+  .runArrange { grid-template-columns:minmax(0,1fr) minmax(270px,0.9fr) }
+  .arrangeRows { grid-area:1 / 1 / 6 / 2; max-height:clamp(130px,96dvh - 144px,290px) }
+}

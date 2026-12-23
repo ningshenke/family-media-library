@@ -59,7 +59,8 @@ const readingList=(()=>{
       if(remote.id && prior?.dirty && remote.list){
         const book=local.items[local.start][0];
         const start=remote.list.items.findIndex(([id])=>id===book);
-        if(start>=0 && start!==remote.list.start){
+        if(start===remote.list.start)return {...remote,cursor:uid()};
+        if(start>=0){
           return {...remote,revision:prior.revision,cursor:uid(),dirty:true,
             list:{...remote.list,start},peer:{revision:remote.revision,start:remote.list.start}};
         }
